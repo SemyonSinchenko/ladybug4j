@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
+import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
@@ -91,7 +92,14 @@ class ArrowGraphValueExportTest {
     holder =
         ResultHolder.create(
             MemoryGovernor.child(
-                memory, MemoryPool.CLIENT_RESULTS, "graph test", 1L << 30, 0, new MemoryMetrics()),
+                memory,
+                MemoryPool.CLIENT_RESULTS,
+                "graph test",
+                1L << 30,
+                0,
+                new MemoryMetrics(),
+                SegmentLifetimeMode.RESULT_STREAM_REGION,
+                null),
             "graph test");
     exportAllocatorBaseline = ArrowExport.allocator().getAllocatedMemory();
   }
@@ -241,6 +249,16 @@ class ArrowGraphValueExportTest {
         "export adds no normalization or flattening copy");
   }
 
+  /**
+   * Change 135.20: the last release marked every slice closed; the bytes return once, when the
+   * result's stream region closes with the test's own holder token.
+   */
+  private void assertReturnedWithTheRegion(String what) {
+    assertEquals(0, holder.governor().resultRegion().openMemberBytes(), what);
+    holder.release();
+    assertEquals(0, clientResultBytes(), what);
+  }
+
   private long clientResultBytes() {
     return memory.status().pool(MemoryPool.CLIENT_RESULTS).currentBytes();
   }
@@ -306,7 +324,7 @@ class ArrowGraphValueExportTest {
           assertTrue(clientResultBytes() > 0, "the stream holds its export");
           release(stream);
         }
-        assertEquals(0, clientResultBytes(), "streamFirst " + streamFirst);
+        assertReturnedWithTheRegion("streamFirst " + streamFirst);
       }
     }
   }
@@ -352,7 +370,7 @@ class ArrowGraphValueExportTest {
           assertFalse(thread.isAlive(), "a release thread did not end");
         }
         assertNull(failure.get());
-        assertEquals(0, clientResultBytes(), "iteration " + iteration);
+        assertReturnedWithTheRegion("iteration " + iteration);
       }
     }
   }

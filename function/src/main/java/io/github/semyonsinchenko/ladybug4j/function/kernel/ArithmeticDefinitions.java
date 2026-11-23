@@ -8,10 +8,11 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueExceptio
  * Multiply}, {@code Divide}, {@code Modulo} and {@code Negate}, and their failure methods. The
  * unsuffixed methods are the {@code INT64} (and {@code SERIAL}) overloads; every other width has
  * its own suffix and computes in its same-width Java primitive, signed narrow widths through a
- * wider intermediate and unsigned widths with unsigned conversions. Unsigned negation wraps, as
- * native's unchecked {@code -input} does, so it has no failure method. Failure messages print
- * unsigned operands as unsigned decimals. A {@code short} or {@code byte} conditional casts its
- * literal arm, because the generated-stage compiler types {@code c ? 1 : x} as {@code int}.
+ * wider intermediate and unsigned widths with unsigned conversions. Unsigned negation is checked: a
+ * non-zero operand fails with the message of {@code 0 - operand}, where native's unchecked {@code
+ * -input} wraps (change 135.17, D10). Failure messages print unsigned operands as unsigned
+ * decimals. A {@code short} or {@code byte} conditional casts its literal arm, because the
+ * generated-stage compiler types {@code c ? 1 : x} as {@code int}.
  *
  * <p>The {@code Float} and {@code Double} overloads and {@code ^} are native's unchecked IEEE
  * arithmetic and have no failure methods.
@@ -437,9 +438,17 @@ public final class ArithmeticDefinitions {
     return FunctionValueException.runtime("Modulo by zero.");
   }
 
-  /** Unsigned negation wraps modulo 2^64, as native's unchecked {@code -input}. */
-  public static long negateUInt64(long operand) {
+  public static long negateUInt64(long operand, ErrorSink errors) {
+    if (operand != 0) {
+      errors.fail();
+    }
     return -operand;
+  }
+
+  /** The message of {@code 0 - operand}, which negation equals (change 135.17, D10). */
+  public static FunctionValueException negateUInt64Failure(long operand) {
+    return FunctionValueException.overflow(
+        "Value 0 - " + Long.toUnsignedString(operand) + " is not within UINT64 range.");
   }
 
   public static int addUInt32(int left, int right, ErrorSink errors) {
@@ -517,9 +526,17 @@ public final class ArithmeticDefinitions {
     return FunctionValueException.runtime("Modulo by zero.");
   }
 
-  /** Unsigned negation wraps modulo 2^32, as native's unchecked {@code -input}. */
-  public static int negateUInt32(int operand) {
+  public static int negateUInt32(int operand, ErrorSink errors) {
+    if (operand != 0) {
+      errors.fail();
+    }
     return (int) -operand;
+  }
+
+  /** The message of {@code 0 - operand}, which negation equals (change 135.17, D10). */
+  public static FunctionValueException negateUInt32Failure(int operand) {
+    return FunctionValueException.overflow(
+        "Value 0 - " + Integer.toUnsignedString(operand) + " is not within UINT32 range.");
   }
 
   public static short addUInt16(short left, short right, ErrorSink errors) {
@@ -598,9 +615,17 @@ public final class ArithmeticDefinitions {
     return FunctionValueException.runtime("Modulo by zero.");
   }
 
-  /** Unsigned negation wraps modulo 2^16, as native's unchecked {@code -input}. */
-  public static short negateUInt16(short operand) {
+  public static short negateUInt16(short operand, ErrorSink errors) {
+    if (operand != 0) {
+      errors.fail();
+    }
     return (short) -operand;
+  }
+
+  /** The message of {@code 0 - operand}, which negation equals (change 135.17, D10). */
+  public static FunctionValueException negateUInt16Failure(short operand) {
+    return FunctionValueException.overflow(
+        "Value 0 - " + Short.toUnsignedInt(operand) + " is not within UINT16 range.");
   }
 
   public static byte addUInt8(byte left, byte right, ErrorSink errors) {
@@ -678,9 +703,17 @@ public final class ArithmeticDefinitions {
     return FunctionValueException.runtime("Modulo by zero.");
   }
 
-  /** Unsigned negation wraps modulo 2^8, as native's unchecked {@code -input}. */
-  public static byte negateUInt8(byte operand) {
+  public static byte negateUInt8(byte operand, ErrorSink errors) {
+    if (operand != 0) {
+      errors.fail();
+    }
     return (byte) -operand;
+  }
+
+  /** The message of {@code 0 - operand}, which negation equals (change 135.17, D10). */
+  public static FunctionValueException negateUInt8Failure(byte operand) {
+    return FunctionValueException.overflow(
+        "Value 0 - " + Byte.toUnsignedInt(operand) + " is not within UINT8 range.");
   }
 
   // Floating arithmetic (change 122): IEEE and unchecked, as native's; division by zero gives an

@@ -18,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.QuiescentFile;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.ScriptedCapacity;
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
 import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
 import java.lang.foreign.MemorySegment;
@@ -53,9 +54,10 @@ final class TestPlans {
     return QuiescentFile.file();
   }
 
+  /** An execution of scripted test sources, at {@link ScriptedCapacity#fit} of {@code options}. */
   static ExecutionContext context(
       MemoryGovernor governor, MemoryScope scope, ExecutionOptions options) {
-    return ExecutionContext.create(noStorage(), governor, scope, options);
+    return ExecutionContext.create(noStorage(), governor, scope, ScriptedCapacity.fit(options));
   }
 
   static SourceRef source(String text) {

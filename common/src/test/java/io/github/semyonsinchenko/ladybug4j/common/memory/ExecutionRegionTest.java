@@ -208,7 +208,7 @@ class ExecutionRegionTest {
   }
 
   @Test
-  void largeAndGrownBuffersUseOwnerArenasAndReleaseAtOnce() {
+  void largeBuffersUseOwnerArenasAndReleaseAtOnceWhileLargeGrowthStaysInTheRegion() {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, SMALL);
@@ -216,46 +216,72 @@ class ExecutionRegionTest {
       MemoryOwner large =
           MemoryOwner.allocate(
               allocator, SMALL.sizeThresholdBytes(), MemoryPurpose.DATA, governor, scope);
+      // Change 135.20: a grown replacement stays in the region at any size below the cap.
       MemoryOwner grown =
           MemoryOwner.allocateGrown(
-              allocator,
-              governor.region().growthThresholdBytes(),
-              MemoryPurpose.DATA,
-              governor,
-              scope);
+              allocator, SMALL.sizeThresholdBytes(), MemoryPurpose.DATA, governor, scope);
       assertFalse(large.isRegionMember());
-      assertFalse(grown.isRegionMember());
-      assertEquals(2, metrics.snapshot().arenasCreated());
+      assertTrue(grown.isRegionMember());
+      assertEquals(2, metrics.snapshot().arenasCreated(), "the size fallback and the region");
       large.close();
       grown.close();
-      assertEquals(0, allocator.getAllocatedMemory(), "owner-arena bytes are released at once");
-      assertEquals(0, metrics.regionSnapshot().closedUnreleasedBytes());
+      assertEquals(
+          SMALL.sizeThresholdBytes(),
+          allocator.getAllocatedMemory(),
+          "owner-arena bytes are released at once; the grown buffer's chunk stays");
+      assertEquals(SMALL.sizeThresholdBytes(), metrics.regionSnapshot().closedUnreleasedBytes());
       assertEquals(1, metrics.regionSnapshot().fallbacks(RegionFallback.SIZE));
-      assertEquals(1, metrics.regionSnapshot().fallbacks(RegionFallback.GROWTH));
+      assertEquals(0, metrics.regionSnapshot().fallbacks(RegionFallback.CAP));
       scope.close();
       governor.close();
       assertEquals(2, metrics.snapshot().arenasClosed());
+      assertEquals(0, allocator.getAllocatedMemory());
     }
   }
 
   @Test
-  void grownBuffersBelowTheGrowthThresholdAreRegionMembers() {
+  void aGrownBufferThatWouldPassTheCapUsesAnOwnerArena() {
+    ExecutionRegion.Settings capped = new ExecutionRegion.Settings(CHUNK, 256L << 10, 2 * CHUNK);
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+      MemoryMetrics metrics = new MemoryMetrics();
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, capped);
+      MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
+      MemoryOwner first =
+          MemoryOwner.allocateGrown(allocator, CHUNK, MemoryPurpose.DATA, governor, scope);
+      assertTrue(first.isRegionMember(), "closed bytes plus the replacement fit the cap");
+      first.close();
+      MemoryOwner second =
+          MemoryOwner.allocateGrown(allocator, 2 * CHUNK, MemoryPurpose.DATA, governor, scope);
+      assertFalse(second.isRegionMember(), "the replaced bytes would pass the cap");
+      assertEquals(1, metrics.regionSnapshot().fallbacks(RegionFallback.CAP));
+      second.close();
+      assertTrue(
+          metrics.regionSnapshot().closedUnreleasedHighWaterBytes() <= capped.capBytes(),
+          "growth never pins more than the cap");
+      scope.close();
+      governor.close();
+      assertEquals(0, allocator.getAllocatedMemory());
+    }
+  }
+
+  @Test
+  void grownBuffersBelowTheCapAreRegionMembers() {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, SMALL);
       MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
-      long threshold = governor.region().growthThresholdBytes();
+      long half = CHUNK / 2;
       MemoryOwner small =
           MemoryOwner.allocateGrown(allocator, 128, MemoryPurpose.DATA, governor, scope);
       MemoryOwner justBelow =
-          MemoryOwner.allocateGrown(allocator, threshold / 2, MemoryPurpose.DATA, governor, scope);
+          MemoryOwner.allocateGrown(allocator, half / 2, MemoryPurpose.DATA, governor, scope);
       assertTrue(small.isRegionMember());
       assertTrue(justBelow.isRegionMember());
-      assertEquals(0, metrics.regionSnapshot().fallbacks(RegionFallback.GROWTH));
+      assertEquals(0, metrics.regionSnapshot().fallbacks(RegionFallback.CAP));
       small.close();
       justBelow.close();
       assertEquals(
-          128 + threshold / 2,
+          128 + half / 2,
           metrics.regionSnapshot().closedUnreleasedBytes(),
           "small grown buffers stay reserved until the execution ends");
       scope.close();

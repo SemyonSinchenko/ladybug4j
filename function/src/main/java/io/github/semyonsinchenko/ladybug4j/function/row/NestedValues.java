@@ -1389,245 +1389,272 @@ public final class NestedValues implements AutoCloseable {
     }
   }
 
+  /**
+   * Resolves the unresolved leaf pairs of {@code node} in native order: one dispatch per call on
+   * the leaf's type, then the type's own loop. Native composes nested comparisons from GreaterThan
+   * and Equals (comparison_functions.h), so the fixed-width loops compute {@code 2 * greater +
+   * equal - 1} from those definitions: 1, 0, or -1 when the pair is neither greater nor equal. The
+   * form has no data-dependent branch, which matters on unordered leaves (change 135.19).
+   */
   private void compareLeaves(
       int node, VectorView lv, int[] lp, VectorView rv, int[] rp, int n, int[] state) {
     LogicalTypeId id = leafLogical[node];
     if (id == LogicalTypeId.BOOL) {
-      for (int i = 0; i < n; i++) {
-        if (state[i] == UNRESOLVED) {
-          boolean a = lv.getBoolean(lp[i]);
-          boolean b = rv.getBoolean(rp[i]);
-          state[i] =
-              ComparisonDefinitions.lessThanBool(a, b)
-                  ? -1
-                  : ComparisonDefinitions.greaterThanBool(a, b) ? 1 : 0;
-        }
-      }
+      compareBoolLeaves(lv, lp, rv, rp, n, state);
     } else if (id == LogicalTypeId.INT64) {
-      for (int i = 0; i < n; i++) {
-        if (state[i] == UNRESOLVED) {
-          long a = lv.getLong(lp[i]);
-          long b = rv.getLong(rp[i]);
-          state[i] =
-              ComparisonDefinitions.lessThanInt64(a, b)
-                  ? -1
-                  : ComparisonDefinitions.greaterThanInt64(a, b) ? 1 : 0;
-        }
-      }
+      compareInt64Leaves(lv, lp, rv, rp, n, state);
     } else if (id == LogicalTypeId.DATE) {
-      for (int i = 0; i < n; i++) {
-        if (state[i] == UNRESOLVED) {
-          int a = lv.getInt(lp[i]);
-          int b = rv.getInt(rp[i]);
-          state[i] =
-              ComparisonDefinitions.lessThanInt32(a, b)
-                  ? -1
-                  : ComparisonDefinitions.greaterThanInt32(a, b) ? 1 : 0;
-        }
-      }
+      compareInt32Leaves(lv, lp, rv, rp, n, state);
     } else if (id == LogicalTypeId.STRING) {
-      MemorySegment leftData = lv.data();
-      MemorySegment rightData = rv.data();
-      for (int i = 0; i < n; i++) {
-        if (state[i] == UNRESOLVED) {
-          long ls = lv.utf8Start(lp[i]);
-          int ll = (int) (lv.utf8End(lp[i]) - ls);
-          long rs = rv.utf8Start(rp[i]);
-          int rl = (int) (rv.utf8End(rp[i]) - rs);
-          state[i] =
-              ComparisonDefinitions.lessThanString(leftData, ls, ll, rightData, rs, rl)
-                  ? -1
-                  : ComparisonDefinitions.greaterThanString(leftData, ls, ll, rightData, rs, rl)
-                      ? 1
-                      : 0;
-        }
-      }
+      compareStringLeaves(lv, lp, rv, rp, n, state);
     } else if (id == LogicalTypeId.INTERNAL_ID) {
-      for (int i = 0; i < n; i++) {
-        if (state[i] == UNRESOLVED) {
-          long lt = lv.tableIdAt(lp[i]);
-          long lo = lv.offsetAt(lp[i]);
-          long rt = rv.tableIdAt(rp[i]);
-          long ro = rv.offsetAt(rp[i]);
-          state[i] =
-              ComparisonDefinitions.lessThanInternalId(lt, lo, rt, ro)
-                  ? -1
-                  : ComparisonDefinitions.greaterThanInternalId(lt, lo, rt, ro) ? 1 : 0;
-        }
-      }
+      compareInternalIdLeaves(lv, lp, rv, rp, n, state);
     } else if (id == LogicalTypeId.DOUBLE) {
-      // Native's comparison definitions: a NaN leaf is less than every value in both orders.
-      for (int i = 0; i < n; i++) {
-        if (state[i] == UNRESOLVED) {
-          double a = lv.getDouble(lp[i]);
-          double b = rv.getDouble(rp[i]);
-          state[i] =
-              ComparisonDefinitions.lessThanDouble(a, b)
-                  ? -1
-                  : ComparisonDefinitions.greaterThanDouble(a, b) ? 1 : 0;
-        }
-      }
+      compareDoubleLeaves(lv, lp, rv, rp, n, state);
     } else if (id == LogicalTypeId.FLOAT) {
-      for (int i = 0; i < n; i++) {
-        if (state[i] == UNRESOLVED) {
-          float a = lv.getFloat(lp[i]);
-          float b = rv.getFloat(rp[i]);
-          state[i] =
-              ComparisonDefinitions.lessThanFloat(a, b)
-                  ? -1
-                  : ComparisonDefinitions.greaterThanFloat(a, b) ? 1 : 0;
-        }
-      }
+      compareFloatLeaves(lv, lp, rv, rp, n, state);
     } else if (FunctionRegistry.isTemporal(id)) {
       // The timestamp types (change 124; DATE took its branch above) order numerically over their
       // stored INT64 value.
-      for (int i = 0; i < n; i++) {
-        if (state[i] == UNRESOLVED) {
-          long a = lv.getLong(lp[i]);
-          long b = rv.getLong(rp[i]);
-          state[i] =
-              ComparisonDefinitions.lessThanInt64(a, b)
-                  ? -1
-                  : ComparisonDefinitions.greaterThanInt64(a, b) ? 1 : 0;
-        }
-      }
+      compareInt64Leaves(lv, lp, rv, rp, n, state);
     } else if (FunctionRegistry.isKernelInteger(id)
         || id == LogicalTypeId.INT128
         || id == LogicalTypeId.UINT128
         || id == LogicalTypeId.DECIMAL) {
       // The other integer widths of change 121, signed or unsigned by their key type; SERIAL is
-      // an INT64 key, and a decimal (change 123) the signed key of its physical width. One
-      // dispatch per call, then one loop.
+      // an INT64 key, and a decimal (change 123) the signed key of its physical width.
       switch (leafKeys[node]) {
-        case INT128 -> {
-          for (int i = 0; i < n; i++) {
-            if (state[i] == UNRESOLVED) {
-              long al = lv.int128Low(lp[i]);
-              long ah = lv.int128High(lp[i]);
-              long bl = rv.int128Low(rp[i]);
-              long bh = rv.int128High(rp[i]);
-              state[i] =
-                  Int128Definitions.lessThanInt128(al, ah, bl, bh)
-                      ? -1
-                      : Int128Definitions.greaterThanInt128(al, ah, bl, bh) ? 1 : 0;
-            }
-          }
-        }
-        case UINT128 -> {
-          for (int i = 0; i < n; i++) {
-            if (state[i] == UNRESOLVED) {
-              long al = lv.int128Low(lp[i]);
-              long ah = lv.int128High(lp[i]);
-              long bl = rv.int128Low(rp[i]);
-              long bh = rv.int128High(rp[i]);
-              state[i] =
-                  Int128Definitions.lessThanUInt128(al, ah, bl, bh)
-                      ? -1
-                      : Int128Definitions.greaterThanUInt128(al, ah, bl, bh) ? 1 : 0;
-            }
-          }
-        }
-        case INT64 -> {
-          for (int i = 0; i < n; i++) {
-            if (state[i] == UNRESOLVED) {
-              long a = lv.getLong(lp[i]);
-              long b = rv.getLong(rp[i]);
-              state[i] =
-                  ComparisonDefinitions.lessThanInt64(a, b)
-                      ? -1
-                      : ComparisonDefinitions.greaterThanInt64(a, b) ? 1 : 0;
-            }
-          }
-        }
-        case INT32 -> {
-          for (int i = 0; i < n; i++) {
-            if (state[i] == UNRESOLVED) {
-              int a = lv.getInt(lp[i]);
-              int b = rv.getInt(rp[i]);
-              state[i] =
-                  ComparisonDefinitions.lessThanInt32(a, b)
-                      ? -1
-                      : ComparisonDefinitions.greaterThanInt32(a, b) ? 1 : 0;
-            }
-          }
-        }
-        case INT16 -> {
-          for (int i = 0; i < n; i++) {
-            if (state[i] == UNRESOLVED) {
-              short a = lv.getShort(lp[i]);
-              short b = rv.getShort(rp[i]);
-              state[i] =
-                  ComparisonDefinitions.lessThanInt16(a, b)
-                      ? -1
-                      : ComparisonDefinitions.greaterThanInt16(a, b) ? 1 : 0;
-            }
-          }
-        }
-        case INT8 -> {
-          for (int i = 0; i < n; i++) {
-            if (state[i] == UNRESOLVED) {
-              byte a = lv.getByte(lp[i]);
-              byte b = rv.getByte(rp[i]);
-              state[i] =
-                  ComparisonDefinitions.lessThanInt8(a, b)
-                      ? -1
-                      : ComparisonDefinitions.greaterThanInt8(a, b) ? 1 : 0;
-            }
-          }
-        }
-        case UINT64 -> {
-          for (int i = 0; i < n; i++) {
-            if (state[i] == UNRESOLVED) {
-              long a = lv.getLong(lp[i]);
-              long b = rv.getLong(rp[i]);
-              state[i] =
-                  ComparisonDefinitions.lessThanUInt64(a, b)
-                      ? -1
-                      : ComparisonDefinitions.greaterThanUInt64(a, b) ? 1 : 0;
-            }
-          }
-        }
-        case UINT32 -> {
-          for (int i = 0; i < n; i++) {
-            if (state[i] == UNRESOLVED) {
-              int a = lv.getInt(lp[i]);
-              int b = rv.getInt(rp[i]);
-              state[i] =
-                  ComparisonDefinitions.lessThanUInt32(a, b)
-                      ? -1
-                      : ComparisonDefinitions.greaterThanUInt32(a, b) ? 1 : 0;
-            }
-          }
-        }
-        case UINT16 -> {
-          for (int i = 0; i < n; i++) {
-            if (state[i] == UNRESOLVED) {
-              short a = lv.getShort(lp[i]);
-              short b = rv.getShort(rp[i]);
-              state[i] =
-                  ComparisonDefinitions.lessThanUInt16(a, b)
-                      ? -1
-                      : ComparisonDefinitions.greaterThanUInt16(a, b) ? 1 : 0;
-            }
-          }
-        }
-        case UINT8 -> {
-          for (int i = 0; i < n; i++) {
-            if (state[i] == UNRESOLVED) {
-              byte a = lv.getByte(lp[i]);
-              byte b = rv.getByte(rp[i]);
-              state[i] =
-                  ComparisonDefinitions.lessThanUInt8(a, b)
-                      ? -1
-                      : ComparisonDefinitions.greaterThanUInt8(a, b) ? 1 : 0;
-            }
-          }
-        }
+        case INT128 -> compareInt128Leaves(lv, lp, rv, rp, n, state);
+        case UINT128 -> compareUInt128Leaves(lv, lp, rv, rp, n, state);
+        case INT64 -> compareInt64Leaves(lv, lp, rv, rp, n, state);
+        case INT32 -> compareInt32Leaves(lv, lp, rv, rp, n, state);
+        case INT16 -> compareInt16Leaves(lv, lp, rv, rp, n, state);
+        case INT8 -> compareInt8Leaves(lv, lp, rv, rp, n, state);
+        case UINT64 -> compareUInt64Leaves(lv, lp, rv, rp, n, state);
+        case UINT32 -> compareUInt32Leaves(lv, lp, rv, rp, n, state);
+        case UINT16 -> compareUInt16Leaves(lv, lp, rv, rp, n, state);
+        case UINT8 -> compareUInt8Leaves(lv, lp, rv, rp, n, state);
         case BOOL, FLOAT, DOUBLE, STRING, INTERNAL_ID ->
             throw new IllegalStateException("no native ordered comparison for leaf " + id);
       }
     } else {
       throw new IllegalStateException("no native ordered comparison for leaf " + id);
+    }
+  }
+
+  private static void compareBoolLeaves(
+      VectorView lv, int[] lp, VectorView rv, int[] rp, int n, int[] state) {
+    for (int i = 0; i < n; i++) {
+      if (state[i] == UNRESOLVED) {
+        boolean a = lv.getBoolean(lp[i]);
+        boolean b = rv.getBoolean(rp[i]);
+        int greater = ComparisonDefinitions.greaterThanBool(a, b) ? 1 : 0;
+        int equal = ComparisonDefinitions.equalsBool(a, b) ? 1 : 0;
+        state[i] = 2 * greater + equal - 1;
+      }
+    }
+  }
+
+  private static void compareInt64Leaves(
+      VectorView lv, int[] lp, VectorView rv, int[] rp, int n, int[] state) {
+    for (int i = 0; i < n; i++) {
+      if (state[i] == UNRESOLVED) {
+        long a = lv.getLong(lp[i]);
+        long b = rv.getLong(rp[i]);
+        int greater = ComparisonDefinitions.greaterThanInt64(a, b) ? 1 : 0;
+        int equal = ComparisonDefinitions.equalsInt64(a, b) ? 1 : 0;
+        state[i] = 2 * greater + equal - 1;
+      }
+    }
+  }
+
+  private static void compareInt32Leaves(
+      VectorView lv, int[] lp, VectorView rv, int[] rp, int n, int[] state) {
+    for (int i = 0; i < n; i++) {
+      if (state[i] == UNRESOLVED) {
+        int a = lv.getInt(lp[i]);
+        int b = rv.getInt(rp[i]);
+        int greater = ComparisonDefinitions.greaterThanInt32(a, b) ? 1 : 0;
+        int equal = ComparisonDefinitions.equalsInt32(a, b) ? 1 : 0;
+        state[i] = 2 * greater + equal - 1;
+      }
+    }
+  }
+
+  private static void compareInt16Leaves(
+      VectorView lv, int[] lp, VectorView rv, int[] rp, int n, int[] state) {
+    for (int i = 0; i < n; i++) {
+      if (state[i] == UNRESOLVED) {
+        short a = lv.getShort(lp[i]);
+        short b = rv.getShort(rp[i]);
+        int greater = ComparisonDefinitions.greaterThanInt16(a, b) ? 1 : 0;
+        int equal = ComparisonDefinitions.equalsInt16(a, b) ? 1 : 0;
+        state[i] = 2 * greater + equal - 1;
+      }
+    }
+  }
+
+  private static void compareInt8Leaves(
+      VectorView lv, int[] lp, VectorView rv, int[] rp, int n, int[] state) {
+    for (int i = 0; i < n; i++) {
+      if (state[i] == UNRESOLVED) {
+        byte a = lv.getByte(lp[i]);
+        byte b = rv.getByte(rp[i]);
+        int greater = ComparisonDefinitions.greaterThanInt8(a, b) ? 1 : 0;
+        int equal = ComparisonDefinitions.equalsInt8(a, b) ? 1 : 0;
+        state[i] = 2 * greater + equal - 1;
+      }
+    }
+  }
+
+  private static void compareUInt64Leaves(
+      VectorView lv, int[] lp, VectorView rv, int[] rp, int n, int[] state) {
+    for (int i = 0; i < n; i++) {
+      if (state[i] == UNRESOLVED) {
+        long a = lv.getLong(lp[i]);
+        long b = rv.getLong(rp[i]);
+        int greater = ComparisonDefinitions.greaterThanUInt64(a, b) ? 1 : 0;
+        int equal = ComparisonDefinitions.equalsUInt64(a, b) ? 1 : 0;
+        state[i] = 2 * greater + equal - 1;
+      }
+    }
+  }
+
+  private static void compareUInt32Leaves(
+      VectorView lv, int[] lp, VectorView rv, int[] rp, int n, int[] state) {
+    for (int i = 0; i < n; i++) {
+      if (state[i] == UNRESOLVED) {
+        int a = lv.getInt(lp[i]);
+        int b = rv.getInt(rp[i]);
+        int greater = ComparisonDefinitions.greaterThanUInt32(a, b) ? 1 : 0;
+        int equal = ComparisonDefinitions.equalsUInt32(a, b) ? 1 : 0;
+        state[i] = 2 * greater + equal - 1;
+      }
+    }
+  }
+
+  private static void compareUInt16Leaves(
+      VectorView lv, int[] lp, VectorView rv, int[] rp, int n, int[] state) {
+    for (int i = 0; i < n; i++) {
+      if (state[i] == UNRESOLVED) {
+        short a = lv.getShort(lp[i]);
+        short b = rv.getShort(rp[i]);
+        int greater = ComparisonDefinitions.greaterThanUInt16(a, b) ? 1 : 0;
+        int equal = ComparisonDefinitions.equalsUInt16(a, b) ? 1 : 0;
+        state[i] = 2 * greater + equal - 1;
+      }
+    }
+  }
+
+  private static void compareUInt8Leaves(
+      VectorView lv, int[] lp, VectorView rv, int[] rp, int n, int[] state) {
+    for (int i = 0; i < n; i++) {
+      if (state[i] == UNRESOLVED) {
+        byte a = lv.getByte(lp[i]);
+        byte b = rv.getByte(rp[i]);
+        int greater = ComparisonDefinitions.greaterThanUInt8(a, b) ? 1 : 0;
+        int equal = ComparisonDefinitions.equalsUInt8(a, b) ? 1 : 0;
+        state[i] = 2 * greater + equal - 1;
+      }
+    }
+  }
+
+  private static void compareInt128Leaves(
+      VectorView lv, int[] lp, VectorView rv, int[] rp, int n, int[] state) {
+    for (int i = 0; i < n; i++) {
+      if (state[i] == UNRESOLVED) {
+        long al = lv.int128Low(lp[i]);
+        long ah = lv.int128High(lp[i]);
+        long bl = rv.int128Low(rp[i]);
+        long bh = rv.int128High(rp[i]);
+        state[i] =
+            Int128Definitions.lessThanInt128(al, ah, bl, bh)
+                ? -1
+                : Int128Definitions.greaterThanInt128(al, ah, bl, bh) ? 1 : 0;
+      }
+    }
+  }
+
+  private static void compareUInt128Leaves(
+      VectorView lv, int[] lp, VectorView rv, int[] rp, int n, int[] state) {
+    for (int i = 0; i < n; i++) {
+      if (state[i] == UNRESOLVED) {
+        long al = lv.int128Low(lp[i]);
+        long ah = lv.int128High(lp[i]);
+        long bl = rv.int128Low(rp[i]);
+        long bh = rv.int128High(rp[i]);
+        state[i] =
+            Int128Definitions.lessThanUInt128(al, ah, bl, bh)
+                ? -1
+                : Int128Definitions.greaterThanUInt128(al, ah, bl, bh) ? 1 : 0;
+      }
+    }
+  }
+
+  private static void compareStringLeaves(
+      VectorView lv, int[] lp, VectorView rv, int[] rp, int n, int[] state) {
+    MemorySegment leftData = lv.data();
+    MemorySegment rightData = rv.data();
+    for (int i = 0; i < n; i++) {
+      if (state[i] == UNRESOLVED) {
+        long ls = lv.utf8Start(lp[i]);
+        int ll = (int) (lv.utf8End(lp[i]) - ls);
+        long rs = rv.utf8Start(rp[i]);
+        int rl = (int) (rv.utf8End(rp[i]) - rs);
+        state[i] =
+            ComparisonDefinitions.lessThanString(leftData, ls, ll, rightData, rs, rl)
+                ? -1
+                : ComparisonDefinitions.greaterThanString(leftData, ls, ll, rightData, rs, rl)
+                    ? 1
+                    : 0;
+      }
+    }
+  }
+
+  private static void compareInternalIdLeaves(
+      VectorView lv, int[] lp, VectorView rv, int[] rp, int n, int[] state) {
+    for (int i = 0; i < n; i++) {
+      if (state[i] == UNRESOLVED) {
+        long lt = lv.tableIdAt(lp[i]);
+        long lo = lv.offsetAt(lp[i]);
+        long rt = rv.tableIdAt(rp[i]);
+        long ro = rv.offsetAt(rp[i]);
+        int greater = ComparisonDefinitions.greaterThanInternalId(lt, lo, rt, ro) ? 1 : 0;
+        int equal = ComparisonDefinitions.equalsInternalId(lt, lo, rt, ro) ? 1 : 0;
+        state[i] = 2 * greater + equal - 1;
+      }
+    }
+  }
+
+  /**
+   * Native composes nested comparisons from GreaterThan and Equals (comparison_functions.h): a leaf
+   * pair that is neither greater nor equal orders first, so a NaN leaf is less than every value in
+   * both orders. The scalar IEEE {@code <} of change 135.17 (D1) does not apply here.
+   */
+  private static void compareDoubleLeaves(
+      VectorView lv, int[] lp, VectorView rv, int[] rp, int n, int[] state) {
+    for (int i = 0; i < n; i++) {
+      if (state[i] == UNRESOLVED) {
+        double a = lv.getDouble(lp[i]);
+        double b = rv.getDouble(rp[i]);
+        int greater = ComparisonDefinitions.greaterThanDouble(a, b) ? 1 : 0;
+        int equal = ComparisonDefinitions.equalsDouble(a, b) ? 1 : 0;
+        state[i] = 2 * greater + equal - 1;
+      }
+    }
+  }
+
+  /** The {@link #compareDoubleLeaves} rule over {@code FLOAT} leaves. */
+  private static void compareFloatLeaves(
+      VectorView lv, int[] lp, VectorView rv, int[] rp, int n, int[] state) {
+    for (int i = 0; i < n; i++) {
+      if (state[i] == UNRESOLVED) {
+        float a = lv.getFloat(lp[i]);
+        float b = rv.getFloat(rp[i]);
+        int greater = ComparisonDefinitions.greaterThanFloat(a, b) ? 1 : 0;
+        int equal = ComparisonDefinitions.equalsFloat(a, b) ? 1 : 0;
+        state[i] = 2 * greater + equal - 1;
+      }
     }
   }
 

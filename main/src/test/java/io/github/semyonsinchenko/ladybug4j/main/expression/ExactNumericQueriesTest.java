@@ -184,40 +184,44 @@ class ExactNumericQueriesTest {
   /** Rows of {@code query} in {@code mode} with {@code threads} workers. */
   private static List<List<Object>> run(String query, CodegenOptions.Mode mode, int threads) {
     PhysicalPlan plan = InMemoryQueries.map(storage, InMemoryStatistics.of(storage), query);
-    StatementStages stages =
-        new CodegenBackend(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1))
-            .prepare(plan);
-    if (mode == CodegenOptions.Mode.EAGER) {
-      // Every region that evaluates an expression runs generated; none falls back.
-      for (String status : stages.regionStatus().values()) {
-        assertTrue(
-            status.equals("GENERATED") || status.equals("EMPTY"),
-            query + " has a region that is not generated:\n" + stages.explain());
+    CodegenBackend backend =
+        new CodegenBackend(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1));
+    try {
+      StatementStages stages = backend.prepare(plan);
+      if (mode == CodegenOptions.Mode.EAGER) {
+        // Every region that evaluates an expression runs generated; none falls back.
+        for (String status : stages.regionStatus().values()) {
+          assertTrue(
+              status.equals("GENERATED") || status.equals("EMPTY"),
+              query + " has a region that is not generated:\n" + stages.explain());
+        }
       }
-    }
-    MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
-    try (TaskScheduler scheduler = TaskScheduler.create(threads);
-        Transaction transaction = storage.transaction()) {
-      MemoryScope scope = MemoryScope.create("change 123 queries", ScopeRole.QUERY);
-      ExecutionContext context =
-          ExecutionContext.create(
-              transaction,
-              governor,
-              scope,
-              ExecutionOptions.withThreads(threads),
-              stages.bindingsForExecution());
-      ResultBatches.Drained table;
-      try {
-        table = ResultBatches.execute(scheduler, plan, context);
+      MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+      try (TaskScheduler scheduler = TaskScheduler.create(threads);
+          Transaction transaction = storage.transaction()) {
+        MemoryScope scope = MemoryScope.create("change 123 queries", ScopeRole.QUERY);
+        ExecutionContext context =
+            ExecutionContext.create(
+                transaction,
+                governor,
+                scope,
+                ExecutionOptions.withThreads(threads),
+                stages.bindingsForExecution());
+        ResultBatches.Drained table;
+        try {
+          table = ResultBatches.execute(scheduler, plan, context);
+        } finally {
+          scope.close();
+        }
+        try (table) {
+          return PipelineFixture.rows(table);
+        }
       } finally {
-        scope.close();
-      }
-      try (table) {
-        return PipelineFixture.rows(table);
+        assertEquals(0, governor.outstandingBytes(), query);
+        governor.close();
       }
     } finally {
-      assertEquals(0, governor.outstandingBytes(), query);
-      governor.close();
+      PipelineFixture.closeBackend(backend);
     }
   }
 
@@ -254,8 +258,9 @@ class ExactNumericQueriesTest {
 
   /**
    * Spec scenario "Decimal filter and projection": {@code d > e} compares at {@code DECIMAL(11,
-   * 4)}, {@code d + e} is a {@code DECIMAL(12, 5)} under native's sum scale, and {@code -d} keeps
-   * {@code DECIMAL(9, 2)}.
+   * 4)}, {@code d + e} is a {@code DECIMAL(12, 4)} (native's sum type is {@code DECIMAL(12, 5)};
+   * change 135.17, D13 adds the digit to the integer part), and {@code -d} keeps {@code DECIMAL(9,
+   * 2)}.
    */
   @Test
   void decimalFilterAndProjection() {
@@ -264,7 +269,7 @@ class ExactNumericQueriesTest {
       BigDecimal d = d(i);
       BigDecimal e = e(i);
       if (d != null && e != null && d.compareTo(e) > 0) {
-        expected.add(row((long) i, d.setScale(5).add(e), d.negate()));
+        expected.add(row((long) i, d.setScale(4).add(e), d.negate()));
       }
     }
     assertTrue(expected.size() > 100);

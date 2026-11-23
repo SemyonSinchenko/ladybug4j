@@ -16,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackend;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.codegen.StatementStages;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -759,8 +760,11 @@ class GraphValueQueriesTest {
               transaction,
               governor,
               scope,
-              // One morsel per worker, so two threads fan the small build out to two workers.
-              ExecutionOptions.withThreads(threads).withRowsPerWorker(1));
+              // One morsel per worker, so two threads fan the small build out to two workers. Pins
+              // the default capacity: the denying limits are sized for its batches.
+              ExecutionOptions.withThreads(threads)
+                  .withRowsPerWorker(1)
+                  .withVectorCapacity(Limits.DEFAULT_VECTOR_CAPACITY));
       published.set(context);
       try {
         ResultBatches.execute(scheduler, plan, context).close();
@@ -1322,31 +1326,35 @@ class GraphValueQueriesTest {
 
   private static List<List<Object>> executeIn(
       InMemoryStorage on, PhysicalPlan plan, CodegenOptions.Mode mode) {
-    StatementStages stages =
-        new CodegenBackend(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1))
-            .prepare(plan);
-    MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
-    try (TaskScheduler scheduler = TaskScheduler.create(1);
-        Transaction transaction = on.transaction()) {
-      MemoryScope scope = MemoryScope.create("graph tiers", ScopeRole.QUERY);
-      ExecutionContext context =
-          ExecutionContext.create(
-              transaction,
-              governor,
-              scope,
-              ExecutionOptions.withThreads(1),
-              stages.bindingsForExecution());
-      ResultBatches.Drained table;
-      try {
-        table = ResultBatches.execute(scheduler, plan, context);
+    CodegenBackend backend =
+        new CodegenBackend(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1));
+    try {
+      StatementStages stages = backend.prepare(plan);
+      MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+      try (TaskScheduler scheduler = TaskScheduler.create(1);
+          Transaction transaction = on.transaction()) {
+        MemoryScope scope = MemoryScope.create("graph tiers", ScopeRole.QUERY);
+        ExecutionContext context =
+            ExecutionContext.create(
+                transaction,
+                governor,
+                scope,
+                ExecutionOptions.withThreads(1),
+                stages.bindingsForExecution());
+        ResultBatches.Drained table;
+        try {
+          table = ResultBatches.execute(scheduler, plan, context);
+        } finally {
+          scope.close();
+        }
+        try (table) {
+          return PipelineFixture.rows(table);
+        }
       } finally {
-        scope.close();
-      }
-      try (table) {
-        return PipelineFixture.rows(table);
+        governor.close();
       }
     } finally {
-      governor.close();
+      PipelineFixture.closeBackend(backend);
     }
   }
 

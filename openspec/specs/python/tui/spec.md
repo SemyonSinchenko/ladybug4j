@@ -164,7 +164,7 @@ When a new query starts, the TUI SHALL close the previous result if it is still 
 
 #### Scenario: Repeated queries do not accumulate
 - **WHEN** ten supported multi-batch queries are run one after another
-- **THEN** after the tenth, the `CLIENT_RESULTS` holders belong to at most the latest query, and current `CLIENT_RESULTS` bytes do not exceed those of a single such query
+- **THEN** after every run, the `CLIENT_RESULTS` holders belong to at most the latest query, and current `CLIENT_RESULTS` bytes do not exceed those of the same query read to its end
 
 #### Scenario: Quit releases everything
 - **WHEN** the TUI is quit with a result shown

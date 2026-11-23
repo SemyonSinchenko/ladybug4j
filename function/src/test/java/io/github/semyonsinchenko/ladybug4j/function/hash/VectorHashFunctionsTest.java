@@ -286,26 +286,35 @@ class VectorHashFunctionsTest {
 
   /**
    * Change 122: a floating key equal to 0 (either sign) hashes as {@code murmurhash64(0)}, any
-   * other, NaN included, as {@code murmurhash64} of its raw bits zero-extended; the fixture's
-   * {@code float-hash} records are derived from the cited native formula.
+   * other as {@code murmurhash64} of its bits zero-extended; the fixture's {@code float-hash}
+   * records are derived from the cited native formula. Change 135.17 (D2): a NaN hashes as the
+   * canonical NaN, so the {@code float-hash-beyond-native} records of the non-canonical NaNs carry
+   * native's raw-bits hash and the canonical NaN's hash that Ladybug4j computes.
    */
   @Test
   void floatingHashesEqualTheSourceDerivedManifestValues() {
     int checked = 0;
-    for (String[] record : ExpressionCases.records("float-hash")) {
-      LogicalTypeId type = LogicalTypeId.valueOf(record[0]);
-      long bits = Long.parseUnsignedLong(record[1], 16);
-      int width = type.physicalType().width();
-      ValueVector keys = TestVectors.integers(state, governor, scope, width, bits);
-      try (ValueVector hashes = hashVector();
-          SelectionVector selection =
-              TestVectors.selection(SelectionForm.ALL, new int[] {0}, 1, governor, scope)) {
-        VectorView out = hashes.openWriteView(0, 1);
-        VectorHashFunctions.computeHash(KeyType.of(type.physicalType()), keys, selection, out);
-        assertEquals(ExpressionCases.hash(record[2]), out.getLong(0), String.join(" ", record));
+    for (String kind : List.of("float-hash", "float-hash-beyond-native")) {
+      boolean beyond = kind.endsWith("beyond-native");
+      for (String[] record : ExpressionCases.records(kind)) {
+        LogicalTypeId type = LogicalTypeId.valueOf(record[0]);
+        long bits = Long.parseUnsignedLong(record[1], 16);
+        int width = type.physicalType().width();
+        ValueVector keys = TestVectors.integers(state, governor, scope, width, bits);
+        try (ValueVector hashes = hashVector();
+            SelectionVector selection =
+                TestVectors.selection(SelectionForm.ALL, new int[] {0}, 1, governor, scope)) {
+          VectorView out = hashes.openWriteView(0, 1);
+          VectorHashFunctions.computeHash(KeyType.of(type.physicalType()), keys, selection, out);
+          long expected = ExpressionCases.hash(record[beyond ? 3 : 2]);
+          assertEquals(expected, out.getLong(0), String.join(" ", record));
+          if (beyond) {
+            assertNotEquals(ExpressionCases.hash(record[2]), expected, "a real divergence");
+          }
+        }
+        keys.close();
+        checked++;
       }
-      keys.close();
-      checked++;
     }
     assertEquals(16, checked);
   }

@@ -100,7 +100,13 @@ The `SERIAL` overload reports overflow as `INT64`:
     (`src/function/arithmetic/negate.cpp:46-76`).
 - **Unsigned negation** has no check and wraps: `result = -input`
   (`src/include/function/arithmetic/negate.h:11`). `-CAST(5 AS UINT8)` is 251, and `-CAST(24 AS
-  UINT8)` is 232 (`int-width-arith-folded`).
+  UINT8)` is 232 (`int-width-arith-folded`). **Beyond native (change 135.17, D10):** Ladybug4j
+  fails the negation of a non-zero unsigned value with the message of `0 - x` for its type
+  (`Overflow exception: Value 0 - 5 is not within UINT8 range.`; `UINT128 is out of range:
+  cannot subtract.` for `UINT128`), and negating 0 gives 0. The expression fixture records native's
+  wrapped value as `int-negate-beyond-native` and `exact-negate-beyond-native`, and the binder
+  corpus entry `int-width-arith-folded` is `beyond-native` with `native-failure: wraps`
+  (`int-width-arith-folded-checked` keeps the other items and negates 0).
 - **Division and modulo** truncate toward zero: `INT8` -7 / 2 = -3, and -7 % 2 = -1.
   - The type minimum divided by -1 overflows: `Value -128 / -1 is not within INT8 range.`
   - A zero divisor raises `Runtime exception: Divide by zero.` or `Modulo by zero.`

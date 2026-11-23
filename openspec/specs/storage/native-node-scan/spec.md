@@ -46,7 +46,7 @@ The system SHALL read node tables through the native geometry: node groups of 13
 - **THEN** the scan emits rows only inside the declared range and never invents tail values
 
 ### Requirement: Projected morsel scans
-The system SHALL expose per-table scans that take a column projection and emit ordered batches of at most 2,048 rows honoring chunked-group boundaries, producing the internal-ID column from the table ID and decoded offsets without reading any page for it. Unprojected columns MUST NOT be decoded, observable through decode counters. The internal-ID column MUST be written as table-ID and offset struct-of-arrays buffers without creating a Java object per row.
+The system SHALL expose per-table scans that take a column projection and emit ordered batches of at most the execution vector capacity (2,048 by default) rows honoring chunked-group boundaries, producing the internal-ID column from the table ID and decoded offsets without reading any page for it. Unprojected columns MUST NOT be decoded, observable through decode counters. The internal-ID column MUST be written as table-ID and offset struct-of-arrays buffers without creating a Java object per row.
 
 #### Scenario: Full projection matches native output
 - **WHEN** all benchmark columns of a fixture node table are scanned
@@ -677,18 +677,11 @@ The string decode strategy of node and relationship scans SHALL be the offsets-a
 
 #### Scenario: Batch outlives the pages
 - **WHEN** a string column is scanned into a batch and the pages it was decoded from are evicted
-- **THEN** every value of the batch still reads its original bytes, and the exported client batch owns its bytes
+- **THEN** every value of the batch still reads its original bytes after other pages have been loaded into the freed frames
 
-### Requirement: Extend owns its error-free predicates
-The physical mapper SHALL make the scan predicates it takes for an extend the extend's owned predicates: the extend evaluates them on every batch, the filters that applied those conjuncts are not mapped, and `EXPLAIN` lists them on the extend as `predicates=[...]`. A conjunct the extend's scan does not take (a slot of a nested or ID layout) SHALL stay in its filter. Results, row counts after the extend and errors SHALL equal the unfused plan's.
-
-#### Scenario: Filter over an extend disappears
-- **WHEN** `MATCH (a:F)-[e:E]->(b:G) WHERE e.weight < 100 RETURN count(*)` is mapped
-- **THEN** the physical plan has no filter between the extend and the aggregate, the extend lists `predicates=[...]` with the comparison, and the count equals the count with the filter applied above the extend
-
-#### Scenario: A filter that may raise stays
-- **WHEN** the filter applied nearest an extend has the conjunct `s.classYear / 0 > 1` and the filter above it `s.classYear > 2000`
-- **THEN** both filters stay, the extend owns no predicate, and the query reports the same error as the unfused plan
+#### Scenario: Exported batch outlives the pages
+- **WHEN** a string column is exported to the client as Arrow arrays that the client has not imported yet, and the pages the arrays were decoded from are evicted and their frames refilled with other pages
+- **THEN** importing the arrays reads every original value from the Arrow buffers
 
 ### Requirement: Scan predicate pass estimates
 The pass fraction that orders a scan's predicates SHALL come from one documented estimate that is deterministic for a plan and its statistics. The default estimate SHALL be native's selectivity for the conjunct (`1/NDV` or `0.01` for equalities, the fraction of the column's `[min, max]` for an ordered comparison with a folded literal, `0.1` otherwise), evaluated with the node table's statistics for node properties and, for relationship properties, with the union of the relationship table's column chunk statistics over its stored directions (integer, `DATE` and timestamp columns). A change MAY replace the estimate when its design records why; the estimate MAY then differ from native's logical selectivity. Without statistics for a column, its conjuncts SHALL keep the estimate's fixed selectivity. The stage order SHALL never change a query's results, and SHALL change its errors only as requirement "Scan predicates keep conjuncts that may raise behind their guards" permits.
@@ -741,3 +734,48 @@ A filter whose conjuncts a node scan only samples SHALL remain in the plan and a
 #### Scenario: Backends report the same error
 - **WHEN** a scan owns a conjunct that may raise and that conjunct fails at several rows of a batch it is evaluated on
 - **THEN** the row reference evaluator, the interpreted kernels and the fused stages report the same error, at the node and row that the row reference evaluator reports, with native's message text
+
+### Requirement: Extend owns its predicates behind their guards
+An extend SHALL own every conjunct of the filters directly above it that reads only its relationship properties, literals and parameters, `CASE` expressions over them included, except one over a slot of a nested or ID layout, which stays in its filter. The extend evaluates its owned predicates on every batch, their filters are not mapped, and `EXPLAIN` lists them on the extend as `predicates=[...]`.
+
+#### Scenario: Filter over an extend disappears
+- **WHEN** `MATCH (a:F)-[e:E]->(b:G) WHERE e.weight < 100 RETURN count(*)` is mapped
+- **THEN** the physical plan has no filter between the extend and the aggregate, the extend lists `predicates=[...]` with the comparison, and the count equals the count with the filter applied above the extend
+
+#### Scenario: A CASE score is owned
+- **WHEN** temporal `a08_window_case_score_filter` is mapped
+- **THEN** the extend owns the two timestamp comparisons and the `CASE ... END >= 2` conjunct, and the result equals native's
+
+### Requirement: Extend predicates that may raise stay behind their guards
+A conjunct that may raise SHALL be owned by an extend only when every conjunct of its filter chain that precedes it in application order is owned, and SHALL be evaluated after them, on the rows they kept (requirement "Scan predicates keep conjuncts that may raise behind their guards"). Results, row counts after the extend and errors SHALL equal the unfused plan's, except that the reported row is a position of the extend's decoded window.
+
+#### Scenario: A guard and the division it guards are both owned
+- **WHEN** `MATCH (a:Person)-[s:studyAt]->(o:Organisation) WHERE s.classYear > 2000 AND s.classYear / 0 > 1 RETURN a.ID` is mapped
+- **THEN** no filter stays, the extend lists `predicates=[GREATER_THAN(s.classYear,2000), GREATER_THAN(/(s.classYear,0),1)]` in that order, and the division is evaluated only at relationships whose `classYear` exceeds 2000
+
+#### Scenario: A false or null guard keeps a failing conjunct from raising
+- **WHEN** an extend owns `e.x > 0.0` and then `1000 / e.w > 1`, and every relationship with `e.w = 0` has `e.x` null or negative
+- **THEN** the query returns the rows of the filters alone and raises no error
+
+#### Scenario: A failure at a kept row raises the unfused error
+- **WHEN** an extend owns `e.x IS NULL` and then `e.w * 1000000000000000 > 5`, and a relationship with a null `e.x` has `e.w = 10000000`
+- **THEN** the query fails with the overflow message the unfused filters raise, and no batch of the extend is published
+
+#### Scenario: A guard the extend cannot take keeps the conjunct that may raise in its filter
+- **WHEN** the chain above an extend applies `e.w > a.id`, which reads the bound node, before `1000 / e.w > 1` and then the error-free `e.x > 10.0`
+- **THEN** both `e.w > a.id` and the division stay in their filters, the extend owns `e.x > 10.0`, and the rows equal the filters' alone
+
+### Requirement: Generated evaluation of owned extend predicates
+In the eager, tiered and adaptive code generation modes, each owned predicate stage of an extend SHALL be lowered by the kernel emitter to one fused stage and bound once per worker; interpreted mode SHALL evaluate the build-time kernels. A stage the emitter cannot generate SHALL fall back to its interpreted evaluator with its reason in the code generation report. Both paths SHALL keep the same rows, validity, counters and errors, and the extend SHALL stay a visible operator.
+
+#### Scenario: Generated and interpreted extend predicates agree
+- **WHEN** an extend owns error-free and raising predicate stages over a graph with hubs at and around the batch capacity, null properties and failing rows behind false and null guards
+- **THEN** the interpreted, eager and adaptive modes return the same rows and, where a kept row fails, the same error at the same node and row
+
+#### Scenario: Eager mode binds one kernel per owned stage
+- **WHEN** a query whose extend owns two predicate stages is prepared in eager mode
+- **THEN** the code generation report lists both stages under the extend as generated, and interpreted mode binds none
+
+#### Scenario: No allocation per window
+- **WHEN** a warm eager execution evaluates owned predicates through generated kernels
+- **THEN** its worker allocates at most the batch shell budget per operator per served bound node and no native buffer per batch

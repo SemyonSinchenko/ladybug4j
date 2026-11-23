@@ -67,7 +67,8 @@ public final class FunctionContracts {
           "StringKernels",
           "LBJ-function-string-kernels",
           Set.of(),
-          "v0.22.1 equality, inequality, byte length, contains, and native hash");
+          "v0.22.1 equality, inequality, byte length, contains (every value contains the empty"
+              + " needle, beyond native, whose v0.22.1 result is false), and native hash");
 
   /** Confirmed-ASCII Vector API kernels. */
   public static final SupportEntry ASCII_VECTOR_KERNELS =
@@ -296,7 +297,8 @@ public final class FunctionContracts {
           Set.of(),
           "v0.22.1 checked + - * / %, negation, comparisons and casts over every integer width from"
               + " INT8 to UINT64 and SERIAL, through the width's definitions, with native overflow"
-              + " and zero-divisor errors, for constant folding");
+              + " and zero-divisor errors (unsigned negation checked with the subtraction message,"
+              + " beyond native), for constant folding");
 
   /** The value ranges of the integer types with kernels (change 121). */
   public static final SupportEntry INTEGER_RANGES =
@@ -336,7 +338,9 @@ public final class FunctionContracts {
           "LBJ-function-exact-scalars",
           Set.of(),
           "INT128, UINT128 and decimal casts, arithmetic, negation and comparison of one constant"
-              + " through the kernel definitions, with native's messages");
+              + " through the kernel definitions, with native's messages, and, beyond native, the"
+              + " exact comparison of two mismatched exact types, exact INT128_MIN results, checked"
+              + " UINT128 negation and INT128-backed decimals cast to UINT128");
 
   /** Per-value floating operations for constant folding (change 122). */
   public static final SupportEntry FLOATING_SCALARS =
@@ -346,7 +350,8 @@ public final class FunctionContracts {
           "LBJ-function-floating-scalars",
           Set.of(),
           "v0.22.1 FLOAT and DOUBLE + - * / %, negation, ^, the casts between integer and floating"
-              + " types with native overflow messages, and INT128 constants to floating types,"
+              + " types with native overflow messages (a floating value rounds before its range"
+              + " check, beyond native), and INT128 constants to floating types,"
               + " through the floating definitions, for constant folding");
 
   /** Native fmod and pow over the floating types (change 122). */
@@ -376,10 +381,12 @@ public final class FunctionContracts {
           "TimestampText",
           "LBJ-function-timestamp-text",
           Set.of(),
-          "v0.22.1 Timestamp::fromCStringLocal (TIMESTAMP, offset ignored) and "
-              + "tryConvertTimestamp (TIMESTAMP_SEC, _MS, _NS, _TZ, offset applied) over byte "
-              + "arrays and segment ranges, and TypeUtils::toString of the five timestamp types; a "
-              + "value native wraps fails with native's parse or multiplication message");
+          "v0.22.1 Timestamp::fromCStringLocal (TIMESTAMP) and tryConvertTimestamp"
+              + " (TIMESTAMP_SEC, _MS, _NS, _TZ) over byte arrays and segment ranges, and"
+              + " TypeUtils::toString of the five timestamp types; a UTC offset in the text is"
+              + " applied for every timestamp type, TIMESTAMP included (beyond native, whose"
+              + " TIMESTAMP parser ignores it); a value native wraps fails with native's parse or"
+              + " multiplication message");
 
   /** Bind-time folding of the casts among DATE and the timestamp types (change 124). */
   public static final SupportEntry TIMESTAMP_SCALARS =
@@ -453,7 +460,10 @@ public final class FunctionContracts {
               + " SUM, AVG, MIN, and MAX, and SUM over the unsigned widths; for DECIMAL, per"
               + " physical width, the six comparisons, + - * % and NEGATE, the casts to and from"
               + " the integer, floating and decimal types, and COUNT, with the precision bound and"
-              + " rescaling factor as kernel constants");
+              + " rescaling factor as kernel constants; and, beyond native, the six exact"
+              + " comparisons of INT128 with UINT128 either way round and of two INT128-backed"
+              + " values at different scales, with the operands' scale factors as kernel"
+              + " constants");
 
   /** Native vector key hashing. */
   public static final SupportEntry VECTOR_HASH_FUNCTIONS =
@@ -476,8 +486,9 @@ public final class FunctionContracts {
           "LBJ-function-vector-key-equality",
           Set.of(),
           "v0.22.1 equality of BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and"
-              + " INTERNAL_ID keys at position pairs through ComparisonDefinitions, with an"
-              + " explicit nulls-equal choice");
+              + " INTERNAL_ID keys at position pairs through ComparisonDefinitions, under the"
+              + " caller's join equality (nulls and NaNs match nothing) or grouping equality (null"
+              + " equals null, every NaN equals every NaN, beyond native)");
 
   /** The one scalar native key hash. */
   public static final SupportEntry KEY_HASH =
@@ -487,8 +498,9 @@ public final class FunctionContracts {
           "LBJ-function-key-hash",
           Set.of(),
           "v0.22.1 Hash and CombineHash per overload: murmurhash64 of Booleans and of integers"
-              + " sign- or zero-extended to 64 bits, of FLOAT and DOUBLE raw bits with both zeros"
-              + " hashing as 0, internal IDs as mm(offset) ^ mm(tableId), the native string hash,"
+              + " sign- or zero-extended to 64 bits, of FLOAT and DOUBLE bits with both zeros"
+              + " hashing as 0 and every NaN as the canonical NaN (beyond native, which hashes raw"
+              + " NaN bits), internal IDs as mm(offset) ^ mm(tableId), the native string hash,"
               + " and NULL_HASH; used by the vector hash kernels, the hash table, and the hash"
               + " join");
 
@@ -500,7 +512,8 @@ public final class FunctionContracts {
           "LBJ-function-key-equality",
           Set.of(),
           "v0.22.1 Equals on valid key values: integers and Booleans by value, FLOAT and DOUBLE "
-              + "by IEEE ==, strings by bytes, internal IDs by table ID and offset");
+              + "by IEEE == for joins and, beyond native, with every NaN equal for grouping and "
+              + "DISTINCT, strings by bytes, internal IDs by table ID and offset");
 
   /** Native COUNT and COUNT_STAR batch inputs. */
   public static final SupportEntry COUNT_INPUTS =

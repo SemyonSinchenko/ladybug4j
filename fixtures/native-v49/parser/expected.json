@@ -835,8 +835,9 @@
     },
     {
       "id": "variant-property-on-number-literal",
-      "intent": "parsed",
+      "intent": "beyond-native",
       "query": "RETURN 5.x",
+      "nativeFailure": "defect",
       "oracle": {
         "outcome": "parsed",
         "message": null,

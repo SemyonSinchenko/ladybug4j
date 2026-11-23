@@ -32,5 +32,15 @@ public enum SegmentLifetimeMode {
    * the region excludes ({@link RegionFallback}) get an arena per owner, as in {@link #OWNER}. For
    * execution governors only: no region member may outlive its execution.
    */
-  EXECUTION_REGION
+  EXECUTION_REGION,
+
+  /**
+   * One shared arena per epoch of a client-result stream: allocations become slices of {@link
+   * ResultStreamRegion} chunks, a member's close marks its slice closed, and an epoch's arena
+   * closes once, when the stream's governor closes or, for an epoch retired at the retention cap,
+   * when its last member is released, before its chunks are freed. Members can be published to
+   * Arrow exports. Requests at or above the retention cap and chunks over the limit get an arena
+   * per owner ({@link RegionFallback}). For client-result governors only.
+   */
+  RESULT_STREAM_REGION
 }

@@ -180,6 +180,11 @@ public final class ExecutionContext {
     return options;
   }
 
+  /** The row capacity of every vector and chunk of this execution. */
+  public int vectorCapacity() {
+    return options.vectorCapacity();
+  }
+
   /** The region stages of this execution; fixed for all of its workers and batches. */
   public StageBindings stageBindings() {
     return stageBindings;

@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import static io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.row;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -39,7 +40,11 @@ class OrderByAllocationTest {
   private QueryProfile runAll(PhysicalPlan plan, TaskScheduler scheduler) {
     try (MemoryScope scope = MemoryScope.create("budget", ScopeRole.QUERY)) {
       ExecutionContext context =
-          TestPlans.context(governor, scope, ExecutionOptions.withThreads(1));
+          // Pins the default capacity: the counted batches are vectors of the native default.
+          TestPlans.context(
+              governor,
+              scope,
+              ExecutionOptions.withThreads(1).withVectorCapacity(Limits.DEFAULT_VECTOR_CAPACITY));
       context.start(plan);
       try {
         for (Pipeline pipeline : plan.pipelines()) {

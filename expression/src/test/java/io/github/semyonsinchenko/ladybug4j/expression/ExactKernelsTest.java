@@ -90,14 +90,16 @@ class ExactKernelsTest {
                 String.join(" ", record)));
       }
     }
-    for (String[] record : ExpressionCases.records("exact-arith-beyond-native")) {
-      cases.add(
-          new Case(
-              record[0] + " " + record[1] + " " + record[2],
-              List.of(record[3], record[4]),
-              record[6],
-              record[6].equals("fail") ? Expect.OVERFLOW : Expect.VALUE,
-              String.join(" ", record)));
+    for (String kind : List.of("exact-arith-beyond-native", "exact-arith-error-beyond-native")) {
+      for (String[] record : ExpressionCases.records(kind)) {
+        cases.add(
+            new Case(
+                record[0] + " " + record[1] + " " + record[2],
+                List.of(record[3], record[4]),
+                record[6],
+                record[6].equals("fail") ? Expect.OVERFLOW : Expect.VALUE,
+                String.join(" ", record)));
+      }
     }
     int checked =
         run(
@@ -122,6 +124,16 @@ class ExactKernelsTest {
                 kind.endsWith("-error") ? Expect.NATIVE_ERROR : Expect.VALUE,
                 String.join(" ", record)));
       }
+    }
+    // Native wraps a non-zero UINT128; Ladybug4j fails as 0 - x (change 135.17, D10).
+    for (String[] record : ExpressionCases.records("exact-negate-beyond-native")) {
+      cases.add(
+          new Case(
+              record[0],
+              List.of(record[1]),
+              record[3],
+              Expect.NATIVE_ERROR,
+              String.join(" ", record)));
     }
     int checked =
         run(
@@ -150,14 +162,16 @@ class ExactKernelsTest {
                 String.join(" ", record)));
       }
     }
-    for (String[] record : ExpressionCases.records("exact-cast-beyond-native")) {
-      cases.add(
-          new Case(
-              record[0] + " -> " + record[1],
-              List.of(record[2]),
-              record[4],
-              record[4].equals("fail") ? Expect.OVERFLOW : Expect.VALUE,
-              String.join(" ", record)));
+    for (String kind : List.of("exact-cast-beyond-native", "exact-cast-error-beyond-native")) {
+      for (String[] record : ExpressionCases.records(kind)) {
+        cases.add(
+            new Case(
+                record[0] + " -> " + record[1],
+                List.of(record[2]),
+                record[4],
+                record[4].equals("fail") ? Expect.OVERFLOW : Expect.VALUE,
+                String.join(" ", record)));
+      }
     }
     int checked =
         run(

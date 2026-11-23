@@ -10,6 +10,7 @@ Connection::query (per-line right trim, dropped blank lines, \\u decoding).
 Usage:
     python3 tools/generate-parser-fixtures.py            # rerun the oracle, rewrite expected.json + manifest
     python3 tools/generate-parser-fixtures.py --check    # verify committed fixtures (no oracle)
+    python3 tools/generate-parser-fixtures.py --rewrite-skeletons  # corpus fields over the recorded oracle (no oracle)
     python3 tools/generate-parser-fixtures.py --worker <lib>   # internal: one prepare call, JSON on stdin/stdout
 """
 
@@ -48,16 +49,24 @@ ORACLE = {
     "source": "released binary used as-is; no compilation performed",
 }
 
-INTENTS = {"parsed", "unsupported", "parser-error", "conversion-error", "native-assertion"}
+# A query on which Ladybug4j departs from native on purpose: native parses it and answers with a
+# result that is a native defect (`native-failure: defect`), such as the property lookup on a
+# number literal that native drops (change 135.17, D9); unit tests pin Ladybug4j's outcome.
+BEYOND_NATIVE = "beyond-native"
+NATIVE_FAILURES = {"defect"}
+INTENTS = {"parsed", "unsupported", "parser-error", "conversion-error", "native-assertion", BEYOND_NATIVE}
 # Oracle outcome each intent must agree with.
 INTENT_OUTCOME = {
     "parsed": "parsed",
+    BEYOND_NATIVE: "parsed",
     "unsupported": "parsed",
     "parser-error": "parser-error",
     "conversion-error": "conversion-error",
     "native-assertion": "native-assertion",
 }
-FIELDS = {"id", "intent", "query", "query-file", "feature", "span", "note"}
+FIELDS = {"id", "intent", "query", "query-file", "feature", "span", "native-failure", "note"}
+# Intents whose successfully prepared query also runs, recording the native column names.
+RUNS = {"parsed", BEYOND_NATIVE}
 # Coverage the corpus must keep (task 2.1); prefixes of entry ids.
 REQUIRED_ID_PREFIXES = [
     "benchmark-q",
@@ -99,7 +108,16 @@ def resolve(entry: dict) -> dict:
         raise SystemExit(
             f"{ident}: feature and span are required exactly for unsupported and native-assertion entries"
         )
+    if (entry["intent"] == BEYOND_NATIVE) != ("native-failure" in entry) or (
+        "native-failure" in entry and entry["native-failure"] not in NATIVE_FAILURES
+    ):
+        raise SystemExit(
+            f"{ident}: native-failure (one of {sorted(NATIVE_FAILURES)}) is required exactly for "
+            f"{BEYOND_NATIVE} entries"
+        )
     result = {"id": ident, "intent": entry["intent"], "query": query}
+    if "native-failure" in entry:
+        result["nativeFailure"] = entry["native-failure"]
     if "query-file" in entry:
         result["queryFile"] = entry["query-file"]
     if located:
@@ -233,7 +251,7 @@ def check_entries(corpus: list[dict], expected: list[dict]) -> None:
         if not oracle or oracle["outcome"] != INTENT_OUTCOME[entry["intent"]]:
             raise SystemExit(f"{entry['id']}: oracle outcome disagrees with intent {entry['intent']}")
         columns = oracle.get("columns")
-        if columns is not None and (entry["intent"] != "parsed" or oracle["message"] is not None):
+        if columns is not None and (entry["intent"] not in RUNS or oracle["message"] is not None):
             raise SystemExit(f"{entry['id']}: only successfully prepared parsed entries record columns")
         recomputed = classify(oracle["message"] is None, oracle["message"]) | {"columns": columns}
         if oracle != recomputed:
@@ -256,7 +274,7 @@ def generate() -> None:
     for entry in corpus:
         skeleton = resolve(entry)
         # Only Java-accepted, read-only entries are ever executed.
-        answer = run_oracle(library, skeleton["query"], columns=skeleton["intent"] == "parsed")
+        answer = run_oracle(library, skeleton["query"], columns=skeleton["intent"] in RUNS)
         skeleton["oracle"] = classify(answer["success"], answer["message"])
         skeleton["oracle"]["columns"] = answer["columns"]
         if skeleton["oracle"]["outcome"] != INTENT_OUTCOME[skeleton["intent"]]:
@@ -269,6 +287,29 @@ def generate() -> None:
     EXPECTED.write_text(json.dumps(expectations_document(entries), indent=2, ensure_ascii=False) + "\n")
     MANIFEST.write_text(json.dumps(manifest(), indent=2) + "\n")
     print(f"wrote {EXPECTED.relative_to(REPO)} ({len(entries)} entries)")
+
+
+def rewrite_skeletons() -> None:
+    """Rewrites expected.json and the manifest from corpus.yaml over the recorded oracle records,
+    without the native library: for a change to an entry's intent, native-failure or note (an
+    entry moved to beyond-native), never to its query, which needs a new capture."""
+    previous = {entry["id"]: entry for entry in json.loads(EXPECTED.read_text())["entries"]}
+    corpus = read_corpus()
+    entries = []
+    for entry in corpus:
+        skeleton = resolve(entry)
+        old = previous.get(skeleton["id"])
+        if old is None:
+            raise SystemExit(f"{skeleton['id']}: no recorded oracle; rerun the generator")
+        for key in ("query", "queryFile"):
+            if skeleton.get(key) != old.get(key):
+                raise SystemExit(f"{skeleton['id']}: {key} changed; rerun the generator")
+        skeleton["oracle"] = old["oracle"]
+        entries.append(skeleton)
+    check_entries(corpus, entries)
+    EXPECTED.write_text(json.dumps(expectations_document(entries), indent=2, ensure_ascii=False) + "\n")
+    MANIFEST.write_text(json.dumps(manifest(), indent=2) + "\n")
+    print(f"rewrote {EXPECTED.relative_to(REPO)} ({len(entries)} entries) from the recorded oracle")
 
 
 def manifest() -> dict:
@@ -311,6 +352,8 @@ if __name__ == "__main__":
         worker(sys.argv[2])
     elif sys.argv[1:] == ["--check"]:
         check()
+    elif sys.argv[1:] == ["--rewrite-skeletons"]:
+        rewrite_skeletons()
     elif not sys.argv[1:]:
         generate()
     else:

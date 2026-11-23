@@ -149,6 +149,7 @@ public final class BufferLease implements AutoCloseable {
         if (arena != null) {
           arena.close();
           owner.governorMetrics().recordArenaClosed();
+          owner.governor().arenaCensus().closed(ArenaReason.CHECKED_LEASE, owner.purpose());
         }
         owner.authorityClosing();
         segmentsInvalidated = true;

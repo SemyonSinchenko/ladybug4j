@@ -194,10 +194,14 @@ class MaskConsumerTest {
       for (int threads : new int[] {1, 4}) {
         String label = threshold + " masked, " + threads + " workers";
         // Page reads are bounded per run, so every run starts from a cold page cache.
+        // Pins the default capacity: the masked offsets lie in the first window of the default.
+        ExecutionOptions options =
+            ExecutionOptions.withThreads(threads)
+                .withVectorCapacity(Limits.DEFAULT_VECTOR_CAPACITY);
         fixture.coldStart();
-        PipelineFixture.Run with = fixture.execute(masked, threads);
+        PipelineFixture.Run with = fixture.execute(masked, options);
         fixture.coldStart();
-        PipelineFixture.Run without = fixture.execute(unmasked, threads);
+        PipelineFixture.Run without = fixture.execute(unmasked, options);
         assertEquals(sorted(without), sorted(with), label);
         assertEquals(threshold, with.rows().size(), label);
         for (List<Object> row : with.rows()) {
@@ -445,7 +449,11 @@ class MaskConsumerTest {
 
   /** One worker and one hash-table partition, whose chunks double from 256 rows up to 2^17. */
   private static ExecutionOptions budgetOptions() {
-    return ExecutionOptions.withThreads(1).withJoinChunkShift(17).withHashPartitionBits(0);
+    // Pins the default capacity: the counted batches are vectors of the default.
+    return ExecutionOptions.withThreads(1)
+        .withJoinChunkShift(17)
+        .withHashPartitionBits(0)
+        .withVectorCapacity(Limits.DEFAULT_VECTOR_CAPACITY);
   }
 
   /**

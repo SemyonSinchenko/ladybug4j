@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
@@ -123,9 +122,10 @@ public final class NodeGroup {
   }
 
   /**
-   * Scans the next morsel of at most {@value Limits#DEFAULT_VECTOR_CAPACITY} rows into {@code
-   * output} as one dense batch and returns its row count, or {@code -1} when the node group is
-   * exhausted. Advances the state's chunked-group and row cursors.
+   * Scans the next morsel of at most {@code state.batchCapacity} rows, native {@code
+   * DEFAULT_VECTOR_CAPACITY}, into {@code output} as one dense batch and returns its row count, or
+   * {@code -1} when the node group is exhausted. Advances the state's chunked-group and row
+   * cursors.
    */
   int scan(NodeGroupScanState state, DataChunk output) {
     if (state.chunkedGroupIdx < 0) {
@@ -145,7 +145,7 @@ public final class NodeGroup {
       int numRowsToScan =
           (int)
               Math.min(
-                  Math.min(chunked.numRows() - rowIdxInChunk, Limits.DEFAULT_VECTOR_CAPACITY),
+                  Math.min(chunked.numRows() - rowIdxInChunk, state.batchCapacity),
                   state.scanEndRow - state.nextRowToScan);
       long startNodeOffset =
           groupIndex * (long) NativeFormat.NODE_GROUP_SIZE + chunked.startRowIdx();

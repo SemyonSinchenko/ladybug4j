@@ -178,7 +178,8 @@ record RunnerOptions(
                                  join.directEnabled, aggregate.directorySlots,
                                  codegen.tieredThreshold,
                                  codegen.adaptiveBatchThreshold,
-                                 scheduler.rowsPerWorker and
+                                 scheduler.rowsPerWorker,
+                                 execution.vectorCapacity and
                                  database.exclusiveReads. The result
                                  file lists them under engineOptions.
         --help                   Print this help and exit.
@@ -217,9 +218,12 @@ record RunnerOptions(
       median of each process. memory lists one entry per
       process: peakRssBytes, heapAllocatedBytesPerExecution, gcCount,
       gcTimeMillis, nativeReservedBytes, ownersPerExecution,
-      arenaClosesPerExecution, morselsPerExecution, contextSwitchesPerExecution
-      and region over the measured runs (peakRssBytes over the whole process; no
-      region with --no-execution-region). Facts that are not known are null.
+      arenaClosesPerExecution, morselsPerExecution, contextSwitchesPerExecution,
+      arenaCensusPerExecution and region over the measured runs (peakRssBytes over
+      the whole process; no region with --no-execution-region). Facts that are not
+      known are null. arenaClosesPerExecution counts the query's own memory only;
+      arenaCensusPerExecution counts every memory area of the database, one entry
+      per area (pool, holderKind), reason and purpose, with opened and closed.
 
       series lists one entry per process: the time of every warm-up and measured
       run in order. executions counts them all, and the runs before

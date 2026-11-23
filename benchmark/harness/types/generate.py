@@ -9,6 +9,8 @@ ID, so its filters are exact.
 
     generate.py csv --scale tiny --out <dir>     write T.csv and E.csv
     generate.py queries                          rewrite the committed query files
+    generate.py check                            self-test: no negative zero, order-independent
+                                                 floating group-by aggregates, query files current
 """
 
 from __future__ import annotations
@@ -177,7 +179,7 @@ NUMERIC = [name for name, *_ in INTEGERS] + [name for name, *_ in FRACTIONS] + \
 TEMPORAL = ["dt", "ts", "tsns"]
 STRING = ["ss", "sl", "sln"]
 SCALAR = NUMERIC + TEMPORAL + STRING
-CORE = ("scan", "filter-10", "expr", "group", "extend")
+CORE = ("scan", "filter-10", "expr", "group", "extend", "extend-depth")
 DECIMAL_COLUMNS = ("dec18", "dec38", "dec18n")
 UNSIGNED = ("u8", "u16", "u32", "u64")
 FLOATING = ("f", "d", "dn")
@@ -256,7 +258,28 @@ def queries(scale: str) -> list[dict]:
     for prop, value in edge.items():
         add(f"e{prop}-extend", f"MATCH (a:T)-[e:E]->(b:T) WHERE e.{prop} < {value} "
             "RETURN count(*)", "extend")
+    for depth, predicate in extend_depth_ladder():
+        add(f"ed{depth}-extend", f"MATCH (a:T)-[e:E]->(b:T) WHERE {predicate} RETURN count(*)",
+            "extend-depth")
     return found
+
+
+def extend_depth_ladder() -> list[tuple[int, str]]:
+    """Change 135.16's depth ladder over an extend: one error-free conjunct per query (so the
+    extend owns it as one predicate stage), of expression-tree height 1, 2, 4 and 8, from
+    comparisons, AND/OR and DOUBLE arithmetic over the uniform `x` and `w`, each keeping about a
+    tenth of the relationships."""
+    x = lambda p: fraction_point(-1e6, 1e6, p)
+    w = lambda p: fraction_point(-10**15, 10**15, p)
+    # ((x * 2 + 1) * 0.5 - 3) * 1.5 = 1.5 x - 3.75, below its value at x(0.1) for a tenth of x.
+    inner = 1.5 * x(0.1) - 3.75
+    return [
+        (1, f"e.x < {x(0.1):.3f}"),
+        (2, f"e.x * 2.0 < {2 * x(0.1):.3f}"),
+        (4, f"e.x * 2.0 + 1.0 < {2 * x(0.05) + 1:.3f} OR e.w < {w(0.05)}"),
+        (8, f"(((e.x * 2.0 + 1.0) * 0.5 - 3.0) * 1.5 < {inner:.3f} AND e.w > {w(0.5)}) "
+            f"OR e.x > {x(0.95):.3f}"),
+    ]
 
 
 def threshold(column: str, p: float, nodes: int):
@@ -337,6 +360,74 @@ def selectivity_problems(scale: str = "tiny") -> list[str]:
     return problems
 
 
+def negative_zero_problems(scale: str = "tiny") -> list[str]:
+    """Generates `scale` into a scratch directory and reports every FLOAT or DOUBLE field, in both
+    tables and inside the DOUBLE array, that is a negative zero."""
+    import tempfile
+
+    names = ["id", "bucket", "b", *(n for n, *_ in INTEGERS), *(n for n, *_ in FRACTIONS),
+             *(n for n, *_ in DECIMALS), "dt", "ts", "tsns", "ss", "sl", "li", "arr", "st",
+             "mp", "i64n", "dn", "dec18n", "sln"]
+    floating = {names.index(column) for column in FLOATING}
+    problems = []
+
+    def check(table: str, row: int, text: str) -> None:
+        if text and float(text) == 0 and text.lstrip().startswith("-"):
+            problems.append(f"types {scale}: {table} row {row} holds the negative zero {text!r}")
+
+    with tempfile.TemporaryDirectory(prefix="types-negative-zero-") as scratch:
+        generate(scale, Path(scratch))
+        with (Path(scratch) / "T.csv").open() as csv:
+            for row, line in enumerate(csv):
+                fields = split_fields(line.rstrip("\n"))
+                for index in floating:
+                    check("T", row, fields[index])
+                for element in fields[names.index("arr")].strip("[]").split(","):
+                    check("T", row, element)
+        with (Path(scratch) / "E.csv").open() as csv:
+            for row, line in enumerate(csv):
+                check("E", row, line.split("|")[3])
+    return problems
+
+
+ORDER_INDEPENDENT = ("min", "max", "count")
+
+
+def floating_group_problems() -> list[str]:
+    """Reports every group-by query, at every scale, that aggregates a FLOAT or DOUBLE column with
+    anything but min, max or count: a parallel floating-point sum depends on the order of addition,
+    so such a query has no single correct result across worker counts."""
+    import re
+
+    problems = []
+    for scale in SCALES:
+        for entry in queries(scale):
+            if entry["shape"] != "group":
+                continue
+            for function, column in re.findall(r"(\w+)\(n\.(\w+)\)", entry["cypher"]):
+                if column in FLOATING and function.lower() not in ORDER_INDEPENDENT:
+                    problems.append(f"types {scale}: {entry['name']} aggregates the floating "
+                                    f"column {column} with {function}")
+    return problems
+
+
+def query_file_problems() -> list[str]:
+    """Reports every committed query file that differs from what `queries` writes now."""
+    problems = []
+    for scale in SCALES:
+        entries = queries(scale)
+        for suffix, chosen in (("", entries), ("-core", [e for e in entries
+                                                        if e["shape"] in CORE])):
+            if suffix == "" and scale in CORE_ONLY_SCALES:
+                continue
+            path = QUERIES / f"types-{scale}{suffix}.queries.json"
+            document = {"schema": "ladybug4j.benchmark-queries/1",
+                        "queries": [{"name": e["name"], "cypher": e["cypher"]} for e in chosen]}
+            if not path.is_file() or path.read_text() != json.dumps(document, indent=2) + "\n":
+                problems.append(f"{path.relative_to(REPO)} is not current; run generate.py queries")
+    return problems
+
+
 def split_fields(line: str) -> list[str]:
     """Splits a T.csv line on '|' outside brackets and braces (nested values contain no '|')."""
     return line.split("|")
@@ -366,9 +457,18 @@ def main() -> int:
     csv.add_argument("--scale", choices=sorted(SCALES), required=True)
     csv.add_argument("--out", type=Path, required=True)
     commands.add_parser("queries")
+    commands.add_parser("check")
     args = parser.parse_args()
     if args.command == "csv":
         print(json.dumps(generate(args.scale, args.out)))
+    elif args.command == "check":
+        problems = negative_zero_problems() + floating_group_problems() + query_file_problems()
+        for problem in problems:
+            print(problem, file=sys.stderr)
+        if problems:
+            return 1
+        print("typed data: no negative zero, floating group-by aggregates order-independent, "
+              "query files current")
     else:
         for path in write_queries():
             print(f"wrote {path.relative_to(REPO)}")

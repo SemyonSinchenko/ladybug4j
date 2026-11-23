@@ -1,6 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
+import io.github.semyonsinchenko.ladybug4j.function.NullRule;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelBodies;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelEmitter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelEmitter.Form;
@@ -145,6 +147,12 @@ final class StageEmitter {
     /** The input column fields the run reads, hoisted into final locals at its entry. */
     private final Set<String> columns = new LinkedHashSet<>();
 
+    /**
+     * While rendering the word-at-a-time body of a dense loop: inputs read as valid, and the
+     * refinement collects its result bit instead of branching (see {@link #wordFilter}).
+     */
+    private boolean wordMode;
+
     RunWriter(Partition.Run run) {
       this.run = run;
     }
@@ -206,10 +214,16 @@ final class StageEmitter {
      */
     private void rowsLoop() {
       int domain = ir.domainIndex(run.domain());
+      // Only the first rows run of a domain sees the input selection: a later run must honour the
+      // rows an earlier run's refinement dropped, so it reads the refined mask with the set-bit
+      // loop. The first run derives an ALL selection's words from its range, so a frame need not
+      // fill the mask of an ALL domain, and writes every word back for the runs and the caller.
+      boolean first = firstRunOfDomain();
+      boolean dense = denseLoops && first;
       body.append("    final long[] mask$ = f$.mask[").append(domain).append("];\n");
       body.append("    final int end$ = f$.end[").append(domain).append("];\n");
       body.append("    final int words$ = (end$ + 63) >>> 6;\n");
-      if (denseLoops) {
+      if (first) {
         body.append("    final boolean dense$ = f$.allSelected[").append(domain).append("];\n");
         body.append("    final int start$ = f$.start[").append(domain).append("];\n");
       }
@@ -251,23 +265,49 @@ final class StageEmitter {
         event(event, "          ");
       }
       String rowBody = body.toString();
+      WordFilter word = dense ? wordFilter() : null;
+      String wordBody = null;
+      if (word != null) {
+        body = new StringBuilder();
+        wordMode = true;
+        for (StageIR.Event event : run.events()) {
+          event(event, "          ");
+        }
+        wordMode = false;
+        wordBody = body.toString();
+      }
       body = loopBody;
       body.append("    for (int w$ = 0; w$ < words$; w$++) {\n");
-      body.append("      long sel$ = mask$[w$];\n");
-      body.append("      if (sel$ == 0L) {\n        continue;\n      }\n");
+      if (first) {
+        body.append(
+            "      long sel$ = dense$ ? VectorOps.rangeWord(start$, end$, w$) : mask$[w$];\n");
+        body.append(
+            "      if (sel$ == 0L) {\n        mask$[w$] = 0L;\n        continue;\n      }\n");
+      } else {
+        body.append("      long sel$ = mask$[w$];\n");
+        body.append("      if (sel$ == 0L) {\n        continue;\n      }\n");
+      }
       for (int nodeId : outputs) {
         wordLocals(nodeId, "o", partition.storageIndex(nodeId));
       }
       for (int nodeId : scratch) {
         wordLocals(nodeId, "s", partition.storageIndex(nodeId));
       }
-      if (denseLoops) {
+      if (dense) {
         body.append("      if (dense$) {\n");
+        if (word != null) {
+          wordValidity(word);
+          body.append("        long keep$ = 0L;\n");
+        }
         body.append("        final int hi$ = Math.min(end$, (w$ << 6) + 64);\n");
         body.append("        for (int row$ = Math.max(start$, w$ << 6); row$ < hi$; row$++) {\n");
         body.append("          final int lane$ = row$ & 63;\n");
-        body.append(rowBody);
+        body.append(word != null ? wordBody : rowBody);
         body.append("        }\n");
+        if (word != null) {
+          body.append("        sel$ &= keep$ & valid$;\n");
+          body.append("        s$").append(word.step()).append(" += Long.bitCount(sel$);\n");
+        }
         body.append("      }\n");
         // Two guarded blocks rather than an else branch, so a branch-free CASE stays branch-free.
         body.append("      if (!dense$) {\n");
@@ -279,7 +319,7 @@ final class StageEmitter {
       body.append("          final int row$ = (w$ << 6) + lane$;\n");
       body.append(rowBody);
       body.append("        }\n");
-      if (denseLoops) {
+      if (dense) {
         body.append("      }\n");
       }
       for (int nodeId : outputs) {
@@ -316,6 +356,113 @@ final class StageEmitter {
             .append(" == 0L) {\n      f$.droppedStep = ")
             .append(step)
             .append(";\n      return false;\n    }\n");
+      }
+    }
+
+    private boolean firstRunOfDomain() {
+      for (Partition.Run other : partition.runs()) {
+        if (other.index() >= run.index()) {
+          return true;
+        }
+        if (other.kind() == Partition.Kind.ROWS && other.domain() == run.domain()) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    /** A rows run the dense loop evaluates a word at a time: its one refinement and its leaves. */
+    private record WordFilter(int step, Set<Integer> columns, Set<Integer> constants) {}
+
+    /**
+     * The word form of this run (change 135.16 cut 1), or {@code null}. It applies when the run is
+     * one filter over error-free fixed-width nodes that all propagate nulls, with no projection,
+     * scratch value, flat or CASE node: then a row's predicate is valid exactly where every column
+     * and constant it reads is valid, so the dense loop computes every row's comparison without a
+     * validity branch (a null row's data bytes are in bounds, and an error-free definition has no
+     * effect), collects the result bits in a word, and ANDs that word once with the inputs'
+     * validity words and the selection, as the build-time kernels' dense loops do. The set-bit loop
+     * keeps the per-row form.
+     */
+    private WordFilter wordFilter() {
+      if (!outputs.isEmpty() || !scratch.isEmpty()) {
+        return null;
+      }
+      List<StageIR.Event> events = new ArrayList<>();
+      for (StageIR.Event event : run.events()) {
+        if (!(event.action() instanceof StageIR.WriteColumn)) {
+          events.add(event);
+        }
+      }
+      if (events.isEmpty()
+          || !(events.getLast().action() instanceof StageIR.RefineSelection refine)) {
+        return null;
+      }
+      Set<Integer> local = new LinkedHashSet<>();
+      Set<Integer> columns = new LinkedHashSet<>();
+      Set<Integer> constants = new LinkedHashSet<>();
+      for (StageIR.Event event : events.subList(0, events.size() - 1)) {
+        if (event.action() instanceof StageIR.RefineSelection) {
+          return null;
+        }
+        StageIR.Node node = ir.nodes().get(event.node());
+        if (node.op() != StageIR.Op.CALL
+            || node.domain() == StageIR.FLAT
+            || guardOwner[node.id()] >= 0
+            || node.fallible()
+            || node.kernel().nullRule() != NullRule.PROPAGATE
+            || node.kernel().errorBehavior() != ErrorBehavior.NEVER
+            || !wordValue(node.physicalType())) {
+          return null;
+        }
+        for (int inputId : node.inputs()) {
+          StageIR.Node input = ir.nodes().get(inputId);
+          if (input.constant()) {
+            if (!wordValue(input.physicalType())) {
+              return null;
+            }
+            constants.add(input.slot());
+          } else if (input.op() == StageIR.Op.COLUMN
+              && input.domain() != StageIR.FLAT
+              && wordValue(input.physicalType())) {
+            columns.add(input.column());
+          } else if (!local.contains(inputId)) {
+            return null;
+          }
+        }
+        local.add(node.id());
+      }
+      StageIR.Node refined = ir.nodes().get(refine.node());
+      if (!local.contains(refined.id()) || refined.physicalType() != PhysicalTypeId.BOOL) {
+        return null;
+      }
+      return new WordFilter(refine.step(), columns, constants);
+    }
+
+    /** Whether a value of {@code type} is one fixed-width local of a word-form run. */
+    private static boolean wordValue(PhysicalTypeId type) {
+      return type == PhysicalTypeId.BOOL
+          || GeneratedRegionStage.isFixedWidthValue(type)
+              && type != PhysicalTypeId.INT128
+              && type != PhysicalTypeId.UINT128;
+    }
+
+    /** The word's validity: every read column's validity word and every constant's validity. */
+    private void wordValidity(WordFilter word) {
+      body.append("        long valid$ = -1L;\n");
+      for (int column : word.columns()) {
+        body.append("        if (")
+            .append(column("mayHaveNulls", column))
+            .append(") {\n          valid$ &= VectorOps.word(")
+            .append(column("validity", column))
+            .append(", (long) ")
+            .append(column("base", column))
+            .append(" + ((long) w$ << 6));\n        }\n");
+      }
+      for (int slot : word.constants()) {
+        body.append("        if (!c$.isValid(")
+            .append(slot)
+            .append(")) {\n          valid$ = 0L;\n        }\n");
       }
     }
 
@@ -558,13 +705,45 @@ final class StageEmitter {
         boolean stopOnFailure) {
       List<String> arguments = new ArrayList<>();
       List<String> validities = new ArrayList<>();
-      for (int inputId : node.inputs()) {
-        StageIR.Node input = ir.nodes().get(inputId);
-        valueArguments(input, arguments);
-        validities.add(validity(input));
+      NullRule nullRule = node.kernel().nullRule();
+      // A string column's offsets are read once per value into a range local, which under the
+      // propagating rule is read only for a valid row (change 135.18).
+      StringBuilder reads = new StringBuilder();
+      for (int k = 0; k < node.inputs().size(); k++) {
+        StageIR.Node input = ir.nodes().get(node.inputs().get(k));
+        String validity = validity(input);
+        String range = "range$" + k;
+        if (input.physicalType() == PhysicalTypeId.STRING
+            && !input.constant()
+            && nullRule != NullRule.NEVER_NULL_INPUT_SENSITIVE) {
+          boolean propagate = nullRule == NullRule.PROPAGATE;
+          if (propagate) {
+            reads.append(indent).append("final boolean valid$").append(k).append(" = ");
+            reads.append(validity).append(";\n");
+            validity = "valid$" + k;
+          }
+          reads
+              .append(indent)
+              .append("final long ")
+              .append(range)
+              .append(" = ")
+              .append(propagate ? validity + " ? " : "")
+              .append("VectorOps.utf8Range(")
+              .append(column("data", input.column()))
+              .append(", ")
+              .append(column("offsets", input.column()))
+              .append(", ")
+              .append(column("base", input.column()))
+              .append(", ")
+              .append(row(input))
+              .append(')')
+              .append(propagate ? " : 0L" : "")
+              .append(";\n");
+        }
+        valueArguments(input, arguments, range);
+        validities.add(validity);
       }
-      if (node.kernel().nullRule()
-          == io.github.semyonsinchenko.ladybug4j.function.NullRule.NEVER_NULL_INPUT_SENSITIVE) {
+      if (nullRule == NullRule.NEVER_NULL_INPUT_SENSITIVE) {
         // The null-sensitive rule's definition arguments are the inputs' validity.
         arguments.clear();
         arguments.addAll(validities);
@@ -573,16 +752,17 @@ final class StageEmitter {
       for (long constant : ir.constants(node)) {
         arguments.add(constant + "L");
       }
-      return KernelEmitter.render(
-          Form.INLINE,
-          node.kernel(),
-          arguments,
-          validities,
-          result,
-          valid,
-          "f$.errors",
-          indent,
-          failureHandler(node, rows, stopOnFailure));
+      return reads
+          + KernelEmitter.render(
+              Form.INLINE,
+              node.kernel(),
+              arguments,
+              validities,
+              result,
+              valid,
+              "f$.errors",
+              indent,
+              failureHandler(node, rows, stopOnFailure));
     }
 
     private KernelEmitter.FailureHandler failureHandler(
@@ -636,6 +816,10 @@ final class StageEmitter {
             .append(indent)
             .append("}\n");
         body.append(indent).append("f$.stepSelected[").append(refine.step()).append("] = 1L;\n");
+        return;
+      }
+      if (wordMode) {
+        body.append(indent).append("keep$ |= (").append(value).append(" ? 1L : 0L) << lane$;\n");
         return;
       }
       body.append(indent)
@@ -727,7 +911,11 @@ final class StageEmitter {
     // ---------------------------------------------------------------------------------------
     // Operand expressions.
 
-    private void valueArguments(StageIR.Node node, List<String> arguments) {
+    /**
+     * The definition arguments of input {@code node}; a string column reads its start and length
+     * from the {@code range} local {@link #renderNode} declared.
+     */
+    private void valueArguments(StageIR.Node node, List<String> arguments, String range) {
       switch (node.physicalType()) {
         case BOOL, INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT ->
             arguments.add(value(node));
@@ -737,29 +925,9 @@ final class StageEmitter {
             arguments.add("0L");
             arguments.add("c$.utf8Length(" + node.slot() + ")");
           } else {
-            String data = column("data", node.column());
-            String offsets = column("offsets", node.column());
-            String base = column("base", node.column());
-            String row = row(node);
-            arguments.add(data);
-            arguments.add(
-                "VectorOps.utf8Start(" + data + ", " + offsets + ", " + base + ", " + row + ")");
-            arguments.add(
-                "VectorOps.utf8Length("
-                    + offsets
-                    + ", "
-                    + base
-                    + ", "
-                    + row
-                    + ", VectorOps.utf8Start("
-                    + data
-                    + ", "
-                    + offsets
-                    + ", "
-                    + base
-                    + ", "
-                    + row
-                    + "))");
+            arguments.add(column("data", node.column()));
+            arguments.add("VectorOps.utf8Start(" + range + ")");
+            arguments.add("VectorOps.utf8Length(" + range + ")");
           }
         }
         case INTERNAL_ID -> {
@@ -939,6 +1107,10 @@ final class StageEmitter {
     }
 
     private String validity(StageIR.Node node) {
+      if (wordMode) {
+        // A word-form run applies its leaves' validity once per word (wordValidity).
+        return "true";
+      }
       if (node.constant()) {
         return "c$.isValid(" + node.slot() + ")";
       }

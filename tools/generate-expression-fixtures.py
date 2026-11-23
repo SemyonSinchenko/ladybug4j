@@ -23,10 +23,16 @@ Stdlib-only. Three kinds of facts:
   DATE and timestamp values are written through the typed parameter binds and read back raw
   through `lbug_value_get_date`/`_timestamp*`, next to native's value text; a cast or parsed
   constant whose unit multiplication native wraps is recorded as `beyond-native` with the
-  message Ladybug4j fails with.
+  message Ladybug4j fails with. A `CONTAINS` with the empty needle, which native never finds, is
+  recorded as `beyond-native` with Ladybug4j's true (change 135.17 D4). Ladybug4j applies a UTC offset for every timestamp type, while
+  native's TIMESTAMP parser ignores it (change 135.17 D14): a TIMESTAMP constant whose offset
+  changes the value is recorded as `beyond-native` with the value Ladybug4j returns, the
+  TIMESTAMP_TZ capture of the same text, and one the offset wraps fails with the parse message.
 * `derivedFromSource`: fixed-width, floating and internal-ID key hashes. They have no Cypher-visible
   native function at the tag, so they are computed here from the cited native formula and are
-  not oracle-captured.
+  not oracle-captured. A NaN key whose bits are not the canonical NaN also records the hash
+  Ladybug4j computes, the canonical NaN's (`beyond-native`, change 135.17 D2: grouping makes every
+  NaN one key).
 
 `expression-cases.tsv` is a line-oriented rendering of the oracle and derived facts for the Java
 tests; it is generated from the manifest and checked against it.
@@ -35,6 +41,7 @@ Usage:
     python3 tools/generate-expression-fixtures.py                  # rerun the oracle, rewrite both files
     python3 tools/generate-expression-fixtures.py --check          # re-cite every line at the tag and rerun the oracle
     python3 tools/generate-expression-fixtures.py --check-offline  # manifest, cases file, and coverage only
+    python3 tools/generate-expression-fixtures.py --rewrite-cases  # cases file from the recorded results
     python3 tools/generate-expression-fixtures.py --worker <lib>   # internal: oracle queries, JSON on stdin/stdout
 """
 
@@ -856,10 +863,10 @@ def exact_cast_rule(source: str, value, target: str):
             if abs(units) >= 10**precision:
                 return ("fail",)
             return ("value", decimal_text(units, scale))
+        # Ladybug4j rounds half to even first, then checks the range (change 135.17, D11).
         low, high = INTEGER_RANGES[target]
-        if not (number >= low and number < high + 1):
-            return ("fail",)
-        return ("value", str(round(number)))
+        rounded = round(number)
+        return ("value", str(rounded)) if low <= rounded <= high else ("fail",)
     if target_decimal is not None:
         precision, scale = target_decimal
         if source_decimal is None:
@@ -871,9 +878,9 @@ def exact_cast_rule(source: str, value, target: str):
         if abs(units) >= 10**precision:
             return ("fail",)
         return ("value", decimal_text(units, scale))
-    if source_decimal is not None and target == "UINT128" \
-            and (source_decimal[0] > 18 or value < 0):
-        # Native fails every INT128-backed decimal and every negative decimal, before rounding.
+    if source_decimal is not None and target == "UINT128" and value < 0:
+        # A negative decimal fails before rounding. Native also fails every INT128-backed decimal;
+        # Ladybug4j casts a non-negative one (change 135.17, D11).
         return ("fail",)
     integer = value if source_decimal is None else round_half_away(value, source_decimal[1])
     low, high = INTEGER_RANGES[target]
@@ -916,19 +923,39 @@ def exact_arith_rule(left_type: str, right_type: str, operator: str, left: int, 
                 units = left_units - truncating_divide(left_units, right_units) * right_units
         return ("value", decimal_text(units, scale)) if abs(units) < 10**precision else ("fail",)
     low, high = INTEGER_RANGES[left_type]
-    # Native negates negative operands of *, / and % first, and its subtraction rejects an
-    # INT128_MIN result.
-    if left_type == "INT128" and operator in ("MULTIPLY", "DIVIDE", "MODULO") \
-            and low in (left, right):
-        return ("fail",)
-    if left_type == "INT128" and operator == "SUBTRACT" and left - right == low:
-        return ("fail",)
+    # Native negates negative INT128 operands of *, / and % first, so an INT128_MIN operand
+    # fails, and its subtraction rejects an INT128_MIN result; Ladybug4j returns every exact
+    # result in range (change 135.17, D11; see int128_minimum_answer).
     if operator in ("DIVIDE", "MODULO") and right == 0:
         return ("fail",)
     result = {"ADD": left + right, "SUBTRACT": left - right, "MULTIPLY": left * right,
               "DIVIDE": truncating_divide(left, right) if right else 0,
               "MODULO": left - truncating_divide(left, right) * right if right else 0}[operator]
     return ("value", str(result)) if low <= result <= high else ("fail",)
+
+
+def unsigned_negate_message(type_name: str, value: int) -> str:
+    """Ladybug4j's message for negating a non-zero unsigned value: the message of `0 - value`
+    for the type (change 135.17, D10)."""
+    if type_name == "UINT128":
+        return "Overflow exception: UINT128 is out of range: cannot subtract."
+    return f"Overflow exception: Value 0 - {value} is not within {type_name} range."
+
+
+def int128_minimum_answer(left_type: str, operator: str, left, right) -> bool:
+    """Whether native fails an INT128 operation only because of an INT128_MIN operand or result
+    (change 135.17, D11), where Ladybug4j returns the exact result."""
+    if left_type != "INT128" or left is None or right is None:
+        return False
+    low = INTEGER_RANGES["INT128"][0]
+    if operator == "SUBTRACT":
+        return left - right == low
+    return operator in ("MULTIPLY", "DIVIDE", "MODULO") and low in (left, right)
+
+
+def error_beyond_native(rule, native: dict) -> bool:
+    """Whether native fails where Ladybug4j returns a value (change 135.17, D11)."""
+    return rule is not None and rule != ("fail",) and "error" in native
 
 
 def beyond_native(rule, native: dict) -> bool:
@@ -956,8 +983,13 @@ def exact_cases(results: dict) -> list[str]:
     `exact-cast[-error] SOURCE TARGET v value-or-message`, `exact-cast-beyond-native SOURCE
     TARGET v native-value expected` (native wraps through a narrowing or unsigned intermediate,
     ignores a failed range check, or rounds twice; Ladybug4j returns `expected`, or fails with
-    native's message for that operation when `expected` is `fail`, design P5), and
-    `exact-hash TYPE v hash`."""
+    native's message for that operation when `expected` is `fail`, design P5),
+    `exact-arith-error-beyond-native LTYPE RTYPE OP l r native-message expected` and
+    `exact-cast-error-beyond-native SOURCE TARGET v native-message expected` (native fails, and
+    Ladybug4j returns the exact `expected`: INT128_MIN operands and results, INT128-backed
+    decimals cast to UINT128, and floating values that round into the target, change 135.17 D11),
+    `exact-negate-beyond-native UINT128 v native-value message` (native wraps, Ladybug4j fails
+    with the message of `0 - v`, change 135.17 D10), and `exact-hash TYPE v hash`."""
     lines = []
     for table, left_type, right_type, pairs, operators in exact_pair_tables():
         if table != "XD_MUL":
@@ -978,7 +1010,10 @@ def exact_cases(results: dict) -> list[str]:
                 operands = [exact_operand(left, left_type), exact_operand(right, right_type)]
                 rule = (None if left is None or right is None else
                         exact_arith_rule(left_type, right_type, operator, left, right))
-                if "error" in entry:
+                if error_beyond_native(rule, entry):
+                    record = ["exact-arith-error-beyond-native", left_type, right_type, operator,
+                              *operands, entry["error"], expected_text(rule)]
+                elif "error" in entry:
                     record = ["exact-arith-error", left_type, right_type, operator, *operands,
                               entry["error"]]
                 elif beyond_native(rule, entry):
@@ -992,17 +1027,25 @@ def exact_cases(results: dict) -> list[str]:
                                      ("X_UINT128", "UINT128", UINT128_PAIR_VALUES)):
         for index, value in enumerate(values):
             entry = results[f"exact-negate-{table}-{index}"]
-            record = (["exact-negate-error", type_name, operand(value), entry["error"]]
-                      if "error" in entry else
-                      ["exact-negate", type_name, operand(value), single_value(entry)])
+            if "error" in entry:
+                record = ["exact-negate-error", type_name, operand(value), entry["error"]]
+            elif type_name == "UINT128" and value not in (None, 0):
+                record = ["exact-negate-beyond-native", type_name, operand(value),
+                          single_value(entry), unsigned_negate_message(type_name, value)]
+            else:
+                record = ["exact-negate", type_name, operand(value), single_value(entry)]
             lines.append("\t".join(record))
     for name, source, value, target, entry in exact_cast_entries(results):
         rendered = value if source in FLOATING_TYPES else exact_operand(value, source)
+        rule = None if value is None else exact_cast_rule(source, value, target)
+        if error_beyond_native(rule, entry):
+            lines.append("\t".join(["exact-cast-error-beyond-native", source, target,
+                                    operand(rendered), entry["error"], expected_text(rule)]))
+            continue
         if "error" in entry:
             lines.append("\t".join(["exact-cast-error", source, target, operand(rendered),
                                     entry["error"]]))
             continue
-        rule = None if value is None else exact_cast_rule(source, value, target)
         if beyond_native(rule, entry):
             lines.append("\t".join(["exact-cast-beyond-native", source, target, operand(rendered),
                                     single_value(entry), expected_text(rule)]))
@@ -1071,18 +1114,41 @@ def exact_coverage(document: dict, results: dict) -> list[str]:
                         problems.append(f"{table} {operator} {index}: null operand, non-null result")
                     continue
                 rule = exact_arith_rule(left_type, right_type, operator, left, right)
-                if ("error" in entry) != (rule == ("fail",)) and not beyond_native(rule, entry):
+                if error_beyond_native(rule, entry):
+                    if not int128_minimum_answer(left_type, operator, left, right):
+                        problems.append(f"{table} {left} {operator} {right}: native {entry}, "
+                                        f"rule {rule} is no INT128_MIN answer (D11)")
+                elif ("error" in entry) != (rule == ("fail",)) and not beyond_native(rule, entry):
                     problems.append(f"{table} {left} {operator} {right}: native {entry}, rule {rule}")
     for name, source, value, target, entry in exact_cast_entries(results):
         if value is None:
             continue
         rule = exact_cast_rule(source, value, target)
-        if "error" in entry and rule not in (None, ("fail",)):
-            problems.append(f"{name}: native failed, rule {rule}")
+        if error_beyond_native(rule, entry):
+            decimal = decimal_type(source)
+            wide_decimal = decimal is not None and decimal[0] > 18 and target == "UINT128"
+            rounds_in = source in FLOATING_TYPES
+            if not (wide_decimal or rounds_in):
+                problems.append(f"{name}: native failed, rule {rule} (no D11 answer)")
     beyond = sum(1 for _, source, value, target, entry in exact_cast_entries(results)
                  if value is not None and beyond_native(exact_cast_rule(source, value, target), entry))
     if not beyond:
         problems.append("no native wrap (design P5) captured")
+    wide_decimal_answers = sum(
+        1 for _, source, value, target, entry in exact_cast_entries(results)
+        if value is not None and target == "UINT128" and decimal_type(source) is not None
+        and decimal_type(source)[0] > 18
+        and error_beyond_native(exact_cast_rule(source, value, target), entry))
+    if not wide_decimal_answers:
+        problems.append("no INT128-backed decimal cast to UINT128 that Ladybug4j answers (D11)")
+    minimum_answers = sum(
+        1 for table, left_type, right_type, pairs, operators in exact_pair_tables()
+        for index, (left, right) in enumerate(pairs) for operator, _ in operators
+        if int128_minimum_answer(left_type, operator, left, right)
+        and error_beyond_native(exact_arith_rule(left_type, right_type, operator, left, right),
+                                results[f"exact-arith-{table}-{operator}-{index}"]))
+    if not minimum_answers:
+        problems.append("no INT128_MIN failure that Ladybug4j answers (D11)")
     division = results[f"exact-arith-X_INT128-DIVIDE-{INT128_PAIR_VALUES.index(-1)}"]
     if "cannot negate INT128_MIN" not in division.get("error", ""):
         problems.append("INT128_MIN / -1 does not fail with the negate message (design P9)")
@@ -1317,7 +1383,9 @@ def temporal_value(cell) -> tuple[str, str]:
 def temporal_parse_entries(results: dict):
     """(index, text, form, oracle entry, expected failure) of every string constant; a parsed
     value whose microseconds wrapped fails with native's parse message, and a TIMESTAMP_NS
-    value whose scaling overflows with the multiplication message (design I4)."""
+    value whose scaling overflows with the multiplication message (design I4). Ladybug4j applies
+    the offset in every form (change 135.17 D14), so a TIMESTAMP value also fails where the
+    offset parser wraps."""
     for index, text in enumerate(TEMPORAL_STRINGS):
         micros_entry = results[f"temporal-parse-TIMESTAMP_TZ-{index}"]
         for form in TEMPORAL_PARSE_FORMS:
@@ -1325,7 +1393,7 @@ def temporal_parse_entries(results: dict):
             failure = None
             if "error" not in entry:
                 type_name = "TIMESTAMP" if form == "TIMESTAMP()" else form
-                if temporal_parser(form) in TEMPORAL_WRAPPED_STRINGS.get(text, ()):
+                if ladybug4j_wraps(form, text):
                     failure = ("Conversion exception: Error occurred during parsing "
                                f"{type_name}. Given: \"{text}\". Expected format: "
                                "(YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])")
@@ -1351,6 +1419,27 @@ def temporal_parser(form: str) -> str:
     return "local" if form in ("TIMESTAMP()", "TIMESTAMP") else "offset"
 
 
+def ladybug4j_wraps(form: str, text: str) -> bool:
+    """Whether Ladybug4j's parse of `text` in `form` leaves the INT64 range: native's parser's
+    wrap, and for TIMESTAMP also the offset parser's, since Ladybug4j applies the offset there
+    too (change 135.17 D14)."""
+    wrapped = TEMPORAL_WRAPPED_STRINGS.get(text, ())
+    if temporal_parser(form) == "local":
+        return bool(wrapped)
+    return "offset" in wrapped
+
+
+def ladybug4j_local_value(results: dict, index: int, entry: dict) -> tuple[str, str]:
+    """(raw, text) Ladybug4j gives a TIMESTAMP form that native's local parser accepted: the
+    TIMESTAMP_TZ capture of the same text (the offset applied, same µs unit) when the offset
+    parser accepts it, else native's value (no offset can be present, as with a lone `T`)."""
+    tz = results[f"temporal-parse-TIMESTAMP_TZ-{index}"]
+    if "error" in tz:
+        return temporal_value(single_temporal(entry))
+    raw = int(single_temporal(tz)[0])
+    return str(raw), temporal_text("TIMESTAMP", raw)
+
+
 def single_temporal(entry: dict):
     ((cell,),) = entry["rows"]
     return cell
@@ -1364,7 +1453,9 @@ def temporal_cases(results: dict) -> list[str]:
     `message`, design I3), `temporal-compare TYPE OP l r result`, `temporal-mixed LTYPE RTYPE
     OP l r result`, `temporal-parse FORM hex(text) raw text`, `temporal-parse-error FORM
     hex(text) message`, `temporal-parse-beyond-native FORM hex(text) native-raw native-text
-    message`, and `temporal-hash TYPE v hash`. FORM is a timestamp type for a cast of a string
+    message`, `temporal-parse-offset-beyond-native FORM hex(text) native-raw native-text raw
+    text` (a TIMESTAMP form whose offset native ignores and Ladybug4j applies, change 135.17
+    D14), and `temporal-hash TYPE v hash`. FORM is a timestamp type for a cast of a string
     constant, or `TIMESTAMP()` for the `timestamp(<string>)` call."""
     lines = []
     for type_name in TEMPORAL_TYPES:
@@ -1400,12 +1491,18 @@ def temporal_cases(results: dict) -> list[str]:
             lines.append("\t".join(["temporal-mixed", types[left], types[right], operator,
                                     operand(left_row[names.index(left)]),
                                     operand(right_row[names.index(right)]), truth(outcome)]))
-    for _, text, form, entry, failure in temporal_parse_entries(results):
+    for index, text, form, entry, failure in temporal_parse_entries(results):
         encoded = text.encode().hex()
         if "error" in entry:
             lines.append("\t".join(["temporal-parse-error", form, encoded, entry["error"]]))
             continue
         raw, rendered = temporal_value(single_temporal(entry))
+        if failure is None and temporal_parser(form) == "local":
+            own_raw, own_text = ladybug4j_local_value(results, index, entry)
+            if own_raw != raw:
+                lines.append("\t".join(["temporal-parse-offset-beyond-native", form, encoded,
+                                        raw, rendered, own_raw, own_text]))
+                continue
         if failure is None:
             lines.append("\t".join(["temporal-parse", form, encoded, raw, rendered]))
         else:
@@ -1471,6 +1568,12 @@ def temporal_coverage(results: dict) -> list[str]:
             entry = results[f"temporal-parse-{forms[-1]}-{index}"]
             if wrapped and ("error" in entry or int(single_temporal(entry)[0]) >= 0):
                 problems.append(f"parse {text!r}: expected a wrapped negative {parser} value")
+    shifted = 0
+    for index, text, form, entry, failure in temporal_parse_entries(results):
+        if "error" not in entry and failure is None and temporal_parser(form) == "local":
+            shifted += ladybug4j_local_value(results, index, entry)[0] != single_temporal(entry)[0]
+    if not shifted:
+        problems.append("no TIMESTAMP constant whose offset native ignores (change 135.17 D14)")
     for _, text, form, entry, _ in temporal_parse_entries(results):
         if "error" not in entry:
             cell = single_temporal(entry)
@@ -1657,12 +1760,17 @@ def derived_hashes() -> dict:
         for value in width_values(type_name)[:-1] if type_name != "SERIAL" else (0, 1, 42):
             keys.append({"type": type_name, "value": value, "hash": f"{murmurhash64(value):016x}"})
     # A floating key equal to 0 (either sign) hashes as murmurhash64(0); any other key, NaN
-    # included, as murmurhash64 of its raw bits zero-extended to 64 bits.
+    # included, as murmurhash64 of its raw bits zero-extended to 64 bits. Ladybug4j hashes every
+    # NaN as the canonical NaN (change 135.17, D2), recorded as `beyondNative` where it differs.
     for type_name, width in (("FLOAT", 4), ("DOUBLE", 8)):
+        canonical = int(struct.pack(FLOATING_FORMATS[type_name], math.nan).hex(), 16)
         for value in (0.0, -0.0, 1.5, -1.5, math.inf, -math.inf, math.nan, -math.nan):
             bits = struct.pack(FLOATING_FORMATS[type_name], value).hex()
             raw = 0 if value == 0 else int(bits, 16)
-            keys.append({"type": type_name, "value": bits, "hash": f"{murmurhash64(raw):016x}"})
+            key = {"type": type_name, "value": bits, "hash": f"{murmurhash64(raw):016x}"}
+            if math.isnan(value) and raw != canonical:
+                key["beyondNative"] = f"{murmurhash64(canonical):016x}"
+            keys.append(key)
     for table, offset in ((0, 0), (0, 1), (1, 0), (3, 12345), (2**64 - 1, 2**64 - 1)):
         keys.append({"type": "INTERNAL_ID", "value": [table, offset],
                      "hash": f"{murmurhash64(offset) ^ murmurhash64(table):016x}"})
@@ -1772,8 +1880,15 @@ def cases(document: dict) -> list[str]:
     for name in ("case-string", "case-int64"):
         for identifier, outcome in results[name]["rows"]:
             lines.append("\t".join([name, identifier, NULL if outcome is None else outcome]))
+    # Native finds no empty needle; Ladybug4j finds it in every non-null value (change 135.17
+    # D4): `contains-beyond-native x y native ladybug4j`.
     for x, y, outcome in results["contains"]["rows"]:
-        lines.append("\t".join(["contains", x, y, truth(outcome)]))
+        expected = contains_rule(int(x), int(y))
+        if outcome is not None and expected is not None and truth(outcome) != truth(expected):
+            lines.append("\t".join(["contains-beyond-native", x, y, truth(outcome),
+                                    truth(expected)]))
+        else:
+            lines.append("\t".join(["contains", x, y, truth(outcome)]))
     for identifier, outcome in results["to-date"]["rows"]:
         text = (VALID_DATE_STRINGS + [None])[int(identifier)]
         lines.append("\t".join(["to-date", hex_text(text),
@@ -1793,6 +1908,11 @@ def cases(document: dict) -> list[str]:
                     else str(value).lower())
         kind = ("int-hash" if key["type"] in (*INTEGER_WIDTHS, "SERIAL") else
                 "float-hash" if key["type"] in FLOATING_TYPES else "hash")
+        if "beyondNative" in key:
+            # `float-hash-beyond-native TYPE bits native-hash ladybug4j-hash`
+            lines.append("\t".join(["float-hash-beyond-native", key["type"], rendered,
+                                    key["hash"], key["beyondNative"]]))
+            continue
         lines.append("\t".join([kind, key["type"], rendered, key["hash"]]))
     for entry in hashes["combines"]:
         rendered = [NULL if side["value"] is None else str(side["value"]).lower()
@@ -1813,7 +1933,9 @@ def single_value(entry: dict) -> str:
 
 def integer_width_cases(results: dict) -> list[str]:
     """Integer-width records: `int-compare TYPE OP l r result`, `int-arith[-error] TYPE OP l r
-    value-or-message`, `int-negate[-error] TYPE v value-or-message` and `int-cast[-error] SOURCE
+    value-or-message`, `int-negate[-error] TYPE v value-or-message`, `int-negate-beyond-native
+    TYPE v native-value message` (native wraps a non-zero unsigned value, Ladybug4j fails with the
+    message of `0 - v`, change 135.17 D10) and `int-cast[-error] SOURCE
     TARGET v value-or-message`; `int-hash TYPE v hash` follows with the other hashes. SERIAL
     arithmetic operands are the INT64 and INT8 values native
     casts to SERIAL."""
@@ -1838,9 +1960,13 @@ def integer_width_cases(results: dict) -> list[str]:
     for type_name in INTEGER_WIDTHS:
         for index, value in enumerate(width_values(type_name)):
             entry = results[f"int-negate-{type_name}-{index}"]
-            record = (["int-negate-error", type_name, operand(value), entry["error"]]
-                      if "error" in entry else
-                      ["int-negate", type_name, operand(value), single_value(entry)])
+            if "error" in entry:
+                record = ["int-negate-error", type_name, operand(value), entry["error"]]
+            elif type_name.startswith("U") and value not in (None, 0):
+                record = ["int-negate-beyond-native", type_name, operand(value),
+                          single_value(entry), unsigned_negate_message(type_name, value)]
+            else:
+                record = ["int-negate", type_name, operand(value), single_value(entry)]
             lines.append("\t".join(record))
     for source in ["INT64", *INTEGER_WIDTHS]:
         for index, value in enumerate(cast_values(source)):
@@ -1871,22 +1997,55 @@ def native_integer_cast(bits: str, source: str, target: str) -> int | None:
     return round(value)
 
 
+def ladybug4j_integer_cast(bits: str, source: str, target: str) -> int | None:
+    """Ladybug4j's float -> integer cast (change 135.17, D11): round half to even, then require
+    the rounded value in the target range; None when it fails (NaN, infinities, out of range)."""
+    value = floating_value(bits, source)
+    if math.isnan(value) or math.isinf(value):
+        return None
+    low, high = CAST_RANGES[target]
+    rounded = round(value)
+    return rounded if low <= rounded <= high else None
+
+
+def ieee_compare(operator: str, left: str | None, right: str | None, type_name: str) -> str | None:
+    """The IEEE result Ladybug4j returns for a floating comparison of raw operand bits (change
+    135.17, D1): every ordered comparison and `=` with a NaN operand is false, `<>` true. None
+    for a null operand. Python float comparisons are IEEE, and FLOAT widens to double exactly."""
+    if left is None or right is None:
+        return None
+    l, r = floating_value(left, type_name), floating_value(right, type_name)
+    result = {"EQUALS": l == r, "NOT_EQUALS": l != r, "LESS_THAN": l < r,
+              "LESS_THAN_EQUALS": l <= r, "GREATER_THAN": l > r,
+              "GREATER_THAN_EQUALS": l >= r}[operator]
+    return "true" if result else "false"
+
+
 def floating_cases(results: dict) -> list[str]:
     """Floating records, operands and floating values as raw IEEE bits (lowercase hex):
-    `float-compare TYPE OP l r result`, `float-arith TYPE OP l r value`, `float-negate TYPE v
-    value`, `float-power TYPE l r value` (the DOUBLE overload over operands cast to DOUBLE),
+    `float-compare TYPE OP l r result`, `float-compare-beyond-native TYPE OP l r native-result
+    expected` (native computes `<` as `!(>=)` and `<=` as `!(>)`, so a NaN operand makes them
+    true; Ladybug4j returns the IEEE `expected`, change 135.17 D1), `float-arith TYPE OP l r
+    value`, `float-negate TYPE v value`, `float-power TYPE l r value` (the DOUBLE overload over operands cast to DOUBLE),
     `float-cast SOURCE TARGET v value`, `float-cast-error SOURCE TARGET v message`,
     `float-cast-beyond-native SOURCE TARGET v native-value` (native's range check passes but
     the rounded value lies outside the target; Ladybug4j fails with native's overflow message
-    instead, design P3), and `int-to-float-cast SOURCE TARGET v value`."""
+    instead, design P3), `float-cast-error-beyond-native SOURCE TARGET v native-message value`
+    (native's range check of the unrounded value fails, but the rounded value fits; Ladybug4j
+    returns it, change 135.17 D11), and `int-to-float-cast SOURCE TARGET v value`."""
     lines = []
     for type_name in FLOATING_TYPES:
         operands = {}
         for identifier, left, right, *outcomes in results[f"float-compare-{type_name}"]["rows"]:
             operands[identifier] = (operand(left), operand(right))
             for (operator, _), outcome in zip(OPERATORS, outcomes):
-                lines.append("\t".join(["float-compare", type_name, operator,
-                                        *operands[identifier], truth(outcome)]))
+                expected = ieee_compare(operator, left, right, type_name)
+                if expected is not None and truth(outcome) != expected:
+                    lines.append("\t".join(["float-compare-beyond-native", type_name, operator,
+                                            *operands[identifier], truth(outcome), expected]))
+                else:
+                    lines.append("\t".join(["float-compare", type_name, operator,
+                                            *operands[identifier], truth(outcome)]))
         count = len(floating_pair_values(type_name))
         for identifier, *outcomes in results[f"float-arith-{type_name}"]["rows"]:
             for (operator, _), outcome in zip(ARITHMETIC_OPERATORS, outcomes):
@@ -1908,7 +2067,11 @@ def floating_cases(results: dict) -> list[str]:
             value = sources[index]
             for target in CAST_TARGETS:
                 entry = results[f"float-cast-{type_name}-{target}-{index}"]
-                if "error" in entry:
+                answer = None if value is None else ladybug4j_integer_cast(value, type_name, target)
+                if "error" in entry and answer is not None:
+                    record = ["float-cast-error-beyond-native", type_name, target, operand(value),
+                              entry["error"], str(answer)]
+                elif "error" in entry:
                     record = ["float-cast-error", type_name, target, operand(value), entry["error"]]
                 else:
                     native = single_value(entry)
@@ -1957,6 +2120,34 @@ def manifest(facts: list[dict], results: list[dict], arrow: dict, cases_sha: str
     }
 
 
+def contains_rule(x: int, y: int):
+    """Ladybug4j's `CONTAINS` of the VALUE_ROWS strings: byte containment, the empty needle
+    contained in every value (change 135.17 D4), null for a null operand."""
+    haystack, needle = VALUE_ROWS[x][3], VALUE_ROWS[y][3]
+    if haystack is None or needle is None:
+        return None
+    return str(needle.encode() in haystack.encode())
+
+
+def contains_coverage(results: dict) -> list[str]:
+    """Native's `CONTAINS` equals the byte rule except for the empty needle, which native never
+    finds; at least one such pair is captured."""
+    problems = []
+    diverged = 0
+    for x, y, outcome in results["contains"]["rows"]:
+        expected = contains_rule(int(x), int(y))
+        if (outcome is None) != (expected is None):
+            problems.append(f"contains {x} {y}: native {outcome}, rule {expected}")
+        elif outcome is not None and truth(outcome) != truth(expected):
+            if VALUE_ROWS[int(y)][3] != "" or truth(outcome) != "false":
+                problems.append(f"contains {x} {y}: native {outcome} differs from the byte rule "
+                                "without the D4 empty needle")
+            diverged += 1
+    if not diverged:
+        problems.append("no empty-needle CONTAINS captured (change 135.17 D4)")
+    return problems
+
+
 def coverage(document: dict) -> list[str]:
     problems = []
     results = {entry["name"]: entry for entry in document["oracle"]["results"]}
@@ -1976,6 +2167,7 @@ def coverage(document: dict) -> list[str]:
     problems += floating_coverage(results)
     problems += exact_coverage(document, results)
     problems += temporal_coverage(results)
+    problems += contains_coverage(results)
     if {row[4] for row in VALUE_ROWS} != {True, False, None}:
         problems.append("AND and NOT inputs do not cover true, false and null")
     if [fact["fact"] for fact in document["nativeFacts"]] != [fact[0] for fact in NATIVE_FACTS]:
@@ -2031,11 +2223,36 @@ def floating_coverage(results: dict) -> list[str]:
                                         f"{single_value(entry)}, rule {expected}")
             if not failures:
                 problems.append(f"cast {type_name} -> {target}: no captured failure")
+        # Native checks the unrounded value, so a value rounding up to the lower bound fails
+        # there and is answered here (change 135.17, D11). The INT64 bound minus 0.5 is no
+        # double, so not every target has such a case.
+        answers = sum(1 for target in CAST_TARGETS for index in range(len(floating_cast_values()))
+                      if sources[index] is not None
+                      and "error" in results[f"float-cast-{type_name}-{target}-{index}"]
+                      and ladybug4j_integer_cast(sources[index], type_name, target) is not None)
+        if not answers:
+            problems.append(f"cast {type_name}: no native failure Ladybug4j answers (D11)")
         index = floating_cast_values().index("127.6")
         entry = results[f"float-cast-{type_name}-INT8-{index}"]
         if "error" in entry:
             problems.append(f"cast {type_name} 127.6 -> INT8: native failed, design P3 expects "
                             "a wrapped value")
+        # Native differs from IEEE exactly where `<` or `<=` has a NaN operand (change 135.17,
+        # D1); any other difference would be a native fact this generator does not know.
+        differences = 0
+        for _, left, right, *outcomes in results[f"float-compare-{type_name}"]["rows"]:
+            for (operator, _), outcome in zip(OPERATORS, outcomes):
+                expected = ieee_compare(operator, left, right, type_name)
+                if expected is None or truth(outcome) == expected:
+                    continue
+                differences += 1
+                nan = (math.isnan(floating_value(left, type_name))
+                       or math.isnan(floating_value(right, type_name)))
+                if not nan or operator not in ("LESS_THAN", "LESS_THAN_EQUALS"):
+                    problems.append(f"compare {type_name} {left} {operator} {right}: native "
+                                    f"{outcome} differs from IEEE without the D1 NaN rule")
+        if not differences:
+            problems.append(f"{type_name}: no NaN comparison captured where native and IEEE differ")
         nans = {value for row in results[f"float-arith-{type_name}"]["rows"] for value in row[1:]
                 if value is not None and math.isnan(floating_value(value, type_name))}
         if len({value[0] for value in nans}) != 2:
@@ -2057,6 +2274,25 @@ def generate() -> None:
     MANIFEST.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n")
     print(f"wrote {MANIFEST.relative_to(REPO)} ({len(facts)} facts, {len(results)} queries) and "
           f"{CASES.relative_to(REPO)} ({text.count(chr(10))} lines)")
+
+
+def rewrite_cases() -> None:
+    """Rewrites the cases file and its manifest checksum from the recorded oracle results and
+    facts, without the native library: for a change to how records are derived, never to
+    native captures."""
+    recorded = json.loads(MANIFEST.read_text())
+    facts = recorded["nativeFacts"]
+    results = recorded["oracle"]["results"]
+    arrow = recorded["oracle"]["arrowDecimalExport"]
+    text = cases_text(manifest(facts, results, arrow, ""))
+    document = manifest(facts, results, arrow, hashlib.sha256(text.encode()).hexdigest())
+    problems = coverage(document)
+    if problems:
+        raise SystemExit("; ".join(problems))
+    CASES.write_text(text)
+    MANIFEST.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+    print(f"rewrote {CASES.relative_to(REPO)} ({text.count(chr(10))} lines) from the recorded "
+          "oracle results")
 
 
 def check(offline: bool) -> None:
@@ -2093,6 +2329,8 @@ if __name__ == "__main__":
         check(offline=False)
     elif sys.argv[1:] == ["--check-offline"]:
         check(offline=True)
+    elif sys.argv[1:] == ["--rewrite-cases"]:
+        rewrite_cases()
     elif not sys.argv[1:]:
         generate()
     else:

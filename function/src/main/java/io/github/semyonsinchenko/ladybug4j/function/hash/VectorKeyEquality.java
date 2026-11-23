@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
@@ -15,8 +16,9 @@ import java.lang.foreign.ValueLayout;
 
 /**
  * Native key equality of Ladybug {@code v0.22.1} over position pairs, for every physical type
- * execution can hold, through the one scalar definition in {@link ComparisonDefinitions}. Whether
- * two nulls are equal is the caller's explicit choice; a null never equals a value.
+ * execution can hold, through the one scalar definition in {@link ComparisonDefinitions}. The
+ * caller's {@link KeyEquality} decides whether two nulls are equal and whether two NaNs are; a null
+ * never equals a value. Nested keys compare their floating leaves by IEEE {@code ==} under both.
  *
  * <p>Pair {@code i} compares row {@code leftPositions[i]} of {@code left} with row {@code
  * rightPositions[i]} of {@code right}; positions are little-endian int32 entries of caller-owned
@@ -48,7 +50,7 @@ public final class VectorKeyEquality {
       ValueVector right,
       MemorySegment rightPositions,
       int pairs,
-      boolean nullsEqual,
+      KeyEquality equality,
       VectorView boolOut) {
     if (!left.layout().equals(right.layout())) {
       throw new IllegalArgumentException(
@@ -60,6 +62,8 @@ public final class VectorKeyEquality {
     VectorView rightView = right.view();
     requirePositions(leftPositions, pairs, leftView.count(), "left");
     requirePositions(rightPositions, pairs, rightView.count(), "right");
+    boolean nullsEqual = equality.nullsEqual();
+    boolean grouping = equality == KeyEquality.GROUPING;
     switch (keyType) {
       case BOOL ->
           equalBools(
@@ -81,10 +85,24 @@ public final class VectorKeyEquality {
           equalInt8(leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
       case DOUBLE ->
           equalDoubles(
-              leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
+              leftView,
+              leftPositions,
+              rightView,
+              rightPositions,
+              pairs,
+              nullsEqual,
+              grouping,
+              boolOut);
       case FLOAT ->
           equalFloats(
-              leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
+              leftView,
+              leftPositions,
+              rightView,
+              rightPositions,
+              pairs,
+              nullsEqual,
+              grouping,
+              boolOut);
       case STRING ->
           equalStrings(
               leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
@@ -94,11 +112,11 @@ public final class VectorKeyEquality {
   }
 
   /**
-   * {@link #equalsAt(KeyType, ValueVector, MemorySegment, ValueVector, MemorySegment, int, boolean,
-   * VectorView)} over a complete key shape: a scalar shape compares through its {@link KeyType}; a
-   * nested shape through {@code nested}, the caller's worker-local {@link NestedValues} of that
-   * shape (may be {@code null} for a scalar shape). Nested nulls below the top level are equal, as
-   * native's nested equality; the top-level null policy is {@code nullsEqual}.
+   * {@link #equalsAt(KeyType, ValueVector, MemorySegment, ValueVector, MemorySegment, int,
+   * KeyEquality, VectorView)} over a complete key shape: a scalar shape compares through its {@link
+   * KeyType}; a nested shape through {@code nested}, the caller's worker-local {@link NestedValues}
+   * of that shape (may be {@code null} for a scalar shape). Nested nulls below the top level are
+   * equal, as native's nested equality; the top-level null policy is {@code equality}'s.
    *
    * @throws IllegalArgumentException as the scalar overload, or when {@code nested} does not serve
    *     a nested {@code shape}
@@ -111,11 +129,11 @@ public final class VectorKeyEquality {
       ValueVector right,
       MemorySegment rightPositions,
       int pairs,
-      boolean nullsEqual,
+      KeyEquality equality,
       VectorView boolOut) {
     if (!shape.nested()) {
       equalsAt(
-          shape.scalar(), left, leftPositions, right, rightPositions, pairs, nullsEqual, boolOut);
+          shape.scalar(), left, leftPositions, right, rightPositions, pairs, equality, boolOut);
       return;
     }
     VectorHashFunctions.requireNested(shape, nested);
@@ -129,7 +147,7 @@ public final class VectorKeyEquality {
     requirePositions(leftPositions, pairs, leftView.count(), "left");
     requirePositions(rightPositions, pairs, rightView.count(), "right");
     nested.equal(shape, leftView, leftPositions, shape, rightView, rightPositions, pairs, boolOut);
-    if (nullsEqual || (!leftView.mayHaveNulls() && !rightView.mayHaveNulls())) {
+    if (equality.nullsEqual() || (!leftView.mayHaveNulls() && !rightView.mayHaveNulls())) {
       return;
     }
     for (int i = 0; i < pairs; i++) {
@@ -396,6 +414,7 @@ public final class VectorKeyEquality {
       MemorySegment rightPositions,
       int pairs,
       boolean nullsEqual,
+      boolean grouping,
       VectorView out) {
     boolean leftNullable = left.mayHaveNulls();
     boolean rightNullable = right.mayHaveNulls();
@@ -413,13 +432,17 @@ public final class VectorKeyEquality {
               isNull(leftNullable, leftValidity, leftBase, l),
               isNull(rightNullable, rightValidity, rightBase, r),
               nullsEqual);
+      if (outcome >= 0) {
+        out.setBoolean(i, outcome == 1);
+        continue;
+      }
+      double a = leftData.get(NativeLayouts.LE_DOUBLE, ((long) leftBase + l) << 3);
+      double b = rightData.get(NativeLayouts.LE_DOUBLE, ((long) rightBase + r) << 3);
       out.setBoolean(
           i,
-          outcome < 0
-              ? ComparisonDefinitions.equalsDouble(
-                  leftData.get(NativeLayouts.LE_DOUBLE, ((long) leftBase + l) << 3),
-                  rightData.get(NativeLayouts.LE_DOUBLE, ((long) rightBase + r) << 3))
-              : outcome == 1);
+          grouping
+              ? ComparisonDefinitions.groupingEqualsDouble(a, b)
+              : ComparisonDefinitions.equalsDouble(a, b));
     }
   }
 
@@ -430,6 +453,7 @@ public final class VectorKeyEquality {
       MemorySegment rightPositions,
       int pairs,
       boolean nullsEqual,
+      boolean grouping,
       VectorView out) {
     boolean leftNullable = left.mayHaveNulls();
     boolean rightNullable = right.mayHaveNulls();
@@ -447,13 +471,17 @@ public final class VectorKeyEquality {
               isNull(leftNullable, leftValidity, leftBase, l),
               isNull(rightNullable, rightValidity, rightBase, r),
               nullsEqual);
+      if (outcome >= 0) {
+        out.setBoolean(i, outcome == 1);
+        continue;
+      }
+      float a = leftData.get(NativeLayouts.LE_FLOAT, ((long) leftBase + l) << 2);
+      float b = rightData.get(NativeLayouts.LE_FLOAT, ((long) rightBase + r) << 2);
       out.setBoolean(
           i,
-          outcome < 0
-              ? ComparisonDefinitions.equalsFloat(
-                  leftData.get(NativeLayouts.LE_FLOAT, ((long) leftBase + l) << 2),
-                  rightData.get(NativeLayouts.LE_FLOAT, ((long) rightBase + r) << 2))
-              : outcome == 1);
+          grouping
+              ? ComparisonDefinitions.groupingEqualsFloat(a, b)
+              : ComparisonDefinitions.equalsFloat(a, b));
     }
   }
 

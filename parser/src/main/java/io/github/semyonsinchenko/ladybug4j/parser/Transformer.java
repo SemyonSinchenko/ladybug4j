@@ -747,12 +747,17 @@ final class Transformer {
   private ParsedExpression transformUnaryAddSubtractOrFactorialExpression(
       CypherParser.OC_UnaryAddSubtractOrFactorialExpressionContext ctx) {
     CypherParser.OC_AtomContext atom = ctx.oC_PropertyOrLabelsExpression().oC_Atom();
+    // Native also ignores property lookups written on a number literal (the ".x" of "5.x") and
+    // folds it to the literal. Beyond native (change 135.17, D9), a number literal with lookups
+    // is transformed as any other atom, so the binder rejects the lookup as it does on the other
+    // literal types, and its minus signs wrap NEGATE around the lookup.
     boolean isNumberLiteral =
-        atom.oC_Literal() != null && atom.oC_Literal().oC_NumberLiteral() != null;
+        atom.oC_Literal() != null
+            && atom.oC_Literal().oC_NumberLiteral() != null
+            && ctx.oC_PropertyOrLabelsExpression().oC_PropertyLookup().isEmpty();
     ParsedExpression result;
     if (isNumberLiteral) {
-      // Native folds the minus signs into the literal and, like native, ignores property lookups
-      // written on a number literal (for example the ".x" of "5.x").
+      // Native folds the minus signs into the literal.
       boolean negative = ctx.MINUS().size() % 2 == 1;
       SourceSpan span = ctx.MINUS().isEmpty() ? span(atom) : span(ctx.getStart(), atom.getStop());
       result = transformNumberLiteral(atom.oC_Literal().oC_NumberLiteral(), negative, span);

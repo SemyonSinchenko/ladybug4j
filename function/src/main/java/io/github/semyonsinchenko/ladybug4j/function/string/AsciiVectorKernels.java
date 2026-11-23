@@ -90,7 +90,8 @@ public final class AsciiVectorKernels {
       StringKernelMetrics metrics) {
     StringKernels.checkRange(haystack, haystackOffset, haystackLength);
     StringKernels.checkRange(needle, needleOffset, needleLength);
-    if (needleLength == 0) return false;
+    // Every haystack contains the empty needle (StringKernels.contains, change 135.17 D4).
+    if (needleLength == 0) return true;
     if (needleLength > haystackLength) return false;
     if (needleLength > SPECIES.length()) {
       return StringKernels.contains(

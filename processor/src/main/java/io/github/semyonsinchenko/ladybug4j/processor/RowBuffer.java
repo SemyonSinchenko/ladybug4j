@@ -1,6 +1,5 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -66,7 +65,6 @@ import java.util.List;
  */
 final class RowBuffer implements AutoCloseable {
 
-  static final long INITIAL_ROWS = Limits.DEFAULT_VECTOR_CAPACITY;
   static final long INITIAL_STRING_BYTES = 16 * 1024;
 
   /** The first string-byte allocation of a hash-table buffer, per row of its first allocation. */
@@ -134,13 +132,18 @@ final class RowBuffer implements AutoCloseable {
   private BufferLease firstLease;
   private int firstMembers;
 
-  RowBuffer(List<VectorLayout> layouts, MemoryGovernor governor, MemoryScope scope) {
+  /**
+   * An accumulate buffer whose first allocation holds {@code initialRows} rows, the execution's
+   * vector capacity, so its first batch never grows it.
+   */
+  RowBuffer(
+      List<VectorLayout> layouts, MemoryGovernor governor, MemoryScope scope, long initialRows) {
     this(
         layouts,
         governor,
         scope,
         governor.metrics(),
-        INITIAL_ROWS,
+        initialRows,
         INITIAL_STRING_BYTES,
         false,
         false,

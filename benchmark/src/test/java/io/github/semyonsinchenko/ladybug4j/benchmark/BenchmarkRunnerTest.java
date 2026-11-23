@@ -319,6 +319,31 @@ class BenchmarkRunnerTest {
   }
 
   @Test
+  void eachForksWarmMedianIsListedBesideThePooledStatistics() throws IOException {
+    // Two forks that settle into different steady states: 1..10 ns and 101..110 ns.
+    RecordingLauncher launcher =
+        new RecordingLauncher(
+            spec -> {
+              List<Long> times = new ArrayList<>();
+              for (long i = 1; i <= 10; i++) {
+                times.add(spec.fork() * 100 + i);
+              }
+              return outcome(7, "00000000000000bb", times);
+            });
+    Result result = run(launcher, queries(entry("q", "RETURN 1")), "--forks", "2", "--runs", "10");
+    assertEquals(0, result.exitCode());
+    Map<String, Object> warm = map(entries(result.document()).getFirst().get("warm"));
+    List<?> forkMedians = (List<?>) warm.get("forkMedianNanos");
+    assertEquals(2, forkMedians.size(), warm.toString());
+    assertEquals(5.5, ((Number) forkMedians.get(0)).doubleValue());
+    assertEquals(105.5, ((Number) forkMedians.get(1)).doubleValue());
+    assertEquals(20L, warm.get("runs"));
+    assertEquals(55.5, ((Number) warm.get("medianNanos")).doubleValue());
+    assertEquals(55.5, ((Number) warm.get("meanNanos")).doubleValue());
+    assertEquals(1L, warm.get("minNanos"));
+  }
+
+  @Test
   void modesThatDisagreeExitOne() throws IOException {
     RecordingLauncher launcher =
         new RecordingLauncher(

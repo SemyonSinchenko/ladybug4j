@@ -129,9 +129,13 @@ class DatabaseMemoryTest {
             before,
             during.pool(MemoryPool.EXECUTION).currentBytes(),
             "production ended and returned its EXECUTION bytes");
+        // Change 135.20: the batches are slices of the result's stream region, reserved at chunk
+        // granularity under the result's holder only.
         String holder = "result " + result.executionId();
-        assertEquals(batchBytes, holderBytes(during, holder), "the taken batches' bytes");
-        assertEquals(batchBytes, during.pool(MemoryPool.CLIENT_RESULTS).currentBytes());
+        long reserved = result.holder().governor().outstandingBytes();
+        assertEquals(reserved, holderBytes(during, holder), "the result region's chunks");
+        assertTrue(reserved >= batchBytes, reserved + " covers the taken batches " + batchBytes);
+        assertEquals(reserved, during.pool(MemoryPool.CLIENT_RESULTS).currentBytes());
       }
       assertTrue(database.memoryStatus().pool(MemoryPool.CLIENT_RESULTS).currentBytes() > 0);
       assertTrue(taken.getFirst().getLong(0, 0) >= 0, "taken batches stay readable");
@@ -166,7 +170,7 @@ class DatabaseMemoryTest {
     ResultBatch first = result.next();
     long firstBytes = first.retainedBytes();
     // The result is several times the hand-off: the workers park, holding untaken batches.
-    awaitHolderAbove(database, "result " + result.executionId(), firstBytes);
+    awaitOpenMembersAbove(result, firstBytes);
     assertFalse(result.productionEnded());
     MemoryBudgetLeakException leak = assertThrows(MemoryBudgetLeakException.class, database::close);
     assertTrue(result.productionEnded(), "close cancelled production without the consumer");
@@ -174,7 +178,13 @@ class DatabaseMemoryTest {
     MemoryStatus.HolderStatus holder = leak.holders().getFirst();
     assertEquals("result " + result.executionId(), holder.name());
     assertEquals(MemoryPool.CLIENT_RESULTS, holder.pool());
-    assertEquals(firstBytes, holder.bytes(), "the untaken batches were released");
+    // Change 135.20: the untaken batches' slices were released; the taken batch keeps the result
+    // region's chunks reserved until it closes.
+    assertEquals(
+        firstBytes,
+        result.holder().governor().resultRegion().openMemberBytes(),
+        "the untaken batches were released");
+    assertEquals(result.holder().governor().outstandingBytes(), holder.bytes());
     assertTrue(leak.getMessage().contains(holder.name()), leak.getMessage());
     // The file, indexes, and workers were released before the leak was reported.
     assertThrows(FormatException.class, () -> database.file().acquireReadSnapshot());
@@ -194,12 +204,15 @@ class DatabaseMemoryTest {
     assertThrows(IllegalStateException.class, () -> connection.query(BULK_QUERY));
   }
 
-  /** Waits until holder {@code name} holds more than {@code bytes}; bounded. */
-  private static void awaitHolderAbove(Database database, String name, long bytes)
+  /**
+   * Waits until {@code result}'s open batch slices exceed {@code bytes}, that is until untaken
+   * batches exist; bounded. The holder's bytes move at chunk granularity, so they cannot tell.
+   */
+  private static void awaitOpenMembersAbove(QueryResult result, long bytes)
       throws InterruptedException {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
-    while (holderBytes(database.memoryStatus(), name) <= bytes) {
-      assertTrue(System.nanoTime() < deadline, "holder " + name + " stayed at " + bytes);
+    while (result.holder().governor().resultRegion().openMemberBytes() <= bytes) {
+      assertTrue(System.nanoTime() < deadline, "open result slices stayed at " + bytes);
       Thread.sleep(5);
     }
   }
@@ -647,8 +660,12 @@ class DatabaseMemoryTest {
       }
       assertEquals(2, results.size(), String.valueOf(results));
       assertFalse(results.get(0).name().equals(results.get(1).name()));
-      long oneBytes = retained(oneBatches);
-      long twoBytes = retained(twoBatches);
+      // Change 135.20: each result's batches are slices of its own stream region, reserved at
+      // chunk granularity under its own holder.
+      long oneBytes = one.holder().governor().outstandingBytes();
+      long twoBytes = two.holder().governor().outstandingBytes();
+      assertTrue(oneBytes >= retained(oneBatches));
+      assertTrue(twoBytes >= retained(twoBatches));
       assertEquals(oneBytes, holderBytes(open, "result " + one.executionId()));
       assertEquals(twoBytes, holderBytes(open, "result " + two.executionId()));
       assertEquals(oneBytes + twoBytes, open.pool(MemoryPool.CLIENT_RESULTS).currentBytes());

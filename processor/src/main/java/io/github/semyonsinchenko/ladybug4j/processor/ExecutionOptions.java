@@ -44,6 +44,11 @@ import java.time.Duration;
  * @param rowsPerWorker a pipeline whose source reports its exact work, the rows its morsels cover,
  *     runs {@code min(maxThreads, ceil(work / rowsPerWorker))} workers, at least one (change 128,
  *     design D1)
+ * @param vectorCapacity the row capacity of every execution vector and data chunk, a power of two
+ *     in [{@value #MIN_VECTOR_CAPACITY}, {@value #MAX_VECTOR_CAPACITY}]; every operator, storage
+ *     scan, and recursive runtime of the execution sizes its batches and per-batch scratch from it.
+ *     Not a user setting: benchmarks set it (change 135.23); the default is {@link
+ *     #DEFAULT_VECTOR_CAPACITY}
  */
 public record ExecutionOptions(
     int maxThreads,
@@ -58,7 +63,8 @@ public record ExecutionOptions(
     boolean singleWorkerPipelines,
     boolean executionRegion,
     ExecutionRegion.Settings regionSettings,
-    int rowsPerWorker) {
+    int rowsPerWorker,
+    int vectorCapacity) {
 
   /** Ten minutes: the default execution deadline. */
   public static final Duration DEFAULT_QUERY_TIMEOUT =
@@ -104,7 +110,28 @@ public record ExecutionOptions(
   /** The largest rows per worker a measurement may set: 128 node groups. */
   public static final int MAX_ROWS_PER_WORKER = 1 << 24;
 
+  /**
+   * The system property that replaces {@link Limits#DEFAULT_VECTOR_CAPACITY} as the default vector
+   * capacity of one JVM. Only the {@code capacityTest} Gradle task sets it, to run whole test
+   * suites at a non-default capacity; it is not a user setting.
+   */
+  public static final String VECTOR_CAPACITY_PROPERTY = "ladybug4j.vectorCapacity";
+
+  /** The smallest vector capacity: half the native default, the smallest the spike measures. */
+  public static final int MIN_VECTOR_CAPACITY = 1 << 10;
+
+  /** The largest vector capacity: four times the largest the spike measures. */
+  public static final int MAX_VECTOR_CAPACITY = 1 << 16;
+
+  /**
+   * The default vector capacity: {@link Limits#DEFAULT_VECTOR_CAPACITY}, native's {@code
+   * DEFAULT_VECTOR_CAPACITY}, unless {@link #VECTOR_CAPACITY_PROPERTY} is set. The only place main
+   * code reads the contract constant; an architecture test enforces that.
+   */
+  public static final int DEFAULT_VECTOR_CAPACITY = defaultVectorCapacity();
+
   public ExecutionOptions {
+    checkVectorCapacity(vectorCapacity);
     if (rowsPerWorker < 1 || rowsPerWorker > MAX_ROWS_PER_WORKER) {
       throw new IllegalArgumentException(
           "rowsPerWorker outside [1, " + MAX_ROWS_PER_WORKER + "]: " + rowsPerWorker);
@@ -148,6 +175,38 @@ public record ExecutionOptions(
     }
   }
 
+  /**
+   * Rejects a vector capacity that is not a power of two in [{@value #MIN_VECTOR_CAPACITY}, {@value
+   * #MAX_VECTOR_CAPACITY}].
+   */
+  public static int checkVectorCapacity(int capacity) {
+    if (capacity < MIN_VECTOR_CAPACITY
+        || capacity > MAX_VECTOR_CAPACITY
+        || Integer.bitCount(capacity) != 1) {
+      throw new IllegalArgumentException(
+          "vectorCapacity is not a power of two in ["
+              + MIN_VECTOR_CAPACITY
+              + ", "
+              + MAX_VECTOR_CAPACITY
+              + "]: "
+              + capacity);
+    }
+    return capacity;
+  }
+
+  private static int defaultVectorCapacity() {
+    String value = System.getProperty(VECTOR_CAPACITY_PROPERTY);
+    if (value == null || value.isBlank()) {
+      return Limits.DEFAULT_VECTOR_CAPACITY;
+    }
+    try {
+      return checkVectorCapacity(Integer.parseInt(value.strip()));
+    } catch (NumberFormatException malformed) {
+      throw new IllegalArgumentException(
+          VECTOR_CAPACITY_PROPERTY + " is not an integer: " + value, malformed);
+    }
+  }
+
   /** The given limits with the default hash-table constants. */
   public ExecutionOptions(int maxThreads, Duration queryTimeout, Duration joinTimeout) {
     this(
@@ -163,7 +222,8 @@ public record ExecutionOptions(
         false,
         true,
         null,
-        DEFAULT_ROWS_PER_WORKER);
+        DEFAULT_ROWS_PER_WORKER,
+        DEFAULT_VECTOR_CAPACITY);
   }
 
   /** The defaults: available processors, ten minutes, and thirty seconds. */
@@ -191,7 +251,8 @@ public record ExecutionOptions(
         singleWorkerPipelines,
         executionRegion,
         regionSettings,
-        rowsPerWorker);
+        rowsPerWorker,
+        vectorCapacity);
   }
 
   /** These options with hash-table entry references of {@code chunkIndex << shift | localRow}. */
@@ -209,7 +270,8 @@ public record ExecutionOptions(
         singleWorkerPipelines,
         executionRegion,
         regionSettings,
-        rowsPerWorker);
+        rowsPerWorker,
+        vectorCapacity);
   }
 
   /** These options with {@code 2^bits} hash-table partitions. */
@@ -227,7 +289,8 @@ public record ExecutionOptions(
         singleWorkerPipelines,
         executionRegion,
         regionSettings,
-        rowsPerWorker);
+        rowsPerWorker,
+        vectorCapacity);
   }
 
   /** These options with the vector internal-ID hash path on or off. */
@@ -245,7 +308,8 @@ public record ExecutionOptions(
         singleWorkerPipelines,
         executionRegion,
         regionSettings,
-        rowsPerWorker);
+        rowsPerWorker,
+        vectorCapacity);
   }
 
   /** These options with worker aggregate directories of {@code slots} slots. */
@@ -263,7 +327,8 @@ public record ExecutionOptions(
         singleWorkerPipelines,
         executionRegion,
         regionSettings,
-        rowsPerWorker);
+        rowsPerWorker,
+        vectorCapacity);
   }
 
   /** These options with every pipeline capped at one worker, or uncapped. */
@@ -281,7 +346,8 @@ public record ExecutionOptions(
         enabled,
         executionRegion,
         regionSettings,
-        rowsPerWorker);
+        rowsPerWorker,
+        vectorCapacity);
   }
 
   /** These options with one region per execution, or one arena per owner. */
@@ -299,7 +365,8 @@ public record ExecutionOptions(
         singleWorkerPipelines,
         enabled,
         regionSettings,
-        rowsPerWorker);
+        rowsPerWorker,
+        vectorCapacity);
   }
 
   /**
@@ -320,7 +387,8 @@ public record ExecutionOptions(
         singleWorkerPipelines,
         executionRegion,
         settings,
-        rowsPerWorker);
+        rowsPerWorker,
+        vectorCapacity);
   }
 
   /** These options with {@code rows} rows per worker of a source that reports its work. */
@@ -338,6 +406,26 @@ public record ExecutionOptions(
         singleWorkerPipelines,
         executionRegion,
         regionSettings,
-        rows);
+        rows,
+        vectorCapacity);
+  }
+
+  /** These options with execution vectors and chunks of {@code capacity} rows. */
+  public ExecutionOptions withVectorCapacity(int capacity) {
+    return new ExecutionOptions(
+        maxThreads,
+        queryTimeout,
+        joinTimeout,
+        joinChunkShift,
+        hashPartitionBits,
+        directJoinDensity,
+        directJoinEnabled,
+        vectorIdHash,
+        aggregateDirectorySlots,
+        singleWorkerPipelines,
+        executionRegion,
+        regionSettings,
+        rowsPerWorker,
+        capacity);
   }
 }

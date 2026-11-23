@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -22,12 +23,12 @@ import java.util.List;
  * src/processor/operator/hash_join/hash_join_build.cpp}). Each worker appends its batches into its
  * own {@link HashTable.WorkerPartitions}: one build tuple per selected position of the unflat key
  * group (one when every key is flat), {@code multiplicity} times; the table skips null keys ({@link
- * HashTable.NullKeys#SKIP}). Unflat key columns are hashed per batch through {@link
- * VectorHashFunctions} into a reused scratch vector; a flat key, one value per batch, is hashed
- * once through {@link HashDefinitions} and combined into every tuple. Flat payloads are stored per
- * tuple; each list payload group, an unflat non-key build group, is stored once per batch in every
- * receiving partition and referenced by its tuples. {@code combine} hands the partitions to the
- * table; the table's {@code finalize} builds the probe structure once.
+ * KeyEquality#SKIP}). Unflat key columns are hashed per batch through {@link VectorHashFunctions}
+ * into a reused scratch vector; a flat key, one value per batch, is hashed once through {@link
+ * HashDefinitions} and combined into every tuple. Flat payloads are stored per tuple; each list
+ * payload group, an unflat non-key build group, is stored once per batch in every receiving
+ * partition and referenced by its tuples. {@code combine} hands the partitions to the table; the
+ * table's {@code finalize} builds the probe structure once.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the join table is the execution's
  * shared state of this operator, partitions are worker-local until combined.
@@ -140,7 +141,7 @@ final class HashJoinBuild implements PhysicalOperator {
         listLayouts,
         0,
         false,
-        HashTable.NullKeys.SKIP,
+        KeyEquality.JOIN,
         uniqueKeys,
         true,
         rowLimit);

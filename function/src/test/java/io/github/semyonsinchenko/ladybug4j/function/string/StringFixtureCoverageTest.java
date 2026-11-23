@@ -101,7 +101,9 @@ class StringFixtureCoverageTest {
       assertEquals(id, number(equals.get(id), "id"));
       assertEquals(id == 1, bool(equals.get(id), "eq"));
       assertEquals(id == 5, bool(contains.get(id), "repeated"));
+      // Native finds no empty needle; Ladybug4j finds it in every value (change 135.17, D4).
       assertFalse(bool(contains.get(id), "empty"));
+      assertTrue(contains(VALUES[id], ""), "empty needle in row " + id);
       assertEquals(contains(VALUES[id], longNeedle), bool(contains.get(id), "over"));
       assertEquals(unsigned(numberText(hashes.get(id), "hash")), hash(VALUES[id]));
     }

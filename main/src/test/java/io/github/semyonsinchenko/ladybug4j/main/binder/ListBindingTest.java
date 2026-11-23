@@ -137,6 +137,41 @@ class ListBindingTest {
             .endsWith("Cannot bind LIST_CONCAT with parameter type INT64[] and STRING[]."));
   }
 
+  /**
+   * Change 135.17 (D8): a {@code list_prepend} mismatch names {@code LIST_PREPEND}, where native
+   * {@code v0.22.1} names {@code LIST_APPEND}. The bind rule gives {@code LIST(child)} for an
+   * {@code ARRAY} argument of {@code list_append}, {@code list_prepend} and {@code list_concat}
+   * ({@code ListFunctionBinderTest}), but such an operand needs native's runtime cast to {@code
+   * LIST} and stays unsupported, so the query fails before any result type is visible.
+   */
+  @Test
+  void lengthChangingFunctionsOverArrays() {
+    assertEquals(
+        "Binder exception: Cannot bind LIST_PREPEND with parameter type INT64[] and STRING.",
+        binderError("MATCH (p:Person) RETURN list_prepend([p.ID], 'a')"));
+    assertEquals(
+        "Binder exception: Cannot bind LIST_PREPEND with parameter type INT64[] and STRING.",
+        binderError("MATCH (p:Person) RETURN array_push_front([p.ID], 'a')"));
+    assertEquals(
+        "Binder exception: Cannot bind LIST_APPEND with parameter type INT64[] and STRING.",
+        binderError("MATCH (p:Person) RETURN list_append([p.ID], 'a')"));
+    // The type check precedes the unsupported runtime cast of the ARRAY operand.
+    assertEquals(
+        "Binder exception: Cannot bind LIST_PREPEND with parameter type INT64[2] and STRING.",
+        binderError("MATCH (p:Person) RETURN array_prepend(array_value(p.ID, 2), 'a')"));
+    assertEquals(
+        "Binder exception: Cannot bind LIST_CONCAT with parameter type INT64[2] and INT64[3].",
+        binderError("RETURN list_concat(array_value(1, 2), array_value(1, 2, 3))"));
+    for (String query :
+        List.of(
+            "MATCH (p:Person) RETURN list_append(array_value(p.ID, 2), 9)",
+            "MATCH (p:Person) RETURN list_prepend(array_value(p.ID, 2), 0)",
+            "MATCH (p:Person) RETURN list_concat(array_value(p.ID, 2), array_value(3, 4))",
+            "RETURN list_append(array_value(1, 2, 3), 9)")) {
+      assertEquals("LBJ-binder-unsupported-casts", unsupported(query), query);
+    }
+  }
+
   @Test
   void lambdaVariablesStayInsideTheirBodies() {
     assertEquals(

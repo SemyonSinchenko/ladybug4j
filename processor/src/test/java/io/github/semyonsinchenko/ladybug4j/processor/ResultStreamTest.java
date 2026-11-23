@@ -9,12 +9,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ResultStreamRegion;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
@@ -48,6 +50,63 @@ class ResultStreamTest {
           + (long) ResultCollector.RESULT_BATCH_ROWS / 8;
 
   private final MemoryGovernor governor = new MemoryGovernor(1L << 32, new MemoryMetrics());
+
+  /**
+   * A small result-stream retention cap (change 135.20), so the bounds on the result's bytes are
+   * tight: released and discarded batches' bytes return when their region epoch closes.
+   */
+  private static final long CHUNK = ResultStreamRegion.Settings.DEFAULT_CHUNK_BYTES;
+
+  private static final long CAP = 4 * CHUNK;
+  private static final ResultStreamRegion.Settings CAPPED =
+      new ResultStreamRegion.Settings(CHUNK, CAP);
+
+  private static ResultBatches.Stream startCapped(
+      TaskScheduler scheduler, PhysicalPlan plan, ExecutionContext context) {
+    return ResultBatches.start(scheduler, plan, context, 1L << 40, CAPPED);
+  }
+
+  /**
+   * The result region's bound (change 135.20). Member bytes, the live batches plus the bytes of
+   * released or discarded batches not returned yet, stay within {@code liveBatches} batches plus,
+   * per open region epoch, the retention cap and one batch (an epoch retires at the next allocation
+   * after its released bytes reach the cap). The holder reserves whole chunks: at most twice the
+   * member bytes plus one chunk per open epoch, because a bump chunk is replaced only by a request
+   * that does not fit its tail.
+   */
+  private static void assertRegionBound(ResultHolder holder, long liveBatches) {
+    ResultStreamRegion region = holder.governor().resultRegion();
+    long open = region.openMemberBytes();
+    long members = open + holder.governor().metrics().regionSnapshot().closedUnreleasedBytes();
+    int epochs = region.openEpochs();
+    String facts = "open " + open + ", members " + members + ", epochs " + epochs;
+    assertTrue(open <= liveBatches * INT64_BATCH_BYTES, facts);
+    long memberBound = liveBatches * INT64_BATCH_BYTES + epochs * (CAP + INT64_BATCH_BYTES);
+    assertTrue(members <= memberBound, facts + ", bound " + memberBound);
+    long held = holder.governor().outstandingBytes();
+    assertTrue(held <= 2 * members + epochs * CHUNK, held + " bytes held; " + facts);
+  }
+
+  /**
+   * Untaken batches were released at once on failure, timeout or close: only the taken batch's
+   * slices stay open, and the region holds at most the batches that were live when they were
+   * discarded (the hand-off, a full and a filling batch per worker, the taken one).
+   */
+  private static void assertUntakenReleased(
+      ResultHolder holder, ResultStream stream, long takenBytes, int workers) {
+    assertEquals(
+        takenBytes,
+        holder.governor().resultRegion().openMemberBytes(),
+        "every untaken batch was released");
+    assertRegionBound(holder, stream.handOffCapacity() + 2L * workers + 1);
+  }
+
+  /** The result's bytes return in full once the stream and its last batch closed. */
+  private static void assertResultReturned(ResultHolder holder) {
+    assertTrue(holder.isClosed(), "the stream and every batch closed");
+    assertEquals(0, holder.governor().outstandingBytes(), "every result byte returned");
+    assertEquals(0, holder.governor().resultRegion().openEpochs(), "every epoch closed");
+  }
 
   private static ResultCollector collector(
       int id, PhysicalOperator child, List<DataPos> payloads, int[] expand, ResultSetDescriptor d) {
@@ -135,7 +194,10 @@ class ResultStreamTest {
     MemoryGovernor local = new MemoryGovernor(1L << 32, new MemoryMetrics());
     try (TaskScheduler scheduler = TaskScheduler.create(1);
         MemoryScope scope = MemoryScope.create("grow", ScopeRole.QUERY)) {
-      ExecutionContext context = TestPlans.context(local, scope, options(1));
+      // Pins the default capacity: the first result batch starts at one vector and grows.
+      ExecutionContext context =
+          TestPlans.context(
+              local, scope, options(1).withVectorCapacity(Limits.DEFAULT_VECTOR_CAPACITY));
       ResultBatches.execute(scheduler, plan, context).close();
     }
     return local.metrics().snapshot().growCopyBytes();
@@ -261,15 +323,17 @@ class ResultStreamTest {
     try (TaskScheduler scheduler = TaskScheduler.create(workers);
         MemoryScope scope = MemoryScope.create("slow", ScopeRole.QUERY)) {
       ExecutionContext context = TestPlans.context(governor, scope, options(workers));
-      try (ResultBatches.Stream started =
-          ResultBatches.start(scheduler, numbers(2_000, 2048), context)) {
+      ResultHolder holder;
+      try (ResultBatches.Stream started = startCapped(scheduler, numbers(2_000, 2048), context)) {
+        holder = started.holder();
         ResultStream stream = started.stream();
         ResultBatch first = stream.next();
         int firstRows = first.rowCount();
         await(() -> stream.parkedWorkers() == workers, "both workers parked");
-        long bound = (stream.handOffCapacity() + workers + 1) * INT64_BATCH_BYTES;
+        // The batch window (the hand-off, one batch per worker, the taken one) plus the stream
+        // region's retention cap of released bytes (each worker's first batch grows).
+        assertRegionBound(holder, stream.handOffCapacity() + workers + 1L);
         long held = started.holder().governor().outstandingBytes();
-        assertTrue(held <= bound, held + " bytes held, bound " + bound);
         Thread.sleep(100);
         assertEquals(held, started.holder().governor().outstandingBytes(), "nothing more");
         assertEquals(stream.handOffCapacity(), stream.queuedBatches());
@@ -281,6 +345,7 @@ class ResultStreamTest {
         }
         assertEquals(2_000L * 2048 - firstRows, rows);
       }
+      assertResultReturned(holder);
     }
   }
 
@@ -669,11 +734,13 @@ class ResultStreamTest {
     // first take would be returned before any queued batch.
     CountDownLatch firstTaken = new CountDownLatch(1);
     TestPlans.FailingOperator failing = new TestPlans.FailingOperator(1, source, 60, firstTaken);
+    ResultHolder holder;
     try (TaskScheduler scheduler = TaskScheduler.create(4)) {
       MemoryScope scope = MemoryScope.create("failing", ScopeRole.QUERY);
       ExecutionContext context = TestPlans.context(local, scope, options(4));
       try (ResultBatches.Stream started =
-          ResultBatches.start(scheduler, numbers(source, failing), context)) {
+          startCapped(scheduler, numbers(source, failing), context)) {
+        holder = started.holder();
         ResultStream stream = started.stream();
         ResultBatch first;
         try {
@@ -687,16 +754,14 @@ class ResultStreamTest {
         assertEquals(QueryExecutionException.FAILED, failure.diagnosticId());
         assertEquals(1, failure.operatorId());
         assertThrows(QueryExecutionException.class, stream::next, "every later request fails");
-        assertEquals(
-            firstBytes,
-            started.holder().governor().outstandingBytes(),
-            "only the taken batch holds bytes");
+        assertUntakenReleased(holder, stream, firstBytes, 4);
         assertEquals(0L, first.getLong(0, 0) % 2048, "the taken batch stays readable");
         first.close();
       }
       scope.close();
     }
     assertBalanced(local);
+    assertResultReturned(holder);
   }
 
   @Test
@@ -750,11 +815,12 @@ class ResultStreamTest {
     MemoryGovernor local = new MemoryGovernor(1L << 32, new MemoryMetrics());
     ExecutionOptions options =
         new ExecutionOptions(1, Duration.ofMillis(400), Duration.ofSeconds(10));
+    ResultHolder holder;
     try (TaskScheduler scheduler = TaskScheduler.create(1)) {
       MemoryScope scope = MemoryScope.create("deadline", ScopeRole.QUERY);
       ExecutionContext context = TestPlans.context(local, scope, options);
-      try (ResultBatches.Stream started =
-          ResultBatches.start(scheduler, numbers(4_000, 2048), context)) {
+      try (ResultBatches.Stream started = startCapped(scheduler, numbers(4_000, 2048), context)) {
+        holder = started.holder();
         ResultStream stream = started.stream();
         ResultBatch first = stream.next();
         Thread.sleep(600);
@@ -762,15 +828,13 @@ class ResultStreamTest {
             assertThrows(ExecutionTimeoutException.class, stream::next);
         assertEquals(ExecutionTimeoutException.TIMED_OUT, timeout.diagnosticId());
         await(stream::productionEnded, "production ended");
-        assertEquals(
-            first.retainedBytes(),
-            started.holder().governor().outstandingBytes(),
-            "every untaken batch was released");
+        assertUntakenReleased(holder, stream, first.retainedBytes(), 1);
         first.close();
       }
       scope.close();
     }
     assertBalanced(local);
+    assertResultReturned(holder);
   }
 
   @Test
@@ -803,21 +867,23 @@ class ResultStreamTest {
     MemoryGovernor local = new MemoryGovernor(1L << 32, new MemoryMetrics());
     ResultBatch taken;
     ResultHolder holder;
+    ResultStream stream;
     try (TaskScheduler scheduler = TaskScheduler.create(4)) {
       MemoryScope scope = MemoryScope.create("close", ScopeRole.QUERY);
       ExecutionContext context = TestPlans.context(local, scope, options(4));
-      ResultBatches.Stream started = ResultBatches.start(scheduler, numbers(4_000, 2048), context);
+      ResultBatches.Stream started = startCapped(scheduler, numbers(4_000, 2048), context);
       holder = started.holder();
+      stream = started.stream();
       taken = started.stream().next();
       started.close();
       assertTrue(started.stream().productionEnded(), "close returned after every worker stopped");
       scope.close();
     }
     assertBalanced(local);
-    assertEquals(taken.retainedBytes(), holder.governor().outstandingBytes());
+    assertUntakenReleased(holder, stream, taken.retainedBytes(), 4);
     assertTrue(taken.getLong(0, 0) >= 0, "the taken batch stays readable");
     taken.close();
-    assertTrue(holder.isClosed());
+    assertResultReturned(holder);
   }
 
   @Test

@@ -97,9 +97,16 @@ final class ConstantFolder {
       case DECIMAL_ADD,
           DECIMAL_SUBTRACT,
           DECIMAL_MULTIPLY,
+          DECIMAL_MULTIPLY_CAPPED,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
-          CAST_FROM_DECIMAL ->
+          CAST_FROM_DECIMAL,
+          DECIMAL_EQUALS,
+          DECIMAL_NOT_EQUALS,
+          DECIMAL_LESS_THAN,
+          DECIMAL_LESS_THAN_EQUALS,
+          DECIMAL_GREATER_THAN,
+          DECIMAL_GREATER_THAN_EQUALS ->
           throw new IllegalStateException(implementation + " is not a bound function");
       case CONTAINS ->
           anyNull

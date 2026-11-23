@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -39,9 +38,6 @@ import java.util.List;
  */
 final class SortRun implements AutoCloseable {
 
-  /** The rows of the first allocation of the record, weight, and offsets columns. */
-  static final long INITIAL_ROWS = Limits.DEFAULT_VECTOR_CAPACITY;
-
   /** One growable governed buffer and its lease. */
   private static final class Column {
     MemoryOwner owner;
@@ -56,6 +52,8 @@ final class SortRun implements AutoCloseable {
   private final OrderKeys keys;
   private final MemoryGovernor governor;
   private final MemoryScope scope;
+  // The rows of the first allocation of every column: the execution's vector capacity.
+  private final int initialRows;
   final RowBuffer payloads;
   final RowBuffer[] lists;
   private final List<VectorLayout> payloadLayouts;
@@ -72,25 +70,28 @@ final class SortRun implements AutoCloseable {
 
   /**
    * @param scope the run's own scope, closed with it
+   * @param initialRows the rows of the first allocation of every column, the vector capacity
    */
   SortRun(
       OrderKeys keys,
       List<VectorLayout> payloadLayouts,
       List<List<VectorLayout>> listLayouts,
       MemoryGovernor governor,
-      MemoryScope scope) {
+      MemoryScope scope,
+      int initialRows) {
     this.keys = keys;
     this.governor = governor;
     this.scope = scope;
+    this.initialRows = initialRows;
     this.payloadLayouts = List.copyOf(payloadLayouts);
     this.listLayouts = List.copyOf(listLayouts);
     this.lists = new RowBuffer[listLayouts.size()];
     this.listOffsets = new Column[listLayouts.size()];
     RowBuffer created = null;
     try {
-      created = RowBuffer.forHashTable(payloadLayouts, governor, scope, INITIAL_ROWS);
+      created = RowBuffer.forHashTable(payloadLayouts, governor, scope, initialRows);
       for (int g = 0; g < lists.length; g++) {
-        lists[g] = RowBuffer.forHashTable(listLayouts.get(g), governor, scope, INITIAL_ROWS);
+        lists[g] = RowBuffer.forHashTable(listLayouts.get(g), governor, scope, initialRows);
         listOffsets[g] = new Column();
       }
     } catch (RuntimeException | Error failure) {
@@ -128,7 +129,7 @@ final class SortRun implements AutoCloseable {
     requireOpen();
     long needed = MemorySizes.checkedAdd(rows, count);
     if (needed > capacity) {
-      long next = Math.max(INITIAL_ROWS, capacity);
+      long next = Math.max(initialRows, capacity);
       while (next < needed) {
         next = MemorySizes.checkedMultiply(next, 2);
       }
@@ -225,7 +226,7 @@ final class SortRun implements AutoCloseable {
       throw new IllegalStateException("compacting an unsorted run");
     }
     long kept = Math.min(k, rows);
-    SortRun fresh = new SortRun(keys, payloadLayouts, listLayouts, governor, target);
+    SortRun fresh = new SortRun(keys, payloadLayouts, listLayouts, governor, target, initialRows);
     try {
       int batch = rowScratch.length;
       for (long first = 0; first < kept; first += batch) {
@@ -293,7 +294,7 @@ final class SortRun implements AutoCloseable {
 
   private long[] listIndexes(int count) {
     if (listIndexScratch.length < count) {
-      listIndexScratch = new long[Math.max(count, Limits.DEFAULT_VECTOR_CAPACITY)];
+      listIndexScratch = new long[Math.max(count, initialRows)];
     }
     return listIndexScratch;
   }

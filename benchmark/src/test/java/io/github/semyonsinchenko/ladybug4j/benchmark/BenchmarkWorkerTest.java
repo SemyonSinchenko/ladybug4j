@@ -7,7 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ArenaReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ExecutionRegion;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPurpose;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import java.nio.file.Files;
@@ -124,10 +128,61 @@ class BenchmarkWorkerTest {
     Map<String, Object> fallbacks = map(facts.get("fallbacksPerExecution"));
     long excluded =
         number(fallbacks.get("size"))
-            + number(fallbacks.get("growth"))
             + number(fallbacks.get("cap"))
             + number(fallbacks.get("limit"));
     assertEquals(1 + excluded, number(memory.get("arenaClosesPerExecution")), memory.toString());
+    // The census counts every lifetime: the query's own closes are its EXECUTION entries.
+    double queryCloses = 0;
+    double regionCloses = 0;
+    for (Object item : (List<?>) memory.get("arenaCensusPerExecution")) {
+      Map<String, Object> entry = map(item);
+      double closed = ((Number) entry.get("closed")).doubleValue();
+      if (entry.get("pool").equals("EXECUTION") && entry.get("holderKind").equals("query")) {
+        queryCloses += closed;
+      }
+      if (entry.get("reason").equals("EXECUTION_REGION")) {
+        assertNull(entry.get("purpose"), entry.toString());
+        regionCloses += closed;
+      }
+    }
+    assertEquals(1.0, regionCloses, memory.toString());
+    assertEquals(
+        (double) number(memory.get("arenaClosesPerExecution")), queryCloses, memory.toString());
+  }
+
+  @Test
+  void theArenaCensusIsTheDifferenceOverTheMeasuredRuns() {
+    List<MemoryStatus.ArenaCount> before =
+        List.of(
+            new MemoryStatus.ArenaCount(
+                MemoryPool.EXECUTION, "query", ArenaReason.EXECUTION_REGION, null, 4, 4),
+            new MemoryStatus.ArenaCount(
+                MemoryPool.PAGE_CACHE, "page cache", ArenaReason.OWNER, MemoryPurpose.DATA, 2, 2));
+    List<MemoryStatus.ArenaCount> after =
+        List.of(
+            new MemoryStatus.ArenaCount(
+                MemoryPool.EXECUTION, "query", ArenaReason.EXECUTION_REGION, null, 8, 8),
+            new MemoryStatus.ArenaCount(
+                MemoryPool.CLIENT_RESULTS,
+                "result",
+                ArenaReason.OWNER_GROWN,
+                MemoryPurpose.SCRATCH,
+                6,
+                6),
+            new MemoryStatus.ArenaCount(
+                MemoryPool.PAGE_CACHE, "page cache", ArenaReason.OWNER, MemoryPurpose.DATA, 2, 2));
+    List<Object> census = BenchmarkWorker.arenaCensus(before, after, 2);
+    assertEquals(2, census.size(), census.toString());
+    Map<String, Object> region = map(census.get(0));
+    assertEquals("EXECUTION_REGION", region.get("reason"));
+    assertNull(region.get("purpose"));
+    assertEquals(2.0, region.get("closed"));
+    Map<String, Object> results = map(census.get(1));
+    assertEquals("CLIENT_RESULTS", results.get("pool"));
+    assertEquals("result", results.get("holderKind"));
+    assertEquals("SCRATCH", results.get("purpose"));
+    assertEquals(3.0, results.get("opened"));
+    assertEquals(3.0, results.get("closed"));
   }
 
   @Test
@@ -267,7 +322,9 @@ class BenchmarkWorkerTest {
                 "codegen.adaptiveBatchThreshold",
                 "1000",
                 "scheduler.rowsPerWorker",
-                "8"));
+                "8",
+                "execution.vectorCapacity",
+                "4096"));
     assertEquals(1L << 20, options.execution().regionSettings().chunkBytes());
     // The default size threshold and cap of the effective limit, here the 1 GiB budget.
     ExecutionRegion.Settings defaults = ExecutionRegion.Settings.defaults(1L << 30);
@@ -276,6 +333,7 @@ class BenchmarkWorkerTest {
     assertEquals(defaults.capBytes(), options.execution().regionSettings().capBytes());
     assertEquals(1000, options.codegen().adaptiveBatchThreshold());
     assertEquals(8, options.execution().rowsPerWorker());
+    assertEquals(4096, options.execution().vectorCapacity());
     assertEquals(2, options.execution().maxThreads(), "applied after the thread count");
     Map<String, Object> outcome =
         BenchmarkWorker.run(
@@ -616,7 +674,10 @@ class BenchmarkWorkerTest {
             "io.github.semyonsinchenko.ladybug4j.codegen.generated.Stage_aaa79de1a9aae111"
                 + "/0x00000000913a4000",
             "io/github/semyonsinchenko/ladybug4j/codegen/generated/Stage_aaa79de1a9aae111"
-                + "/0x00000000913a4000")) {
+                + "/0x00000000913a4000",
+            // The JDK 25 JFR form of a hidden class name (spike change 135.22).
+            "io.github.semyonsinchenko.ladybug4j.codegen.generated.Stage_aaa79de1a9aae111"
+                + ".0x0000000060264400")) {
       assertTrue(BenchmarkWorker.STAGE_CLASS.matcher(name).find(), name);
     }
     assertFalse(

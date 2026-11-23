@@ -4,6 +4,7 @@ Depends on: 135-13-cut-hash-aggregate-and-top-k-loop-instructions (the interpret
 borrow and are measured against; split from this change by the maintainer on 2026-11-19);
 135-11-validate-aggregate-and-gather-loops-per-batch (per-batch validation of the shared aggregate
 methods); 135-10-rebaseline-native-gap (native ratios and profiles per operation);
+151-2-tier-regions-by-measured-time (the compile trigger of its stages);
 134-analyze-generated-stage-gains (why generated stages lag: a shared kernel compiles slower inside
 generated regions, and per-JVM slow modes confound one-fork comparisons); 105 and 106 (archived:
 the emitter and the per-type kernel contract).
@@ -39,7 +40,9 @@ what remains. The loop work that makes the interpreted operators fast is done fi
   loop, so the argument is never materialized as a vector.
 - **Fallback and tiering:** the interpreted operators remain the complete fallback and the row
   reference remains the oracle (change 105). Generated stages follow the adaptive tiering of change
-  107 (compiled after the batch threshold), so short queries do not pay compile time.
+  107 with the measured-time trigger of change 151.2: a stage is compiled once its region's measured
+  interpreted time reaches the budget, never eagerly for short queries, because each stage class
+  costs 50-140 ms of C2 (change 135.22 D2; decided in change 135.25 design D7).
 - **Coverage, not per-operation selection:** every operation above is generated. Fused plain-Java
   stage coverage is justified as a backend by the roadmap gates, not per kernel. A Vector API kernel
   or a multi-flavor kernel inside these stages still needs its decision record

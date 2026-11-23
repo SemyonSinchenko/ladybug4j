@@ -7,9 +7,10 @@ import java.lang.foreign.MemorySegment;
  * The per-value comparison definitions over every physical input type: {@code BOOL}, every integer
  * width ({@code INT32} also serves dates, and {@code INT64} also {@code SERIAL}), {@code FLOAT},
  * {@code DOUBLE}, {@code STRING}, and {@code INTERNAL_ID}. Unsigned widths are held in the
- * same-width Java primitive and compare unsigned. Floating comparisons are IEEE, with {@code <} and
- * {@code <=} written in native's negated form ({@code comparison_functions.h}), so a NaN operand
- * makes {@code <}, {@code <=} and {@code <>} true.
+ * same-width Java primitive and compare unsigned. Floating comparisons are IEEE: an ordered
+ * comparison or {@code =} with a NaN operand is false and {@code <>} is true. Native writes {@code
+ * <} and {@code <=} in a negated form ({@code comparison_functions.h}) that makes them true for
+ * NaN; Ladybug4j does not copy that (change 135.17, D1).
  *
  * <p>Shape rule (checked by the kernel body extractor): every {@code public static} method of a
  * {@code *Definitions} class is a definition unless its name ends in {@code Failure}. A definition
@@ -104,18 +105,31 @@ public final class ComparisonDefinitions {
     return left == right;
   }
 
+  /**
+   * Grouping equality (change 135.17, D2): IEEE {@code ==}, except that every NaN equals every
+   * other NaN, so {@code -0.0} equals {@code 0.0} and all NaNs are one group key.
+   */
+  public static boolean groupingEqualsFloat(float left, float right) {
+    return left == right || (left != left && right != right);
+  }
+
+  /** As {@link #groupingEqualsFloat}. */
+  public static boolean groupingEqualsDouble(double left, double right) {
+    return left == right || (left != left && right != right);
+  }
+
   public static boolean notEqualsFloat(float left, float right) {
     return left != right;
   }
 
-  /** Native's {@code !(left >= right)}: a NaN operand makes it true. */
+  /** IEEE {@code <}: a NaN operand makes it false. */
   public static boolean lessThanFloat(float left, float right) {
-    return !(left >= right);
+    return left < right;
   }
 
-  /** Native's {@code !(left > right)}: a NaN operand makes it true. */
+  /** IEEE {@code <=}: a NaN operand makes it false. */
   public static boolean lessThanEqualsFloat(float left, float right) {
-    return !(left > right);
+    return left <= right;
   }
 
   public static boolean greaterThanFloat(float left, float right) {
@@ -154,14 +168,14 @@ public final class ComparisonDefinitions {
     return Double.compare(left, right) > 0;
   }
 
-  /** Native's {@code !(left >= right)}: a NaN operand makes it true. */
+  /** IEEE {@code <}: a NaN operand makes it false. */
   public static boolean lessThanDouble(double left, double right) {
-    return !(left >= right);
+    return left < right;
   }
 
-  /** Native's {@code !(left > right)}: a NaN operand makes it true. */
+  /** IEEE {@code <=}: a NaN operand makes it false. */
   public static boolean lessThanEqualsDouble(double left, double right) {
-    return !(left > right);
+    return left <= right;
   }
 
   public static boolean greaterThanDouble(double left, double right) {

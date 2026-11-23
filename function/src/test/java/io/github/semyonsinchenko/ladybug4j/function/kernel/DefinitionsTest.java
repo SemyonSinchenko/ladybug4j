@@ -10,7 +10,9 @@ import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
 import io.github.semyonsinchenko.ladybug4j.function.testing.ExpressionCases;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -346,14 +348,24 @@ class DefinitionsTest {
     for (String[] row : ExpressionCases.records("row")) {
       strings.put(row[0], ExpressionCases.bytes(row[3]));
     }
-    for (String[] record : ExpressionCases.records("contains")) {
+    // A beyond-native record holds native's false and Ladybug4j's true for an empty needle
+    // (change 135.17, D4); the expected value is the last field of both kinds.
+    List<String[]> records = new ArrayList<>(ExpressionCases.records("contains"));
+    List<String[]> beyond = ExpressionCases.records("contains-beyond-native");
+    assertEquals(8, beyond.size());
+    records.addAll(beyond);
+    for (String[] record : records) {
       byte[] haystack = strings.get(record[0]);
       byte[] needle = strings.get(record[1]);
       if (haystack == null || needle == null) {
         continue;
       }
+      if (record.length == 4) {
+        assertEquals(0, needle.length, String.join(" ", record));
+        assertFalse(ExpressionCases.truth(record[2]), String.join(" ", record));
+      }
       assertEquals(
-          ExpressionCases.truth(record[2]),
+          ExpressionCases.truth(record[record.length - 1]),
           StringDefinitions.contains(
               MemorySegment.ofArray(haystack),
               0,

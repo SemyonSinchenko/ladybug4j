@@ -1,9 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.function;
 
 /**
- * One trailing {@code long} argument of a decimal definition, derived once from the bound types of
- * the expression: the kernel passes it per batch and a fused stage inlines it as a literal. A
- * 128-bit constant is two arguments, low word first.
+ * One trailing {@code long} argument of a decimal or exact-comparison definition, derived once from
+ * the bound types of the expression: the kernel passes it per batch and a fused stage inlines it as
+ * a literal. A 128-bit constant is two arguments, low word first.
  *
  * <p>Lifetime: immutable registry metadata ({@code IMMUTABLE_PLAN}).
  */
@@ -20,5 +20,14 @@ public enum KernelConstant {
   FACTOR_LOW,
   FACTOR_HIGH,
   /** The source decimal's scale, read by the failure message of a cast between decimals. */
-  SOURCE_SCALE
+  SOURCE_SCALE,
+  /**
+   * {@code 10^k} of an exact comparison between operands at different scales (change 135.17, D5):
+   * the left operand's factor is {@code 10^(s_right - s_left)} when the right scale is larger, else
+   * 1, and the right operand's the converse, so one of them is 1. A non-decimal has scale 0.
+   */
+  LEFT_FACTOR_LOW,
+  LEFT_FACTOR_HIGH,
+  RIGHT_FACTOR_LOW,
+  RIGHT_FACTOR_HIGH
 }

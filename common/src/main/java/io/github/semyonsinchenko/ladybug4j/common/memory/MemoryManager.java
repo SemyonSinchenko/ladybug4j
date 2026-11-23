@@ -58,6 +58,7 @@ public final class MemoryManager {
   private final AtomicLong releaseFailures = new AtomicLong();
   private final AtomicLong exportInteropCopyBytes = new AtomicLong();
   private final AtomicLong exportCopiedBytes = new AtomicLong();
+  private final ArenaCensus arenaCensus = new ArenaCensus();
 
   private volatile boolean closed;
 
@@ -328,6 +329,7 @@ public final class MemoryManager {
         exportCopiedBytes.get(),
         poolStatus,
         holderStatus,
+        arenaCensus.snapshot(),
         MemoryStatus.JvmMemory.read());
   }
 
@@ -545,6 +547,11 @@ public final class MemoryManager {
       this.manager = manager;
       this.name = name;
       this.pool = pool;
+    }
+
+    /** The arena census row of this holder's kind; resolved once per governor. */
+    ArenaCensus.Row arenaCensusRow() {
+      return manager.arenaCensus.row(pool, name);
     }
 
     /** The manager this holder reserves from. */

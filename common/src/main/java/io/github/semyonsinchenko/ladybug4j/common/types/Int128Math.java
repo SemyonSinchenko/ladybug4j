@@ -58,6 +58,65 @@ public final class Int128Math {
         : Long.compareUnsigned(leftLow, rightLow);
   }
 
+  /**
+   * Exact comparison of {@code left · leftFactor} with {@code right · rightFactor}: negative, zero
+   * or positive as the left product is below, equal to or above the right one. Each operand is
+   * signed ({@code INT128}) or unsigned ({@code UINT128}) by its flag; each factor is an unsigned
+   * power of ten up to {@code 10^38}, and at least one factor is 1. The signs decide first; equal
+   * signs compare the magnitudes, where a scaled magnitude reaching {@code 2^128} exceeds every
+   * unscaled one. Mixed-type comparisons over exact operands use it instead of {@code DOUBLE}
+   * (change 135.17, D5).
+   */
+  public static int compareScaled(
+      long leftLow,
+      long leftHigh,
+      boolean leftSigned,
+      long leftFactorLow,
+      long leftFactorHigh,
+      long rightLow,
+      long rightHigh,
+      boolean rightSigned,
+      long rightFactorLow,
+      long rightFactorHigh) {
+    boolean leftNegative = leftSigned && leftHigh < 0;
+    boolean rightNegative = rightSigned && rightHigh < 0;
+    if (leftNegative != rightNegative) {
+      return leftNegative ? -1 : 1;
+    }
+    long leftMagnitudeLow = leftNegative ? negateLow(leftLow) : leftLow;
+    long leftMagnitudeHigh = leftNegative ? negateHigh(leftLow, leftHigh) : leftHigh;
+    long rightMagnitudeLow = rightNegative ? negateLow(rightLow) : rightLow;
+    long rightMagnitudeHigh = rightNegative ? negateHigh(rightLow, rightHigh) : rightHigh;
+    int magnitude;
+    if (leftFactorLow != 1 || leftFactorHigh != 0) {
+      magnitude =
+          unsignedMultiplyOverflows(
+                  leftMagnitudeLow, leftMagnitudeHigh, leftFactorLow, leftFactorHigh)
+              ? 1
+              : compareUnsigned(
+                  multiplyLow(leftMagnitudeLow, leftFactorLow),
+                  multiplyHigh(leftMagnitudeLow, leftMagnitudeHigh, leftFactorLow, leftFactorHigh),
+                  rightMagnitudeLow,
+                  rightMagnitudeHigh);
+    } else if (rightFactorLow != 1 || rightFactorHigh != 0) {
+      magnitude =
+          unsignedMultiplyOverflows(
+                  rightMagnitudeLow, rightMagnitudeHigh, rightFactorLow, rightFactorHigh)
+              ? -1
+              : compareUnsigned(
+                  leftMagnitudeLow,
+                  leftMagnitudeHigh,
+                  multiplyLow(rightMagnitudeLow, rightFactorLow),
+                  multiplyHigh(
+                      rightMagnitudeLow, rightMagnitudeHigh, rightFactorLow, rightFactorHigh));
+    } else {
+      magnitude =
+          compareUnsigned(
+              leftMagnitudeLow, leftMagnitudeHigh, rightMagnitudeLow, rightMagnitudeHigh);
+    }
+    return leftNegative ? -magnitude : magnitude;
+  }
+
   // Addition and subtraction
 
   public static long addLow(long leftLow, long rightLow) {

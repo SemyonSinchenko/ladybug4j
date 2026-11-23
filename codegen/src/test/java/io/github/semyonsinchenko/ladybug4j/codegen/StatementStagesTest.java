@@ -174,6 +174,7 @@ class StatementStagesTest {
     String report = stages.explain();
     assertTrue(report.contains("adaptive batches=0 threshold=10000 state=IDLE"), report);
     assertTrue(report.contains("cache NOT_COMPILED"), report);
+    assertTrue(backend.close(Duration.ofSeconds(10)));
   }
 
   @Test
@@ -192,6 +193,7 @@ class StatementStagesTest {
     assertTrue(bindings.stageAt(1) != null);
     assertEquals("GENERATED", bindings.reports().get(1).status());
     assertTrue(stages.explain().contains("state=GENERATED"), stages.explain());
+    assertTrue(backend.close(Duration.ofSeconds(10)));
   }
 
   @Test

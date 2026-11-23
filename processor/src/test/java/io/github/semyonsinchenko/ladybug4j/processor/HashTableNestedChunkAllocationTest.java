@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import java.lang.foreign.MemorySegment;
 import java.util.List;
 import java.util.function.IntFunction;
@@ -108,7 +109,7 @@ class HashTableNestedChunkAllocationTest {
         governor,
         ExecutionOptions.withThreads(1).withHashPartitionBits(0).withJoinChunkShift(20),
         List.of(type),
-        HashTable.NullKeys.EQUAL,
+        KeyEquality.GROUPING,
         false);
   }
 

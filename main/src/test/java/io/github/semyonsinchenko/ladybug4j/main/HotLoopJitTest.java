@@ -85,6 +85,7 @@ class HotLoopJitTest {
             APPEND_ENTRIES,
             WRITE_DENSE_RANGES,
             "io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction::offerInt64sInArea",
+            "io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction::countStarsInArea",
             "io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues::keepLongKeysAtMost")) {
       assertTrue(reachedC2.contains(method), method + " reached C2\n" + outcome.output());
     }

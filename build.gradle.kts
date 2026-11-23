@@ -262,6 +262,15 @@ val checkDatasetManifest = tasks.register<Exec>("checkDatasetManifest") {
     )
 }
 
+val checkTypedData = tasks.register<Exec>("checkTypedData") {
+    group = "verification"
+    description = "Self-tests the typed benchmark generator (no negative zero, order-independent floating group-by aggregates, current query files)."
+    commandLine(
+        "timeout", "120", "python3", "tools/offline_check.py",
+        "benchmark/harness/types/generate.py", "check",
+    )
+}
+
 val checkDependencyEdges = tasks.register("checkDependencyEdges") {
     group = "verification"
     description = "Fails when a declared Gradle project dependency is outside the default-deny edge table."
@@ -724,6 +733,7 @@ tasks.named("check") {
         checkPipelineFixtures,
         checkMidScaleFixture,
         checkDatasetManifest,
+        checkTypedData,
         checkDependencyEdges,
         checkSemanticFixtureReaders,
         ":main:checkRuntimeDependencies",

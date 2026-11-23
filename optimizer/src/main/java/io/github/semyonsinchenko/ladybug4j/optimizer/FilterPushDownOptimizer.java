@@ -263,6 +263,9 @@ final class FilterPushDownOptimizer extends NativePass {
       if (!PredicateForms.isEquality(predicate)) {
         break;
       }
+      if (!PredicateForms.isKeyEquality(predicate)) {
+        continue;
+      }
       List<BoundExpression> children = predicate.children();
       for (int side = 0; side < 2; side++) {
         if (!(children.get(side) instanceof PropertyExpression property)

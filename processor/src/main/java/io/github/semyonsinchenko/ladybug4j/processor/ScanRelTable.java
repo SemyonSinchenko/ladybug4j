@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.storage.RelTableSource;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 /**
  * The CSR extend: native {@code ScanRelTable} in its non-source mode ({@code
@@ -55,6 +56,7 @@ public final class ScanRelTable implements PhysicalOperator {
   private final int[] outputScope;
   private final ScanPredicates scanPredicates;
   private final boolean flattensBound;
+  private final Set<Integer> flatChunks;
   private final int hash;
 
   ScanRelTable(
@@ -71,7 +73,7 @@ public final class ScanRelTable implements PhysicalOperator {
 
   /**
    * An extend whose scans evaluate {@code scanPredicates} over relationship properties before
-   * decoding the rest (change 126); the filters above still apply every one.
+   * decoding the rest (change 126) and own them (change 135.2): the mapper drops their filters.
    */
   ScanRelTable(
       int id,
@@ -93,7 +95,8 @@ public final class ScanRelTable implements PhysicalOperator {
         chunkPosition,
         outputScope,
         scanPredicates,
-        false);
+        false,
+        Set.of());
   }
 
   /**
@@ -101,7 +104,8 @@ public final class ScanRelTable implements PhysicalOperator {
    * group unflat, and this operator exposes one bound node at a time as a flat single position, as
    * native {@code ScanRelTable} does with {@code setNodeIDVectorToFlat}, instead of a separate
    * {@code Flatten} below it. A single-table single-direction extend then captures the whole bound
-   * batch once and serves each bound node as a range of one decoded batch.
+   * batch once and serves each bound node as a range of one decoded batch. {@code flatChunks} are
+   * the chunks flat in this extend's output schema, which its predicate stages see as flat.
    */
   ScanRelTable(
       int id,
@@ -113,8 +117,10 @@ public final class ScanRelTable implements PhysicalOperator {
       int chunkPosition,
       int[] outputScope,
       List<ScanPredicates.Candidate> scanPredicates,
-      boolean flattensBound) {
+      boolean flattensBound,
+      Set<Integer> flatChunks) {
     this.id = id;
+    this.flatChunks = Set.copyOf(flatChunks);
     this.child = child;
     this.relName = relName;
     this.direction = direction;
@@ -186,6 +192,38 @@ public final class ScanRelTable implements PhysicalOperator {
   /** Whether this extend flattens its bound group in place, for tests. */
   boolean flattensBound() {
     return flattensBound;
+  }
+
+  /**
+   * One single-filter region per owned predicate stage, in evaluation order, over this extend's own
+   * chunk (change 135.16): the code generation backend lowers and compiles them like
+   * expression-stage regions and binds the results as {@link StageBindings#predicateKernelsAt} of
+   * this operator. They replace no operator and are not part of the pipeline's expression stages.
+   * The extend's chunk is the row domain: the scan evaluates a stage over rows {@code [0, count)}
+   * of its decoded window.
+   */
+  public List<ExpressionStageRegion> predicateStages() {
+    List<ExpressionStageRegion> regions = new ArrayList<>();
+    List<Integer> scope = new ArrayList<>(outputScope.length);
+    for (int group : outputScope) {
+      scope.add(group);
+    }
+    for (ScanPredicates.Candidate candidate : scanPredicates.ordered()) {
+      List<DataPos> inputs = new ArrayList<>(candidate.slots().size());
+      for (int slot : candidate.slots()) {
+        inputs.add(new DataPos(chunkPosition, slot));
+      }
+      regions.add(
+          new ExpressionStageRegion(
+              List.of(id),
+              inputs,
+              List.of(),
+              List.of(
+                  new ExpressionStageRegion.FilterStep(
+                      id, candidate.expression(), chunkPosition, scope)),
+              flatChunks));
+    }
+    return regions;
   }
 
   /** The owned predicates in evaluation order; the mapper drops the filters they came from. */
@@ -282,7 +320,8 @@ public final class ScanRelTable implements PhysicalOperator {
         }
         VectorLayouts.install(output, sharedLayouts(), worker);
         if (predicateFilter != null) {
-          predicateFilter.open(worker);
+          predicateFilter.open(
+              worker, id, worker.execution().stageBindings().predicateKernelsAt(id));
         }
       } catch (RuntimeException | Error failure) {
         close();

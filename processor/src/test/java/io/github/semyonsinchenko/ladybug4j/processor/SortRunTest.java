@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -243,7 +244,12 @@ class SortRunTest {
     long copiedBefore;
     try (SortRun run =
             new SortRun(
-                keys, layouts, List.of(), governor, scope.createChild("run", ScopeRole.SINK));
+                keys,
+                layouts,
+                List.of(),
+                governor,
+                scope.createChild("run", ScopeRole.SINK),
+                Limits.DEFAULT_VECTOR_CAPACITY);
         BufferAllocator allocator = new RootAllocator()) {
       int count = numbers.length;
       int[] positions = identity(count);

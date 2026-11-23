@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import java.nio.charset.StandardCharsets;
@@ -64,11 +65,11 @@ final class HashTableFixture implements AutoCloseable {
       MemoryGovernor governor,
       ExecutionOptions options,
       List<PhysicalTypeId> types,
-      HashTable.NullKeys nullKeys,
+      KeyEquality equality,
       int stateBytes,
       long rowLimit,
       boolean uniqueKeys) {
-    this(governor, options, types, nullKeys, stateBytes, false, rowLimit, uniqueKeys);
+    this(governor, options, types, equality, stateBytes, false, rowLimit, uniqueKeys);
   }
 
   /** A fixture whose table keeps string state when {@code stringState} is set. */
@@ -76,7 +77,7 @@ final class HashTableFixture implements AutoCloseable {
       MemoryGovernor governor,
       ExecutionOptions options,
       List<PhysicalTypeId> types,
-      HashTable.NullKeys nullKeys,
+      KeyEquality equality,
       int stateBytes,
       boolean stringState,
       long rowLimit,
@@ -85,7 +86,7 @@ final class HashTableFixture implements AutoCloseable {
         governor,
         options,
         logical(types).toArray(LogicalType[]::new),
-        nullKeys,
+        equality,
         stateBytes,
         stringState,
         rowLimit,
@@ -105,7 +106,7 @@ final class HashTableFixture implements AutoCloseable {
         governor,
         options,
         types.toArray(LogicalType[]::new),
-        HashTable.NullKeys.SKIP,
+        KeyEquality.JOIN,
         0,
         false,
         HashTable.NO_ROW_LIMIT,
@@ -118,13 +119,13 @@ final class HashTableFixture implements AutoCloseable {
       MemoryGovernor governor,
       ExecutionOptions options,
       List<LogicalType> types,
-      HashTable.NullKeys nullKeys,
+      KeyEquality equality,
       boolean uniqueKeys) {
     return new HashTableFixture(
         governor,
         options,
         types.toArray(LogicalType[]::new),
-        nullKeys,
+        equality,
         0,
         false,
         HashTable.NO_ROW_LIMIT,
@@ -135,7 +136,7 @@ final class HashTableFixture implements AutoCloseable {
       MemoryGovernor governor,
       ExecutionOptions options,
       LogicalType[] keyTypes,
-      HashTable.NullKeys nullKeys,
+      KeyEquality equality,
       int stateBytes,
       boolean stringState,
       long rowLimit,
@@ -144,7 +145,7 @@ final class HashTableFixture implements AutoCloseable {
         governor,
         options,
         keyTypes,
-        nullKeys,
+        equality,
         stateBytes,
         stringState,
         rowLimit,
@@ -156,7 +157,7 @@ final class HashTableFixture implements AutoCloseable {
       MemoryGovernor governor,
       ExecutionOptions options,
       LogicalType[] keyTypes,
-      HashTable.NullKeys nullKeys,
+      KeyEquality equality,
       int stateBytes,
       boolean stringState,
       long rowLimit,
@@ -190,7 +191,7 @@ final class HashTableFixture implements AutoCloseable {
             List.of(),
             stateBytes,
             stringState,
-            nullKeys,
+            equality,
             uniqueKeys,
             true,
             rowLimit);
@@ -211,14 +212,7 @@ final class HashTableFixture implements AutoCloseable {
 
   /** A single-worker-capable fixture with default options for the given key types. */
   HashTableFixture(MemoryGovernor governor, ExecutionOptions options, PhysicalTypeId... types) {
-    this(
-        governor,
-        options,
-        List.of(types),
-        HashTable.NullKeys.SKIP,
-        0,
-        HashTable.NO_ROW_LIMIT,
-        false);
+    this(governor, options, List.of(types), KeyEquality.JOIN, 0, HashTable.NO_ROW_LIMIT, false);
   }
 
   private ValueVector install(int slot, VectorLayout layout) {
@@ -441,7 +435,7 @@ final class HashTableFixture implements AutoCloseable {
         for (VectorView view : probe) {
           nullProbe |= !view.isValid(0);
         }
-        if (nullProbe && table.nullKeys() == HashTable.NullKeys.SKIP) {
+        if (nullProbe && table.equality() == KeyEquality.JOIN) {
           return found;
         }
         for (long entry = table.first(hash);

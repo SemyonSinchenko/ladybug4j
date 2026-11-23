@@ -188,12 +188,34 @@ class IntegerWidthQueriesTest {
                     : cell(r, "uint64_full").divide(BigInteger.TWO)));
     assertRows(
         widths,
-        "MATCH (n:I) RETURN n.id, n.int32_mix % CAST(7 AS INT32), -n.uint8_pos",
-        rowsOf(
-            r ->
-                java.util.Arrays.asList(
-                    nullable(cell(r, "int32_mix"), v -> v.remainder(BigInteger.valueOf(7))),
-                    nullable(cell(r, "uint8_pos"), v -> v.negate().mod(BigInteger.valueOf(256))))));
+        "MATCH (n:I) RETURN n.id, n.int32_mix % CAST(7 AS INT32)",
+        projected(r -> nullable(cell(r, "int32_mix"), v -> v.remainder(BigInteger.valueOf(7)))));
+    // Unsigned negation is checked (change 135.17, D10): 0 negates to 0, and every other value
+    // fails with the message of 0 - x, where native wraps.
+    assertRows(
+        widths,
+        "MATCH (n:I) WHERE n.uint8_pos = CAST(0 AS UINT8) OR n.uint8_pos IS NULL"
+            + " RETURN n.id, -n.uint8_pos",
+        rows.stream()
+            .filter(r -> cell(r, "uint8_pos") == null || cell(r, "uint8_pos").signum() == 0)
+            .map(r -> row(cell(r, "id"), cell(r, "uint8_pos")))
+            .toList());
+    for (CodegenOptions.Mode mode : MODES) {
+      try (Database database = open(widths, mode, 1)) {
+        String message =
+            assertThrows(
+                    RuntimeException.class,
+                    () ->
+                        run(
+                            database,
+                            "MATCH (n:I) WHERE n.uint8_pos > CAST(0 AS UINT8) RETURN -n.uint8_pos",
+                            QueryParameters.empty()))
+                .getMessage();
+        assertTrue(
+            message.contains("Value 0 - ") && message.contains(" is not within UINT8 range."),
+            mode + ": " + message);
+      }
+    }
     assertRows(
         widths,
         "MATCH (n:I) RETURN n.id, n.int16_mix + n.int16_neg",

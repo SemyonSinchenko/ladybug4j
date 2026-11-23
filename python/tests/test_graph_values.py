@@ -127,7 +127,13 @@ def test_grid_cells_equal_the_native_shell_text(graph, label):
         assert raised.value.code == "LBJ-processor-hash-join"
         return
     table = ladybug4j.Connection(graph).execute(query).get_as_arrow()
-    if label == "with-order-limit-match":
+    if label == "path-likes-acyclic":
+        # Native v0.22.1 ACYCLIC never compares a path's end nodes, so it also returns paths that
+        # come back to their source; Ladybug4j follows GQL ACYCLIC, which returns only the captured
+        # rows whose is_acyclic(p) is true.
+        rows = [row for row in rows if row[5] == "True"]
+        assert sorted(shell_text(table), key=str) == sorted(rows, key=str)
+    elif label == "with-order-limit-match":
         # Native v0.22.1 masks the scan below the WITH's top-k and returns the first 30 persons
         # that like a Q; the correct rows are its rows for the first 30 persons.
         rows = [row for row in rows if int(row[0]) < 30]

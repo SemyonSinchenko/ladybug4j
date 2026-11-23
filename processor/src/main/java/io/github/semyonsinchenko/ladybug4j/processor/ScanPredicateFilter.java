@@ -1,18 +1,24 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluators;
 import io.github.semyonsinchenko.ladybug4j.storage.ScanRowFilter;
+import java.lang.foreign.MemorySegment;
 import java.util.List;
+import java.util.Map;
 
 /**
  * A node or relationship scan's scan predicates for one worker (change 126 design D2): one stage
  * and one evaluator per predicate over the worker's scan chunk, in the scan's cost order; the scan
- * decodes a stage's slots only at the rows the earlier stages kept. The predicates never raise, so
- * the order changes only the work.
+ * decodes a stage's slots only at the rows the earlier stages kept. A predicate that may raise runs
+ * after every predicate that precedes it in application order ({@link ScanPredicates}), so it sees
+ * only rows its guards kept and the order changes only the work, never the errors.
  *
  * <p>Predicates that keep most rows save no decoding while the scan decodes their slots twice and
  * the filters above evaluate them again, so the filter declines batches once its sampled rows kept
@@ -21,8 +27,16 @@ import java.util.List;
  * extend owns its predicates (change 135.2): no filter above re-applies them, so an owned filter
  * never declines.
  *
- * <p>Lifetime: worker-local; {@link #open} creates the evaluators once the worker's scan chunk
- * carries its vectors, and {@link #close()} releases them.
+ * <p>A stage the statement's code generation bound a {@link ScanPredicateStage} for (an extend's
+ * owned stage, change 135.16) evaluates through that kernel; every other stage through its
+ * interpreted evaluator. Both give the same kept rows and the same error.
+ *
+ * <p>While the {@code ladybug4j.ScanPredicateWindows} JFR event is enabled at open, the filter
+ * counts the windows each stage evaluates (worker-local primitives) and commits one event per stage
+ * when it closes; otherwise the count is one null check per call.
+ *
+ * <p>Lifetime: worker-local; {@link #open} creates the evaluators and kernels once the worker's
+ * scan chunk carries its vectors, and {@link #close()} releases them.
  */
 final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
 
@@ -30,6 +44,7 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   private final boolean[][] stageReads;
   private final List<ExpressionDescription> expressions;
   private final ExpressionEvaluator[] evaluators;
+  private final ScanPredicateStage[] kernels;
   private final SelectionCursor cursor = new SelectionCursor();
   private final boolean owned;
 
@@ -42,9 +57,20 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   /** Rows above which the counts halve, so older batches weigh less. */
   private static final long DECAY_ROWS = 1L << 20;
 
+  /** Window-size buckets: empty windows, then {@code [2^k, 2^(k+1))} up to 2^31. */
+  private static final int WINDOW_BUCKETS = 33;
+
   private long rowsIn;
   private long rowsKept;
   private long batches;
+
+  // Window diagnostics, null unless the JFR event was enabled at open: per stage the calls, rows
+  // in, rows kept, smallest and largest window, and calls per window-size bucket.
+  private long[][] windows;
+  private int[][] windowBounds;
+  private long executionId;
+  private int pipelineId;
+  private int operatorId;
 
   ScanPredicateFilter(
       boolean[] reads,
@@ -56,11 +82,33 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
     this.stageReads = stageReads;
     this.expressions = List.copyOf(expressions);
     this.evaluators = new ExpressionEvaluator[expressions.size()];
+    this.kernels = new ScanPredicateStage[expressions.size()];
   }
 
-  /** Creates the evaluators over the worker's chunks; on failure the created ones are closed. */
-  void open(WorkerContext worker) {
+  /**
+   * Creates the evaluators over the worker's chunks, and the worker's kernel of every stage {@code
+   * generated} binds; a stage with a kernel evaluates through it. {@code operatorId} names the scan
+   * in diagnostics. On failure the created ones are closed.
+   */
+  void open(
+      WorkerContext worker, int operatorId, Map<Integer, ScanPredicateStage.Factory> generated) {
     try {
+      if (new ScanPredicateWindowsEvent().isEnabled()) {
+        windows = new long[evaluators.length][3 + WINDOW_BUCKETS];
+        windowBounds = new int[evaluators.length][2];
+        for (int[] bounds : windowBounds) {
+          bounds[0] = Integer.MAX_VALUE;
+        }
+        this.executionId = worker.execution().executionId();
+        this.pipelineId = worker.pipeline().id();
+        this.operatorId = operatorId;
+      }
+      for (int i = 0; i < kernels.length; i++) {
+        ScanPredicateStage.Factory factory = generated.get(i);
+        if (factory != null) {
+          kernels[i] = factory.create(worker);
+        }
+      }
       for (int i = 0; i < evaluators.length; i++) {
         evaluators[i] =
             ExpressionEvaluators.create(
@@ -111,21 +159,105 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
       rowsIn += count;
     }
     int passing = 0;
-    if (evaluators[stage].select(output)) {
-      cursor.reset(output.state().selection());
-      for (int position = cursor.next(); position >= 0; position = cursor.next()) {
-        kept[passing++] = position;
-      }
+    ScanPredicateStage kernel = kernels[stage];
+    if (kernel != null) {
+      passing = kernel.filter(output, count, kept);
+    } else if (evaluators[stage].select(output)) {
+      passing = keptRows(output.state().selection(), kept);
     }
     if (passing == 0 || stage == evaluators.length - 1) {
       rowsKept += passing;
     }
+    if (windows != null) {
+      recordWindow(stage, count, passing);
+    }
     return passing;
+  }
+
+  /**
+   * Copies the positions of the selection a stage's evaluator published into {@code kept}: an
+   * {@code INDEXED} selection (what a filter kernel writes over the scan's {@code ALL} window) in
+   * one bulk copy of its little-endian positions, any other form through the cursor.
+   */
+  private int keptRows(SelectionVector selection, int[] kept) {
+    if (selection.form() == SelectionForm.INDEXED) {
+      int count = (int) selection.selectedCount();
+      MemorySegment.copy(selection.positionsSegment(), NativeLayouts.LE_INT, 0, kept, 0, count);
+      return count;
+    }
+    int passing = 0;
+    cursor.reset(selection);
+    for (int position = cursor.next(); position >= 0; position = cursor.next()) {
+      kept[passing++] = position;
+    }
+    return passing;
+  }
+
+  private void recordWindow(int stage, int count, int passing) {
+    long[] counts = windows[stage];
+    counts[0]++;
+    counts[1] += count;
+    counts[2] += passing;
+    counts[3 + (32 - Integer.numberOfLeadingZeros(count))]++;
+    int[] bounds = windowBounds[stage];
+    bounds[0] = Math.min(bounds[0], count);
+    bounds[1] = Math.max(bounds[1], count);
+  }
+
+  /** Commits the window diagnostics of every stage that evaluated a window. */
+  private void commitWindows() {
+    for (int stage = 0; stage < windows.length; stage++) {
+      long[] counts = windows[stage];
+      if (counts[0] == 0) {
+        continue;
+      }
+      ScanPredicateWindowsEvent event = new ScanPredicateWindowsEvent();
+      event.executionId = executionId;
+      event.pipelineId = pipelineId;
+      event.operatorId = operatorId;
+      event.stage = stage;
+      event.owned = owned;
+      event.generated = kernels[stage] != null;
+      event.calls = counts[0];
+      event.rowsIn = counts[1];
+      event.rowsKept = counts[2];
+      event.minWindow = windowBounds[stage][0];
+      event.maxWindow = windowBounds[stage][1];
+      StringBuilder histogram = new StringBuilder();
+      for (int bucket = 0; bucket < WINDOW_BUCKETS; bucket++) {
+        long calls = counts[3 + bucket];
+        if (calls > 0) {
+          histogram
+              .append(histogram.isEmpty() ? "" : " ")
+              .append(bucket == 0 ? 0L : 1L << (bucket - 1))
+              .append(':')
+              .append(calls);
+        }
+      }
+      event.histogram = histogram.toString();
+      event.commit();
+    }
+    windows = null;
   }
 
   @Override
   public void close() {
     RuntimeException failure = null;
+    if (windows != null) {
+      commitWindows();
+    }
+    for (int i = 0; i < kernels.length; i++) {
+      ScanPredicateStage kernel = kernels[i];
+      kernels[i] = null;
+      if (kernel == null) {
+        continue;
+      }
+      try {
+        kernel.close();
+      } catch (RuntimeException closeFailure) {
+        failure = Cleanup.attach(failure, closeFailure);
+      }
+    }
     for (int i = 0; i < evaluators.length; i++) {
       ExpressionEvaluator evaluator = evaluators[i];
       evaluators[i] = null;

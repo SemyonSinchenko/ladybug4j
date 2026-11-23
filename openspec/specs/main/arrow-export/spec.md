@@ -140,7 +140,7 @@ Every exported validity bitmap SHALL have its bits beyond the batch length, up t
 - **THEN** the last batch's validity bitmap has bits 70 to the end of its last byte equal to zero
 
 ### Requirement: Exported results stay accounted until release
-The bytes of every batch handed out by an exported stream SHALL stay in `CLIENT_RESULTS` under the result's holder until that batch's array is released. Bytes allocated for the export itself, such as packed Boolean bitmaps, SHALL be held in `CLIENT_RESULTS` for the same lifetime. The holder SHALL close when the stream and every array obtained from it are released, whichever is last.
+The bytes of every batch handed out by an exported stream SHALL stay in `CLIENT_RESULTS` under the result's holder at least until that batch's array is released; the release SHALL mark the batch's slices of the result-stream region closed, and their bytes SHALL return when their region epoch closes. Bytes allocated for the export itself, such as packed Boolean bitmaps, SHALL be slices of the same region with the same lifetime. The holder SHALL close when the stream and every array obtained from it are released, whichever is last.
 
 #### Scenario: Bytes held while arrays are live
 - **WHEN** a result is exported, the consumer imports one batch, releases the stream, and keeps the batch
@@ -150,8 +150,12 @@ The bytes of every batch handed out by an exported stream SHALL stay in `CLIENT_
 - **WHEN** the consumer then releases the kept batch
 - **THEN** the result's holder disappears from the memory status and `CLIENT_RESULTS` current bytes return to their value before the query
 
+#### Scenario: Release marks the slices closed
+- **WHEN** an exported batch whose arrays and export buffers are slices of the result's region is released while the result's holder stays open
+- **THEN** the region has no open slice left for that batch, and its bytes return to zero only once the holder's last token is released
+
 ### Requirement: Release exactly once, in any order
-Each release callback SHALL release its structure exactly once and mark it released as the C Data Interface requires. The stream and its arrays SHALL be releasable in any order, and the result's bytes SHALL be returned exactly once, when the last of them is released.
+Each release callback SHALL release its structure exactly once and mark it released as the C Data Interface requires. The stream and its arrays SHALL be releasable in any order, and each byte of the result SHALL be returned exactly once: the bytes of an epoch retired at the retention cap when its last array is released, every other byte when the last of the stream and its arrays is released.
 
 #### Scenario: Arrays released after the stream
 - **WHEN** a consumer reads all batches, releases the stream first, and then the batches in reverse order
@@ -162,7 +166,7 @@ Each release callback SHALL release its structure exactly once and mark it relea
 - **THEN** its `release` member is null afterwards, and the bytes it covered are returned at most once
 
 ### Requirement: Release is thread-safe and non-blocking
-Release callbacks SHALL be callable from any thread, including a native thread that was never attached to the JVM, and concurrently with each other. They MUST NOT wait on a lock held across query execution or I/O, MUST NOT wait for any timeout, and MUST NOT call back into the consumer.
+Release callbacks SHALL be callable from any thread, including a native thread that was never attached to the JVM, and concurrently with each other. They MUST NOT wait on a lock held across query execution or I/O, MUST NOT wait for any timeout, and MUST NOT call back into the consumer. A release that drops the last authority of a result-stream region epoch SHALL close that epoch's segment scope and return its bytes on the releasing thread.
 
 #### Scenario: Release from an unattached native thread
 - **WHEN** an exported array's release callback is invoked on a native thread created outside the JVM
@@ -206,7 +210,7 @@ Exporting a result SHALL hand the consumer a stream over the running query: each
 
 #### Scenario: Backpressure through get_next
 - **WHEN** an exported query's result is many times larger than the hand-off capacity and the consumer pauses after its first `get_next`
-- **THEN** the query's workers park, and the result's bytes held in `CLIENT_RESULTS` stay below the hand-off bound until the consumer calls `get_next` again
+- **THEN** the query's workers park, and the result's bytes held in `CLIENT_RESULTS` stay within the bound of the processor pipeline-runtime scenario "Slow consumer bounds memory" until the consumer calls `get_next` again
 
 ### Requirement: Stream errors through get_last_error
 A failure, cancellation, or timeout of the query, or a release of the stream's handle owner that ends it, SHALL make `get_next` return a non-zero error code. `get_last_error` SHALL then return text that starts with the failure's stable diagnostic. Every later `get_next` SHALL fail the same way.

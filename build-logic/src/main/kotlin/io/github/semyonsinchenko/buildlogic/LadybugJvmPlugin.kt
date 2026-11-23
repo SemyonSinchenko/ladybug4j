@@ -63,7 +63,47 @@ class LadybugJvmPlugin : Plugin<Project> {
         }
 
         registerTaggedTests(project)
+        registerCapacityTest(project)
         registerRepeatTest(project)
+    }
+
+    /**
+     * `capacityTest` runs the module's `test` suite with the execution vector capacity set to
+     * `-PvectorCapacity=<rows>` through the `ladybug4j.vectorCapacity` system property, which the
+     * execution options read for their default (change 135.23). It copies the `test` task's
+     * configuration like `allocationTest` does, and no gate depends on it: `make capacity-test`
+     * runs it at 1 024 and 16 384 rows for the modules whose behaviour depends on the capacity.
+     */
+    private fun registerCapacityTest(project: Project) {
+        val capacity = project.providers.gradleProperty("vectorCapacity")
+        val capacityTest = project.tasks.register<Test>("capacityTest") {
+            group = "verification"
+            description = "Runs the module tests at the vector capacity -PvectorCapacity=<rows>."
+            useJUnitPlatform { excludeTags(ALLOCATION_TAG, GC_TAG) }
+            inputs.property("vectorCapacity", capacity.orElse(""))
+            doFirst {
+                if (!capacity.isPresent) {
+                    throw GradleException("capacityTest needs -PvectorCapacity=<rows>")
+                }
+            }
+        }
+        project.afterEvaluate {
+            val test = project.tasks.named<Test>("test").get()
+            capacityTest.configure {
+                testClassesDirs = test.testClassesDirs
+                classpath = test.classpath
+                jvmArgs(test.jvmArgs ?: emptyList<String>())
+                jvmArgumentProviders.addAll(test.jvmArgumentProviders)
+                systemProperties(test.systemProperties)
+                if (capacity.isPresent) systemProperty(VECTOR_CAPACITY_PROPERTY, capacity.get().trim())
+                environment(test.environment)
+                workingDir = test.workingDir
+                maxParallelForks = test.maxParallelForks
+                inputs.files(test.inputs.files)
+                dependsOn(test.dependsOn.filter { it !is Test })
+                if (test.timeout.isPresent) timeout.set(test.timeout)
+            }
+        }
     }
 
     /**
@@ -160,6 +200,9 @@ const val ALLOCATION_TAG = "allocation"
 
 /** The JUnit tag of tests that need the garbage collector, which run only in `gcTest`. */
 const val GC_TAG = "gc"
+
+/** The system property of the execution vector capacity's default, read by `ExecutionOptions`. */
+const val VECTOR_CAPACITY_PROPERTY = "ladybug4j.vectorCapacity"
 
 /** The timeout of a test task that does not set its own. */
 const val DEFAULT_TEST_TIMEOUT_MINUTES = 20L

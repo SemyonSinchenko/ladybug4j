@@ -1370,7 +1370,8 @@ def capture_temporal(db: Path, scale: str) -> None:
         raise Failure(str(invalid)) from None
     before = sha256(db)
     options = {"db": db.resolve(), "bufferPool": 0, "warmupMin": 0, "warmupMax": 0, "window": 1,
-               "spread": 0.0, "runs": 0, "measureMax": 1, "forkTimeout": CAPTURE_TIMEOUT_SECONDS
+               "spread": 0.0, "runs": 0, "measureMin": 0, "measureMax": 1,
+               "forkTimeout": CAPTURE_TIMEOUT_SECONDS
                * 1_000_000_000, "cpus": None}
     entries = {}
     failures = []
@@ -1446,7 +1447,8 @@ def capture_lsqb(db: Path) -> None:
         raise Failure(str(invalid)) from None
     before = sha256(db)
     options = {"db": db.resolve(), "bufferPool": 0, "warmupMin": 0, "warmupMax": 0, "window": 1,
-               "spread": 0.0, "runs": 0, "measureMax": 1, "forkTimeout": CAPTURE_TIMEOUT_SECONDS
+               "spread": 0.0, "runs": 0, "measureMin": 0, "measureMax": 1,
+               "forkTimeout": CAPTURE_TIMEOUT_SECONDS
                * 1_000_000_000, "cpus": None}
     entries = {}
     failures = []

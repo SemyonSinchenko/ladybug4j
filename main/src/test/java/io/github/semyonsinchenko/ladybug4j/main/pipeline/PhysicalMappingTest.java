@@ -829,8 +829,8 @@ class PhysicalMappingTest {
     PhysicalPlan plan =
         fixture.map(
             "MATCH (a:Person)-[s:studyAt]->(o:Organisation) "
-                // Integer addition may overflow, so the extend does not own this conjunct.
-                + "WHERE a.firstName = 'First002' AND s.classYear + 1 > 2001 "
+                // The conjunct reads the bound node, so the extend cannot own it.
+                + "WHERE a.firstName = 'First002' AND s.classYear + a.ID > 2001 "
                 + "RETURN a.ID, s.classYear");
     assertEquals(1, plan.pipelines().size(), plan.explain());
     Pipeline pipeline = plan.pipelines().getFirst();
@@ -876,17 +876,19 @@ class PhysicalMappingTest {
   }
 
   @Test
-  void aGuardWrittenFirstIsOwnedAndTheConjunctThatMayRaiseStaysAFilter() {
+  void anExtendOwnsAConjunctThatMayRaiseBehindItsGuard() {
     PhysicalPlan plan =
         fixture.map(
             "MATCH (a:Person)-[s:studyAt]->(o:Organisation) "
                 + "WHERE s.classYear > 2000 AND s.classYear / 0 > 1 RETURN a.ID");
     String explain = plan.explain();
-    // Change 135.15: the guard written first applies first, so the extend owns it; the division
-    // may raise and stays a filter above the extend until change 135.16.
-    assertTrue(explain.contains("FILTER predicate=GREATER_THAN(/(s.classYear,0),1)"), explain);
-    assertFalse(explain.contains("FILTER predicate=GREATER_THAN(s.classYear,2000)"), explain);
-    assertTrue(explain.contains(" predicates=["), explain);
+    // Change 135.16: the guard written first applies first and the extend takes it, so the
+    // division that may raise is owned too and evaluated after it.
+    assertFalse(explain.contains("FILTER"), explain);
+    assertTrue(
+        explain.contains(
+            "predicates=[GREATER_THAN(s.classYear,2000), GREATER_THAN(/(s.classYear,0),1)]"),
+        explain);
   }
 
   /**

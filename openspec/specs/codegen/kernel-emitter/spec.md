@@ -162,21 +162,6 @@ The extracted definition bodies SHALL have one fingerprint that is part of every
 - **WHEN** two fused stages are keyed under two different body fingerprints
 - **THEN** their cache keys differ
 
-### Requirement: Value-semantic row operations are definitions
-The key hash of every scalar leaf key type, the combine step, the IEEE equality of `FLOAT` and `DOUBLE`, and the order-key value normalization SHALL be per-value kernel definitions with the checked definition shape. Their bodies SHALL be extracted with every other definition and covered by the body fingerprint, so a generated stage can inline them. Key equality of the other key types SHALL reuse the existing comparison definitions, and no existing definition body SHALL change. Nested key traversal SHALL compose those leaf definitions and the combine definition through one shared structural implementation; traversal itself is buffer orchestration, not a new scalar overload.
-
-#### Scenario: Row-operation bodies are extracted
-- **WHEN** the definition bodies are extracted
-- **THEN** a body exists for the hash of every scalar leaf key type, `INT128` and `UINT128` included, for the combine step, for `FLOAT` and `DOUBLE` equality, and for the order-key normalization of `BOOL`, every signed integer width (`INT8`, `INT16`, `INT32`, `INT64`), every unsigned integer width (`UINT8`, `UINT16`, `UINT32`, `UINT64`), each word of `INT128` and `UINT128`, `FLOAT` and `DOUBLE`
-
-#### Scenario: Descriptor versions unchanged
-- **WHEN** the version pin is read
-- **THEN** it holds no line for structural traversal, which adds no scalar definition, and each integer-width, floating and exact numeric definition has its own line
-
-#### Scenario: Composite hashing reuses leaf definitions
-- **WHEN** a nested key is hashed through scalar-position access, selected-vector hashing and a hash-table probe
-- **THEN** all paths call the same structural traversal, leaf hashes and combine definition, without reimplementing scalar semantics or adding a nested expression backend
-
 ### Requirement: Structural operations remain single source
 Implemented list, struct, map and union operations SHALL have checked per-value definitions and build-time generated selected-row loops. Structural traversal and byte movement SHALL compose existing shared nested operations and scalar leaf definitions. Lambda child expressions SHALL use the same generated kernels as ordinary expressions. A handwritten nested expression interpreter or duplicate leaf semantics SHALL not be introduced.
 
@@ -242,7 +227,7 @@ Every comparison, arithmetic operator and cast over the integer types SHALL be o
 - **THEN** each has a build-time interpreter kernel and a fusable descriptor, and each kernel's results and errors equal the row reference evaluator's over flat, unflat, sliced and null inputs
 
 ### Requirement: One definition per floating operation and type
-Every comparison, arithmetic operator, `^` and cast over `FLOAT` and `DOUBLE` SHALL be one per-value definition per operation and type, read by the build-time interpreter kernels, the fused stages and, through the row reference evaluator's independent implementation, the differential tests. The existing `FLOAT` and `DOUBLE` equality definitions SHALL serve the `=` overloads unchanged. Every floating operation SHALL have a build-time interpreter kernel.
+Every comparison, arithmetic operator, `^` and cast over `FLOAT` and `DOUBLE` SHALL be one per-value definition per operation and type, read by the build-time interpreter kernels, the fused stages and, through the row reference evaluator's independent implementation, the differential tests. The IEEE `FLOAT` and `DOUBLE` equality definitions SHALL serve the `=` overloads and join key equality, and the grouping equality definitions SHALL serve only grouping key equality. Every floating operation SHALL have a build-time interpreter kernel.
 
 #### Scenario: Interpreter coverage
 - **WHEN** the kernel coverage test enumerates implemented floating overloads and casts
@@ -250,7 +235,7 @@ Every comparison, arithmetic operator, `^` and cast over `FLOAT` and `DOUBLE` SH
 
 #### Scenario: Equality definitions are reused
 - **WHEN** the version pin is read
-- **THEN** it holds one equality body for each of `FLOAT` and `DOUBLE`, and the `=` descriptors of both types name them
+- **THEN** it holds one IEEE equality body and one grouping equality body for each of `FLOAT` and `DOUBLE`, the `=` descriptors of both types name the IEEE bodies, and no descriptor names a grouping body
 
 ### Requirement: 128-bit definitions are word-split
 Every operation whose result is `INT128` or `UINT128` SHALL be defined as two per-value definitions over the operands' `long` words: one returning the result's low word and one returning its high word, the latter taking the error sink when the operation can fail. Both SHALL be pure functions of the operand words, so a kernel or fused stage may evaluate them in either order. Shared 128-bit steps SHALL be qualified calls to one static helper class that allocates nothing.
@@ -290,7 +275,7 @@ Every cast among `DATE` and the timestamp types SHALL be composed of per-value u
 - **THEN** no bytes are allocated per batch
 
 ### Requirement: Hot kernel loops keep rare paths out of the loop
-A generated dense kernel loop and every helper inlined into it SHALL contain no branch that depends on the batch end, the end of a buffer, or another fact that changes once per batch; such work SHALL run once, before or after the loop, in a separate method. A test SHALL run steady-state dense loops of representative kernels in a fresh JVM and fail when a kernel method or a bitmap helper is deoptimized more than twice after warm-up.
+A generated dense kernel loop and every helper inlined into it SHALL contain no branch that depends on the batch end, the end of a buffer, or another fact that changes once per batch; such work SHALL run once, before or after the loop, in a separate method. A test SHALL run steady-state dense loops of representative kernels in a fresh JVM and fail when a kernel method or a bitmap helper is deoptimized more than twice after warm-up. The fresh JVM SHALL compile in the foreground (`-Xbatch`), so every compilation and every trap happens at the same invocation count however busy the machine is, and a compilation that machine load delays never lands after the fixed warm-up.
 
 #### Scenario: Last bitmap word
 - **WHEN** a dense loop processes a batch whose row count is not a multiple of 64
@@ -299,3 +284,29 @@ A generated dense kernel loop and every helper inlined into it SHALL contain no 
 #### Scenario: No recompilation storm
 - **WHEN** the guard test warms INT64 and DOUBLE compare kernels with and without nulls over `ALL` and `BITMASK` selections
 - **THEN** no kernel method or bitmap helper is deoptimized more than twice after warm-up
+
+### Requirement: Value-semantic row operations are kernel definitions
+The key hash of every scalar leaf key type, the combine step, the IEEE and grouping equality of `FLOAT` and `DOUBLE`, and the order-key value normalization SHALL be per-value kernel definitions with the checked definition shape, extracted with every other body and covered by the body fingerprint. Key equality of the other key types SHALL reuse the comparison definitions. Nested key traversal SHALL compose the leaf and combine definitions through one shared structural implementation.
+
+#### Scenario: Row-operation bodies are extracted
+- **WHEN** the definition bodies are extracted
+- **THEN** a body exists for the hash of every scalar leaf key type, `INT128` and `UINT128` included, for the combine step, for `FLOAT` and `DOUBLE` IEEE equality and grouping equality, and for the order-key normalization of `BOOL`, every signed integer width (`INT8`, `INT16`, `INT32`, `INT64`), every unsigned integer width (`UINT8`, `UINT16`, `UINT32`, `UINT64`), each word of `INT128` and `UINT128`, `FLOAT` and `DOUBLE`
+
+#### Scenario: No version line for traversal
+- **WHEN** the version pin is read
+- **THEN** it holds no line for structural traversal, which adds no scalar definition, and each integer-width, floating and exact numeric definition has its own line
+
+#### Scenario: Composite hashing reuses leaf definitions
+- **WHEN** a nested key is hashed through scalar-position access, selected-vector hashing and a hash-table probe
+- **THEN** all paths call the same structural traversal, leaf hashes and combine definition, without reimplementing scalar semantics or adding a nested expression backend
+
+### Requirement: Definitions read no vector or segment
+A per-value definition SHALL NOT read a vector, view, lease or segment itself: its compiled method SHALL name no vector, view or memory-lease type in its descriptor or code, SHALL invoke no `MemorySegment` method, and SHALL take a `MemorySegment` only as the segment of a string's (segment, offset, length) triple. Bounded borrowed structural access of `LIST`, `ARRAY`, `STRUCT`, `MAP` and `UNION` operands stays allowed. Operand access belongs to the loops that call the definition.
+
+#### Scenario: Definitions read no vector or segment
+- **WHEN** the architecture test scans the compiled methods of every definitions class
+- **THEN** no method names a vector, view or memory-lease type in its descriptor or in any member, type or call-site reference of its code, none invokes a `MemorySegment` method or reads a `MemorySegment` field, and every `MemorySegment` parameter starts a (segment, `long` offset, `int` length) triple
+
+#### Scenario: The scan catches a planted violation
+- **WHEN** the same scan runs over a test-only definitions class whose methods read a view, read a byte from a string segment, take a lone segment, and reach the view of a structural access
+- **THEN** it reports each of the four methods, and it reports nothing for a test-only class whose definitions only take primitives, pass a string triple on, and use structural access by position

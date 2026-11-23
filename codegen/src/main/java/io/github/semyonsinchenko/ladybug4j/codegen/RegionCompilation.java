@@ -134,7 +134,8 @@ final class RegionCompilation {
     } finally {
       event.end();
       if (event.shouldCommit()) {
-        event.pipelineId = pipeline.id();
+        // A region compiled outside a mapped pipeline (CodegenBackend.compile) has none.
+        event.pipelineId = pipeline == null ? -1 : pipeline.id();
         event.firstOperatorId = region.operatorIds().getFirst();
         event.cacheStatus = cacheStatus == null ? null : cacheStatus.name();
         event.generated = generated();

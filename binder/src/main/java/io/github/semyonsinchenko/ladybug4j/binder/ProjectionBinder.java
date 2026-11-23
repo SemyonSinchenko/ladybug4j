@@ -249,24 +249,19 @@ final class ProjectionBinder {
     List<String> columnNames = columnNames(list);
     Set<BoundExpression> scopeExpressions = scopeExpressions();
 
-    // Native sets each item's alias on the shared expression object, so every list holding it
-    // sees it, and items projecting one object (WITH a AS k, a AS j) all end with the last alias.
-    Map<BoundExpression, BoundExpression> aliasedObjects = new IdentityHashMap<>();
-    for (int i = 0; i < projection.size(); i++) {
-      BoundExpression expression = projection.get(i);
-      String alias = aliases.get(i);
-      aliasedObjects.put(
-          expression,
-          alias.isEmpty() || alias.equals(expression.alias())
-              ? expression
-              : expression.withAlias(alias));
-    }
     List<BoundExpression> groupBy = new ArrayList<>();
     List<BoundExpression> aggregates = new ArrayList<>();
     for (int i = 0; i < projection.size(); i++) {
       BoundExpression expression = projection.get(i);
       List<BoundExpression> found = aggregatesOf(expression, scopeExpressions);
-      BoundExpression aliased = aliasedObjects.get(expression);
+      // Native sets each item's alias on the shared expression object, so items projecting one
+      // object (WITH a AS k, a AS j) all end with the last alias. Beyond native (change 135.17,
+      // D6), each item keeps its own alias on its own copy; the copies keep the unique name.
+      String alias = aliases.get(i);
+      BoundExpression aliased =
+          alias.isEmpty() || alias.equals(expression.alias())
+              ? expression
+              : expression.withAlias(alias);
       projection.set(i, aliased);
       if (found.isEmpty()) {
         groupBy.add(aliased);

@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor.testing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
@@ -29,7 +30,12 @@ class ExactReferenceTest {
   @Test
   void arithmeticEqualsTheNativeFixture() {
     int checked = 0;
-    for (String kind : List.of("exact-arith", "exact-arith-error", "exact-arith-beyond-native")) {
+    for (String kind :
+        List.of(
+            "exact-arith",
+            "exact-arith-error",
+            "exact-arith-beyond-native",
+            "exact-arith-error-beyond-native")) {
       for (String[] record : ExpressionCases.records(kind)) {
         if (ExpressionCases.isNull(record[3]) || ExpressionCases.isNull(record[4])) {
           continue;
@@ -86,12 +92,25 @@ class ExactReferenceTest {
         assertEquals(record[2], outcome, String.join(" ", record));
       }
     }
+    // Native wraps a non-zero UINT128; Ladybug4j fails as 0 - x (change 135.17, D10).
+    for (String[] record : ExpressionCases.records("exact-negate-beyond-native")) {
+      FunctionValueException failure =
+          assertThrows(
+              FunctionValueException.class,
+              () -> ExactReference.negate(value(type(record[0]), record[1])));
+      assertEquals(record[3], failure.nativeMessage(), String.join(" ", record));
+    }
   }
 
   @Test
   void castsEqualTheNativeFixture() {
     int checked = 0;
-    for (String kind : List.of("exact-cast", "exact-cast-error", "exact-cast-beyond-native")) {
+    for (String kind :
+        List.of(
+            "exact-cast",
+            "exact-cast-error",
+            "exact-cast-beyond-native",
+            "exact-cast-error-beyond-native")) {
       for (String[] record : ExpressionCases.records(kind)) {
         if (ExpressionCases.isNull(record[2])) {
           continue;

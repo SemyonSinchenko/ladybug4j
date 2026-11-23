@@ -627,8 +627,14 @@ public final class RowReferenceEvaluator {
     }
     return switch (left) {
       case Long l -> ScalarFunctions.compareInt64(implementation, l, (Long) right);
+      // A mismatched exact pair (an INT128 with a UINT128, or a decimal with another scale or with
+      // a 128-bit integer) compares as exact numbers, independently of the kernels' scaled-integer
+      // arithmetic (change 135.17, D5).
       case Int l -> {
-        int order = l.value().compareTo(((Int) right).value());
+        int order =
+            right instanceof BigDecimal r
+                ? new BigDecimal(l.value()).compareTo(r)
+                : l.value().compareTo(((Int) right).value());
         yield switch (implementation) {
           case EQUALS -> order == 0;
           case NOT_EQUALS -> order != 0;
@@ -640,7 +646,10 @@ public final class RowReferenceEvaluator {
         };
       }
       case BigDecimal l -> {
-        int order = l.compareTo((BigDecimal) right);
+        int order =
+            right instanceof Int r
+                ? l.compareTo(new BigDecimal(r.value()))
+                : l.compareTo((BigDecimal) right);
         yield switch (implementation) {
           case EQUALS -> order == 0;
           case NOT_EQUALS -> order != 0;
@@ -792,9 +801,10 @@ public final class RowReferenceEvaluator {
 
   private static Object negate(LogicalTypeId type, BigInteger operand) {
     BigInteger result = operand.negate();
-    if (unsignedType(type)) {
-      // Unsigned negation wraps modulo 2^bits.
-      return integer(type, result.mod(BigInteger.ONE.shiftLeft(bits(type))));
+    if (unsignedType(type) && result.signum() != 0) {
+      // Unsigned negation fails as 0 - x does (change 135.17, D10); native wraps.
+      throw FunctionValueException.overflow(
+          "Value 0 - " + operand + " is not within " + rangeName(type) + " range.");
     }
     if (!inRange(type, result)) {
       throw FunctionValueException.overflow(
@@ -819,19 +829,16 @@ public final class RowReferenceEvaluator {
     }
     if (operand instanceof Double || operand instanceof Float) {
       double source = ((Number) operand).doubleValue();
-      // Native: min <= v < max over the target's bounds, then half-even rounding; a rounded value
-      // at max fails too (design P3).
-      BigDecimal low = new BigDecimal(min(target));
-      BigDecimal high = new BigDecimal(max(target).add(BigInteger.ONE));
+      // Half-even rounding, then the range check of the rounded value (change 135.17, D11;
+      // native checks the unrounded value) and of a rounded value at max (design P3).
       boolean fails = !Double.isFinite(source);
       BigInteger rounded = null;
       if (!fails) {
-        BigDecimal exact = new BigDecimal(source);
-        rounded = exact.setScale(0, java.math.RoundingMode.HALF_EVEN).toBigIntegerExact();
-        fails =
-            exact.compareTo(low) < 0
-                || exact.compareTo(high) >= 0
-                || new BigDecimal(rounded).compareTo(high) >= 0;
+        rounded =
+            new BigDecimal(source)
+                .setScale(0, java.math.RoundingMode.HALF_EVEN)
+                .toBigIntegerExact();
+        fails = !inRange(target, rounded);
       }
       if (fails) {
         throw FunctionValueException.overflow(
@@ -855,15 +862,16 @@ public final class RowReferenceEvaluator {
     return value instanceof BigInteger wide ? wide : exact(value);
   }
 
-  // FLOAT and DOUBLE, from IEEE primitives in native's operator form, independent of the
-  // definitions: x86-64 propagates the left NaN of two, quieted; fmod and pow follow C.
+  // FLOAT and DOUBLE, from IEEE primitives, independent of the definitions: x86-64 propagates the
+  // left NaN of two, quieted; fmod and pow follow C. Comparisons are plain IEEE, so a NaN operand
+  // makes every ordered comparison false (native's negated < and <= are not copied, 135.17 D1).
 
   private static boolean floatingCompare(ScalarImplementation operator, double l, double r) {
     return switch (operator) {
       case EQUALS -> l == r;
       case NOT_EQUALS -> l != r;
-      case LESS_THAN -> !(l >= r);
-      case LESS_THAN_EQUALS -> !(l > r);
+      case LESS_THAN -> l < r;
+      case LESS_THAN_EQUALS -> l <= r;
       case GREATER_THAN -> l > r;
       case GREATER_THAN_EQUALS -> l >= r;
       default -> throw new AssertionError(operator);

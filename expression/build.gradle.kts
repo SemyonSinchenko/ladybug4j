@@ -96,4 +96,11 @@ tasks.named("check") {
 tasks.named<Test>("test") {
     // The kernel tests read the native expression fixtures from the root project.
     inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v49/expression"))
+    // InterpreterKernelSourceTest scans every module's sources for committed generated kernels, so a
+    // source change in any module must rerun it.
+    inputs.files(
+        rootProject.subprojects.map { module ->
+            module.fileTree(module.layout.projectDirectory.dir("src")) { include("**/*.java") }
+        },
+    ).withPropertyName("allModuleSources")
 }

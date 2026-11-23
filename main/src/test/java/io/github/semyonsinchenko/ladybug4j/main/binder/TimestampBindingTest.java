@@ -174,18 +174,101 @@ class TimestampBindingTest {
         columns("RETURN timestamp('2024-06-01 00:00:00.000001')"));
   }
 
+  /**
+   * Every timestamp type applies the UTC offset, beyond native, whose {@code TIMESTAMP} parser
+   * ignores it and binds 0 for the first item (corpus entry {@code temporal-literal-offsets},
+   * change 135.17 D14).
+   */
   @Test
   void offsets() {
-    List<BoundExpression> items =
-        items(
-            "RETURN timestamp('1970-01-01 00:00:00-10'),"
-                + " CAST('1970-01-01 00:00:00-10' AS TIMESTAMP_TZ)");
+    String query =
+        "RETURN timestamp('1970-01-01 00:00:00-10'),"
+            + " CAST('1970-01-01 00:00:00-10' AS TIMESTAMP_TZ),"
+            + " CAST('1970-01-01 00:00:00-10' AS TIMESTAMP),"
+            + " CAST('1970-01-01 00:00:00-10', 'TIMESTAMP'),"
+            + " CAST('1970-01-01 00:00:00-10' AS TIMESTAMP_SEC),"
+            + " CAST('1970-01-01 00:00:00-10' AS TIMESTAMP_MS),"
+            + " CAST('1970-01-01 00:00:00-10' AS TIMESTAMP_NS)";
+    List<BoundExpression> items = items(query);
     assertEquals(
-        new BoundValue.TimestampValue(LogicalTypeId.TIMESTAMP, 0), timestamp(items.get(0)));
+        new BoundValue.TimestampValue(LogicalTypeId.TIMESTAMP, 36_000_000_000L),
+        timestamp(items.get(0)));
+    assertEquals("1970-01-01 10:00:00", timestamp(items.get(0)).render());
     assertEquals(
         new BoundValue.TimestampValue(LogicalTypeId.TIMESTAMP_TZ, 36_000_000_000L),
         timestamp(items.get(1)));
     assertEquals("1970-01-01 10:00:00+00", timestamp(items.get(1)).render());
+    assertEquals(
+        new BoundValue.TimestampValue(LogicalTypeId.TIMESTAMP, 36_000_000_000L),
+        timestamp(items.get(2)));
+    assertEquals(
+        new BoundValue.TimestampValue(LogicalTypeId.TIMESTAMP, 36_000_000_000L),
+        timestamp(items.get(3)));
+    assertEquals(
+        new BoundValue.TimestampValue(LogicalTypeId.TIMESTAMP_SEC, 36_000L),
+        timestamp(items.get(4)));
+    assertEquals(
+        new BoundValue.TimestampValue(LogicalTypeId.TIMESTAMP_MS, 36_000_000L),
+        timestamp(items.get(5)));
+    assertEquals(
+        new BoundValue.TimestampValue(LogicalTypeId.TIMESTAMP_NS, 36_000_000_000_000L),
+        timestamp(items.get(6)));
+    // The column names stay native's.
+    assertEquals(
+        List.of(
+            "TIMESTAMP(1970-01-01 00:00:00-10) : TIMESTAMP",
+            "CAST(1970-01-01 00:00:00-10, TIMESTAMP_TZ) : TIMESTAMP_TZ"),
+        columns(
+            "RETURN timestamp('1970-01-01 00:00:00-10'),"
+                + " CAST('1970-01-01 00:00:00-10' AS TIMESTAMP_TZ)"));
+  }
+
+  /** Native's offset forms, each applied to a TIMESTAMP (corpus temporal-literal-offset-forms). */
+  @Test
+  void offsetFormsApplyToTimestamp() {
+    List<BoundExpression> items =
+        items(
+            "RETURN timestamp('2020-01-02T03:04:05+0130'), timestamp('2020-01-02"
+                + " 03:04:05+01:30'), timestamp('2020-01-02T03:04:05Z+01'),"
+                + " timestamp('2020-01-02 03:04:05-00:30'), timestamp('2020-01-02 03:04:05Z')");
+    List<String> rendered = new ArrayList<>();
+    for (BoundExpression item : items) {
+      rendered.add(timestamp(item).render());
+    }
+    assertEquals(
+        List.of(
+            "2020-01-02 01:34:05",
+            "2020-01-02 01:34:05",
+            "2020-01-02 02:04:05",
+            "2020-01-02 03:34:05",
+            "2020-01-02 03:04:05"),
+        rendered);
+  }
+
+  /**
+   * A string constant compared with a TIMESTAMP folds by the same rule, so the offset moves it
+   * (beyond native).
+   */
+  @Test
+  void stringConstantComparedWithATimestampAppliesTheOffset() {
+    ScalarFunctionExpression comparison =
+        assertInstanceOf(
+            ScalarFunctionExpression.class,
+            predicate(
+                bind(
+                    "MATCH (p:Person) WHERE p.creationDate >= '2012-01-01 00:00:00+02' RETURN"
+                        + " p.ID")));
+    assertEquals(1325368800000000L, timestamp(comparison.children().get(1)).value());
+  }
+
+  /** An offset that moves a value out of the INT64 range fails, for TIMESTAMP too. */
+  @Test
+  void offsetOverflowFailsForTimestamp() {
+    assertEquals(
+        "Conversion exception: Error occurred during parsing TIMESTAMP. Given:"
+            + " \"294247-01-10 04:00:54.775807-01\". Expected format:"
+            + " (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])",
+        failure("RETURN timestamp('294247-01-10 04:00:54.775807-01')"));
   }
 
   @Test

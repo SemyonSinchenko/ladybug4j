@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -36,7 +37,7 @@ class HashTableChunkAllocationTest {
         governor,
         ExecutionOptions.withThreads(1).withHashPartitionBits(partitionBits),
         List.of(keys),
-        HashTable.NullKeys.EQUAL,
+        KeyEquality.GROUPING,
         8,
         HashTable.NO_ROW_LIMIT,
         false);
@@ -244,7 +245,7 @@ class HashTableChunkAllocationTest {
                     governor,
                     ExecutionOptions.withThreads(1).withHashPartitionBits(0),
                     NestedKeyTypes.ALL,
-                    HashTable.NullKeys.EQUAL,
+                    KeyEquality.GROUPING,
                     false));
     for (Supplier<HashTableFixture> opening : fixtures) {
       try (HashTableFixture fixture = opening.get()) {

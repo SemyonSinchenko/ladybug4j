@@ -73,6 +73,13 @@ A `DOUBLE` parameter compared with an `INT64` property binds the `DOUBLE` overlo
 `<`, `<=` and `<>` true and `=`, `>`, `>=` false. -0.0 equals 0.0. The `float-compare` records
 pin every operator over every pair of the operand tables.
 
+Ladybug4j diverges here (change 135.17, D1, `beyond-native`): its comparisons are IEEE, so a NaN
+operand makes `<` and `<=` false as well. The generator renders each native capture where
+native's result differs from IEEE as a `float-compare-beyond-native` record carrying native's
+result and the IEEE result Ladybug4j returns, and checks that every such difference is `<` or
+`<=` with a NaN operand. Nested `LIST`/`STRUCT` comparisons keep native's composition from
+`GreaterThan` and `Equals`, under which a NaN leaf orders before every value.
+
 ## 5. Casts
 
 - Floating → integer (`tryCastWithOverflowCheckFloat`,
@@ -91,6 +98,15 @@ pin every operator over every pair of the operand tables.
   `INT32`, `UINT32` from `DOUBLE`). Ladybug4j fails these
   with native's overflow message for the value and target instead. The binder corpus has no
   entry for them, because native binds them.
+- **Beyond native (change 135.17, D11).** Ladybug4j rounds first and checks the rounded value
+  (`min <= rounded < max`, NaN failing), so a value rounding up to the lower bound is an answer:
+  `CAST(-128.4 AS INT8)` and `CAST(-128.5 AS INT8)` are -128, `CAST(-0.4 AS UINT8)` and
+  `CAST(-0.5 AS UINT32)` are 0, and `CAST(-128.6 AS INT8)` still fails. The same rule holds for
+  every integer width and for `UINT128`. The expression fixture records these inputs as
+  `float-cast-error-beyond-native` with native's message and Ladybug4j's value, and the binder
+  corpus entry `float-cast-fold-overflow-uint32` is `beyond-native` with `native-failure:
+  overflow-error` (its companion `float-cast-fold-overflow-uint32-rounded`, `-0.6`, still fails
+  in both).
 - `FLOAT` → `DOUBLE` and `DOUBLE` → `FLOAT` are unchecked (`numeric_cast.h:153`, `:159`), so
   `CAST(1e300 AS FLOAT)` is `inf` (`float-cast-fold-narrow-to-inf`).
 - Integer → floating rounds to nearest even, unsigned values included:
@@ -109,6 +125,13 @@ pin every operator over every pair of the operand tables.
 (`src/include/function/hash/hash_functions.h:121-139`): a key equal to 0 (either sign) hashes
 as `murmurhash64(0)`; any other key, NaN included, as `murmurhash64` of its raw bits
 zero-extended to 64 bits. The `float-hash` records are derived from this formula.
+
+`Equals` on floating keys is IEEE `==` (section 4), so native's `GROUP BY`, `DISTINCT` and
+`COUNT(DISTINCT)` make one group or value per NaN row. Ladybug4j diverges here (change 135.17,
+D2, `beyond-native`): grouping equality makes every NaN equal, a NaN key hashes as the canonical
+NaN (`7fc00000`, `7ff8000000000000`) and is emitted as it; hash-join equality stays IEEE. The
+generator renders the derived hash of each non-canonical NaN as a `float-hash-beyond-native`
+record carrying native's raw-bits hash and the canonical NaN's hash Ladybug4j computes.
 
 ## 7. Aggregates and parameters
 
@@ -153,7 +176,11 @@ generator's ALP reference decoder (`decode_floating_segment`) reproduces every v
   (not `< 0`) sorts among the negative values: the `DOUBLE` capture `order-by-S-d` is -0.0,
   -inf, -max, -1.5, -nan, -subnormal, 0.0, subnormal, 1.5, max, +inf, nan, null. Nulls sort
   last ascending and first descending. The generator checks the liblbug captures
-  `order-by-S-*` against this model.
+  `order-by-S-*` against this model. Ladybug4j diverges here (change 135.17, D3,
+  `beyond-native`): its key is the total order of `Double.compare`/`Float.compare` (every NaN
+  canonical, then all bits inverted when the sign bit is set), so -0.0 sorts after every
+  negative value and before 0.0, and every NaN after +inf, tied. The captures stay native
+  evidence; Ladybug4j's tests compute their expectation from the total order.
 - **Relationship properties.** CSR property columns use the same codecs; `floats-db`'s `R`
   stores its `DOUBLE` and `FLOAT` properties as ALP with exceptions in both directions.
 - **Build.** `COPY` places its 2,048-row batches in a nondeterministic order unless the session

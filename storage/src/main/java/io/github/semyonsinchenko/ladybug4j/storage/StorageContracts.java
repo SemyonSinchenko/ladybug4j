@@ -114,10 +114,11 @@ public final class StorageContracts {
           "NodeTableScan",
           "LBJ-storage-node-table-scan",
           Set.of(StateOwnership.WORKER_LOCAL),
-          "one batch per "
+          "one batch per window of the execution vector capacity of offsets inside a node group,"
+              + " holding its visible, semi-masked rows densely in ascending offset order; ranges"
+              + " aligned to "
               + NativeFormat.CHUNKED_NODE_GROUP_CAPACITY
-              + "-offset window aligned inside a node group, holding its visible, semi-masked "
-              + "rows densely in ascending offset order; ranges aligned and inside one node group;"
+              + " offsets and inside one node group;"
               + " pushed predicates are pruning hints; idempotent close");
 
   /** The extend-scan contract: native packed batching, whichever source serves it. */
@@ -127,8 +128,7 @@ public final class StorageContracts {
           "RelTableScan",
           "LBJ-storage-rel-table-scan",
           Set.of(StateOwnership.WORKER_LOCAL),
-          "bound batches served in node-offset order, at most "
-              + Limits.DEFAULT_VECTOR_CAPACITY
+          "bound batches served in node-offset order, at most the execution vector capacity of"
               + " visible, neighbor-masked children per batch, never mixing node groups, long "
               + "lists split across batches, a packed-child-slice descriptor per batch, -1 at the "
               + "end of a bound batch; idempotent close");
@@ -341,9 +341,8 @@ public final class StorageContracts {
           "LBJ-storage-node-table-scan-state",
           Set.of(StateOwnership.WORKER_LOCAL),
           "single-worker morsel iteration across node-group, chunked-group, and vector "
-              + "boundaries into dense stage-05 DataChunks of at most "
-              + Limits.DEFAULT_VECTOR_CAPACITY
-              + " rows, inside a read snapshot, over worker-local pins of the database's shared"
+              + "boundaries into dense stage-05 DataChunks of at most the execution vector"
+              + " capacity, inside a read snapshot, over worker-local pins of the database's shared"
               + " page cache (read-only pinned pages, pins returned after every batch) and reusable"
               + " decode scratch; values, validity, internal IDs, and dictionary strings decode"
               + " directly into vector memory with no per-row objects");

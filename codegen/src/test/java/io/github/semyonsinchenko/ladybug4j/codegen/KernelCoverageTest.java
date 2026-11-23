@@ -9,7 +9,6 @@ import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.region;
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.source;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -339,10 +338,11 @@ class KernelCoverageTest {
 
   /**
    * The fusable scalar descriptors outside the decimal kernels: change 122's 246, change 123's 68
-   * INT128 and UINT128 comparison, arithmetic, negation and cast kernels, and change 124's 26 casts
-   * among {@code DATE} and the timestamp types.
+   * INT128 and UINT128 comparison, arithmetic, negation and cast kernels, change 124's 26 casts
+   * among {@code DATE} and the timestamp types, and change 135.17's 12 exact comparisons between
+   * {@code INT128} and {@code UINT128} (D5).
    */
-  private static final int NON_DECIMAL_FUSABLE = 340;
+  private static final int NON_DECIMAL_FUSABLE = 352;
 
   /** {@code DATE} and the timestamp types, the sources and targets of the temporal casts. */
   private static final List<LogicalTypeId> TEMPORAL =
@@ -425,8 +425,6 @@ class KernelCoverageTest {
       }
       ExpressionDescription x = operands.get(DECIMALS.indexOf(left));
       List<ExpressionDescription> results = new ArrayList<>();
-      // Native fails every cast of a decimal above precision 18 to UINT128; that path runs alone.
-      List<ExpressionDescription> failing = new ArrayList<>();
       for (int i = 0; i < DECIMALS.size(); i++) {
         LogicalType right = DECIMALS.get(i);
         ExpressionDescription y = operands.get(i);
@@ -446,14 +444,54 @@ class KernelCoverageTest {
           results.add(TestRegions.cast(x, right));
         }
       }
+      // Change 135.17 (D13): a narrow decimal times an INT128 operand's DECIMAL(38, 0), capped at
+      // precision 38 and checked, in both operand orders.
+      if (precision(left) <= 18) {
+        ExpressionDescription wideInteger =
+            TestRegions.cast(
+                operands.get(DECIMALS.size() + NUMERICS.indexOf(LogicalTypeId.INT128)),
+                LogicalType.decimal(LogicalType.MAX_DECIMAL_PRECISION, 0));
+        LogicalType capped = LogicalType.decimal(LogicalType.MAX_DECIMAL_PRECISION, scale(left));
+        results.add(TestRegions.call("*", capped, x, wideInteger));
+        results.add(TestRegions.call("*", capped, wideInteger, x));
+      }
+      // Change 135.17 (D5): the exact comparisons of the decimal, cast to precision 38 as the
+      // binder casts it, with a decimal at another scale and with INT128 and UINT128 operands.
+      LogicalType wideLeft = LogicalType.decimal(LogicalType.MAX_DECIMAL_PRECISION, scale(left));
+      ExpressionDescription wide = TestRegions.cast(x, wideLeft);
+      LogicalType other = null;
+      for (LogicalType decimal : DECIMALS) {
+        if (other == null && scale(decimal) != scale(left)) {
+          other = decimal;
+        }
+      }
+      ExpressionDescription otherWide =
+          TestRegions.cast(
+              operands.get(DECIMALS.indexOf(other)),
+              LogicalType.decimal(LogicalType.MAX_DECIMAL_PRECISION, scale(other)));
+      ExpressionDescription int128 =
+          operands.get(DECIMALS.size() + NUMERICS.indexOf(LogicalTypeId.INT128));
+      ExpressionDescription uint128 =
+          operands.get(DECIMALS.size() + NUMERICS.indexOf(LogicalTypeId.UINT128));
+      for (String comparison :
+          List.of(
+              "EQUALS",
+              "NOT_EQUALS",
+              "LESS_THAN",
+              "LESS_THAN_EQUALS",
+              "GREATER_THAN",
+              "GREATER_THAN_EQUALS")) {
+        results.add(TestRegions.call(comparison, LogicalType.BOOL, wide, otherWide));
+      }
+      // The scaled 128-bit operand of each mixed pair; every operator of these kernels is covered
+      // unscaled by the fusable-descriptor test (within the source budget of one region).
+      results.add(TestRegions.call("LESS_THAN", LogicalType.BOOL, int128, wide));
+      results.add(TestRegions.call("GREATER_THAN_EQUALS", LogicalType.BOOL, wide, uint128));
+      results.add(TestRegions.call("EQUALS", LogicalType.BOOL, uint128, wide));
       for (int i = 0; i < NUMERICS.size(); i++) {
         LogicalTypeId numeric = NUMERICS.get(i);
-        ExpressionDescription cast = TestRegions.cast(x, LogicalType.of(numeric));
-        if (numeric == LogicalTypeId.UINT128 && precision(left) > 18) {
-          failing.add(cast);
-        } else {
-          results.add(cast);
-        }
+        // A decimal above precision 18 casts to UINT128 too (change 135.17, D11); native fails.
+        results.add(TestRegions.cast(x, LogicalType.of(numeric)));
         results.add(TestRegions.cast(operands.get(DECIMALS.size() + i), left));
       }
       List<ExpressionStageRegion.Computed> computed = new ArrayList<>();
@@ -494,29 +532,6 @@ class KernelCoverageTest {
                 > 0,
             left + " " + form);
       }
-      for (ExpressionDescription cast : failing) {
-        collectKernels(cast, reached);
-        DataPos target = new DataPos(0, DECIMALS.size() + NUMERICS.size());
-        List<LogicalTypeId> failingSlots =
-            new ArrayList<>(slots.subList(0, DECIMALS.size() + NUMERICS.size()));
-        failingSlots.add(LogicalTypeId.UINT128);
-        ExpressionStageRegion failingRegion =
-            region(projection(1, new ExpressionStageRegion.Computed(cast, target, false)));
-        RegionHarness.Spec spec =
-            new RegionHarness.Spec(
-                failingRegion,
-                List.of(
-                    new RegionHarness.ChunkSpec(
-                        false, failingSlots, List.of(target.vectorPosition()), false)),
-                List.of(decimalBatch(failingSlots, 1, SelectionForm.ALL)),
-                List.of(target));
-        RegionHarness.Run scalar = RegionHarness.run(spec, StageBindings.NONE, 1);
-        RegionHarness.Run generated =
-            RegionHarness.run(spec, TestStages.bind(TestStages.compile(failingRegion)), 1);
-        assertNotNull(scalar.failure(), left + " to UINT128");
-        assertNotNull(generated.failure(), left + " to UINT128");
-        assertEquals(scalar.failure().getMessage(), generated.failure().getMessage());
-      }
     }
     Set<KernelDescriptor> decimal = new java.util.HashSet<>();
     for (KernelDescriptor descriptor : KernelDescriptors.all()) {
@@ -534,10 +549,17 @@ class KernelCoverageTest {
       case DECIMAL_ADD,
           DECIMAL_SUBTRACT,
           DECIMAL_MULTIPLY,
+          DECIMAL_MULTIPLY_CAPPED,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
-          CAST_FROM_DECIMAL ->
+          CAST_FROM_DECIMAL,
+          DECIMAL_EQUALS,
+          DECIMAL_NOT_EQUALS,
+          DECIMAL_LESS_THAN,
+          DECIMAL_LESS_THAN_EQUALS,
+          DECIMAL_GREATER_THAN,
+          DECIMAL_GREATER_THAN_EQUALS ->
           true;
       default -> false;
     };
@@ -705,6 +727,10 @@ class KernelCoverageTest {
     if (type == PhysicalTypeId.FLOAT) {
       return value + 0.5f;
     }
+    return integer(type, value);
+  }
+
+  private static Object integer(PhysicalTypeId type, long value) {
     return switch (type.width()) {
       case 16 -> new Int128(value, 0L);
       case 8 -> value;
@@ -742,6 +768,14 @@ class KernelCoverageTest {
         && descriptor.outputType() != PhysicalTypeId.BOOL) {
       for (PhysicalTypeId input : descriptor.inputTypes()) {
         boolean cast = descriptor.implementation().name().startsWith("CAST_TO_");
+        // Unsigned negation fails for every value but 0 (change 135.17, D10).
+        boolean unsignedNegation =
+            descriptor.implementation() == ScalarImplementation.NEGATE
+                && (input == PhysicalTypeId.UINT64
+                    || input == PhysicalTypeId.UINT32
+                    || input == PhysicalTypeId.UINT16
+                    || input == PhysicalTypeId.UINT8
+                    || input == PhysicalTypeId.UINT128);
         if ((input == PhysicalTypeId.INT64 && !cast)
             || !GeneratedRegionStage.isFixedWidthValue(input)) {
           continue;
@@ -750,7 +784,7 @@ class KernelCoverageTest {
           Object[] values = chunk.values()[slot(logical(input))];
           for (int row = 0; row < values.length; row++) {
             if (values[row] != null) {
-              values[row] = small(input, row);
+              values[row] = unsignedNegation ? integer(input, 0) : small(input, row);
             }
           }
         }
@@ -807,10 +841,17 @@ class KernelCoverageTest {
       case DECIMAL_ADD,
           DECIMAL_SUBTRACT,
           DECIMAL_MULTIPLY,
+          DECIMAL_MULTIPLY_CAPPED,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
-          CAST_FROM_DECIMAL ->
+          CAST_FROM_DECIMAL,
+          DECIMAL_EQUALS,
+          DECIMAL_NOT_EQUALS,
+          DECIMAL_LESS_THAN,
+          DECIMAL_LESS_THAN_EQUALS,
+          DECIMAL_GREATER_THAN,
+          DECIMAL_GREATER_THAN_EQUALS ->
           throw new AssertionError(
               "decimal kernels are covered by the decimal cases: " + implementation);
       case CAST_TO_DATE,

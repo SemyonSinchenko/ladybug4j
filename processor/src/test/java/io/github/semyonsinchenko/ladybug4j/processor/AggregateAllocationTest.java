@@ -4,6 +4,7 @@ import static io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.r
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -18,6 +19,7 @@ import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Agg;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Batch;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.ChunkSpec;
@@ -80,7 +82,11 @@ class AggregateAllocationTest {
    * same shape, and the extra native owners of the long run.
    */
   private long[] perBatch(PhysicalPlan few, PhysicalPlan many, int operator, int minimum) {
-    ExecutionOptions options = ExecutionOptions.withThreads(1).withHashPartitionBits(0);
+    // Pins the default capacity: the counted scan batches are vectors of the native default.
+    ExecutionOptions options =
+        ExecutionOptions.withThreads(1)
+            .withHashPartitionBits(0)
+            .withVectorCapacity(Limits.DEFAULT_VECTOR_CAPACITY);
     try (TaskScheduler scheduler = TaskScheduler.create(1)) {
       for (int i = 0; i < 5; i++) {
         runAll(few, options, scheduler);
@@ -309,7 +315,7 @@ class AggregateAllocationTest {
                 governor,
                 ExecutionOptions.withThreads(1).withHashPartitionBits(0),
                 List.of(PhysicalTypeId.INT64),
-                HashTable.NullKeys.EQUAL,
+                KeyEquality.GROUPING,
                 stateBytes,
                 true,
                 HashTable.NO_ROW_LIMIT,

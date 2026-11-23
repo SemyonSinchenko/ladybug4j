@@ -349,14 +349,16 @@ class ExactNumericFixtureQueriesTest {
       out.add(d18 == null || d38 == null ? null : number(d18.subtract(d38).toPlainString()));
       out.add(d4 == null || d9 == null ? null : number(d9.multiply(d4).toPlainString()));
       out.add(d9 == null ? null : number(d9.negate().toPlainString()));
+      out.add(d4 == null || d9 == null ? null : number(d4.add(d9).toPlainString()));
       expected.add(out);
     }
     List<String> want = render(expected, false);
     forEveryMode(
         // Under native's sum type, (4, 1) + (9, 2) is DECIMAL(10, 3), which the fixture's
-        // extremes overflow (I3); (4, 1) + (38, 10) stays DECIMAL(38, 10).
+        // extremes overflow (I3); Ladybug4j's DECIMAL(10, 2) holds them (change 135.17, D13).
+        // (4, 1) + (38, 10) stays DECIMAL(38, 10).
         "MATCH (n:N) RETURN n.id, n.d4_pack + n.d38_pack, n.d18_pack - n.d38_pack,"
-            + " n.d9_pack * n.d4_pack, -n.d9_pack",
+            + " n.d9_pack * n.d4_pack, -n.d9_pack, n.d4_pack + n.d9_pack",
         QueryParameters.empty(),
         outcome -> {
           List<List<String>> normalized = new ArrayList<>();

@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
@@ -10,7 +11,8 @@ import java.lang.foreign.MemorySegment;
  * One kernel input for the current batch: the child's result view, the row a flat child is read at,
  * and the hoisted null state. A function evaluator owns one operand per child and rebinds it once
  * per batch; a generated kernel reads these facts once per batch, chooses its loop from them, and
- * passes the segments, bases, and flat values into the loop as final locals.
+ * passes the segments, bases, and flat values into the loop as final locals (change 135.18: every
+ * loop, the per-row loops included, reads operands only through those locals).
  *
  * <p>Lifetime: worker-local, reused for every batch; the view it holds is valid for one batch.
  */
@@ -25,6 +27,15 @@ final class Operand {
   VectorView view;
   MemorySegment data;
   MemorySegment validity;
+
+  /** UTF-8 offsets of a string operand; empty for other layouts. */
+  MemorySegment offsets;
+
+  /** The table-ID and offset components of an internal-ID operand; empty for other layouts. */
+  MemorySegment tableIds;
+
+  MemorySegment idOffsets;
+
   int base;
   boolean mayHaveNulls;
 
@@ -47,6 +58,9 @@ final class Operand {
     view = vector.view();
     data = view.data();
     validity = view.validity();
+    offsets = view.offsets();
+    tableIds = view.tableIds();
+    idOffsets = view.idOffsets();
     base = view.base();
     mayHaveNulls = view.mayHaveNulls();
     int lastRow;
@@ -69,39 +83,38 @@ final class Operand {
     }
   }
 
-  /** The input row read for result position {@code position}: the flat row, or the position. */
-  int row(int position) {
-    return flat ? fixedRow : position;
-  }
-
   boolean isNull(int row) {
     return mayHaveNulls && !Validity.isValid(validity, (long) base + row);
   }
 
   /**
-   * The start of a UTF-8 value inside {@link #data}, checked against its end, the region, and the
-   * {@code int} length range.
+   * The UTF-8 range of view row {@code row}, buffer row {@code base + row}, of a string operand,
+   * packed as its start in the low 32 bits and its length in the high 32 bits, so a per-row loop
+   * reads both offsets once per value. The range is checked against the data region and the {@code
+   * int} length range per value: the view checks only the window's first and terminal offsets, and
+   * interior offsets are monotonic only as long as nobody writes the offsets segment directly,
+   * which some producers do (change 135.18).
    */
-  long utf8Start(int row) {
-    long start = view.utf8Start(row);
-    long end = view.utf8End(row);
+  static long utf8Range(MemorySegment data, MemorySegment offsets, long base, int row) {
+    long index = base + row;
+    long start = offsets.get(NativeLayouts.LE_INT, index << 2) & 0xFFFFFFFFL;
+    long end = offsets.get(NativeLayouts.LE_INT, (index + 1) << 2) & 0xFFFFFFFFL;
     if (start > end || end > data.byteSize() || end - start > Integer.MAX_VALUE) {
-      throw new IllegalStateException(
-          "UTF-8 offsets ["
-              + start
-              + ", "
-              + end
-              + ") of row "
-              + row
-              + " leave the "
-              + data.byteSize()
-              + "-byte data region");
+      throw outsideData(start, end, row, data.byteSize());
     }
-    return start;
+    return start | ((end - start) << 32);
   }
 
-  /** The length of a UTF-8 value whose start {@link #utf8Start} has checked. */
-  int utf8Length(int row, long start) {
-    return (int) (view.utf8End(row) - start);
+  private static IllegalStateException outsideData(long start, long end, int row, long dataBytes) {
+    return new IllegalStateException(
+        "UTF-8 offsets ["
+            + start
+            + ", "
+            + end
+            + ") of row "
+            + row
+            + " leave the "
+            + dataBytes
+            + "-byte data region");
   }
 }

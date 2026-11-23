@@ -36,6 +36,8 @@ final class ExactReference {
     String name = signed ? "INT128" : "UINT128";
     BigInteger l = left.value();
     BigInteger r = right.value();
+    // INT128_MIN operands and results are exact (change 135.17, D11); a failing operation with an
+    // INT128_MIN operand keeps native's negation message, which native raises for any of them.
     boolean minimum = signed && (l.equals(INT128_MIN) || r.equals(INT128_MIN));
     BigInteger result;
     String verb;
@@ -47,28 +49,24 @@ final class ExactReference {
       case SUBTRACT -> {
         result = l.subtract(r);
         verb = "subtract";
-        // Native's subtraction also rejects an exact INT128_MIN result.
-        if (signed && result.equals(INT128_MIN)) {
-          throw FunctionValueException.overflow("INT128 is out of range: cannot subtract.");
-        }
       }
       case MULTIPLY -> {
-        if (minimum) {
-          throw negateMinimum();
-        }
         result = l.multiply(r);
         verb = "multiply";
+        if (minimum && !RowReferenceEvaluator.inRange(type, result)) {
+          throw negateMinimum();
+        }
       }
       case DIVIDE, MODULO -> {
         boolean divide = operator == ScalarImplementation.DIVIDE;
         if (r.signum() == 0) {
           throw FunctionValueException.runtime(divide ? "Divide by zero." : "Modulo by zero.");
         }
-        if (minimum) {
-          throw negateMinimum();
-        }
         result = divide ? l.divide(r) : l.remainder(r);
         verb = divide ? "divide" : "modulo";
+        if (minimum && !RowReferenceEvaluator.inRange(type, result)) {
+          throw negateMinimum();
+        }
       }
       default -> throw new AssertionError(operator);
     }
@@ -85,8 +83,11 @@ final class ExactReference {
     }
     Int integer = (Int) operand;
     if (integer.type() == LogicalTypeId.UINT128) {
-      // Native's unsigned negation wraps.
-      return new Int(LogicalTypeId.UINT128, integer.value().negate().mod(TWO_128));
+      // Negation of a non-zero value fails as 0 - x does (change 135.17, D10); native wraps.
+      if (integer.value().signum() != 0) {
+        throw FunctionValueException.overflow("UINT128 is out of range: cannot subtract.");
+      }
+      return integer;
     }
     if (integer.value().equals(INT128_MIN)) {
       throw negateMinimum();
@@ -151,17 +152,18 @@ final class ExactReference {
     if (operand instanceof Double || operand instanceof Float) {
       double value = ((Number) operand).doubleValue();
       boolean signed = target == LogicalTypeId.INT128;
+      // The rounded value is range-checked (change 135.17, D11).
+      double rounded = Math.rint(value);
       boolean inRange =
-          signed ? value >= -0x1p127 && value < 0x1p127 : value >= 0 && value < 0x1p128;
+          signed ? rounded >= -0x1p127 && rounded < 0x1p127 : rounded >= 0 && rounded < 0x1p128;
       if (!inRange) {
         throw FunctionValueException.overflow(
             "Value "
                 + FloatingText.fixed(value)
                 + (signed ? " is not within INT128 range." : " is not within UINT128 range"));
       }
-      BigInteger rounded =
-          new BigDecimal(value).setScale(0, RoundingMode.HALF_EVEN).toBigIntegerExact();
-      return new Int(target, rounded);
+      return new Int(
+          target, new BigDecimal(value).setScale(0, RoundingMode.HALF_EVEN).toBigIntegerExact());
     }
     LogicalTypeId source = operand instanceof Int integer ? integer.type() : LogicalTypeId.INT64;
     BigInteger value = RowReferenceEvaluator.exact(operand);
@@ -310,12 +312,10 @@ final class ExactReference {
             : (float) unscaled.longValueExact() / (float) power.longValueExact();
       }
       case UINT128 -> {
+        // A negative decimal fails before rounding; an INT128-backed one casts (change 135.17,
+        // D11), where native fails.
         if (value.signum() < 0) {
           throw FunctionValueException.overflow("Cannot cast negative value to UINT128.");
-        }
-        if (wideSource) {
-          throw FunctionValueException.overflow(
-              "Value 340282366920938463463374607431768211455 is not within INT128 range.");
         }
         return new Int(target, value.setScale(0, RoundingMode.HALF_UP).toBigIntegerExact());
       }

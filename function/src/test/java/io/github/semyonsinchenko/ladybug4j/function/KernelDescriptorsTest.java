@@ -264,7 +264,46 @@ class KernelDescriptorsTest {
                   .orElseThrow(() -> new AssertionError(left + " * " + right)));
         }
       }
+      // Change 135.17 (D13): a narrow decimal times an integer operand's DECIMAL(d, 0) past
+      // precision 38, capped at 38 and checked, in both operand orders.
+      LogicalType capped = LogicalType.decimal(38, 0);
+      for (int narrow : new int[] {4, 9, 18}) {
+        LogicalType small = LogicalType.decimal(narrow, 0);
+        LogicalType wide = LogicalType.decimal(38, 0);
+        for (List<LogicalType> inputs : List.of(List.of(small, wide), List.of(wide, small))) {
+          KernelDescriptor descriptor =
+              KernelDescriptors.forTypes(implementation, inputs, capped)
+                  .orElseThrow(() -> new AssertionError(inputs + " capped"));
+          assertEquals(ScalarImplementation.DECIMAL_MULTIPLY_CAPPED, descriptor.implementation());
+          out.add(descriptor);
+        }
+      }
       return out;
+    }
+    if (implementation.isComparison()
+        && !parameters.equals(List.of(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL))) {
+      // Change 135.17 (D5): an exact comparison of a decimal with a 128-bit integer, whose
+      // decimal operand the binder casts to precision 38; at scale 0 it is the INT128 kernel.
+      for (LogicalType decimal : List.of(LogicalType.decimal(38, 0), LogicalType.decimal(38, 10))) {
+        List<LogicalType> inputs = new ArrayList<>();
+        for (LogicalTypeId parameter : parameters) {
+          inputs.add(parameter == LogicalTypeId.DECIMAL ? decimal : LogicalType.of(parameter));
+        }
+        out.add(
+            KernelDescriptors.forTypes(implementation, inputs, LogicalType.BOOL)
+                .orElseThrow(() -> new AssertionError("no kernel for " + overload + " " + inputs)));
+      }
+      return out;
+    }
+    if (implementation.isComparison()) {
+      // Two decimals at different scales compare through the DECIMAL_* kernels (change 135.17,
+      // D5).
+      out.add(
+          KernelDescriptors.forTypes(
+                  implementation,
+                  List.of(LogicalType.decimal(38, 10), LogicalType.decimal(38, 2)),
+                  LogicalType.BOOL)
+              .orElseThrow());
     }
     for (LogicalType decimal : widths) {
       if (parameters.stream().allMatch(type -> type == LogicalTypeId.DECIMAL)
@@ -344,7 +383,8 @@ class KernelDescriptorsTest {
         .append("NOT[BOOL] -> v1\n")
         .append("IS_NOT_NULL[ANY] -> v1\n")
         .append("IS_NULL[ANY] -> v1\n")
-        .append("CONTAINS[STRING, STRING] -> v1\n")
+        // 135.17 (D4): the empty needle is contained.
+        .append("CONTAINS[STRING, STRING] -> v2\n")
         .append("TO_DATE[STRING] -> v1\n");
     // Change 121: the narrow and unsigned comparisons follow the original compared types.
     for (String comparison :
@@ -367,7 +407,8 @@ class KernelDescriptorsTest {
       for (String arithmetic : List.of("ADD", "SUBTRACT", "MULTIPLY", "DIVIDE", "MODULO")) {
         expected.append(arithmetic).append("[" + type + ", " + type + "] -> v1\n");
       }
-      expected.append("NEGATE[" + type + "] -> v1\n");
+      // Change 135.17 (D10): unsigned negation is checked, version 2.
+      expected.append("NEGATE[" + type + "] -> " + (type.startsWith("U") ? "v2" : "v1") + "\n");
     }
     for (String target :
         List.of("INT64", "INT32", "INT16", "INT8", "UINT64", "UINT32", "UINT16", "UINT8")) {
@@ -483,7 +524,8 @@ class KernelDescriptorsTest {
         expected.append(minOrMax).append("[" + type + "] -> v1\n");
       }
     }
-    // Change 122 appends the floating kernels; every earlier line above is unchanged.
+    // Change 122 appends the floating kernels; every earlier line above is unchanged. Change
+    // 135.17 (D1) makes < and <= IEEE: version 2.
     for (String comparison :
         List.of(
             "EQUALS",
@@ -492,8 +534,9 @@ class KernelDescriptorsTest {
             "LESS_THAN_EQUALS",
             "GREATER_THAN",
             "GREATER_THAN_EQUALS")) {
+      String version = comparison.startsWith("LESS_THAN") ? "v2" : "v1";
       for (String type : List.of("FLOAT", "DOUBLE")) {
-        expected.append(comparison).append("[" + type + ", " + type + "] -> v1\n");
+        expected.append(comparison).append("[" + type + ", " + type + "] -> " + version + "\n");
       }
     }
     for (String type : List.of("FLOAT", "DOUBLE")) {
@@ -512,9 +555,10 @@ class KernelDescriptorsTest {
       expected.append("CAST_TO_" + target + "[FLOAT] -> v1\n");
       expected.append("CAST_TO_" + target + "[DOUBLE] -> v1\n");
     }
+    // Change 135.17 (D11): the rounded value is range-checked, version 2.
     for (String target : integerWidths) {
       for (String source : List.of("FLOAT", "DOUBLE")) {
-        expected.append("CAST_TO_" + target + "[" + source + "] -> v1\n");
+        expected.append("CAST_TO_" + target + "[" + source + "] -> v2\n");
       }
     }
     for (String type : List.of("FLOAT", "DOUBLE")) {
@@ -536,17 +580,24 @@ class KernelDescriptorsTest {
         expected.append(comparison).append("[" + type + ", " + type + "] -> v1\n");
       }
     }
+    // Change 135.17: INT128_MIN operands and results are exact (D11), and UINT128 negation and
+    // floating casts to UINT128 change (D10, D11), version 2.
     for (String type : wide) {
       for (String arithmetic : List.of("ADD", "SUBTRACT", "MULTIPLY", "DIVIDE", "MODULO")) {
-        expected.append(arithmetic).append("[" + type + ", " + type + "] -> v1\n");
+        boolean exactMinimum = type.equals("INT128") && !arithmetic.equals("ADD");
+        expected
+            .append(arithmetic)
+            .append("[" + type + ", " + type + "] -> " + (exactMinimum ? "v2" : "v1") + "\n");
       }
-      expected.append("NEGATE[" + type + "] -> v1\n");
+      expected.append("NEGATE[" + type + "] -> " + (type.equals("UINT128") ? "v2" : "v1") + "\n");
     }
     List<String> numeric = new ArrayList<>(integerWidths);
     numeric.addAll(List.of("INT128", "UINT128", "FLOAT", "DOUBLE"));
     for (String target : wide) {
       for (String source : numeric) {
-        expected.append("CAST_TO_" + target + "[" + source + "] -> v1\n");
+        boolean rounds = target.equals("UINT128") && List.of("FLOAT", "DOUBLE").contains(source);
+        expected.append(
+            "CAST_TO_" + target + "[" + source + "] -> " + (rounds ? "v2" : "v1") + "\n");
       }
     }
     for (String source : wide) {
@@ -589,6 +640,11 @@ class KernelDescriptorsTest {
             "INT128, INT64] -> INT128")) {
       expected.append("DECIMAL_MULTIPLY[" + pair.replace("] -> ", "] -> v1 ") + "\n");
     }
+    // Change 135.17 (D13): products capped at precision 38, checked.
+    for (String narrow : List.of("INT16", "INT32", "INT64")) {
+      expected.append("DECIMAL_MULTIPLY_CAPPED[" + narrow + ", INT128] -> v1 INT128\n");
+      expected.append("DECIMAL_MULTIPLY_CAPPED[INT128, " + narrow + "] -> v1 INT128\n");
+    }
     for (String source : numeric) {
       for (String width : decimalWidths) {
         expected.append("CAST_TO_DECIMAL[" + source + "] -> v1 " + width + "\n");
@@ -603,8 +659,24 @@ class KernelDescriptorsTest {
     }
     for (String source : decimalWidths) {
       for (String target : numeric) {
-        expected.append("CAST_FROM_DECIMAL[" + source + "] -> v1 " + target + "\n");
+        // Change 135.17 (D11): an INT128-backed decimal casts to UINT128, version 2.
+        String version = source.equals("INT128") && target.equals("UINT128") ? "v2" : "v1";
+        expected.append("CAST_FROM_DECIMAL[" + source + "] -> " + version + " " + target + "\n");
       }
+    }
+    // Change 135.17 (D5): the exact comparisons between mismatched exact types.
+    for (String comparison :
+        List.of(
+            "EQUALS",
+            "NOT_EQUALS",
+            "LESS_THAN",
+            "LESS_THAN_EQUALS",
+            "GREATER_THAN",
+            "GREATER_THAN_EQUALS")) {
+      expected
+          .append(comparison + "[INT128, UINT128] -> v1\n")
+          .append(comparison + "[UINT128, INT128] -> v1\n")
+          .append("DECIMAL_" + comparison + "[INT128, INT128] -> v1 BOOL\n");
     }
     for (String type : wide) {
       for (String aggregate : List.of("COUNT", "SUM", "AVG", "MIN", "MAX")) {
@@ -643,7 +715,10 @@ class KernelDescriptorsTest {
         .append("CAST_TO_TIMESTAMP_MS[INT64] -> v1 castNanosToMillis\n")
         .append("CAST_TO_TIMESTAMP_TZ[INT64] -> v1 castNanosToMicros\n")
         .append("CAST_TO_TIMESTAMP[INT64] -> v1 castInt64ToInt64\n");
-    expected.append("bodies=b469d9867271db347f5595424f7f0d65277454c2520352e6194f64c4cb5b7ed2\n");
+    // Change 135.17 D2 and D3: the grouping equality, canonical NaN hash and total-order floating
+    // order-key bodies have no descriptor. D5 adds the exact mixed comparison bodies; D10 and D11
+    // change the versioned bodies above.
+    expected.append("bodies=db1619a8d04feb29d07fe70474d9907aafd0c734e76a77febbe79cd960c03b31\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }

@@ -156,6 +156,12 @@ class IntegerKernelsTest {
     for (String[] record : ExpressionCases.records("int-negate-error")) {
       assertEquals(record[2], failure("NEGATE", LogicalTypeId.valueOf(record[0]), record[1]));
     }
+    // Native wraps a non-zero unsigned value; Ladybug4j fails as 0 - x (change 135.17, D10).
+    List<String[]> beyond = ExpressionCases.records("int-negate-beyond-native");
+    assertTrue(beyond.size() >= 12);
+    for (String[] record : beyond) {
+      assertEquals(record[3], failure("NEGATE", LogicalTypeId.valueOf(record[0]), record[1]));
+    }
   }
 
   @Test

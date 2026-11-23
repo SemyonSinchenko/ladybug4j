@@ -269,8 +269,9 @@ class NestedValuesTest {
     assertTrue(equalAt(ops, view, 0, view, 1), "0.0 == -0.0");
     assertEquals(hashAt(ops, view, 0), hashAt(ops, view, 1));
     assertFalse(equalAt(ops, view, 2, view, 3), "NaN is never equal, not even to itself");
-    // Change 122: native's comparison definitions order the leaves; -0.0 and 0.0 tie, and a NaN
-    // leaf is less than any value in both operand orders.
+    // Change 122: leaves order as native composes GreaterThan and Equals; -0.0 and 0.0 tie, and a
+    // NaN leaf is less than any value in both operand orders. The scalar IEEE < (change 135.17,
+    // D1) does not change nested ordering.
     assertEquals(0, compareAt(ops, view, 0, view, 1));
     assertTrue(compareAt(ops, view, 2, view, 0) < 0);
     assertTrue(compareAt(ops, view, 0, view, 2) < 0);

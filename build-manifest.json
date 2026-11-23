@@ -158,7 +158,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-binder-binder",
         "ownership": [],
-        "supportedScope": "v0.22.1 binding of MATCH and OPTIONAL MATCH ... [WHERE] queries (an optional clause binds like MATCH, blocks match merging in its part, skips label pruning and makes its new variables nullable) with WITH parts (native projection checks and messages, star expansion, the scope reset to the projected names, WITH ... WHERE, fresh names for colliding aggregates, and the WITH projection rewrite of carried nodes and relationships) closed by RETURN, over NODE, REL, INTERNAL_ID, BOOL, the integers INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL, INT128 and UINT128, DECIMAL(p, s) with native's decimal arithmetic, comparison and cast rules, the floating types DOUBLE and FLOAT, STRING, DATE, the timestamp types TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS and TIMESTAMP_TZ with native's temporal common types, casts among DATE and the timestamp types, and TIMESTAMP(), CAST and comparison STRING constants folded by native's timestamp parser (overflowing temporal casts fail beyond native), and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, node and relationship values of directed patterns with the native field order and the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and grouping, RECURSIVE_REL values of named paths and recursive relationships over directed segments (comprehension projection lists, the native field union, intermediate nodes only for a recursive relationship), the path functions nodes, rels/relationships, is_trail, is_acyclic and two-argument properties, graph lists through size, extraction, slices, list_reverse, list_transform, list_filter and the quantifiers all, any, none and single, field access on node and relationship values that are not pattern variables, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, three-valued NOT and OR, IS NULL, native simplification of NOT, AND, OR, CASE and the arithmetic identities before folding (folding errors fail binding with native's message), + - * / % ^ and NEGATE over every native overload with the INT64 overloads bound and the rest failing with stable diagnostics, simple and searched CASE with native result types and unique names (a null WHEN value of a simple CASE matches no row, where native matches every row), EXISTS and COUNT subqueries and pattern expressions (native binding order, saved scope, unique names, the COUNT_STAR projection; excluded in an OPTIONAL MATCH WHERE, a lambda or quantifier body, an unprojected ORDER BY key, and with recursive relationships or named paths inside), constant folding (nested constants through the caller's constant evaluator), query parameters ($name and $<n>) typed by their BOOL, integer of any width from INT8 to UINT64, DATE, timestamp, STRING or untyped-null value with native names, an untyped null retyped by its context, never folded or simplified, native's missing parameter error, and parameter SKIP/LIMIT read at binding, variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite with its + chain, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; node and relationship values of undirected patterns, inside other values or list functions, or with a property that is unreadable, has no common type, or is declared with a different type by one bound table fail with the unsupported-types diagnostic; COLLECT and the user functions label() and labels(), the one-argument properties() and the named-path cost() stay unsupported built-ins; path values over undirected segments or with conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates over paths, graph lists and graph values that are not pattern variables fail with the unsupported-types diagnostic; quantifier predicates that do not use their variable fail with the unsupported-expressions diagnostic; recursive relationships and named paths carried through WITH fail with the unsupported-expressions diagnostic and undirected carried relationships with the unsupported-types diagnostic; other valid constructs fail with stable diagnostics"
+        "supportedScope": "v0.22.1 binding of MATCH and OPTIONAL MATCH ... [WHERE] queries (an optional clause binds like MATCH, blocks match merging in its part, skips label pruning and makes its new variables nullable) with WITH parts (native projection checks and messages, star expansion, the scope reset to the projected names, WITH ... WHERE, fresh names for colliding aggregates, each item's own alias where items project one expression (beyond native), and the WITH projection rewrite of carried nodes and relationships) closed by RETURN, over NODE, REL, INTERNAL_ID, BOOL, the integers INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL, INT128 and UINT128, DECIMAL(p, s) with native's decimal arithmetic, comparison and cast rules (comparisons of two exact types whose native common type is DOUBLE are exact, and decimal + and - add an integer digit, at most precision 18 over two INT64-backed operands, with an integer column typed DECIMAL(digits, 0), an integer constant by its value's digits, and products past precision 38 capped and checked, beyond native), the floating types DOUBLE and FLOAT, STRING, DATE, the timestamp types TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS and TIMESTAMP_TZ with native's temporal common types, casts among DATE and the timestamp types, and TIMESTAMP(), CAST and comparison STRING constants folded by native's timestamp parser (overflowing temporal casts fail beyond native), and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, node and relationship values of directed patterns with the native field order and the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and grouping, RECURSIVE_REL values of named paths and recursive relationships over directed segments (comprehension projection lists, the native field union, intermediate nodes only for a recursive relationship), the path functions nodes, rels/relationships, is_trail, is_acyclic and two-argument properties, graph lists through size, extraction, slices, list_reverse, list_transform, list_filter and the quantifiers all, any, none and single, field access on node and relationship values that are not pattern variables, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, three-valued NOT and OR, IS NULL, native simplification of NOT, AND, OR, CASE and the arithmetic identities before folding (a simplification that would drop an aggregate keeps the expression, beyond native; folding errors fail binding with native's message), + - * / % ^ and NEGATE over every native overload with the INT64 overloads bound and the rest failing with stable diagnostics, simple and searched CASE with native result types and unique names (a null WHEN value of a simple CASE matches no row, where native matches every row), EXISTS and COUNT subqueries and pattern expressions (native binding order, saved scope, unique names, the COUNT_STAR projection; excluded in an OPTIONAL MATCH WHERE, a lambda or quantifier body, an unprojected ORDER BY key, and with recursive relationships or named paths inside), constant folding (nested constants through the caller's constant evaluator), query parameters ($name and $<n>) typed by their BOOL, integer of any width from INT8 to UINT64, DATE, timestamp, STRING or untyped-null value with native names, an untyped null retyped by its context, never folded or simplified, native's missing parameter error, and parameter SKIP/LIMIT read at binding, variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite with its + chain, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; node and relationship values of undirected patterns, inside other values or list functions, or with a property that is unreadable, has no common type, or is declared with a different type by one bound table fail with the unsupported-types diagnostic; COLLECT and the user functions label() and labels(), the one-argument properties() and the named-path cost() stay unsupported built-ins; path values over undirected segments or with conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates over paths, graph lists and graph values that are not pattern variables fail with the unsupported-types diagnostic; quantifier predicates that do not use their variable fail with the unsupported-expressions diagnostic; recursive relationships and named paths carried through WITH fail with the unsupported-expressions diagnostic and undirected carried relationships with the unsupported-types diagnostic; other valid constructs fail with stable diagnostics"
       },
       {
         "area": "binder",
@@ -625,6 +625,14 @@
       },
       {
         "area": "common",
+        "contract": "ArenaReason",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-arena-reason",
+        "ownership": [],
+        "supportedScope": "execution region, region exclusion by size, cap, or limit, adopted buffer, owner-mode first or grown allocation, checked lease, or a result-stream epoch (the first, or one opened at the retention cap); counted opened and closed per holder kind and owner purpose in the memory status"
+      },
+      {
+        "area": "common",
         "contract": "ArrowVectorView",
         "status": "PARTIAL",
         "diagnosticId": "LBJ-common-arrow-vector-view",
@@ -687,7 +695,7 @@
         "ownership": [
           "BATCH_LOCAL"
         ],
-        "supportedScope": "one-batch container over shared DataChunkState with ordered ValueVectors; capacities default 2048"
+        "supportedScope": "one-batch container over shared DataChunkState with ordered ValueVectors; positive checked capacities, the execution vector capacity for execution chunks"
       },
       {
         "area": "common",
@@ -761,7 +769,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-int128-math",
         "ownership": [],
-        "supportedScope": "allocation-free signed and unsigned 128-bit comparison, checked addition, subtraction and multiplication, division and remainder over two 64-bit words, powers of ten up to 10^38, and native integer and decimal text"
+        "supportedScope": "allocation-free signed and unsigned 128-bit comparison, exact comparison of scaled signed and unsigned values, checked addition, subtraction and multiplication, division and remainder over two 64-bit words, powers of ten up to 10^38, and native integer and decimal text"
       },
       {
         "area": "common",
@@ -1045,7 +1053,17 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-region-fallback",
         "ownership": [],
-        "supportedScope": "size threshold, growth replacement, closed-but-unreleased cap, or a chunk over the query's limit; counted per reason"
+        "supportedScope": "size threshold, closed-but-unreleased cap (a grown replacement once it would pass the cap), or a chunk over the query's or the result's limit; counted per reason"
+      },
+      {
+        "area": "common",
+        "contract": "ResultStreamRegion",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-result-stream-region",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "one shared arena per epoch of a client-result stream; zeroed 64-byte-aligned slices that can be published to Arrow exports; a released batch marks its slices closed, an epoch retires at its closed-but-unreleased retention cap and closes with its last member, and the current epoch closes with the result's holder, each arena before its chunks are freed"
       },
       {
         "area": "common",
@@ -1069,7 +1087,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-segment-lifetime-mode",
         "ownership": [],
-        "supportedScope": "per-governor OWNER (shared arena per owner), CHECKED_LEASE (arena per lease), or EXECUTION_REGION (one shared arena per execution) segment scoping"
+        "supportedScope": "per-governor OWNER (shared arena per owner), CHECKED_LEASE (arena per lease), EXECUTION_REGION (one shared arena per execution), or RESULT_STREAM_REGION (one shared arena per client-result stream epoch) segment scoping"
       },
       {
         "area": "common",
@@ -1555,7 +1573,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-exact-scalars",
         "ownership": [],
-        "supportedScope": "INT128, UINT128 and decimal casts, arithmetic, negation and comparison of one constant through the kernel definitions, with native's messages"
+        "supportedScope": "INT128, UINT128 and decimal casts, arithmetic, negation and comparison of one constant through the kernel definitions, with native's messages, and, beyond native, the exact comparison of two mismatched exact types, exact INT128_MIN results, checked UINT128 negation and INT128-backed decimals cast to UINT128"
       },
       {
         "area": "function",
@@ -1579,7 +1597,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-floating-scalars",
         "ownership": [],
-        "supportedScope": "v0.22.1 FLOAT and DOUBLE + - * / %, negation, ^, the casts between integer and floating types with native overflow messages, and INT128 constants to floating types, through the floating definitions, for constant folding"
+        "supportedScope": "v0.22.1 FLOAT and DOUBLE + - * / %, negation, ^, the casts between integer and floating types with native overflow messages (a floating value rounds before its range check, beyond native), and INT128 constants to floating types, through the floating definitions, for constant folding"
       },
       {
         "area": "function",
@@ -1603,7 +1621,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-integer-scalars",
         "ownership": [],
-        "supportedScope": "v0.22.1 checked + - * / %, negation, comparisons and casts over every integer width from INT8 to UINT64 and SERIAL, through the width's definitions, with native overflow and zero-divisor errors, for constant folding"
+        "supportedScope": "v0.22.1 checked + - * / %, negation, comparisons and casts over every integer width from INT8 to UINT64 and SERIAL, through the width's definitions, with native overflow and zero-divisor errors (unsigned negation checked with the subtraction message, beyond native), for constant folding"
       },
       {
         "area": "function",
@@ -1633,7 +1651,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "one descriptor per implemented overload's physical types: the six comparisons over BOOL, every integer width from INT8 to UINT64 (SERIAL as INT64, DATE as INT32), STRING, INTERNAL_ID, LIST, and ARRAY, AND, OR, NOT, IS_NULL, IS_NOT_NULL, CONTAINS, TO_DATE, the checked + - * / % and NEGATE and the casts of every integer width, the list kernels per list form and element physical type, each naming its fusion boundary, RANGE over every integer width, COUNT, COUNT_STAR, SUM over the signed widths, AVG over every integer width, and MIN and MAX over BOOL, every integer width, and STRING; for FLOAT and DOUBLE the six comparisons, unchecked + - * / % and NEGATE, ^ over DOUBLE, the casts between integer and floating types, COUNT, SUM, AVG, MIN, and MAX; for INT128 and UINT128 the six comparisons, checked + - * / % and NEGATE, the casts to and from the integer, floating and decimal types, SUM, AVG, MIN, and MAX, and SUM over the unsigned widths; for DECIMAL, per physical width, the six comparisons, + - * % and NEGATE, the casts to and from the integer, floating and decimal types, and COUNT, with the precision bound and rescaling factor as kernel constants"
+        "supportedScope": "one descriptor per implemented overload's physical types: the six comparisons over BOOL, every integer width from INT8 to UINT64 (SERIAL as INT64, DATE as INT32), STRING, INTERNAL_ID, LIST, and ARRAY, AND, OR, NOT, IS_NULL, IS_NOT_NULL, CONTAINS, TO_DATE, the checked + - * / % and NEGATE and the casts of every integer width, the list kernels per list form and element physical type, each naming its fusion boundary, RANGE over every integer width, COUNT, COUNT_STAR, SUM over the signed widths, AVG over every integer width, and MIN and MAX over BOOL, every integer width, and STRING; for FLOAT and DOUBLE the six comparisons, unchecked + - * / % and NEGATE, ^ over DOUBLE, the casts between integer and floating types, COUNT, SUM, AVG, MIN, and MAX; for INT128 and UINT128 the six comparisons, checked + - * / % and NEGATE, the casts to and from the integer, floating and decimal types, SUM, AVG, MIN, and MAX, and SUM over the unsigned widths; for DECIMAL, per physical width, the six comparisons, + - * % and NEGATE, the casts to and from the integer, floating and decimal types, and COUNT, with the precision bound and rescaling factor as kernel constants; and, beyond native, the six exact comparisons of INT128 with UINT128 either way round and of two INT128-backed values at different scales, with the operands' scale factors as kernel constants"
       },
       {
         "area": "function",
@@ -1651,7 +1669,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-key-equality",
         "ownership": [],
-        "supportedScope": "v0.22.1 Equals on valid key values: integers and Booleans by value, FLOAT and DOUBLE by IEEE ==, strings by bytes, internal IDs by table ID and offset"
+        "supportedScope": "v0.22.1 Equals on valid key values: integers and Booleans by value, FLOAT and DOUBLE by IEEE == for joins and, beyond native, with every NaN equal for grouping and DISTINCT, strings by bytes, internal IDs by table ID and offset"
       },
       {
         "area": "function",
@@ -1659,7 +1677,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-key-hash",
         "ownership": [],
-        "supportedScope": "v0.22.1 Hash and CombineHash per overload: murmurhash64 of Booleans and of integers sign- or zero-extended to 64 bits, of FLOAT and DOUBLE raw bits with both zeros hashing as 0, internal IDs as mm(offset) ^ mm(tableId), the native string hash, and NULL_HASH; used by the vector hash kernels, the hash table, and the hash join"
+        "supportedScope": "v0.22.1 Hash and CombineHash per overload: murmurhash64 of Booleans and of integers sign- or zero-extended to 64 bits, of FLOAT and DOUBLE bits with both zeros hashing as 0 and every NaN as the canonical NaN (beyond native, which hashes raw NaN bits), internal IDs as mm(offset) ^ mm(tableId), the native string hash, and NULL_HASH; used by the vector hash kernels, the hash table, and the hash join"
       },
       {
         "area": "function",
@@ -1781,7 +1799,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-string-kernels",
         "ownership": [],
-        "supportedScope": "v0.22.1 equality, inequality, byte length, contains, and native hash"
+        "supportedScope": "v0.22.1 equality, inequality, byte length, contains (every value contains the empty needle, beyond native, whose v0.22.1 result is false), and native hash"
       },
       {
         "area": "function",
@@ -1813,7 +1831,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-timestamp-text",
         "ownership": [],
-        "supportedScope": "v0.22.1 Timestamp::fromCStringLocal (TIMESTAMP, offset ignored) and tryConvertTimestamp (TIMESTAMP_SEC, _MS, _NS, _TZ, offset applied) over byte arrays and segment ranges, and TypeUtils::toString of the five timestamp types; a value native wraps fails with native's parse or multiplication message"
+        "supportedScope": "v0.22.1 Timestamp::fromCStringLocal (TIMESTAMP) and tryConvertTimestamp (TIMESTAMP_SEC, _MS, _NS, _TZ) over byte arrays and segment ranges, and TypeUtils::toString of the five timestamp types; a UTC offset in the text is applied for every timestamp type, TIMESTAMP included (beyond native, whose TIMESTAMP parser ignores it); a value native wraps fails with native's parse or multiplication message"
       },
       {
         "area": "function",
@@ -1873,7 +1891,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-vector-key-equality",
         "ownership": [],
-        "supportedScope": "v0.22.1 equality of BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and INTERNAL_ID keys at position pairs through ComparisonDefinitions, with an explicit nulls-equal choice"
+        "supportedScope": "v0.22.1 equality of BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and INTERNAL_ID keys at position pairs through ComparisonDefinitions, under the caller's join equality (nulls and NaNs match nothing) or grouping equality (null equals null, every NaN equals every NaN, beyond native)"
       },
       {
         "area": "function",
@@ -3350,7 +3368,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "row ranges of up to 2048 rows from a finalized accumulated table, written densely when every column goes to one chunk and one row per batch across the chunks of an accumulate with several payload groups; an expressions scan reads some columns of a correlated optional leg's outer accumulate, and an optional accumulate's scan yields one null row when nothing was accumulated"
+        "supportedScope": "row ranges of up to the execution vector capacity from a finalized accumulated table, written densely when every column goes to one chunk and one row per batch across the chunks of an accumulate with several payload groups; an expressions scan reads some columns of a correlated optional leg's outer accumulate, and an optional accumulate's scan yields one null row when nothing was accumulated"
       },
       {
         "area": "processor",
@@ -3473,7 +3491,7 @@
           "IMMUTABLE_PLAN",
           "WORKER_LOCAL"
         ],
-        "supportedScope": "ORDER BY without a limit as a full sort (ORDER_BY, ORDER_BY_SCAN) and with one as a top-k (TOP_K, TOP_K_SCAN); keys of BOOL, every integer width, INT128 and UINT128 (17-byte keys, high word first), DECIMAL (as the integer of its physical width), SERIAL, FLOAT and DOUBLE (native's floating key encoding), DATE, and STRING, ascending or descending, in byte-comparable records with native null placement (last ascending, first descending) and full comparison of strings longer than 12 bytes; ties in any order, deterministic with one worker; SKIP and LIMIT count result rows after factorization and multiplicity, at the top-k or, when skip + limit overflows, at the full sort's scan; unflat payload groups stay factorized and multiplicity is a row weight; nested list, fixed-size list, struct, map, and dense-union payloads move through the shared nested storage while nested keys fail at bind with native's Cannot order by message; per-worker sorted runs in Arrow-layout columns leased from EXECUTION, LSD radix sorted, merged by a single-threaded scan; top-k state bounded by max(10240, 2 x (skip + limit)) rows per worker with a boundary filter; LIMIT 0 stores nothing; memory denial fails with LBJ-processor-memory-limit; no spilling"
+        "supportedScope": "ORDER BY without a limit as a full sort (ORDER_BY, ORDER_BY_SCAN) and with one as a top-k (TOP_K, TOP_K_SCAN); keys of BOOL, every integer width, INT128 and UINT128 (17-byte keys, high word first), DECIMAL (as the integer of its physical width), SERIAL, FLOAT and DOUBLE (the Double.compare total order: -0.0 before 0.0, every NaN after +inf; beyond native), DATE, and STRING, ascending or descending, in byte-comparable records with native null placement (last ascending, first descending) and full comparison of strings longer than 12 bytes; ties in any order, deterministic with one worker; SKIP and LIMIT count result rows after factorization and multiplicity, at the top-k or, when skip + limit overflows, at the full sort's scan; unflat payload groups stay factorized and multiplicity is a row weight; nested list, fixed-size list, struct, map, and dense-union payloads move through the shared nested storage while nested keys fail at bind with native's Cannot order by message; per-worker sorted runs in Arrow-layout columns leased from EXECUTION, LSD radix sorted, merged by a single-threaded scan; top-k state bounded by max(10240, 2 x (skip + limit)) rows per worker with a boundary filter; LIMIT 0 stores nothing; memory denial fails with LBJ-processor-memory-limit; no spilling"
       },
       {
         "area": "processor",
@@ -3738,6 +3756,17 @@
           "IMMUTABLE_PLAN"
         ],
         "supportedScope": "node-group and aligned sub-group morsels with exact-once coverage, pushed INT64/DATE comparisons and string equality as storage predicates, semi-mask morsel skips and row intersection, non-empty batches only; in a multi-table scan a property some tables lack reads as null from them, as native INVALID_COLUMN_ID"
+      },
+      {
+        "area": "processor",
+        "contract": "ScanPredicateStage",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-processor-scan-predicate-kernel",
+        "ownership": [
+          "IMMUTABLE_PLAN",
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "evaluates one stage of an extend's owned predicates through a generated stage over the extend's scan chunk, agreeing with the interpreted evaluator on rows and errors"
       },
       {
         "area": "processor",
@@ -4216,7 +4245,7 @@
         "ownership": [
           "WORKER_LOCAL"
         ],
-        "supportedScope": "one batch per 2048-offset window aligned inside a node group, holding its visible, semi-masked rows densely in ascending offset order; ranges aligned and inside one node group; pushed predicates are pruning hints; idempotent close"
+        "supportedScope": "one batch per window of the execution vector capacity of offsets inside a node group, holding its visible, semi-masked rows densely in ascending offset order; ranges aligned to 2048 offsets and inside one node group; pushed predicates are pruning hints; idempotent close"
       },
       {
         "area": "storage",
@@ -4226,7 +4255,7 @@
         "ownership": [
           "WORKER_LOCAL"
         ],
-        "supportedScope": "single-worker morsel iteration across node-group, chunked-group, and vector boundaries into dense stage-05 DataChunks of at most 2048 rows, inside a read snapshot, over worker-local pins of the database's shared page cache (read-only pinned pages, pins returned after every batch) and reusable decode scratch; values, validity, internal IDs, and dictionary strings decode directly into vector memory with no per-row objects"
+        "supportedScope": "single-worker morsel iteration across node-group, chunked-group, and vector boundaries into dense stage-05 DataChunks of at most the execution vector capacity, inside a read snapshot, over worker-local pins of the database's shared page cache (read-only pinned pages, pins returned after every batch) and reusable decode scratch; values, validity, internal IDs, and dictionary strings decode directly into vector memory with no per-row objects"
       },
       {
         "area": "storage",
@@ -4348,7 +4377,7 @@
         "ownership": [
           "WORKER_LOCAL"
         ],
-        "supportedScope": "bound batches served in node-offset order, at most 2048 visible, neighbor-masked children per batch, never mixing node groups, long lists split across batches, a packed-child-slice descriptor per batch, -1 at the end of a bound batch; idempotent close"
+        "supportedScope": "bound batches served in node-offset order, at most the execution vector capacity of visible, neighbor-masked children per batch, never mixing node groups, long lists split across batches, a packed-child-slice descriptor per batch, -1 at the end of a bound batch; idempotent close"
       },
       {
         "area": "storage",

@@ -49,6 +49,7 @@ import io.github.semyonsinchenko.ladybug4j.storage.RelTableSource;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -1184,7 +1185,8 @@ public final class PhysicalMapper {
                 chunk,
                 PipelineLayout.groupsInScope(extend.schema()),
                 scanPredicates.getOrDefault(extend, List.of()),
-                flattensBound));
+                flattensBound,
+                layout.flatChunks(extend.schema())));
     for (ScanPredicates.Candidate owned : physical.scanPredicates().ordered()) {
       ownedFilters.add(candidateFilters.get(owned));
     }
@@ -1709,9 +1711,12 @@ public final class PhysicalMapper {
     List<String> names = new ArrayList<>();
     Set<Integer> flatChunks = layout.flatChunks(input);
     List<ExpressionStageRegion.Computed> computed = new ArrayList<>();
+    // Items with one unique name (RETURN a AS x, a AS y) are one output vector: it is computed
+    // once, and every item reads it.
+    Set<String> computedNames = new HashSet<>();
     for (BoundExpression expression : projection.expressions()) {
       names.add(expression.render());
-      if (input.groupPos(expression) >= 0) {
+      if (input.groupPos(expression) >= 0 || !computedNames.add(expression.uniqueName())) {
         continue;
       }
       ExpressionDescription description = ExpressionMapper.map(expression, layout.inputs(input));
@@ -2012,7 +2017,7 @@ public final class PhysicalMapper {
         throw new PlannerInvariantException("aggregate outputs leave slot " + used + " empty");
       }
     }
-    List<VectorLayout> layouts = List.of(bySlot).subList(0, used);
+    List<VectorLayout> layouts = List.of(Arrays.copyOf(bySlot, used));
     int keyCount = keys.size();
     int payloadEnd = keyCount + payloads.size();
     int[] keySlots = Arrays.copyOfRange(slots, 0, keyCount);
@@ -2673,13 +2678,15 @@ public final class PhysicalMapper {
   /**
    * Native has no counterpart (change 126 D1): when {@code top} heads a chain of filters over a
    * sequential node scan or an extend, conjuncts that read only the scan's projection become the
-   * scan's predicates, in application order (nearest the scan first). Over a node scan every
-   * error-free such conjunct is taken, and a conjunct that may raise only when every conjunct
-   * applied before it is taken too, so it stays behind its guards (change 135.15, D2.3). An extend
-   * takes error-free conjuncts up to the first conjunct that may raise (change 135.16 widens it).
-   * An extend owns the conjuncts its scan takes, and their filters are not mapped (change 135.2). A
-   * node scan does not: its filters stay, so they remain fusable into generated stages, and the
-   * scan samples (change 135.15 keeps that default; {@link ScanNodeTable} can own them).
+   * scan's predicates, in application order (nearest the scan first). Every error-free such
+   * conjunct is taken, and a conjunct that may raise only when every conjunct applied before it in
+   * the chain is taken too, so it stays behind its guards (change 135.15, D2.3; for extends change
+   * 135.16). Conjuncts applied below the scan's operator hold for every row it sees and guard
+   * nothing here. An extend also takes {@code CASE} conjuncts over its relationship properties (the
+   * scores of change 135.16). An extend owns the conjuncts its scan takes, and their filters are
+   * not mapped (change 135.2). A node scan does not: its filters stay, so they remain fusable into
+   * generated stages, and the scan samples (change 135.15 keeps that default; {@link ScanNodeTable}
+   * can own them).
    */
   private void collectScanPredicates(LogicalOperator.Filter top, PipelineLayout layout) {
     List<LogicalOperator.Filter> chain = new ArrayList<>();
@@ -2709,11 +2716,8 @@ public final class PhysicalMapper {
     for (int i = chain.size() - 1; i >= 0; i--) {
       BoundExpression predicate = chain.get(i).predicate();
       boolean errorFree = PredicateForms.errorFree(predicate);
-      if (!errorFree && extend) {
-        break;
-      }
       java.util.TreeSet<Integer> slots = new java.util.TreeSet<>();
-      boolean readable = readsOnly(predicate, projected, slots) && !slots.isEmpty();
+      boolean readable = readsOnly(predicate, projected, extend, slots) && !slots.isEmpty();
       if (!readable || (!errorFree && !guardsTaken)) {
         guardsTaken = false;
         continue;
@@ -2734,11 +2738,13 @@ public final class PhysicalMapper {
 
   /**
    * Whether {@code expression} reads nothing but {@code properties} (a scan's projection),
-   * literals, and parameters; adds the output slot of every property it reads to {@code slots}.
+   * literals, and parameters, through functions and, with {@code cases}, {@code CASE} expressions;
+   * adds the output slot of every property it reads to {@code slots}.
    */
   private static boolean readsOnly(
       BoundExpression expression,
       List<PropertyExpression> properties,
+      boolean cases,
       java.util.Set<Integer> slots) {
     return switch (expression) {
       case PropertyExpression property -> {
@@ -2749,24 +2755,32 @@ public final class PhysicalMapper {
         yield index >= 0;
       }
       case LiteralExpression _, BoundExpression.ParameterExpression _ -> true;
-      case ScalarFunctionExpression function -> {
-        for (BoundExpression child : function.children()) {
-          if (!readsOnly(child, properties, slots)) {
-            yield false;
-          }
-        }
-        yield true;
-      }
+      case ScalarFunctionExpression function ->
+          allReadOnly(function.children(), properties, cases, slots);
+      case BoundExpression.CaseExpression caseExpression ->
+          cases && allReadOnly(caseExpression.children(), properties, true, slots);
       case BoundExpression.NodeExpression _,
           BoundExpression.RelExpression _,
           BoundExpression.PathExpression _,
           AggregateFunctionExpression _,
           BoundExpression.VariableExpression _,
           BoundExpression.LambdaExpression _,
-          BoundExpression.SubqueryExpression _,
-          BoundExpression.CaseExpression _ ->
+          BoundExpression.SubqueryExpression _ ->
           false;
     };
+  }
+
+  private static boolean allReadOnly(
+      List<BoundExpression> expressions,
+      List<PropertyExpression> properties,
+      boolean cases,
+      java.util.Set<Integer> slots) {
+    for (BoundExpression child : expressions) {
+      if (!readsOnly(child, properties, cases, slots)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private static int indexOf(List<PropertyExpression> properties, PropertyExpression property) {

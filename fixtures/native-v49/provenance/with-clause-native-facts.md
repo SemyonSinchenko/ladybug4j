@@ -38,7 +38,10 @@ after normalization; the database bytes change on every build (see
 - Aliases live on shared expression objects: `WITH a AS k, a AS j RETURN k, j` has the columns
   `j, j` (`with-renamed-node-twice`), while `RETURN a AS x, a AS y` keeps `x, y`
   (`return-repeated-node-aliases`), because `RETURN` computes its column names before setting the
-  aliases.
+  aliases. Ladybug4j departs from this on purpose (change 135.17, D6): each item keeps its own
+  alias on its own copy of the expression, both copies keeping the one unique name, so
+  `with-renamed-node-twice` returns `k, j` and is recorded as `beyond-native` with
+  `native-failure: defect`.
 - `WithClauseProjectionRewriter` (`src/binder/rewriter/with_clause_projection_rewriter.cpp`) runs
   first among the bound-statement rewriters. A carried node becomes its `_ID` plus the properties
   the statement reads; a carried relationship becomes its endpoints' and its own `_ID` plus its read

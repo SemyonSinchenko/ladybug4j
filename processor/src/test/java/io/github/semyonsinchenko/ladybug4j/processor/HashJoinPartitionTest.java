@@ -137,19 +137,24 @@ class HashJoinPartitionTest {
 
   @Test
   void exceedingTheReferenceSpaceFailsWithTheRowLimitAtBaselineBytes() {
-    // Shift 46 leaves four chunks per partition: 3840 rows; one partition receives 4000.
-    long[][][] build = {dense(7, 0, 2000), dense(7, 2000, 2000)};
+    // Shift 46 leaves four chunks per partition. One worker builds every batch, so the chunk count
+    // does not depend on how batches are spread over workers: its four chunks hold between 4096 and
+    // 6143 rows, and 8000 rows need a fifth. With two workers, one worker taking every batch fit
+    // a smaller build into four chunks when the other worker started late.
+    long[][][] build = {
+      dense(7, 0, 2000), dense(7, 2000, 2000), dense(7, 4000, 2000), dense(7, 6000, 2000)
+    };
     long[][][] probe = {dense(7, 0, 10)};
     PhysicalPlan plan = singleKey(build, probe, false);
     MemoryScope scope = MemoryScope.create("reference-space", ScopeRole.QUERY);
     ExecutionContext context =
-        TestPlans.context(governor, scope, options(2, 0, true).withJoinChunkShift(46));
-    try (TaskScheduler scheduler = TaskScheduler.create(2)) {
+        TestPlans.context(governor, scope, options(1, 0, true).withJoinChunkShift(46));
+    try (TaskScheduler scheduler = TaskScheduler.create(1)) {
       QueryExecutionException failure =
           assertThrows(
               QueryExecutionException.class, () -> ResultBatches.execute(scheduler, plan, context));
       assertEquals(QueryExecutionException.JOIN_ROW_LIMIT, failure.diagnosticId());
-      assertTrue(failure.getMessage().contains("4000 rows"), failure.getMessage());
+      assertTrue(failure.getMessage().contains("8000 rows"), failure.getMessage());
       JoinTestPlans.assertScopesReleased(scope);
     } finally {
       scope.close();

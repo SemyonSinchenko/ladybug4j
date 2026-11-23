@@ -114,32 +114,36 @@ class WithQueriesTest {
   /** Rows of {@code query} in {@code mode} with {@code threads} workers. */
   private static List<List<Object>> run(String query, CodegenOptions.Mode mode, int threads) {
     PhysicalPlan plan = map(query);
-    StatementStages stages =
-        new CodegenBackend(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1))
-            .prepare(plan);
-    MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
-    try (TaskScheduler scheduler = TaskScheduler.create(threads);
-        Transaction transaction = storage.transaction()) {
-      MemoryScope scope = MemoryScope.create("with queries", ScopeRole.QUERY);
-      ExecutionContext context =
-          ExecutionContext.create(
-              transaction,
-              governor,
-              scope,
-              ExecutionOptions.withThreads(threads),
-              stages.bindingsForExecution());
-      ResultBatches.Drained table;
-      try {
-        table = ResultBatches.execute(scheduler, plan, context);
+    CodegenBackend backend =
+        new CodegenBackend(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1));
+    try {
+      StatementStages stages = backend.prepare(plan);
+      MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+      try (TaskScheduler scheduler = TaskScheduler.create(threads);
+          Transaction transaction = storage.transaction()) {
+        MemoryScope scope = MemoryScope.create("with queries", ScopeRole.QUERY);
+        ExecutionContext context =
+            ExecutionContext.create(
+                transaction,
+                governor,
+                scope,
+                ExecutionOptions.withThreads(threads),
+                stages.bindingsForExecution());
+        ResultBatches.Drained table;
+        try {
+          table = ResultBatches.execute(scheduler, plan, context);
+        } finally {
+          scope.close();
+        }
+        try (table) {
+          return PipelineFixture.rows(table);
+        }
       } finally {
-        scope.close();
-      }
-      try (table) {
-        return PipelineFixture.rows(table);
+        assertEquals(0, governor.outstandingBytes(), query);
+        governor.close();
       }
     } finally {
-      assertEquals(0, governor.outstandingBytes(), query);
-      governor.close();
+      PipelineFixture.closeBackend(backend);
     }
   }
 

@@ -1,6 +1,5 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
@@ -47,8 +46,6 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  * {@code SINK} scopes under the query scope, result batches in the result's {@code RESULT} scope.
  */
 public final class ResultCollector implements PhysicalOperator, RowBufferSource {
-
-  private static final int BLOCK = Limits.DEFAULT_VECTOR_CAPACITY;
 
   /** The maximum rows of a result batch. */
   static final int RESULT_BATCH_ROWS = 16_384;
@@ -396,6 +393,8 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
     private final VectorView[] views;
     private final SelectionCursor cursor = new SelectionCursor();
     private final int[] payloadVector;
+    // The rows of one appended block: the execution's vector capacity.
+    private final int blockRows;
     private long tuples;
     private long copiesLeft;
     private long remaining;
@@ -403,6 +402,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
     Expansion(WorkerContext worker) {
       this.worker = worker;
       this.profile = worker.profile();
+      this.blockRows = worker.execution().vectorCapacity();
       this.expanded = new DataChunk[expandedChunks.length];
       this.selected = new int[expandedChunks.length][];
       this.selectedCounts = new int[expandedChunks.length];
@@ -493,9 +493,9 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
      * positions, last group fastest, into {@code table}.
      */
     void appendBlock(RowBuffer table, int limit) {
-      int block = (int) Math.min(Math.min(BLOCK, remaining), limit);
+      int block = (int) Math.min(Math.min(blockRows, remaining), limit);
       for (int i = 0; i < expanded.length; i++) {
-        blockPositions[i] = HeapScratch.ensure(blockPositions[i], block, BLOCK);
+        blockPositions[i] = HeapScratch.ensure(blockPositions[i], block, blockRows);
       }
       for (int row = 0; row < block; row++) {
         for (int i = 0; i < expanded.length; i++) {
@@ -544,7 +544,9 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
               .createChild("collector-" + id + "-worker-" + worker.workerIndex(), ScopeRole.SINK);
       RowBuffer buffer;
       try {
-        buffer = new RowBuffer(layouts, worker.governor(), sinkScope);
+        buffer =
+            new RowBuffer(
+                layouts, worker.governor(), sinkScope, worker.execution().vectorCapacity());
       } catch (RuntimeException | Error failure) {
         try {
           sinkScope.close();
@@ -564,7 +566,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
           worker.checkCancelled(id);
           expansion.start();
           while (expansion.pending()) {
-            expansion.appendBlock(table, BLOCK);
+            expansion.appendBlock(table, expansion.blockRows);
           }
           profile.add(QueryProfile.Metric.BATCHES, id, 1);
         }
@@ -612,7 +614,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
     private final Expansion expansion;
     private ResultBatch batch;
     private ResultBatch held;
-    private long nextRows = RowBuffer.INITIAL_ROWS;
+    private long nextRows;
     private long nextStringBytes = RowBuffer.INITIAL_STRING_BYTES;
     private boolean exhausted;
     // Per column, the worker-local nested operations its result batches borrow (null when flat).
@@ -622,6 +624,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       this.worker = worker;
       this.input = input;
       this.profile = worker.profile();
+      this.nextRows = worker.execution().vectorCapacity();
       RootShared shared = (RootShared) worker.execution().sharedState(id);
       this.results = shared.results;
       this.handOff = shared.handOff;
@@ -713,7 +716,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
      */
     private boolean publish(boolean more) {
       RowBuffer rows = batch.rows();
-      nextRows = Math.max(RowBuffer.INITIAL_ROWS, rows.capacity());
+      nextRows = Math.max(worker.execution().vectorCapacity(), rows.capacity());
       nextStringBytes = Math.max(RowBuffer.INITIAL_STRING_BYTES, rows.stringCapacity());
       rows.returnLentNested();
       held = batch;

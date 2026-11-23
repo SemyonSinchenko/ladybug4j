@@ -35,8 +35,10 @@ public interface ScanRowFilter {
    * Evaluates stage {@code stage} over output rows {@code [0, count)} of {@code output}, whose
    * slots read by the stage hold the rows' values (base 0, count {@code count}) under an {@code
    * ALL} selection, and writes the ascending indices of the rows that pass into {@code kept[0,
-   * result)}. The predicates never raise. The output's selection is unspecified afterwards; the
-   * scan republishes it.
+   * result)}. A stage whose predicate may raise runs only after the stages that guard it, so it
+   * sees only rows they kept; when it raises, the exception propagates out of the scan's batch and
+   * no batch is published. The output's selection is unspecified afterwards; the scan republishes
+   * it.
    */
   int filter(int stage, DataChunk output, int count, int[] kept);
 }

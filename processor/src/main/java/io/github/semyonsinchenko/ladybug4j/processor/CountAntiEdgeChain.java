@@ -110,7 +110,7 @@ public final class CountAntiEdgeChain implements IterativeSink, RowBufferSource 
       // otherwise one job the coordinator awaits.
       long[] count = new long[1];
       runtime.run(
-          (size + 2047) / 2048,
+          (size + runtime.morselRows() - 1) / runtime.morselRows(),
           1,
           slot -> count[0] = antiEdgeCount(runner, runtime, size, suffixCounts.segment()));
       WorkerContext coordinator = runner.worker(0);
@@ -165,45 +165,9 @@ public final class CountAntiEdgeChain implements IterativeSink, RowBufferSource 
       if ((v & 2047) == 0) {
         runtime.checkStop();
       }
-      // T: deg_{n0}(v) times the suffix paths of every n2 row of v.
-      long n0Degree = 0;
-      for (CountChainRuntime.Adjacency list : n0Lists) {
-        n0Degree += degree(list, v);
-      }
-      if (n0Degree != 0) {
-        long n2Paths = 0;
-        long sign = 0;
-        for (CountChainRuntime.Adjacency list : n2Lists) {
-          MemorySegment targets = list.targets();
-          long end = list.starts().getAtIndex(LE_LONG, v + 1);
-          for (long i = list.starts().getAtIndex(LE_LONG, v); i < end; i++) {
-            n2Paths += d.getAtIndex(LE_LONG, targets.getAtIndex(LE_LONG, i));
-            sign |= n2Paths;
-          }
-        }
-        if (sign < 0) {
-          throw new AggregateOverflowException("count overflow: the suffix paths exceed INT64");
-        }
-        t = CountChainRuntime.add(t, CountChainRuntime.multiply(n0Degree, n2Paths));
-      }
-      // S: the n0 rows and n2 rows of v that end at the same node p.
+      t = addPrefixTuples(t, v, d, n0Lists, n2Lists);
       pass++;
-      for (CountChainRuntime.Adjacency list : n2Lists) {
-        stamp(list, v, stamps, pass, countBase);
-      }
-      for (CountChainRuntime.Adjacency list : n0Lists) {
-        MemorySegment targets = list.targets();
-        long end = list.starts().getAtIndex(LE_LONG, v + 1);
-        for (long i = list.starts().getAtIndex(LE_LONG, v); i < end; i++) {
-          long p = targets.getAtIndex(LE_LONG, i);
-          if (stamps.getAtIndex(LE_LONG, p) == pass) {
-            long pairs = stamps.getAtIndex(LE_LONG, countBase + p);
-            s =
-                CountChainRuntime.add(
-                    s, CountChainRuntime.multiply(pairs, d.getAtIndex(LE_LONG, p)));
-          }
-        }
-      }
+      s = addSelfTuples(s, v, d, n0Lists, n2Lists, stamps, pass, countBase);
     }
     // A: for each n2, the distinct partners n0 != n2 of a negated edge, times the middle nodes
     // joining them, times D[n2].
@@ -219,29 +183,9 @@ public final class CountAntiEdgeChain implements IterativeSink, RowBufferSource 
       for (CountChainRuntime.Adjacency list : n2Reverse) {
         stamp(list, n2, stamps, pass, countBase);
       }
-      for (CountChainRuntime.Adjacency list : partners) {
-        MemorySegment targets = list.targets();
-        long end = list.starts().getAtIndex(LE_LONG, n2 + 1);
-        for (long i = list.starts().getAtIndex(LE_LONG, n2); i < end; i++) {
-          long n0 = targets.getAtIndex(LE_LONG, i);
-          if (n0 == n2 || stamps.getAtIndex(LE_LONG, partnerBase + n0) == pass) {
-            continue;
-          }
-          stamps.setAtIndex(LE_LONG, partnerBase + n0, pass);
-          long paths = 0;
-          for (CountChainRuntime.Adjacency middle : n0Reverse) {
-            MemorySegment xs = middle.targets();
-            long xEnd = middle.starts().getAtIndex(LE_LONG, n0 + 1);
-            for (long j = middle.starts().getAtIndex(LE_LONG, n0); j < xEnd; j++) {
-              long x = xs.getAtIndex(LE_LONG, j);
-              if (stamps.getAtIndex(LE_LONG, x) == pass) {
-                paths = CountChainRuntime.add(paths, stamps.getAtIndex(LE_LONG, countBase + x));
-              }
-            }
-          }
-          a = CountChainRuntime.add(a, CountChainRuntime.multiply(paths, suffixPaths));
-        }
-      }
+      a =
+          addAntiTuples(
+              a, n2, suffixPaths, partners, n0Reverse, stamps, pass, countBase, partnerBase);
     }
     long count = t - s - a;
     if (count < 0) {
@@ -254,6 +198,116 @@ public final class CountAntiEdgeChain implements IterativeSink, RowBufferSource 
               + a);
     }
     return count;
+  }
+
+  /** {@code t} plus T at {@code v}: deg_{n0}(v) times the suffix paths of every n2 row of v. */
+  private static long addPrefixTuples(
+      long t,
+      long v,
+      MemorySegment d,
+      CountChainRuntime.Adjacency[] n0Lists,
+      CountChainRuntime.Adjacency[] n2Lists) {
+    long n0Degree = 0;
+    for (CountChainRuntime.Adjacency list : n0Lists) {
+      n0Degree += degree(list, v);
+    }
+    if (n0Degree == 0) {
+      return t;
+    }
+    long n2Paths = 0;
+    long sign = 0;
+    for (CountChainRuntime.Adjacency list : n2Lists) {
+      MemorySegment targets = list.targets();
+      long end = list.starts().getAtIndex(LE_LONG, v + 1);
+      for (long i = list.starts().getAtIndex(LE_LONG, v); i < end; i++) {
+        n2Paths += d.getAtIndex(LE_LONG, targets.getAtIndex(LE_LONG, i));
+        sign |= n2Paths;
+      }
+    }
+    if (sign < 0) {
+      throw new AggregateOverflowException("count overflow: the suffix paths exceed INT64");
+    }
+    return CountChainRuntime.add(t, CountChainRuntime.multiply(n0Degree, n2Paths));
+  }
+
+  /** {@code s} plus S at {@code v}: the n0 rows and n2 rows of v that end at the same node p. */
+  private static long addSelfTuples(
+      long s,
+      long v,
+      MemorySegment d,
+      CountChainRuntime.Adjacency[] n0Lists,
+      CountChainRuntime.Adjacency[] n2Lists,
+      MemorySegment stamps,
+      long pass,
+      long countBase) {
+    for (CountChainRuntime.Adjacency list : n2Lists) {
+      stamp(list, v, stamps, pass, countBase);
+    }
+    for (CountChainRuntime.Adjacency list : n0Lists) {
+      MemorySegment targets = list.targets();
+      long end = list.starts().getAtIndex(LE_LONG, v + 1);
+      for (long i = list.starts().getAtIndex(LE_LONG, v); i < end; i++) {
+        long p = targets.getAtIndex(LE_LONG, i);
+        if (stamps.getAtIndex(LE_LONG, p) == pass) {
+          long pairs = stamps.getAtIndex(LE_LONG, countBase + p);
+          s = CountChainRuntime.add(s, CountChainRuntime.multiply(pairs, d.getAtIndex(LE_LONG, p)));
+        }
+      }
+    }
+    return s;
+  }
+
+  /**
+   * {@code a} plus A at {@code n2}, whose reverse rows this pass stamped: each distinct partner
+   * {@code n0 != n2} once, times the middle nodes joining them, times {@code suffixPaths}.
+   */
+  private static long addAntiTuples(
+      long a,
+      long n2,
+      long suffixPaths,
+      CountChainRuntime.Adjacency[] partners,
+      CountChainRuntime.Adjacency[] n0Reverse,
+      MemorySegment stamps,
+      long pass,
+      long countBase,
+      long partnerBase) {
+    for (CountChainRuntime.Adjacency list : partners) {
+      MemorySegment targets = list.targets();
+      long end = list.starts().getAtIndex(LE_LONG, n2 + 1);
+      for (long i = list.starts().getAtIndex(LE_LONG, n2); i < end; i++) {
+        long n0 = targets.getAtIndex(LE_LONG, i);
+        if (n0 == n2 || stamps.getAtIndex(LE_LONG, partnerBase + n0) == pass) {
+          continue;
+        }
+        stamps.setAtIndex(LE_LONG, partnerBase + n0, pass);
+        long paths = middlePaths(n0, n0Reverse, stamps, pass, countBase);
+        a = CountChainRuntime.add(a, CountChainRuntime.multiply(paths, suffixPaths));
+      }
+    }
+    return a;
+  }
+
+  /**
+   * The stamped middle nodes of this pass that {@code n0}'s reverse rows reach, with multiplicity.
+   */
+  private static long middlePaths(
+      long n0,
+      CountChainRuntime.Adjacency[] n0Reverse,
+      MemorySegment stamps,
+      long pass,
+      long countBase) {
+    long paths = 0;
+    for (CountChainRuntime.Adjacency middle : n0Reverse) {
+      MemorySegment xs = middle.targets();
+      long xEnd = middle.starts().getAtIndex(LE_LONG, n0 + 1);
+      for (long j = middle.starts().getAtIndex(LE_LONG, n0); j < xEnd; j++) {
+        long x = xs.getAtIndex(LE_LONG, j);
+        if (stamps.getAtIndex(LE_LONG, x) == pass) {
+          paths = CountChainRuntime.add(paths, stamps.getAtIndex(LE_LONG, countBase + x));
+        }
+      }
+    }
+    return paths;
   }
 
   /** Counts, per target of {@code v}'s rows in {@code list}, how often it occurs this pass. */

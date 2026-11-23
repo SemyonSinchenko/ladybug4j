@@ -159,7 +159,9 @@ class GraphValueCompatibilityTest {
     List<String> compared = new ArrayList<>();
     for (Object entry : captures) {
       String label = (String) ((Map<?, ?>) entry).get("label");
-      if (label.equals(NATIVE_DIVERGENCE) || label.equals(VALUE_KEYED_SUBQUERY)) {
+      if (label.equals(NATIVE_DIVERGENCE)
+          || label.equals(VALUE_KEYED_SUBQUERY)
+          || label.equals(GQL_ACYCLIC)) {
         continue;
       }
       try {
@@ -169,7 +171,7 @@ class GraphValueCompatibilityTest {
       }
       compared.add(label);
     }
-    assertEquals(captures.size() - 2, compared.size());
+    assertEquals(captures.size() - 3, compared.size());
     // node-s and rel-rated hold the scan-only leaves: DOUBLE, FLOAT, unsigned and narrow integers.
     assertTrue(compared.containsAll(List.of("node-p", "rel-knows", "node-s", "rel-rated")));
     assertTrue(
@@ -178,7 +180,6 @@ class GraphValueCompatibilityTest {
                 "path-knows-zero",
                 "path-recursive-rel",
                 "path-likes-trail",
-                "path-likes-acyclic",
                 "path-backward",
                 "path-projection-lists",
                 "path-quantifier-filter")));
@@ -314,6 +315,56 @@ class GraphValueCompatibilityTest {
     String statement = (String) capture.get("statement");
     List<List<String>> actual = rows(statement.substring(0, statement.length() - 1), new int[] {0});
     assertEquals(want, actual);
+  }
+
+  /**
+   * The ACYCLIC capture, kept as native evidence: native's rule never compares the last two nodes,
+   * so it returns walks that end at an earlier node. GQL ACYCLIC (change 135.17, D12) keeps no
+   * repeated node, so Ladybug4j returns exactly the captured rows whose {@code is_acyclic(p)} is
+   * true.
+   */
+  private static final String GQL_ACYCLIC = "path-likes-acyclic";
+
+  /**
+   * Change 135.17 D12: the {@link #GQL_ACYCLIC} capture filtered to its {@code is_acyclic(p)} rows,
+   * which drops native's {@code 0,0,2} and {@code 0,1000,3}, as a multiset, with 1 and 3 workers.
+   */
+  @Test
+  void acyclicReturnsTheCapturedRowsThatAreAcyclic() {
+    Map<?, ?> capture = capture(GQL_ACYCLIC);
+    List<?> nativeRows =
+        (List<?>)
+            ((Map<?, ?>) MiniJson.parse(ROOT.resolve((String) capture.get("expectedRowsFile"))))
+                .get("rows");
+    List<List<String>> want = new ArrayList<>();
+    List<String> dropped = new ArrayList<>();
+    for (Object row : nativeRows) {
+      List<String> values = new ArrayList<>();
+      for (Object value : (List<?>) row) {
+        values.add(value == null ? null : value.toString());
+      }
+      if (values.getLast().equals("True")) {
+        want.add(values);
+      } else {
+        dropped.add(values.get(0) + "," + values.get(1) + "," + values.get(2));
+      }
+    }
+    assertEquals(List.of("0,0,2", "0,1000,3"), dropped);
+    java.util.Comparator<List<String>> text = java.util.Comparator.comparing(Object::toString);
+    want.sort(text);
+    String statement = (String) capture.get("statement");
+    String query = statement.substring(0, statement.length() - 1);
+    for (int threads : new int[] {1, 3}) {
+      DatabaseOptions options =
+          DatabaseOptions.defaults().withExecution(ExecutionOptions.withThreads(threads));
+      try (Database workers =
+              Database.open(ROOT.resolve("graph-values-db/graph-values-db"), options);
+          Connection through = workers.connect()) {
+        List<List<String>> actual = rows(through, query, new int[] {0});
+        actual.sort(text);
+        assertEquals(want, actual, threads + " workers");
+      }
+    }
   }
 
   /** Change 115: every WITH capture is among the compared captures. */

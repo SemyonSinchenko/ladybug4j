@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
+import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.StructField;
@@ -79,7 +80,9 @@ class ArrowTimestampExportTest {
                 "timestamp test",
                 1L << 30,
                 0,
-                new MemoryMetrics()),
+                new MemoryMetrics(),
+                SegmentLifetimeMode.RESULT_STREAM_REGION,
+                null),
             "timestamp test");
     exportAllocatorBaseline = ArrowExport.allocator().getAllocatedMemory();
   }

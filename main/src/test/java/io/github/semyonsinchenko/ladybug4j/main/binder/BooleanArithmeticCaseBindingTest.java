@@ -124,6 +124,63 @@ class BooleanArithmeticCaseBindingTest {
     assertEquals(ExpressionType.GREATER_THAN, items(query).get(2).expressionType());
   }
 
+  /**
+   * Beyond native (change 135.17, D7): a simplification that would drop an aggregate keeps the
+   * expression, so the projection still aggregates; native {@code v0.22.1} drops it.
+   */
+  @Test
+  void simplificationKeepsAnAggregate() {
+    BoundRegularQuery query =
+        bind(
+            "MATCH (p:Person) RETURN CASE WHEN true THEN 0 ELSE count(*) END,"
+                + " CASE WHEN false THEN count(*) ELSE 1 END, false AND count(*) > 0,"
+                + " true OR count(*) > 0, count(*) > 0 AND false");
+    List<BoundExpression> items = items(query);
+    assertInstanceOf(CaseExpression.class, items.get(0));
+    assertInstanceOf(CaseExpression.class, items.get(1));
+    assertEquals(ExpressionType.AND, items.get(2).expressionType());
+    assertEquals(ExpressionType.OR, items.get(3).expressionType());
+    assertEquals(ExpressionType.AND, items.get(4).expressionType());
+    assertEquals(
+        List.of(
+            "CASE WHEN True THEN 0 ELSE COUNT_STAR():INT64",
+            "CASE WHEN False THEN COUNT_STAR() ELSE 1:INT64",
+            "AND(False,GREATER_THAN(COUNT_STAR(),0)):BOOL",
+            "OR(True,GREATER_THAN(COUNT_STAR(),0)):BOOL",
+            "AND(GREATER_THAN(COUNT_STAR(),0),False):BOOL"),
+        columns(query));
+    BoundRegularQuery grouped =
+        bind("MATCH (p:Person) RETURN p.gender, CASE WHEN true THEN 1 ELSE count(*) END AS v");
+    var body = grouped.singleQueries().get(0).queryParts().get(0).projectionBody();
+    assertEquals(1, body.aggregateExpressions().size());
+    assertEquals(
+        List.of("p.gender"),
+        body.groupByExpressions().stream().map(BoundExpression::render).toList());
+    // Neutral literals still go, and an aggregate the CASE keeps in its result stays simplified.
+    assertEquals(
+        List.of(
+            "GREATER_THAN(COUNT_STAR(),0):BOOL",
+            "COUNT_STAR():INT64",
+            "CASE WHEN GREATER_THAN(p.ID,1) THEN COUNT_STAR() ELSE 0:INT64"),
+        columns(
+            bind(
+                "MATCH (p:Person) RETURN true AND count(*) > 0, CASE WHEN true THEN count(*) ELSE"
+                    + " 0 END, CASE WHEN false THEN 1 WHEN p.ID > 1 THEN count(*) ELSE 0 END")));
+    // An aggregate computed by an earlier clause is a scope expression, not this clause's
+    // aggregate, so the simplification drops it as native does.
+    List<BoundExpression> scoped =
+        bind("MATCH (p:Person) WITH count(*) AS c RETURN CASE WHEN true THEN 0 ELSE c END,"
+                + " false AND c > 0")
+            .singleQueries()
+            .get(0)
+            .queryParts()
+            .get(1)
+            .projectionBody()
+            .projectionExpressions();
+    assertInstanceOf(LiteralExpression.class, scoped.get(0));
+    assertInstanceOf(LiteralExpression.class, scoped.get(1));
+  }
+
   @Test
   void simplifiedOperandIsNeverBound() {
     BoundRegularQuery query = bind("MATCH (p:Person) WHERE p.ID / 0 = 1 OR true RETURN p.ID");

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -84,7 +85,9 @@ class RowBufferNestedTest {
           odd[i] = 2 * i + 1;
           expected.add(second.get(2 * i + 1));
         }
-        try (RowBuffer buffer = new RowBuffer(List.of(scalar, layout), governor, scope)) {
+        try (RowBuffer buffer =
+            new RowBuffer(
+                List.of(scalar, layout), governor, scope, Limits.DEFAULT_VECTOR_CAPACITY)) {
           buffer.append(
               new VectorView[] {numbers.view(), firstVector.view()},
               new int[] {0, 0},
@@ -150,7 +153,9 @@ class RowBufferNestedTest {
           }
 
           // The sort compaction moves stored rows into another buffer through the same operations.
-          try (RowBuffer moved = new RowBuffer(List.of(scalar, layout), governor, scope)) {
+          try (RowBuffer moved =
+              new RowBuffer(
+                  List.of(scalar, layout), governor, scope, Limits.DEFAULT_VECTOR_CAPACITY)) {
             moved.appendRows(buffer, picks, picks.length);
             assertEquals(
                 normalized(picked),
@@ -201,7 +206,8 @@ class RowBufferNestedTest {
       }
       long before = small.outstandingBytes();
       MemoryLimitExceededException denied = null;
-      RowBuffer buffer = new RowBuffer(List.of(layout), small, scope);
+      RowBuffer buffer =
+          new RowBuffer(List.of(layout), small, scope, Limits.DEFAULT_VECTOR_CAPACITY);
       try {
         for (int batch = 0; batch < 10_000 && denied == null; batch++) {
           try {

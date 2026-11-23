@@ -717,6 +717,10 @@ public sealed interface BoundExpression {
    * A scalar function or operator: comparisons, {@code AND}, {@code IS_NOT_NULL} (each with its
    * native expression type), and named functions ({@code FUNCTION}). The native function name is
    * the resolved overload's, so {@code DATE(...)} renders as {@code TO_DATE(...)}.
+   *
+   * <p>{@code fixedRendering}, when not {@code null}, replaces the rendering of a rewrite that
+   * stands for another call (the empty-needle {@code CONTAINS} of change 135.17, D4) without giving
+   * it an alias: an alias would make an unaliased {@code WITH} item pass the alias check.
    */
   record ScalarFunctionExpression(
       ExpressionType expressionType,
@@ -726,7 +730,8 @@ public sealed interface BoundExpression {
       boolean nullable,
       String alias,
       SourceSpan span,
-      String fixedUniqueName)
+      String fixedUniqueName,
+      String fixedRendering)
       implements BoundExpression {
 
     public ScalarFunctionExpression {
@@ -746,7 +751,20 @@ public sealed interface BoundExpression {
         boolean nullable,
         String alias,
         SourceSpan span) {
-      this(expressionType, overload, children, type, nullable, alias, span, null);
+      this(expressionType, overload, children, type, nullable, alias, span, null, null);
+    }
+
+    /** A function under the unique name native {@code Expression::setUniqueName} gave it. */
+    public ScalarFunctionExpression(
+        ExpressionType expressionType,
+        FunctionOverload overload,
+        List<BoundExpression> children,
+        LogicalType type,
+        boolean nullable,
+        String alias,
+        SourceSpan span,
+        String fixedUniqueName) {
+      this(expressionType, overload, children, type, nullable, alias, span, fixedUniqueName, null);
     }
 
     /**
@@ -776,7 +794,7 @@ public sealed interface BoundExpression {
     /** This function under {@code name}, as native {@code Expression::setUniqueName}. */
     public ScalarFunctionExpression withUniqueName(String name) {
       return new ScalarFunctionExpression(
-          expressionType, overload, children, type, nullable, alias, span, name);
+          expressionType, overload, children, type, nullable, alias, span, name, fixedRendering);
     }
 
     /** The resolved overload's determinism, for folding and optimizer legality. */
@@ -792,11 +810,22 @@ public sealed interface BoundExpression {
     @Override
     public ScalarFunctionExpression withAlias(String alias) {
       return new ScalarFunctionExpression(
-          expressionType, overload, children, type, nullable, alias, span, fixedUniqueName);
+          expressionType,
+          overload,
+          children,
+          type,
+          nullable,
+          alias,
+          span,
+          fixedUniqueName,
+          fixedRendering);
     }
 
     @Override
     public String renderInternal() {
+      if (fixedRendering != null) {
+        return fixedRendering;
+      }
       if (isCast()) {
         return "CAST(" + BoundExpression.renderAll(children) + ", " + type + ")";
       }

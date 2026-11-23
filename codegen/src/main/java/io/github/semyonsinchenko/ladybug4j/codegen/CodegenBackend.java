@@ -1,9 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionStage;
+import io.github.semyonsinchenko.ladybug4j.processor.ScanRelTable;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -41,17 +43,32 @@ public final class CodegenBackend {
   }
 
   /**
-   * Lowers every region of {@code plan} and, in eager mode, compiles or fetches each eligible
-   * stage. Never fails for a region that cannot be generated.
+   * Lowers every region of {@code plan}, and every owned predicate stage of its extends (change
+   * 135.16), and, in eager mode, compiles or fetches each eligible stage. Never fails for a region
+   * that cannot be generated.
    */
   public StatementStages prepare(PhysicalPlan plan) {
     List<RegionCompilation> regions = new ArrayList<>();
+    List<StatementStages.PredicateStage> predicates = new ArrayList<>();
     for (Pipeline pipeline : plan.pipelines()) {
       for (ExpressionStageRegion region : pipeline.expressionStages()) {
         regions.add(RegionCompilation.analyze(pipeline, region));
       }
+      if (options.mode() == CodegenOptions.Mode.INTERPRETED) {
+        continue;
+      }
+      for (PhysicalOperator operator : pipeline.operators()) {
+        if (operator instanceof ScanRelTable extend) {
+          List<ExpressionStageRegion> stages = extend.predicateStages();
+          for (int stage = 0; stage < stages.size(); stage++) {
+            predicates.add(
+                new StatementStages.PredicateStage(
+                    extend.id(), stage, RegionCompilation.analyze(pipeline, stages.get(stage))));
+          }
+        }
+      }
     }
-    StatementStages stages = new StatementStages(this, plan, regions);
+    StatementStages stages = new StatementStages(this, plan, regions, predicates);
     if (options.mode() == CodegenOptions.Mode.EAGER) {
       stages.compile();
     }

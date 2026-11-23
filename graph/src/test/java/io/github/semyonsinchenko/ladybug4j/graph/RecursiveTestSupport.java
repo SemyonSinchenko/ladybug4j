@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.testing.TestVectorCapacity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -111,7 +112,8 @@ final class RecursiveTestSupport {
 
     FrontierRuntime runtime(
         RecursiveGraph topology, RecursiveRun policy, int workers, EdgeStepFactory factory) {
-      return new FrontierRuntime(topology, policy, snapshot, governor, scope, workers, factory);
+      return new FrontierRuntime(
+          topology, policy, snapshot, governor, scope, workers, TestVectorCapacity.rows(), factory);
     }
 
     @Override

@@ -27,6 +27,148 @@ public final class DecimalDefinitions {
 
   private DecimalDefinitions() {}
 
+  // Exact comparisons of two INT128-backed values at different scales, a decimal with a decimal or
+  // an INT128 (change 135.17, D5), where native compares DOUBLE casts: the operand with the smaller
+  // scale is multiplied by 10^(scale difference), the other by 1. See Int128Math.compareScaled.
+
+  public static boolean equalsDecimal128Scaled(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long leftFactorLow,
+      long leftFactorHigh,
+      long rightFactorLow,
+      long rightFactorHigh) {
+    return Int128Math.compareScaled(
+            leftLow,
+            leftHigh,
+            true,
+            leftFactorLow,
+            leftFactorHigh,
+            rightLow,
+            rightHigh,
+            true,
+            rightFactorLow,
+            rightFactorHigh)
+        == 0;
+  }
+
+  public static boolean notEqualsDecimal128Scaled(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long leftFactorLow,
+      long leftFactorHigh,
+      long rightFactorLow,
+      long rightFactorHigh) {
+    return Int128Math.compareScaled(
+            leftLow,
+            leftHigh,
+            true,
+            leftFactorLow,
+            leftFactorHigh,
+            rightLow,
+            rightHigh,
+            true,
+            rightFactorLow,
+            rightFactorHigh)
+        != 0;
+  }
+
+  public static boolean lessThanDecimal128Scaled(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long leftFactorLow,
+      long leftFactorHigh,
+      long rightFactorLow,
+      long rightFactorHigh) {
+    return Int128Math.compareScaled(
+            leftLow,
+            leftHigh,
+            true,
+            leftFactorLow,
+            leftFactorHigh,
+            rightLow,
+            rightHigh,
+            true,
+            rightFactorLow,
+            rightFactorHigh)
+        < 0;
+  }
+
+  public static boolean lessThanEqualsDecimal128Scaled(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long leftFactorLow,
+      long leftFactorHigh,
+      long rightFactorLow,
+      long rightFactorHigh) {
+    return Int128Math.compareScaled(
+            leftLow,
+            leftHigh,
+            true,
+            leftFactorLow,
+            leftFactorHigh,
+            rightLow,
+            rightHigh,
+            true,
+            rightFactorLow,
+            rightFactorHigh)
+        <= 0;
+  }
+
+  public static boolean greaterThanDecimal128Scaled(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long leftFactorLow,
+      long leftFactorHigh,
+      long rightFactorLow,
+      long rightFactorHigh) {
+    return Int128Math.compareScaled(
+            leftLow,
+            leftHigh,
+            true,
+            leftFactorLow,
+            leftFactorHigh,
+            rightLow,
+            rightHigh,
+            true,
+            rightFactorLow,
+            rightFactorHigh)
+        > 0;
+  }
+
+  public static boolean greaterThanEqualsDecimal128Scaled(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long leftFactorLow,
+      long leftFactorHigh,
+      long rightFactorLow,
+      long rightFactorHigh) {
+    return Int128Math.compareScaled(
+            leftLow,
+            leftHigh,
+            true,
+            leftFactorLow,
+            leftFactorHigh,
+            rightLow,
+            rightHigh,
+            true,
+            rightFactorLow,
+            rightFactorHigh)
+        >= 0;
+  }
+
   // + and -: both operands already have the result type, so the sum is exact in the
   // result's physical width (or two words) and only its magnitude is checked.
 
@@ -158,7 +300,7 @@ public final class DecimalDefinitions {
   }
 
   // *: the operands keep their types and the result precision is p1 + p2 + 1, so the
-  // exact product always fits the result's physical width.
+  // exact product always fits the result's physical width (the capped products follow below).
 
   public static short multiplyDecimal16By16To16(short left, short right) {
     return (short) ((long) left * right);
@@ -298,6 +440,143 @@ public final class DecimalDefinitions {
 
   public static long multiplyDecimal128By64To128High(long leftLow, long leftHigh, long right) {
     return Int128Math.multiplyHigh(leftLow, leftHigh, right, (right < 0 ? -1L : 0L));
+  }
+
+  // * capped at precision 38 (change 135.17, D13): an integer operand's DECIMAL(d, 0) can take the
+  // product past precision 38 where native binds, so the result precision is capped and the
+  // product checked against the result bound 10^38, a 128-bit product of one narrow and one
+  // 128-bit operand. A product beyond the INT128 range fails too.
+
+  public static long multiplyDecimal16By128To128CappedLow(
+      short left, long rightLow, long rightHigh, long boundLow, long boundHigh) {
+    return Int128Math.multiplyLow(left, rightLow);
+  }
+
+  public static long multiplyDecimal16By128To128CappedHigh(
+      short left, long rightLow, long rightHigh, long boundLow, long boundHigh, ErrorSink errors) {
+    long leftHigh = left < 0 ? -1L : 0L;
+    long low = Int128Math.multiplyLow(left, rightLow);
+    long high = Int128Math.multiplyHigh(left, leftHigh, rightLow, rightHigh);
+    if (Int128Math.multiplyOverflows(left, leftHigh, rightLow, rightHigh)
+        || !Int128Math.magnitudeBelow(low, high, boundLow, boundHigh)) {
+      errors.fail();
+    }
+    return high;
+  }
+
+  public static FunctionValueException multiplyDecimal16By128To128CappedHighFailure(
+      short left, long rightLow, long rightHigh, long boundLow, long boundHigh) {
+    return FunctionValueException.overflow("Decimal Multiplication Result is out of range");
+  }
+
+  public static long multiplyDecimal128By16To128CappedLow(
+      long leftLow, long leftHigh, short right, long boundLow, long boundHigh) {
+    return Int128Math.multiplyLow(leftLow, right);
+  }
+
+  public static long multiplyDecimal128By16To128CappedHigh(
+      long leftLow, long leftHigh, short right, long boundLow, long boundHigh, ErrorSink errors) {
+    long rightHigh = right < 0 ? -1L : 0L;
+    long low = Int128Math.multiplyLow(leftLow, right);
+    long high = Int128Math.multiplyHigh(leftLow, leftHigh, right, rightHigh);
+    if (Int128Math.multiplyOverflows(leftLow, leftHigh, right, rightHigh)
+        || !Int128Math.magnitudeBelow(low, high, boundLow, boundHigh)) {
+      errors.fail();
+    }
+    return high;
+  }
+
+  public static FunctionValueException multiplyDecimal128By16To128CappedHighFailure(
+      long leftLow, long leftHigh, short right, long boundLow, long boundHigh) {
+    return FunctionValueException.overflow("Decimal Multiplication Result is out of range");
+  }
+
+  public static long multiplyDecimal32By128To128CappedLow(
+      int left, long rightLow, long rightHigh, long boundLow, long boundHigh) {
+    return Int128Math.multiplyLow(left, rightLow);
+  }
+
+  public static long multiplyDecimal32By128To128CappedHigh(
+      int left, long rightLow, long rightHigh, long boundLow, long boundHigh, ErrorSink errors) {
+    long leftHigh = left < 0 ? -1L : 0L;
+    long low = Int128Math.multiplyLow(left, rightLow);
+    long high = Int128Math.multiplyHigh(left, leftHigh, rightLow, rightHigh);
+    if (Int128Math.multiplyOverflows(left, leftHigh, rightLow, rightHigh)
+        || !Int128Math.magnitudeBelow(low, high, boundLow, boundHigh)) {
+      errors.fail();
+    }
+    return high;
+  }
+
+  public static FunctionValueException multiplyDecimal32By128To128CappedHighFailure(
+      int left, long rightLow, long rightHigh, long boundLow, long boundHigh) {
+    return FunctionValueException.overflow("Decimal Multiplication Result is out of range");
+  }
+
+  public static long multiplyDecimal128By32To128CappedLow(
+      long leftLow, long leftHigh, int right, long boundLow, long boundHigh) {
+    return Int128Math.multiplyLow(leftLow, right);
+  }
+
+  public static long multiplyDecimal128By32To128CappedHigh(
+      long leftLow, long leftHigh, int right, long boundLow, long boundHigh, ErrorSink errors) {
+    long rightHigh = right < 0 ? -1L : 0L;
+    long low = Int128Math.multiplyLow(leftLow, right);
+    long high = Int128Math.multiplyHigh(leftLow, leftHigh, right, rightHigh);
+    if (Int128Math.multiplyOverflows(leftLow, leftHigh, right, rightHigh)
+        || !Int128Math.magnitudeBelow(low, high, boundLow, boundHigh)) {
+      errors.fail();
+    }
+    return high;
+  }
+
+  public static FunctionValueException multiplyDecimal128By32To128CappedHighFailure(
+      long leftLow, long leftHigh, int right, long boundLow, long boundHigh) {
+    return FunctionValueException.overflow("Decimal Multiplication Result is out of range");
+  }
+
+  public static long multiplyDecimal64By128To128CappedLow(
+      long left, long rightLow, long rightHigh, long boundLow, long boundHigh) {
+    return Int128Math.multiplyLow(left, rightLow);
+  }
+
+  public static long multiplyDecimal64By128To128CappedHigh(
+      long left, long rightLow, long rightHigh, long boundLow, long boundHigh, ErrorSink errors) {
+    long leftHigh = left < 0 ? -1L : 0L;
+    long low = Int128Math.multiplyLow(left, rightLow);
+    long high = Int128Math.multiplyHigh(left, leftHigh, rightLow, rightHigh);
+    if (Int128Math.multiplyOverflows(left, leftHigh, rightLow, rightHigh)
+        || !Int128Math.magnitudeBelow(low, high, boundLow, boundHigh)) {
+      errors.fail();
+    }
+    return high;
+  }
+
+  public static FunctionValueException multiplyDecimal64By128To128CappedHighFailure(
+      long left, long rightLow, long rightHigh, long boundLow, long boundHigh) {
+    return FunctionValueException.overflow("Decimal Multiplication Result is out of range");
+  }
+
+  public static long multiplyDecimal128By64To128CappedLow(
+      long leftLow, long leftHigh, long right, long boundLow, long boundHigh) {
+    return Int128Math.multiplyLow(leftLow, right);
+  }
+
+  public static long multiplyDecimal128By64To128CappedHigh(
+      long leftLow, long leftHigh, long right, long boundLow, long boundHigh, ErrorSink errors) {
+    long rightHigh = right < 0 ? -1L : 0L;
+    long low = Int128Math.multiplyLow(leftLow, right);
+    long high = Int128Math.multiplyHigh(leftLow, leftHigh, right, rightHigh);
+    if (Int128Math.multiplyOverflows(leftLow, leftHigh, right, rightHigh)
+        || !Int128Math.magnitudeBelow(low, high, boundLow, boundHigh)) {
+      errors.fail();
+    }
+    return high;
+  }
+
+  public static FunctionValueException multiplyDecimal128By64To128CappedHighFailure(
+      long leftLow, long leftHigh, long right, long boundLow, long boundHigh) {
+    return FunctionValueException.overflow("Decimal Multiplication Result is out of range");
   }
 
   // Casts to a decimal: value · 10^s, exact, then the magnitude check. A 128-bit source
@@ -3279,26 +3558,33 @@ public final class DecimalDefinitions {
     return high;
   }
 
-  // Native rejects a negative value, then checks against INT128's limits with UINT128's
-  // maximum, so every INT128-backed decimal fails.
+  // A negative value fails before rounding, as for the narrower widths; every other value rounds
+  // half away from zero and fits, because |value| < 10^38. Native checks against INT128's limits
+  // with UINT128's maximum, so every INT128-backed decimal fails there (change 135.17, D11).
 
   public static long castDecimal128ToUInt128Low(
       long valueLow, long valueHigh, long factorLow, long factorHigh) {
-    return 0L;
+    long halfLow = (factorLow >>> 1) | (factorHigh << 63);
+    long halfHigh = factorHigh >> 1;
+    long roundedLow = Int128Math.addLow(valueLow, halfLow);
+    long roundedHigh = Int128Math.addHigh(valueLow, valueHigh, halfLow, halfHigh);
+    return Int128Math.divideUnsignedLow(roundedLow, roundedHigh, factorLow, factorHigh);
   }
 
   public static long castDecimal128ToUInt128High(
       long valueLow, long valueHigh, long factorLow, long factorHigh, ErrorSink errors) {
-    errors.fail();
-    return 0L;
+    if (valueHigh < 0) {
+      errors.fail();
+    }
+    long halfLow = (factorLow >>> 1) | (factorHigh << 63);
+    long halfHigh = factorHigh >> 1;
+    long roundedHigh = Int128Math.addHigh(valueLow, valueHigh, halfLow, halfHigh);
+    return Int128Math.divideUnsignedHigh(roundedHigh, factorLow, factorHigh);
   }
 
   public static FunctionValueException castDecimal128ToUInt128HighFailure(
       long valueLow, long valueHigh, long factorLow, long factorHigh) {
-    return FunctionValueException.overflow(
-        valueHigh < 0
-            ? "Cannot cast negative value to UINT128."
-            : "Value 340282366920938463463374607431768211455 is not within INT128 range.");
+    return FunctionValueException.overflow("Cannot cast negative value to UINT128.");
   }
 
   public static double castDecimal128ToDouble(

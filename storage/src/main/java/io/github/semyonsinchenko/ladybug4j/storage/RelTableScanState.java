@@ -2,7 +2,6 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -23,9 +22,10 @@ import java.util.List;
 /**
  * The reusable worker-local scan state of one relationship table: a captured bound internal-ID
  * batch sorted by node offset, CSR headers decoded once per batch for the batch's bound parents,
- * packed one-hop expansion into at most {@value Limits#DEFAULT_VECTOR_CAPACITY} children whose
- * neighbor IDs are decoded once straight into the output, and exact degree and range-count helpers
- * over the same page pins and scratch.
+ * packed one-hop expansion into at most the output chunk's capacity of children (the execution's
+ * vector capacity, native {@code DEFAULT_VECTOR_CAPACITY}) whose neighbor IDs are decoded once
+ * straight into the output, and exact degree and range-count helpers over the same page pins and
+ * scratch.
  *
  * <p>The state publishes the served parent positions in serving (ascending node-offset) order and a
  * monotonic prefix-offset array whose terminal entry is the batch child count, then installs the
@@ -59,7 +59,11 @@ public final class RelTableScanState implements RelTableScan {
               + "reusable exact degree/count helpers that read only header pages when no row is "
               + "hidden and no mask applies");
 
-  private static final int BATCH_CAPACITY = Limits.DEFAULT_VECTOR_CAPACITY;
+  /**
+   * The nodes of one CSR header decode window and the rows of one count decode window, in decode
+   * scratch: a storage decode window, independent of the vector capacity that bounds a batch.
+   */
+  private static final int DECODE_WINDOW = 2048;
 
   /**
    * Bound parents of one group are decoded as a contiguous header window when their node-offset
@@ -95,8 +99,9 @@ public final class RelTableScanState implements RelTableScan {
   private final ScanMetrics metrics = new ScanMetrics();
 
   private final SelectionCursor boundCursor = new SelectionCursor();
-  // Heap scratch starts empty and grows through HeapScratch, at most to BATCH_CAPACITY (plus one
-  // for prefixOffsets): bound-indexed arrays at init, rowScratch when a header window is decoded.
+  // Heap scratch starts empty and grows through HeapScratch: bound-indexed arrays at init, at most
+  // to the bound vector's capacity (plus one for prefixOffsets), and rowScratch when a header
+  // window is decoded, at most to the batch capacity.
   private int[] boundPositions = HeapScratch.emptyInts();
   private long[] boundOffsets = HeapScratch.emptyLongs();
   private int boundCount;
@@ -116,10 +121,12 @@ public final class RelTableScanState implements RelTableScan {
   // Scan predicates over projected relationship properties (change 126), or null; the kept-row
   // scratch holds the indices of the batch rows that pass.
   private final ScanRowFilter rowFilter;
-  private final int[] keptScratch;
+  private int[] keptScratch;
   // A staged pass's surviving data rows, their batch row indices, and the slots holding them.
-  private final long[] stageRows;
-  private final int[] stageOrigins;
+  private long[] stageRows;
+  private int[] stageOrigins;
+  // The children of one batch: the capacity of the output chunk of the batch in flight.
+  private int batchCapacity;
   private final boolean[] currentSlots;
   // Whether the read slots already hold the batch's final rows (every row passed).
 
@@ -187,9 +194,9 @@ public final class RelTableScanState implements RelTableScan {
     this.projection = projection.clone();
     this.mask = mask;
     this.rowFilter = rowFilter;
-    this.keptScratch = rowFilter == null ? HeapScratch.emptyInts() : new int[BATCH_CAPACITY];
-    this.stageRows = rowFilter == null ? HeapScratch.emptyLongs() : new long[BATCH_CAPACITY];
-    this.stageOrigins = rowFilter == null ? HeapScratch.emptyInts() : new int[BATCH_CAPACITY];
+    this.keptScratch = HeapScratch.emptyInts();
+    this.stageRows = HeapScratch.emptyLongs();
+    this.stageOrigins = HeapScratch.emptyInts();
     this.currentSlots = new boolean[projection.length];
     this.boundRowCount = boundRowCount;
     this.neighborRowCount = neighborRowCount;
@@ -304,14 +311,17 @@ public final class RelTableScanState implements RelTableScan {
     };
   }
 
-  /** Grows every bound-indexed scratch array to serve a bound batch of {@code selected} parents. */
-  private void ensureBoundScratch(int selected) {
-    boundPositions = HeapScratch.ensure(boundPositions, selected, BATCH_CAPACITY);
-    boundOffsets = HeapScratch.ensure(boundOffsets, selected, BATCH_CAPACITY);
-    servedParents = HeapScratch.ensure(servedParents, selected, BATCH_CAPACITY);
-    prefixOffsets = HeapScratch.ensure(prefixOffsets, selected + 1, BATCH_CAPACITY + 1);
-    parentStart = HeapScratch.ensure(parentStart, selected, BATCH_CAPACITY);
-    parentLength = HeapScratch.ensure(parentLength, selected, BATCH_CAPACITY);
+  /**
+   * Grows every bound-indexed scratch array to serve a bound batch of {@code selected} parents of a
+   * bound vector of {@code capacity} rows.
+   */
+  private void ensureBoundScratch(int selected, int capacity) {
+    boundPositions = HeapScratch.ensure(boundPositions, selected, capacity);
+    boundOffsets = HeapScratch.ensure(boundOffsets, selected, capacity);
+    servedParents = HeapScratch.ensure(servedParents, selected, capacity);
+    prefixOffsets = HeapScratch.ensure(prefixOffsets, selected + 1, capacity + 1);
+    parentStart = HeapScratch.ensure(parentStart, selected, capacity);
+    parentLength = HeapScratch.ensure(parentLength, selected, capacity);
   }
 
   /**
@@ -321,11 +331,11 @@ public final class RelTableScanState implements RelTableScan {
    */
   private void ensureRowScratch(int parents) {
     long children = 0;
-    for (int i = 0; i < parents && children < BATCH_CAPACITY; i++) {
-      children += Math.min(parentLength[i], BATCH_CAPACITY);
+    for (int i = 0; i < parents && children < batchCapacity; i++) {
+      children += Math.min(parentLength[i], batchCapacity);
     }
     rowScratch =
-        HeapScratch.ensure(rowScratch, (int) Math.min(children, BATCH_CAPACITY), BATCH_CAPACITY);
+        HeapScratch.ensure(rowScratch, (int) Math.min(children, batchCapacity), batchCapacity);
   }
 
   /**
@@ -358,11 +368,11 @@ public final class RelTableScanState implements RelTableScan {
       SelectionVector selection = bound.state().selection();
       parentDomain = selection.domainCount();
       int selected = (int) selection.selectedCount();
-      if (selected > BATCH_CAPACITY) {
+      if (selected > bound.capacity()) {
         throw new FormatException(
             table.tableName() + ": bound selection of " + selected + " exceeds the batch capacity");
       }
-      ensureBoundScratch(selected);
+      ensureBoundScratch(selected, bound.capacity());
       long boundTableId = data.boundTableId();
       VectorView ids = bound.view();
       // A flat bound chunk may select a position past the vector's published row count, so the
@@ -482,9 +492,12 @@ public final class RelTableScanState implements RelTableScan {
       throw ScanCancellation.interrupted(
           table.tableName() + ": CSR scan interrupted before a batch");
     }
-    if (output.capacity() < BATCH_CAPACITY) {
-      throw new FormatException(
-          table.tableName() + ": output capacity must be at least " + BATCH_CAPACITY);
+    batchCapacity = output.capacity();
+    if (rowFilter != null && keptScratch.length < batchCapacity) {
+      // Once per scan and capacity: a steady state reuses the filter scratch.
+      keptScratch = new int[batchCapacity];
+      stageRows = new long[batchCapacity];
+      stageOrigins = new int[batchCapacity];
     }
     if (output.vectorSlots() < projection.length) {
       throw new FormatException(
@@ -569,9 +582,9 @@ public final class RelTableScanState implements RelTableScan {
    * straight into the output neighbor vector, and keeps the visible (and masked) rows.
    */
   private void expand(DataChunk output) {
-    VectorView neighbors = output.vector(neighborSlot).openWriteView(0, BATCH_CAPACITY);
+    VectorView neighbors = output.vector(neighborSlot).openWriteView(0, batchCapacity);
     CsrGroup batchGroup = null;
-    while (parentCursor < boundCount && childCount < BATCH_CAPACITY) {
+    while (parentCursor < boundCount && childCount < batchCapacity) {
       long boundOffset = boundOffsets[parentCursor];
       CsrGroup group = data.groupFor(boundOffset);
       if (group == null || group.isEmpty()) {
@@ -609,8 +622,8 @@ public final class RelTableScanState implements RelTableScan {
           continue;
         }
       }
-      while (resumeRow < listEnd && childCount < BATCH_CAPACITY) {
-        int take = (int) Math.min(listEnd - resumeRow, BATCH_CAPACITY - childCount);
+      while (resumeRow < listEnd && childCount < batchCapacity) {
+        int take = (int) Math.min(listEnd - resumeRow, batchCapacity - childCount);
         expandRun(group, neighbors, resumeRow, take);
         resumeRow += take;
       }
@@ -640,7 +653,7 @@ public final class RelTableScanState implements RelTableScan {
    * and that fit the batch together; the cursor itself when none does.
    */
   private int adjacentParents(long start, long listEnd) {
-    long room = BATCH_CAPACITY - childCount;
+    long room = batchCapacity - childCount;
     long end = listEnd;
     int last = parentCursor;
     while (last + 1 < headerTo) {
@@ -768,7 +781,7 @@ public final class RelTableScanState implements RelTableScan {
     long groupIndex = boundOffsets[from] / NativeFormat.NODE_GROUP_SIZE;
     int to = from + 1;
     while (to < boundCount
-        && to - from < BATCH_CAPACITY
+        && to - from < batchCapacity
         && boundOffsets[to] / NativeFormat.NODE_GROUP_SIZE == groupIndex) {
       to++;
     }
@@ -842,9 +855,8 @@ public final class RelTableScanState implements RelTableScan {
     nodeWindowGroup = null;
     int nodes = Math.min(nodeWindowSize, headerCount - node);
     MemorySegment offsets =
-        scratch.segment(DecodeScratch.HEADER_OFFSETS, (long) (BATCH_CAPACITY + 1) * 8);
-    MemorySegment lengths =
-        scratch.segment(DecodeScratch.HEADER_LENGTHS, (long) BATCH_CAPACITY * 8);
+        scratch.segment(DecodeScratch.HEADER_OFFSETS, (long) (DECODE_WINDOW + 1) * 8);
+    MemorySegment lengths = scratch.segment(DecodeScratch.HEADER_LENGTHS, (long) DECODE_WINDOW * 8);
     if (node == 0) {
       offsets.set(NativeLayouts.LE_LONG, 0, 0L);
       offsetColumn.decodeTo(0, nodes, offsets, 8, 8);
@@ -865,12 +877,11 @@ public final class RelTableScanState implements RelTableScan {
 
   private void decodeDenseHeaders(int from, int to, int firstNode, int lastHeader) {
     MemorySegment offsets =
-        scratch.segment(DecodeScratch.HEADER_OFFSETS, (long) (BATCH_CAPACITY + 1) * 8);
-    MemorySegment lengths =
-        scratch.segment(DecodeScratch.HEADER_LENGTHS, (long) BATCH_CAPACITY * 8);
+        scratch.segment(DecodeScratch.HEADER_OFFSETS, (long) (DECODE_WINDOW + 1) * 8);
+    MemorySegment lengths = scratch.segment(DecodeScratch.HEADER_LENGTHS, (long) DECODE_WINDOW * 8);
     int parent = from;
-    for (int window = firstNode; window <= lastHeader; window += BATCH_CAPACITY) {
-      int windowEnd = Math.min(lastHeader, window + BATCH_CAPACITY - 1);
+    for (int window = firstNode; window <= lastHeader; window += DECODE_WINDOW) {
+      int windowEnd = Math.min(lastHeader, window + DECODE_WINDOW - 1);
       int nodes = windowEnd - window + 1;
       // offsets[k] holds the end of node (window + k - 1); node 0 starts at zero.
       if (window == 0) {
@@ -1337,9 +1348,8 @@ public final class RelTableScanState implements RelTableScan {
       throw new IllegalStateException(table.tableName() + ": degree statistics ignore masks");
     }
     MemorySegment offsets =
-        scratch.segment(DecodeScratch.HEADER_OFFSETS, (long) (BATCH_CAPACITY + 1) * 8);
-    MemorySegment lengths =
-        scratch.segment(DecodeScratch.HEADER_LENGTHS, (long) BATCH_CAPACITY * 8);
+        scratch.segment(DecodeScratch.HEADER_OFFSETS, (long) (DECODE_WINDOW + 1) * 8);
+    MemorySegment lengths = scratch.segment(DecodeScratch.HEADER_LENGTHS, (long) DECODE_WINDOW * 8);
     long rows = totals[0];
     long active = totals[1];
     long maxDegree = totals[2];
@@ -1351,8 +1361,8 @@ public final class RelTableScanState implements RelTableScan {
         }
         openHeaderColumns(group);
         boolean needsVisibility = group.visibility().tracksAnyRow();
-        for (int window = 0; window < headerCount; window += BATCH_CAPACITY) {
-          int nodes = Math.min(BATCH_CAPACITY, headerCount - window);
+        for (int window = 0; window < headerCount; window += DECODE_WINDOW) {
+          int nodes = Math.min(DECODE_WINDOW, headerCount - window);
           if (window == 0) {
             offsets.set(NativeLayouts.LE_LONG, 0, 0L);
             offsetColumn.decodeTo(0, nodes, offsets, 8, 8);
@@ -1415,12 +1425,11 @@ public final class RelTableScanState implements RelTableScan {
     boolean needsVisibility = group.visibility().tracksAnyRow();
     boolean needsMask = mask != null && mask.isEnabled();
     MemorySegment offsets =
-        scratch.segment(DecodeScratch.HEADER_OFFSETS, (long) (BATCH_CAPACITY + 1) * 8);
-    MemorySegment lengths =
-        scratch.segment(DecodeScratch.HEADER_LENGTHS, (long) BATCH_CAPACITY * 8);
+        scratch.segment(DecodeScratch.HEADER_OFFSETS, (long) (DECODE_WINDOW + 1) * 8);
+    MemorySegment lengths = scratch.segment(DecodeScratch.HEADER_LENGTHS, (long) DECODE_WINDOW * 8);
     long visible = 0;
-    for (int window = fromNode; window < to; window += BATCH_CAPACITY) {
-      int nodes = Math.min(BATCH_CAPACITY, to - window);
+    for (int window = fromNode; window < to; window += DECODE_WINDOW) {
+      int nodes = Math.min(DECODE_WINDOW, to - window);
       if (window == 0) {
         offsets.set(NativeLayouts.LE_LONG, 0, 0L);
         offsetColumn.decodeTo(0, nodes, offsets, 8, 8);
@@ -1451,11 +1460,11 @@ public final class RelTableScanState implements RelTableScan {
     long visible = 0;
     MemorySegment neighbors =
         needsMask
-            ? scratch.segment(DecodeScratch.NEIGHBOR_OFFSETS, (long) BATCH_CAPACITY * 8)
+            ? scratch.segment(DecodeScratch.NEIGHBOR_OFFSETS, (long) DECODE_WINDOW * 8)
             : null;
     Column neighbor = needsMask ? neighborColumnForCount(group) : null;
     while (row < listEnd) {
-      int take = (int) Math.min(listEnd - row, BATCH_CAPACITY);
+      int take = (int) Math.min(listEnd - row, DECODE_WINDOW);
       if (needsMask) {
         neighbor.decodeTo(row, take, neighbors, 0, 8);
         for (int j = 0; j < take; j++) {

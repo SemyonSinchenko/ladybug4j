@@ -15,20 +15,19 @@ import java.util.List;
 /**
  * The extend scan of an {@link InMemoryRelTable} in one direction, batching exactly as {@link
  * RelTableScanState} does: bound parents in {@link RelTableScanState#sortByOffset} order, at most
- * {@value Limits#DEFAULT_VECTOR_CAPACITY} visible, neighbor-masked children per batch, no batch
- * mixing bound nodes of two non-empty node groups, a list longer than the remaining batch room
- * resumed in the next batch, and the packed-child-slice descriptor installed on every published
- * batch. The serving loop mirrors {@code RelTableScanState.expand}; the storage conformance test
- * compares the two batch by batch. A row filter (scan predicates) is applied as the native scan
- * applies it: stage by stage over the batch, dropping failing rows with their neighbor IDs and
- * parents left without rows, expanding again while a batch empties and parents remain.
+ * the output chunk's capacity of visible, neighbor-masked children per batch, no batch mixing bound
+ * nodes of two non-empty node groups, a list longer than the remaining batch room resumed in the
+ * next batch, and the packed-child-slice descriptor installed on every published batch. The serving
+ * loop mirrors {@code RelTableScanState.expand}; the storage conformance test compares the two
+ * batch by batch. A row filter (scan predicates) is applied as the native scan applies it: stage by
+ * stage over the batch, dropping failing rows with their neighbor IDs and parents left without
+ * rows, expanding again while a batch empties and parents remain.
  *
- * <p>Lifetime: one worker; cursors and scratch arrays are sized at construction, so steady-state
- * batches allocate nothing per row or edge.
+ * <p>Lifetime: one worker; scratch arrays are sized for the default vector capacity at construction
+ * and grow once to a larger bound vector's or output chunk's capacity, so steady-state batches
+ * allocate nothing per row or edge.
  */
 final class InMemoryRelTableScan implements RelTableScan {
-
-  private static final int BATCH_CAPACITY = Limits.DEFAULT_VECTOR_CAPACITY;
 
   private final InMemoryRelTable table;
   private final InMemoryRelTable.Adjacency adjacency;
@@ -36,21 +35,22 @@ final class InMemoryRelTableScan implements RelTableScan {
   private final List<VectorLayout> layouts;
   private final SemiMask mask;
   private final ScanRowFilter rowFilter;
-  private final int[] keptScratch = new int[BATCH_CAPACITY];
+  private int[] keptScratch = new int[Limits.DEFAULT_VECTOR_CAPACITY];
   private final int neighborSlot;
   private final ScanMetrics metrics = new ScanMetrics();
 
   private final SelectionCursor boundCursor = new SelectionCursor();
-  private final int[] boundPositions = new int[BATCH_CAPACITY];
-  private final long[] boundOffsets = new long[BATCH_CAPACITY];
+  private int[] boundPositions = new int[Limits.DEFAULT_VECTOR_CAPACITY];
+  private long[] boundOffsets = new long[Limits.DEFAULT_VECTOR_CAPACITY];
   private int boundCount;
   private int parentDomain;
   private int parentCursor;
   private long resumeRow = -1;
 
-  private final int[] servedParents = new int[BATCH_CAPACITY];
-  private final long[] prefixOffsets = new long[BATCH_CAPACITY + 1];
-  private final int[] edgeScratch = new int[BATCH_CAPACITY];
+  private int[] servedParents = new int[Limits.DEFAULT_VECTOR_CAPACITY];
+  private long[] prefixOffsets = new long[Limits.DEFAULT_VECTOR_CAPACITY + 1];
+  private int[] edgeScratch = new int[Limits.DEFAULT_VECTOR_CAPACITY];
+  private int batchCapacity;
   private int servedCount;
   private int childCount;
   private boolean initialized;
@@ -143,9 +143,15 @@ final class InMemoryRelTableScan implements RelTableScan {
     SelectionVector selection = bound.state().selection();
     parentDomain = selection.domainCount();
     int selected = (int) selection.selectedCount();
-    if (selected > BATCH_CAPACITY) {
+    if (selected > bound.capacity()) {
       throw new FormatException(
           table.tableName() + ": bound selection of " + selected + " exceeds the batch capacity");
+    }
+    if (boundPositions.length < bound.capacity()) {
+      boundPositions = new int[bound.capacity()];
+      boundOffsets = new long[bound.capacity()];
+      servedParents = new int[bound.capacity()];
+      prefixOffsets = new long[bound.capacity() + 1];
     }
     VectorView ids = bound.view();
     int positionLimit = bound.capacity() - ids.base();
@@ -210,9 +216,10 @@ final class InMemoryRelTableScan implements RelTableScan {
     if (output.isClosed()) {
       throw new IllegalStateException(table.tableName() + ": output chunk is closed");
     }
-    if (output.capacity() < BATCH_CAPACITY) {
-      throw new FormatException(
-          table.tableName() + ": output capacity must be at least " + BATCH_CAPACITY);
+    batchCapacity = output.capacity();
+    if (keptScratch.length < batchCapacity) {
+      keptScratch = new int[batchCapacity];
+      edgeScratch = new int[batchCapacity];
     }
     if (output.vectorSlots() < projection.length) {
       throw new FormatException(
@@ -268,9 +275,9 @@ final class InMemoryRelTableScan implements RelTableScan {
 
   /** The serving loop of {@code RelTableScanState.expand} over the heap CSR. */
   private void expand(DataChunk output) {
-    VectorView neighbors = output.vector(neighborSlot).openWriteView(0, BATCH_CAPACITY);
+    VectorView neighbors = output.vector(neighborSlot).openWriteView(0, batchCapacity);
     long batchGroup = -1;
-    while (parentCursor < boundCount && childCount < BATCH_CAPACITY) {
+    while (parentCursor < boundCount && childCount < batchCapacity) {
       long boundOffset = boundOffsets[parentCursor];
       long group = boundOffset / NativeFormat.NODE_GROUP_SIZE;
       if (!adjacency.groupHasRows(group)) {
@@ -294,8 +301,8 @@ final class InMemoryRelTableScan implements RelTableScan {
       }
       int before = childCount;
       long listEnd = start + length;
-      while (resumeRow < listEnd && childCount < BATCH_CAPACITY) {
-        int take = (int) Math.min(listEnd - resumeRow, BATCH_CAPACITY - childCount);
+      while (resumeRow < listEnd && childCount < batchCapacity) {
+        int take = (int) Math.min(listEnd - resumeRow, batchCapacity - childCount);
         expandRun(neighbors, resumeRow, take);
         resumeRow += take;
       }

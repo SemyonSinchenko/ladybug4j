@@ -119,7 +119,10 @@
   },
   "nativeSemanticResolution": {
     "emptyNeedleContained": false,
-    "reason": "Pinned v0.22.1 Find::operation overwrites its initial empty-needle result; captured native output is authoritative."
+    "reason": "Pinned v0.22.1 Find::operation overwrites its initial empty-needle result; the captured native output records it.",
+    "ladybug4jEmptyNeedleContained": true,
+    "intent": "beyond-native",
+    "divergence": "Ladybug4j returns true for CONTAINS with an empty needle over every non-null value, as upstream b786c7ea4 does after the tag; null operands stay null (change 135.17, D4). The captured `empty` column stays native evidence."
   },
   "files": {
     "oracle-constant-hashes.jsonl": {

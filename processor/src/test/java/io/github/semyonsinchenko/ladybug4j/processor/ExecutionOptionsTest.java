@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import org.junit.jupiter.api.Test;
 
 /** The hash-table constants accept exactly their documented ranges. */
@@ -71,5 +72,30 @@ class ExecutionOptionsTest {
     assertEquals(true, options.withAggregateDirectorySlots(64).singleWorkerPipelines());
     assertEquals(32, options.withSingleWorkerPipelines(false).aggregateDirectorySlots());
     assertEquals(false, ExecutionOptions.withThreads(3).singleWorkerPipelines());
+  }
+
+  @Test
+  void theVectorCapacityAcceptsPowersOfTwoFrom1024Through65536() {
+    ExecutionOptions options = ExecutionOptions.withThreads(1);
+    assertEquals(ExecutionOptions.DEFAULT_VECTOR_CAPACITY, options.vectorCapacity());
+    assertEquals(1024, options.withVectorCapacity(1024).vectorCapacity());
+    assertEquals(1 << 16, options.withVectorCapacity(1 << 16).vectorCapacity());
+    assertEquals(3, options.withVectorCapacity(4096).withRowsPerWorker(3).rowsPerWorker());
+    assertEquals(4096, options.withVectorCapacity(4096).withRowsPerWorker(3).vectorCapacity());
+    for (int capacity : new int[] {0, 512, 1025, 3000, 1 << 17}) {
+      IllegalArgumentException failure =
+          assertThrows(IllegalArgumentException.class, () -> options.withVectorCapacity(capacity));
+      assertEquals(
+          "vectorCapacity is not a power of two in [1024, 65536]: " + capacity,
+          failure.getMessage());
+    }
+  }
+
+  @Test
+  void theDefaultVectorCapacityIsTheContractConstantUnlessTheCapacityTaskSetsIt() {
+    String property = System.getProperty(ExecutionOptions.VECTOR_CAPACITY_PROPERTY);
+    int expected = property == null ? Limits.DEFAULT_VECTOR_CAPACITY : Integer.parseInt(property);
+    assertEquals(expected, ExecutionOptions.DEFAULT_VECTOR_CAPACITY);
+    assertEquals(expected, ExecutionOptions.defaults().vectorCapacity());
   }
 }

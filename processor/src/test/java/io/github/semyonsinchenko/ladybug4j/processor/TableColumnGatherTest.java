@@ -18,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
@@ -532,7 +533,7 @@ class TableColumnGatherTest {
         List.of(),
         0,
         false,
-        HashTable.NullKeys.SKIP,
+        KeyEquality.JOIN,
         false,
         true,
         HashTable.NO_ROW_LIMIT);

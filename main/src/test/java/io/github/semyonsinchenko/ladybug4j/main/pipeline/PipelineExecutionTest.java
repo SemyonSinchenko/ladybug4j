@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
@@ -96,7 +95,14 @@ class PipelineExecutionTest {
       assertNotNull(table);
       PhysicalPlan plan =
           scanFragment(fixture, "MATCH (n:" + tableName + ") RETURN n." + table.columnName(0));
-      PipelineFixture.Run run = fixture.execute(plan, threads);
+      // Batch windows are the vector capacity from each morsel's start. At most the chunked-group
+      // capacity, so every morsel start, aligned to it, is a window boundary; above it the
+      // windows would depend on the morsel split, so a larger capacity runs at that bound.
+      int window =
+          Math.min(
+              ExecutionOptions.DEFAULT_VECTOR_CAPACITY, NativeFormat.CHUNKED_NODE_GROUP_CAPACITY);
+      PipelineFixture.Run run =
+          fixture.execute(plan, ExecutionOptions.withThreads(threads).withVectorCapacity(window));
       List<Long> offsets = new ArrayList<>();
       for (List<Object> row : run.rows()) {
         InternalId id = (InternalId) row.get(0);
@@ -109,11 +115,9 @@ class PipelineExecutionTest {
       for (int group = 0; group < table.numNodeGroups(); group++) {
         long start = (long) group * NativeFormat.NODE_GROUP_SIZE;
         long end = start + table.numRowsInNodeGroup(group);
-        for (long window = start; window < end; window += Limits.DEFAULT_VECTOR_CAPACITY) {
+        for (long first = start; first < end; first += window) {
           boolean any = false;
-          for (long offset = window;
-              offset < Math.min(end, window + Limits.DEFAULT_VECTOR_CAPACITY);
-              offset++) {
+          for (long offset = first; offset < Math.min(end, first + window); offset++) {
             if (table.isVisible(offset)) {
               visible.add(offset);
               any = true;

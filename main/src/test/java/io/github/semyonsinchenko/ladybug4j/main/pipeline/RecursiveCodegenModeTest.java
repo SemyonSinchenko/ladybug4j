@@ -63,22 +63,26 @@ class RecursiveCodegenModeTest {
 
   private static List<List<Object>> runInMode(PhysicalPlan plan, CodegenOptions options) {
     CodegenBackend backend = new CodegenBackend(options);
-    StatementStages stages = backend.prepare(plan);
-    assertTrue(
-        stages.explain().contains("EDGE STEP build-time kernels"),
-        options.mode() + " report:\n" + stages.explain());
-    MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
-    try (TaskScheduler scheduler = TaskScheduler.create(2)) {
-      PipelineFixture.Run run =
-          fixture.execute(
-              plan,
-              ExecutionOptions.withThreads(1),
-              governor,
-              scheduler,
-              stages.bindingsForExecution());
-      return run.rows();
+    try {
+      StatementStages stages = backend.prepare(plan);
+      assertTrue(
+          stages.explain().contains("EDGE STEP build-time kernels"),
+          options.mode() + " report:\n" + stages.explain());
+      MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+      try (TaskScheduler scheduler = TaskScheduler.create(2)) {
+        PipelineFixture.Run run =
+            fixture.execute(
+                plan,
+                ExecutionOptions.withThreads(1),
+                governor,
+                scheduler,
+                stages.bindingsForExecution());
+        return run.rows();
+      } finally {
+        governor.close();
+      }
     } finally {
-      governor.close();
+      PipelineFixture.closeBackend(backend);
     }
   }
 }

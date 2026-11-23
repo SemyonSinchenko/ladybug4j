@@ -4,7 +4,6 @@ import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexConstraintType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexDefinitionType;
@@ -41,7 +40,7 @@ public final class IndexMetadataReader {
 
   /** Initial rebuild arrays and the bounded scan chunk that a rebuild holds besides its rows. */
   private static final long REBUILD_FIXED_BYTES =
-      64L * 1024 + (long) Limits.DEFAULT_VECTOR_CAPACITY * 64;
+      64L * 1024 + (long) IndexRebuilder.SCAN_BATCH_ROWS * 64;
 
   /** The published capability levels that gate native HASH and ART reads. */
   private static final String HASH_GATE = IndexType.HASH.capability().publishedName();

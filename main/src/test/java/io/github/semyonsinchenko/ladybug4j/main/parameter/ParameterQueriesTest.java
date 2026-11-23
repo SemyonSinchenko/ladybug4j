@@ -119,39 +119,43 @@ class ParameterQueriesTest {
       ParameterValues values,
       CodegenOptions.Mode mode,
       int threads) {
-    StatementStages stages =
-        new CodegenBackend(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1))
-            .prepare(plan);
-    MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
-    try (TaskScheduler scheduler = TaskScheduler.create(threads);
-        Transaction transaction = storage.transaction()) {
-      MemoryScope scope = MemoryScope.create("parameter queries", ScopeRole.QUERY);
-      ExecutionContext context =
-          ExecutionContext.create(
-              transaction,
-              governor,
-              scope,
-              ExecutionOptions.withThreads(threads),
-              stages.bindingsForExecution(),
-              0,
-              ExpressionMapper.executionParameters(names(query), values));
-      ResultBatches.Drained table;
-      try {
-        table = ResultBatches.execute(scheduler, plan, context);
-      } finally {
-        scope.close();
-      }
-      try (table) {
-        List<String> rows = new ArrayList<>();
-        for (List<Object> row : PipelineFixture.rows(table)) {
-          rows.add(row.toString());
+    CodegenBackend backend =
+        new CodegenBackend(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1));
+    try {
+      StatementStages stages = backend.prepare(plan);
+      MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+      try (TaskScheduler scheduler = TaskScheduler.create(threads);
+          Transaction transaction = storage.transaction()) {
+        MemoryScope scope = MemoryScope.create("parameter queries", ScopeRole.QUERY);
+        ExecutionContext context =
+            ExecutionContext.create(
+                transaction,
+                governor,
+                scope,
+                ExecutionOptions.withThreads(threads),
+                stages.bindingsForExecution(),
+                0,
+                ExpressionMapper.executionParameters(names(query), values));
+        ResultBatches.Drained table;
+        try {
+          table = ResultBatches.execute(scheduler, plan, context);
+        } finally {
+          scope.close();
         }
-        rows.sort(null);
-        return rows;
+        try (table) {
+          List<String> rows = new ArrayList<>();
+          for (List<Object> row : PipelineFixture.rows(table)) {
+            rows.add(row.toString());
+          }
+          rows.sort(null);
+          return rows;
+        }
+      } finally {
+        assertEquals(0, governor.outstandingBytes(), query);
+        governor.close();
       }
     } finally {
-      assertEquals(0, governor.outstandingBytes(), query);
-      governor.close();
+      PipelineFixture.closeBackend(backend);
     }
   }
 

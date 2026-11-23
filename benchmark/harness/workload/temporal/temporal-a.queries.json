@@ -48,6 +48,38 @@
     {
       "name": "a06_risk_score_case_ctl",
       "path": "a06_risk_score_case_ctl.cypher"
+    },
+    {
+      "name": "a07_window_decimal_fee",
+      "path": "a07_window_decimal_fee.cypher"
+    },
+    {
+      "name": "a07_window_decimal_fee_ctl",
+      "path": "a07_window_decimal_fee_ctl.cypher"
+    },
+    {
+      "name": "a08_window_case_score_filter",
+      "path": "a08_window_case_score_filter.cypher"
+    },
+    {
+      "name": "a08_window_case_score_filter_ctl",
+      "path": "a08_window_case_score_filter_ctl.cypher"
+    },
+    {
+      "name": "a09_aml_decimal_score",
+      "path": "a09_aml_decimal_score.cypher"
+    },
+    {
+      "name": "a09_aml_decimal_score_ctl",
+      "path": "a09_aml_decimal_score_ctl.cypher"
+    },
+    {
+      "name": "a10_aml_case_score",
+      "path": "a10_aml_case_score.cypher"
+    },
+    {
+      "name": "a10_aml_case_score_ctl",
+      "path": "a10_aml_case_score_ctl.cypher"
     }
   ]
 }

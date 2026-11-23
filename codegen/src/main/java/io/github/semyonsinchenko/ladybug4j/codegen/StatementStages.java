@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
 import io.github.semyonsinchenko.ladybug4j.processor.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionStage;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionStatusSource;
+import io.github.semyonsinchenko.ladybug4j.processor.ScanPredicateStage;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -40,16 +41,29 @@ public final class StatementStages {
   private final CodegenBackend backend;
   private final PhysicalPlan plan;
   private final List<RegionCompilation> regions;
+  private final List<PredicateStage> predicates;
   private final List<AdaptiveRegion> adaptive;
   private final ReentrantLock lock = new ReentrantLock();
   private final AtomicLong executions = new AtomicLong();
   private volatile boolean compiled;
   private volatile StageBindings bindings;
 
-  StatementStages(CodegenBackend backend, PhysicalPlan plan, List<RegionCompilation> regions) {
+  /**
+   * One owned predicate stage of an extend (change 135.16): compiled with the statement's regions
+   * in eager and tiered mode, and at prepare in adaptive mode, whose background tiering covers
+   * expression-stage regions only. Interpreted mode lowers none.
+   */
+  record PredicateStage(int extendId, int stage, RegionCompilation compilation) {}
+
+  StatementStages(
+      CodegenBackend backend,
+      PhysicalPlan plan,
+      List<RegionCompilation> regions,
+      List<PredicateStage> predicates) {
     this.backend = backend;
     this.plan = plan;
     this.regions = List.copyOf(regions);
+    this.predicates = List.copyOf(predicates);
     if (backend.options().mode() == CodegenOptions.Mode.ADAPTIVE) {
       this.adaptive = new ArrayList<>();
       Map<Integer, RegionStage> bound = new LinkedHashMap<>();
@@ -72,10 +86,13 @@ public final class StatementStages {
                 adaptiveRegion, plan, backend.options(), backend.compileService()));
         live.put(first, adaptiveRegion);
       }
-      this.bindings = new StageBindings(bound, reports(), live);
+      for (PredicateStage predicate : this.predicates) {
+        backend.compile(predicate.compilation());
+      }
+      this.bindings = new StageBindings(bound, reports(), live, predicateKernels());
     } else {
       this.adaptive = List.of();
-      this.bindings = new StageBindings(Map.of(), reports(), Map.of());
+      this.bindings = new StageBindings(Map.of(), reports(), Map.of(), Map.of());
     }
   }
 
@@ -117,7 +134,10 @@ public final class StatementStages {
         bound.put(region.region.operatorIds().getFirst(), stage);
       }
     }
-    bindings = new StageBindings(bound, reports(), Map.of());
+    for (PredicateStage predicate : predicates) {
+      backend.compile(predicate.compilation());
+    }
+    bindings = new StageBindings(bound, reports(), Map.of(), predicateKernels());
     compiled = true;
   }
 
@@ -157,6 +177,19 @@ public final class StatementStages {
     }
   }
 
+  /** The generated predicate stages by extend and stage; a stage that fell back is absent. */
+  private Map<Integer, Map<Integer, ScanPredicateStage.Factory>> predicateKernels() {
+    Map<Integer, Map<Integer, ScanPredicateStage.Factory>> kernels = new LinkedHashMap<>();
+    for (PredicateStage predicate : predicates) {
+      if (predicate.compilation().generated()) {
+        kernels
+            .computeIfAbsent(predicate.extendId(), extend -> new LinkedHashMap<>())
+            .put(predicate.stage(), GeneratedScanPredicate.factory(predicate.compilation().stage));
+      }
+    }
+    return kernels;
+  }
+
   private Map<Integer, StageBindings.RegionReport> reports() {
     Map<Integer, StageBindings.RegionReport> reports = new LinkedHashMap<>();
     for (RegionCompilation region : regions) {
@@ -164,6 +197,22 @@ public final class StatementStages {
       reports.put(
           first,
           new StageBindings.RegionReport(statusFor(first, region), compileNanos(first, region)));
+    }
+    // An extend reports its predicate stages as one region: generated when every stage is,
+    // otherwise the first other status.
+    for (PredicateStage predicate : predicates) {
+      StageBindings.RegionReport previous = reports.get(predicate.extendId());
+      String status = status(predicate.compilation());
+      long nanos = predicate.compilation().compileNanos;
+      if (previous == null) {
+        reports.put(predicate.extendId(), new StageBindings.RegionReport(status, nanos));
+      } else {
+        reports.put(
+            predicate.extendId(),
+            new StageBindings.RegionReport(
+                previous.status().equals("GENERATED") ? status : previous.status(),
+                previous.compileNanos() + nanos));
+      }
     }
     return reports;
   }
@@ -252,6 +301,16 @@ public final class StatementStages {
       for (RegionCompilation region : regions) {
         if (region.pipeline == pipeline) {
           region(region, out);
+        }
+      }
+      for (PredicateStage predicate : predicates) {
+        if (predicate.compilation().pipeline == pipeline) {
+          out.append("  EXTEND PREDICATE #")
+              .append(predicate.extendId())
+              .append(" stage ")
+              .append(predicate.stage())
+              .append('\n');
+          region(predicate.compilation(), out);
         }
       }
       // A recursive extend has no fused region: its relationship step always runs the build-time
@@ -426,8 +485,9 @@ public final class StatementStages {
         .append('n')
         .append(node.id())
         .append(' ')
-        .append(node.kernel().implementation())
-        .append(node.kernel().inputTypes())
+        // Constants and input columns have no kernel.
+        .append(node.kernel() == null ? node.op().name() : node.kernel().implementation())
+        .append(node.kernel() == null ? "" : node.kernel().inputTypes())
         .append(" inputs ")
         .append(node.inputs())
         .append(' ')
@@ -435,9 +495,10 @@ public final class StatementStages {
         .append(" (")
         .append(classification.reason())
         .append(") span ")
-        .append(node.source().startOffset())
-        .append("..")
-        .append(node.source().endOffset())
+        .append(
+            node.source() == null
+                ? "none"
+                : node.source().startOffset() + ".." + node.source().endOffset())
         .append('\n');
   }
 

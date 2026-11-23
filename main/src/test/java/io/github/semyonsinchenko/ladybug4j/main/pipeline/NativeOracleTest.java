@@ -139,6 +139,9 @@ class NativeOracleTest {
     for (Map<String, Object> result : entries.values()) {
       String name = (String) result.get("name");
       String query = (String) result.get("query");
+      if (name.equals(GQL_ACYCLIC)) {
+        continue;
+      }
       tests.add(
           DynamicTest.dynamicTest(
               name,
@@ -346,6 +349,40 @@ class NativeOracleTest {
         assertNotEquals("LBJ-processor-aggregate", unsupported.diagnosticId(), "q" + query);
         assertEquals("LBJ-processor-intersect", unsupported.diagnosticId(), "q" + query);
       }
+    }
+  }
+
+  /**
+   * The ACYCLIC oracle entry, kept as native evidence: native's rule never compares the last two
+   * nodes and keeps every walk of length 1 to 3 from its person. GQL ACYCLIC (change 135.17, D12)
+   * keeps no repeated node, the end nodes included, so it is compared with a computed expectation.
+   */
+  private static final String GQL_ACYCLIC = "rec-acyclic-1-3";
+
+  /**
+   * Change 135.17 D12: the {@link #GQL_ACYCLIC} count equals the count of the walks whose {@code
+   * is_acyclic(p)} is true, in every mode with 1 and 4 workers, and is below native's count, which
+   * equals the walk count.
+   */
+  @Test
+  void acyclicCountsTheWalksThatAreAcyclic() {
+    Map<String, Map<String, Object>> entries = byName();
+    List<List<Object>> nativeCount = rows(entries.get(GQL_ACYCLIC));
+    assertEquals(rows(entries.get("rec-walk-1-3")), nativeCount, "native keeps every walk");
+    String acyclic = (String) entries.get(GQL_ACYCLIC).get("query");
+    String filtered =
+        "MATCH p = (a:Person)-[:knows*1..3]->(b:Person) WHERE a.ID = 1000007 AND is_acyclic(p)"
+            + " RETURN count(*);";
+    for (int threads : new int[] {1, 4}) {
+      List<List<Object>> expected =
+          render(fixture.executeInAllModes(fixture.map(filtered), threads));
+      List<List<Object>> actual = render(fixture.executeInAllModes(fixture.map(acyclic), threads));
+      assertEquals(expected, actual, threads + " workers");
+      long count = Long.parseLong(actual.getFirst().getFirst().toString());
+      assertTrue(count > 0, "the person has acyclic paths");
+      assertTrue(
+          count < Long.parseLong(nativeCount.getFirst().getFirst().toString()),
+          "some walk repeats a node");
     }
   }
 

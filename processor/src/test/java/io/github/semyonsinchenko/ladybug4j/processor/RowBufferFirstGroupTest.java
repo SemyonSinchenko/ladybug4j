@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -74,7 +75,8 @@ class RowBufferFirstGroupTest {
     MemoryMetrics metrics = new MemoryMetrics();
     MemoryGovernor governor = new MemoryGovernor(1L << 30, metrics);
     try (MemoryScope scope = MemoryScope.create("first-group", ScopeRole.QUERY)) {
-      try (RowBuffer buffer = new RowBuffer(LAYOUTS, governor, scope)) {
+      try (RowBuffer buffer =
+          new RowBuffer(LAYOUTS, governor, scope, Limits.DEFAULT_VECTOR_CAPACITY)) {
         append(buffer, 1, vectors, scope);
         assertEquals(1, metrics.snapshot().ownersAllocated(), "one group owner");
         assertEquals(1, metrics.snapshot().arenasCreated(), "one owner arena");
@@ -100,7 +102,8 @@ class RowBufferFirstGroupTest {
     MemoryGovernor governor = new MemoryGovernor(1L << 30, metrics);
     long rows = 20_000;
     try (MemoryScope scope = MemoryScope.create("first-group", ScopeRole.QUERY)) {
-      try (RowBuffer buffer = new RowBuffer(LAYOUTS, governor, scope)) {
+      try (RowBuffer buffer =
+          new RowBuffer(LAYOUTS, governor, scope, Limits.DEFAULT_VECTOR_CAPACITY)) {
         append(buffer, rows, vectors, scope);
         assertEquals(rows, buffer.rows());
         for (long row : new long[] {0, 2047, 2048, rows - 1}) {
@@ -128,7 +131,8 @@ class RowBufferFirstGroupTest {
       ValueVector numbers = ValueVector.allocate(layouts.get(0), 1, state, vectors, scope);
       numbers.openWriteView(0, 1).setLong(0, 42);
       numbers.setBaseAndCount(0, 1);
-      try (RowBuffer buffer = new RowBuffer(layouts, governor, scope)) {
+      try (RowBuffer buffer =
+          new RowBuffer(layouts, governor, scope, Limits.DEFAULT_VECTOR_CAPACITY)) {
         buffer.append(new VectorView[] {numbers.view()}, new int[] {0}, new int[][] {{0}}, 1);
         // 2048 values fill 16 KiB exactly; with the validity a group would round up to 32 KiB.
         assertEquals(2, metrics.snapshot().ownersAllocated(), "validity and values apart");
@@ -146,7 +150,8 @@ class RowBufferFirstGroupTest {
     MemoryGovernor vectors = new MemoryGovernor(1L << 30, new MemoryMetrics());
     MemoryGovernor tight = new MemoryGovernor(1024, new MemoryMetrics());
     try (MemoryScope scope = MemoryScope.create("first-group", ScopeRole.QUERY)) {
-      try (RowBuffer buffer = new RowBuffer(LAYOUTS, tight, scope)) {
+      try (RowBuffer buffer =
+          new RowBuffer(LAYOUTS, tight, scope, Limits.DEFAULT_VECTOR_CAPACITY)) {
         assertThrows(MemoryLimitExceededException.class, () -> append(buffer, 1, vectors, scope));
         assertEquals(0, buffer.rows());
         assertEquals(0, tight.outstandingBytes());

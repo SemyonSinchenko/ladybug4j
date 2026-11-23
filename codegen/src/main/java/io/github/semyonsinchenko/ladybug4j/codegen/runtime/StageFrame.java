@@ -51,7 +51,9 @@ public final class StageFrame {
   /**
    * Per row domain: whether the selection is {@code ALL}, so every position from {@link #start} to
    * {@link #end} is selected, and the first selected position; generated rows loops choose their
-   * counted form from it once per batch.
+   * counted form from it once per batch. For an {@code ALL} domain the caller need not fill {@link
+   * #mask}: the domain's first rows run derives each word from {@code start} and {@code end} and
+   * writes every word back, which later runs and the caller then read.
    */
   public final boolean[] allSelected;
 

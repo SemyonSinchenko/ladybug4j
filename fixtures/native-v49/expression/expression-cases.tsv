@@ -7207,24 +7207,24 @@ int-negate	INT8	2	-2
 int-negate	INT8	-2	2
 int-negate	INT8	\N	\N
 int-negate	UINT64	0	0
-int-negate	UINT64	18446744073709551615	1
-int-negate	UINT64	1	18446744073709551615
-int-negate	UINT64	2	18446744073709551614
+int-negate-beyond-native	UINT64	18446744073709551615	1	Overflow exception: Value 0 - 18446744073709551615 is not within UINT64 range.
+int-negate-beyond-native	UINT64	1	18446744073709551615	Overflow exception: Value 0 - 1 is not within UINT64 range.
+int-negate-beyond-native	UINT64	2	18446744073709551614	Overflow exception: Value 0 - 2 is not within UINT64 range.
 int-negate	UINT64	\N	\N
 int-negate	UINT32	0	0
-int-negate	UINT32	4294967295	1
-int-negate	UINT32	1	4294967295
-int-negate	UINT32	2	4294967294
+int-negate-beyond-native	UINT32	4294967295	1	Overflow exception: Value 0 - 4294967295 is not within UINT32 range.
+int-negate-beyond-native	UINT32	1	4294967295	Overflow exception: Value 0 - 1 is not within UINT32 range.
+int-negate-beyond-native	UINT32	2	4294967294	Overflow exception: Value 0 - 2 is not within UINT32 range.
 int-negate	UINT32	\N	\N
 int-negate	UINT16	0	0
-int-negate	UINT16	65535	1
-int-negate	UINT16	1	65535
-int-negate	UINT16	2	65534
+int-negate-beyond-native	UINT16	65535	1	Overflow exception: Value 0 - 65535 is not within UINT16 range.
+int-negate-beyond-native	UINT16	1	65535	Overflow exception: Value 0 - 1 is not within UINT16 range.
+int-negate-beyond-native	UINT16	2	65534	Overflow exception: Value 0 - 2 is not within UINT16 range.
 int-negate	UINT16	\N	\N
 int-negate	UINT8	0	0
-int-negate	UINT8	255	1
-int-negate	UINT8	1	255
-int-negate	UINT8	2	254
+int-negate-beyond-native	UINT8	255	1	Overflow exception: Value 0 - 255 is not within UINT8 range.
+int-negate-beyond-native	UINT8	1	255	Overflow exception: Value 0 - 1 is not within UINT8 range.
+int-negate-beyond-native	UINT8	2	254	Overflow exception: Value 0 - 2 is not within UINT8 range.
 int-negate	UINT8	\N	\N
 int-cast	INT64	INT64	-9223372036854775808	-9223372036854775808
 int-cast-error	INT64	INT32	-9223372036854775808	Overflow exception: Value -9223372036854775808 is not within INT32 range
@@ -8308,116 +8308,116 @@ int-cast	UINT8	UINT8	\N	\N
 int-cast	UINT8	SERIAL	\N	\N
 float-compare	FLOAT	EQUALS	ffc00000	ffc00000	false
 float-compare	FLOAT	NOT_EQUALS	ffc00000	ffc00000	true
-float-compare	FLOAT	LESS_THAN	ffc00000	ffc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ffc00000	ffc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ffc00000	ffc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ffc00000	ffc00000	true	false
 float-compare	FLOAT	GREATER_THAN	ffc00000	ffc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ffc00000	ffc00000	false
 float-compare	FLOAT	EQUALS	ffc00000	7fc00000	false
 float-compare	FLOAT	NOT_EQUALS	ffc00000	7fc00000	true
-float-compare	FLOAT	LESS_THAN	ffc00000	7fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ffc00000	7fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ffc00000	7fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ffc00000	7fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	ffc00000	7fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ffc00000	7fc00000	false
 float-compare	FLOAT	EQUALS	ffc00000	00000000	false
 float-compare	FLOAT	NOT_EQUALS	ffc00000	00000000	true
-float-compare	FLOAT	LESS_THAN	ffc00000	00000000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ffc00000	00000000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ffc00000	00000000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ffc00000	00000000	true	false
 float-compare	FLOAT	GREATER_THAN	ffc00000	00000000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ffc00000	00000000	false
 float-compare	FLOAT	EQUALS	ffc00000	80000000	false
 float-compare	FLOAT	NOT_EQUALS	ffc00000	80000000	true
-float-compare	FLOAT	LESS_THAN	ffc00000	80000000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ffc00000	80000000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ffc00000	80000000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ffc00000	80000000	true	false
 float-compare	FLOAT	GREATER_THAN	ffc00000	80000000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ffc00000	80000000	false
 float-compare	FLOAT	EQUALS	ffc00000	7f800000	false
 float-compare	FLOAT	NOT_EQUALS	ffc00000	7f800000	true
-float-compare	FLOAT	LESS_THAN	ffc00000	7f800000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ffc00000	7f800000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ffc00000	7f800000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ffc00000	7f800000	true	false
 float-compare	FLOAT	GREATER_THAN	ffc00000	7f800000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ffc00000	7f800000	false
 float-compare	FLOAT	EQUALS	ffc00000	ff800000	false
 float-compare	FLOAT	NOT_EQUALS	ffc00000	ff800000	true
-float-compare	FLOAT	LESS_THAN	ffc00000	ff800000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ffc00000	ff800000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ffc00000	ff800000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ffc00000	ff800000	true	false
 float-compare	FLOAT	GREATER_THAN	ffc00000	ff800000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ffc00000	ff800000	false
 float-compare	FLOAT	EQUALS	ffc00000	00000001	false
 float-compare	FLOAT	NOT_EQUALS	ffc00000	00000001	true
-float-compare	FLOAT	LESS_THAN	ffc00000	00000001	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ffc00000	00000001	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ffc00000	00000001	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ffc00000	00000001	true	false
 float-compare	FLOAT	GREATER_THAN	ffc00000	00000001	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ffc00000	00000001	false
 float-compare	FLOAT	EQUALS	ffc00000	80000001	false
 float-compare	FLOAT	NOT_EQUALS	ffc00000	80000001	true
-float-compare	FLOAT	LESS_THAN	ffc00000	80000001	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ffc00000	80000001	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ffc00000	80000001	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ffc00000	80000001	true	false
 float-compare	FLOAT	GREATER_THAN	ffc00000	80000001	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ffc00000	80000001	false
 float-compare	FLOAT	EQUALS	ffc00000	7f7fffff	false
 float-compare	FLOAT	NOT_EQUALS	ffc00000	7f7fffff	true
-float-compare	FLOAT	LESS_THAN	ffc00000	7f7fffff	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ffc00000	7f7fffff	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ffc00000	7f7fffff	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ffc00000	7f7fffff	true	false
 float-compare	FLOAT	GREATER_THAN	ffc00000	7f7fffff	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ffc00000	7f7fffff	false
 float-compare	FLOAT	EQUALS	ffc00000	ff7fffff	false
 float-compare	FLOAT	NOT_EQUALS	ffc00000	ff7fffff	true
-float-compare	FLOAT	LESS_THAN	ffc00000	ff7fffff	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ffc00000	ff7fffff	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ffc00000	ff7fffff	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ffc00000	ff7fffff	true	false
 float-compare	FLOAT	GREATER_THAN	ffc00000	ff7fffff	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ffc00000	ff7fffff	false
 float-compare	FLOAT	EQUALS	ffc00000	3f800000	false
 float-compare	FLOAT	NOT_EQUALS	ffc00000	3f800000	true
-float-compare	FLOAT	LESS_THAN	ffc00000	3f800000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ffc00000	3f800000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ffc00000	3f800000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ffc00000	3f800000	true	false
 float-compare	FLOAT	GREATER_THAN	ffc00000	3f800000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ffc00000	3f800000	false
 float-compare	FLOAT	EQUALS	ffc00000	bf800000	false
 float-compare	FLOAT	NOT_EQUALS	ffc00000	bf800000	true
-float-compare	FLOAT	LESS_THAN	ffc00000	bf800000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ffc00000	bf800000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ffc00000	bf800000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ffc00000	bf800000	true	false
 float-compare	FLOAT	GREATER_THAN	ffc00000	bf800000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ffc00000	bf800000	false
 float-compare	FLOAT	EQUALS	ffc00000	3f000000	false
 float-compare	FLOAT	NOT_EQUALS	ffc00000	3f000000	true
-float-compare	FLOAT	LESS_THAN	ffc00000	3f000000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ffc00000	3f000000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ffc00000	3f000000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ffc00000	3f000000	true	false
 float-compare	FLOAT	GREATER_THAN	ffc00000	3f000000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ffc00000	3f000000	false
 float-compare	FLOAT	EQUALS	ffc00000	bf000000	false
 float-compare	FLOAT	NOT_EQUALS	ffc00000	bf000000	true
-float-compare	FLOAT	LESS_THAN	ffc00000	bf000000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ffc00000	bf000000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ffc00000	bf000000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ffc00000	bf000000	true	false
 float-compare	FLOAT	GREATER_THAN	ffc00000	bf000000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ffc00000	bf000000	false
 float-compare	FLOAT	EQUALS	ffc00000	3fc00000	false
 float-compare	FLOAT	NOT_EQUALS	ffc00000	3fc00000	true
-float-compare	FLOAT	LESS_THAN	ffc00000	3fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ffc00000	3fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ffc00000	3fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ffc00000	3fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	ffc00000	3fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ffc00000	3fc00000	false
 float-compare	FLOAT	EQUALS	ffc00000	c0200000	false
 float-compare	FLOAT	NOT_EQUALS	ffc00000	c0200000	true
-float-compare	FLOAT	LESS_THAN	ffc00000	c0200000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ffc00000	c0200000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ffc00000	c0200000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ffc00000	c0200000	true	false
 float-compare	FLOAT	GREATER_THAN	ffc00000	c0200000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ffc00000	c0200000	false
 float-compare	FLOAT	EQUALS	ffc00000	42ff3333	false
 float-compare	FLOAT	NOT_EQUALS	ffc00000	42ff3333	true
-float-compare	FLOAT	LESS_THAN	ffc00000	42ff3333	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ffc00000	42ff3333	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ffc00000	42ff3333	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ffc00000	42ff3333	true	false
 float-compare	FLOAT	GREATER_THAN	ffc00000	42ff3333	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ffc00000	42ff3333	false
 float-compare	FLOAT	EQUALS	ffc00000	3dcccccd	false
 float-compare	FLOAT	NOT_EQUALS	ffc00000	3dcccccd	true
-float-compare	FLOAT	LESS_THAN	ffc00000	3dcccccd	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ffc00000	3dcccccd	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ffc00000	3dcccccd	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ffc00000	3dcccccd	true	false
 float-compare	FLOAT	GREATER_THAN	ffc00000	3dcccccd	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ffc00000	3dcccccd	false
 float-compare	FLOAT	EQUALS	ffc00000	40400000	false
 float-compare	FLOAT	NOT_EQUALS	ffc00000	40400000	true
-float-compare	FLOAT	LESS_THAN	ffc00000	40400000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ffc00000	40400000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ffc00000	40400000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ffc00000	40400000	true	false
 float-compare	FLOAT	GREATER_THAN	ffc00000	40400000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ffc00000	40400000	false
 float-compare	FLOAT	EQUALS	ffc00000	\N	\N
@@ -8428,116 +8428,116 @@ float-compare	FLOAT	GREATER_THAN	ffc00000	\N	\N
 float-compare	FLOAT	GREATER_THAN_EQUALS	ffc00000	\N	\N
 float-compare	FLOAT	EQUALS	7fc00000	ffc00000	false
 float-compare	FLOAT	NOT_EQUALS	7fc00000	ffc00000	true
-float-compare	FLOAT	LESS_THAN	7fc00000	ffc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7fc00000	ffc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7fc00000	ffc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7fc00000	ffc00000	true	false
 float-compare	FLOAT	GREATER_THAN	7fc00000	ffc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7fc00000	ffc00000	false
 float-compare	FLOAT	EQUALS	7fc00000	7fc00000	false
 float-compare	FLOAT	NOT_EQUALS	7fc00000	7fc00000	true
-float-compare	FLOAT	LESS_THAN	7fc00000	7fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7fc00000	7fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7fc00000	7fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7fc00000	7fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	7fc00000	7fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7fc00000	7fc00000	false
 float-compare	FLOAT	EQUALS	7fc00000	00000000	false
 float-compare	FLOAT	NOT_EQUALS	7fc00000	00000000	true
-float-compare	FLOAT	LESS_THAN	7fc00000	00000000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7fc00000	00000000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7fc00000	00000000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7fc00000	00000000	true	false
 float-compare	FLOAT	GREATER_THAN	7fc00000	00000000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7fc00000	00000000	false
 float-compare	FLOAT	EQUALS	7fc00000	80000000	false
 float-compare	FLOAT	NOT_EQUALS	7fc00000	80000000	true
-float-compare	FLOAT	LESS_THAN	7fc00000	80000000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7fc00000	80000000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7fc00000	80000000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7fc00000	80000000	true	false
 float-compare	FLOAT	GREATER_THAN	7fc00000	80000000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7fc00000	80000000	false
 float-compare	FLOAT	EQUALS	7fc00000	7f800000	false
 float-compare	FLOAT	NOT_EQUALS	7fc00000	7f800000	true
-float-compare	FLOAT	LESS_THAN	7fc00000	7f800000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7fc00000	7f800000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7fc00000	7f800000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7fc00000	7f800000	true	false
 float-compare	FLOAT	GREATER_THAN	7fc00000	7f800000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7fc00000	7f800000	false
 float-compare	FLOAT	EQUALS	7fc00000	ff800000	false
 float-compare	FLOAT	NOT_EQUALS	7fc00000	ff800000	true
-float-compare	FLOAT	LESS_THAN	7fc00000	ff800000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7fc00000	ff800000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7fc00000	ff800000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7fc00000	ff800000	true	false
 float-compare	FLOAT	GREATER_THAN	7fc00000	ff800000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7fc00000	ff800000	false
 float-compare	FLOAT	EQUALS	7fc00000	00000001	false
 float-compare	FLOAT	NOT_EQUALS	7fc00000	00000001	true
-float-compare	FLOAT	LESS_THAN	7fc00000	00000001	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7fc00000	00000001	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7fc00000	00000001	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7fc00000	00000001	true	false
 float-compare	FLOAT	GREATER_THAN	7fc00000	00000001	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7fc00000	00000001	false
 float-compare	FLOAT	EQUALS	7fc00000	80000001	false
 float-compare	FLOAT	NOT_EQUALS	7fc00000	80000001	true
-float-compare	FLOAT	LESS_THAN	7fc00000	80000001	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7fc00000	80000001	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7fc00000	80000001	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7fc00000	80000001	true	false
 float-compare	FLOAT	GREATER_THAN	7fc00000	80000001	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7fc00000	80000001	false
 float-compare	FLOAT	EQUALS	7fc00000	7f7fffff	false
 float-compare	FLOAT	NOT_EQUALS	7fc00000	7f7fffff	true
-float-compare	FLOAT	LESS_THAN	7fc00000	7f7fffff	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7fc00000	7f7fffff	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7fc00000	7f7fffff	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7fc00000	7f7fffff	true	false
 float-compare	FLOAT	GREATER_THAN	7fc00000	7f7fffff	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7fc00000	7f7fffff	false
 float-compare	FLOAT	EQUALS	7fc00000	ff7fffff	false
 float-compare	FLOAT	NOT_EQUALS	7fc00000	ff7fffff	true
-float-compare	FLOAT	LESS_THAN	7fc00000	ff7fffff	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7fc00000	ff7fffff	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7fc00000	ff7fffff	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7fc00000	ff7fffff	true	false
 float-compare	FLOAT	GREATER_THAN	7fc00000	ff7fffff	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7fc00000	ff7fffff	false
 float-compare	FLOAT	EQUALS	7fc00000	3f800000	false
 float-compare	FLOAT	NOT_EQUALS	7fc00000	3f800000	true
-float-compare	FLOAT	LESS_THAN	7fc00000	3f800000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7fc00000	3f800000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7fc00000	3f800000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7fc00000	3f800000	true	false
 float-compare	FLOAT	GREATER_THAN	7fc00000	3f800000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7fc00000	3f800000	false
 float-compare	FLOAT	EQUALS	7fc00000	bf800000	false
 float-compare	FLOAT	NOT_EQUALS	7fc00000	bf800000	true
-float-compare	FLOAT	LESS_THAN	7fc00000	bf800000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7fc00000	bf800000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7fc00000	bf800000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7fc00000	bf800000	true	false
 float-compare	FLOAT	GREATER_THAN	7fc00000	bf800000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7fc00000	bf800000	false
 float-compare	FLOAT	EQUALS	7fc00000	3f000000	false
 float-compare	FLOAT	NOT_EQUALS	7fc00000	3f000000	true
-float-compare	FLOAT	LESS_THAN	7fc00000	3f000000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7fc00000	3f000000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7fc00000	3f000000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7fc00000	3f000000	true	false
 float-compare	FLOAT	GREATER_THAN	7fc00000	3f000000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7fc00000	3f000000	false
 float-compare	FLOAT	EQUALS	7fc00000	bf000000	false
 float-compare	FLOAT	NOT_EQUALS	7fc00000	bf000000	true
-float-compare	FLOAT	LESS_THAN	7fc00000	bf000000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7fc00000	bf000000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7fc00000	bf000000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7fc00000	bf000000	true	false
 float-compare	FLOAT	GREATER_THAN	7fc00000	bf000000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7fc00000	bf000000	false
 float-compare	FLOAT	EQUALS	7fc00000	3fc00000	false
 float-compare	FLOAT	NOT_EQUALS	7fc00000	3fc00000	true
-float-compare	FLOAT	LESS_THAN	7fc00000	3fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7fc00000	3fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7fc00000	3fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7fc00000	3fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	7fc00000	3fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7fc00000	3fc00000	false
 float-compare	FLOAT	EQUALS	7fc00000	c0200000	false
 float-compare	FLOAT	NOT_EQUALS	7fc00000	c0200000	true
-float-compare	FLOAT	LESS_THAN	7fc00000	c0200000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7fc00000	c0200000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7fc00000	c0200000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7fc00000	c0200000	true	false
 float-compare	FLOAT	GREATER_THAN	7fc00000	c0200000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7fc00000	c0200000	false
 float-compare	FLOAT	EQUALS	7fc00000	42ff3333	false
 float-compare	FLOAT	NOT_EQUALS	7fc00000	42ff3333	true
-float-compare	FLOAT	LESS_THAN	7fc00000	42ff3333	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7fc00000	42ff3333	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7fc00000	42ff3333	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7fc00000	42ff3333	true	false
 float-compare	FLOAT	GREATER_THAN	7fc00000	42ff3333	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7fc00000	42ff3333	false
 float-compare	FLOAT	EQUALS	7fc00000	3dcccccd	false
 float-compare	FLOAT	NOT_EQUALS	7fc00000	3dcccccd	true
-float-compare	FLOAT	LESS_THAN	7fc00000	3dcccccd	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7fc00000	3dcccccd	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7fc00000	3dcccccd	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7fc00000	3dcccccd	true	false
 float-compare	FLOAT	GREATER_THAN	7fc00000	3dcccccd	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7fc00000	3dcccccd	false
 float-compare	FLOAT	EQUALS	7fc00000	40400000	false
 float-compare	FLOAT	NOT_EQUALS	7fc00000	40400000	true
-float-compare	FLOAT	LESS_THAN	7fc00000	40400000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7fc00000	40400000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7fc00000	40400000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7fc00000	40400000	true	false
 float-compare	FLOAT	GREATER_THAN	7fc00000	40400000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7fc00000	40400000	false
 float-compare	FLOAT	EQUALS	7fc00000	\N	\N
@@ -8548,14 +8548,14 @@ float-compare	FLOAT	GREATER_THAN	7fc00000	\N	\N
 float-compare	FLOAT	GREATER_THAN_EQUALS	7fc00000	\N	\N
 float-compare	FLOAT	EQUALS	00000000	ffc00000	false
 float-compare	FLOAT	NOT_EQUALS	00000000	ffc00000	true
-float-compare	FLOAT	LESS_THAN	00000000	ffc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	00000000	ffc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	00000000	ffc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	00000000	ffc00000	true	false
 float-compare	FLOAT	GREATER_THAN	00000000	ffc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	00000000	ffc00000	false
 float-compare	FLOAT	EQUALS	00000000	7fc00000	false
 float-compare	FLOAT	NOT_EQUALS	00000000	7fc00000	true
-float-compare	FLOAT	LESS_THAN	00000000	7fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	00000000	7fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	00000000	7fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	00000000	7fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	00000000	7fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	00000000	7fc00000	false
 float-compare	FLOAT	EQUALS	00000000	00000000	true
@@ -8668,14 +8668,14 @@ float-compare	FLOAT	GREATER_THAN	00000000	\N	\N
 float-compare	FLOAT	GREATER_THAN_EQUALS	00000000	\N	\N
 float-compare	FLOAT	EQUALS	80000000	ffc00000	false
 float-compare	FLOAT	NOT_EQUALS	80000000	ffc00000	true
-float-compare	FLOAT	LESS_THAN	80000000	ffc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	80000000	ffc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	80000000	ffc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	80000000	ffc00000	true	false
 float-compare	FLOAT	GREATER_THAN	80000000	ffc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	80000000	ffc00000	false
 float-compare	FLOAT	EQUALS	80000000	7fc00000	false
 float-compare	FLOAT	NOT_EQUALS	80000000	7fc00000	true
-float-compare	FLOAT	LESS_THAN	80000000	7fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	80000000	7fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	80000000	7fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	80000000	7fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	80000000	7fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	80000000	7fc00000	false
 float-compare	FLOAT	EQUALS	80000000	00000000	true
@@ -8788,14 +8788,14 @@ float-compare	FLOAT	GREATER_THAN	80000000	\N	\N
 float-compare	FLOAT	GREATER_THAN_EQUALS	80000000	\N	\N
 float-compare	FLOAT	EQUALS	7f800000	ffc00000	false
 float-compare	FLOAT	NOT_EQUALS	7f800000	ffc00000	true
-float-compare	FLOAT	LESS_THAN	7f800000	ffc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7f800000	ffc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7f800000	ffc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7f800000	ffc00000	true	false
 float-compare	FLOAT	GREATER_THAN	7f800000	ffc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7f800000	ffc00000	false
 float-compare	FLOAT	EQUALS	7f800000	7fc00000	false
 float-compare	FLOAT	NOT_EQUALS	7f800000	7fc00000	true
-float-compare	FLOAT	LESS_THAN	7f800000	7fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7f800000	7fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7f800000	7fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7f800000	7fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	7f800000	7fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7f800000	7fc00000	false
 float-compare	FLOAT	EQUALS	7f800000	00000000	false
@@ -8908,14 +8908,14 @@ float-compare	FLOAT	GREATER_THAN	7f800000	\N	\N
 float-compare	FLOAT	GREATER_THAN_EQUALS	7f800000	\N	\N
 float-compare	FLOAT	EQUALS	ff800000	ffc00000	false
 float-compare	FLOAT	NOT_EQUALS	ff800000	ffc00000	true
-float-compare	FLOAT	LESS_THAN	ff800000	ffc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ff800000	ffc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ff800000	ffc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ff800000	ffc00000	true	false
 float-compare	FLOAT	GREATER_THAN	ff800000	ffc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ff800000	ffc00000	false
 float-compare	FLOAT	EQUALS	ff800000	7fc00000	false
 float-compare	FLOAT	NOT_EQUALS	ff800000	7fc00000	true
-float-compare	FLOAT	LESS_THAN	ff800000	7fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ff800000	7fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ff800000	7fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ff800000	7fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	ff800000	7fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ff800000	7fc00000	false
 float-compare	FLOAT	EQUALS	ff800000	00000000	false
@@ -9028,14 +9028,14 @@ float-compare	FLOAT	GREATER_THAN	ff800000	\N	\N
 float-compare	FLOAT	GREATER_THAN_EQUALS	ff800000	\N	\N
 float-compare	FLOAT	EQUALS	00000001	ffc00000	false
 float-compare	FLOAT	NOT_EQUALS	00000001	ffc00000	true
-float-compare	FLOAT	LESS_THAN	00000001	ffc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	00000001	ffc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	00000001	ffc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	00000001	ffc00000	true	false
 float-compare	FLOAT	GREATER_THAN	00000001	ffc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	00000001	ffc00000	false
 float-compare	FLOAT	EQUALS	00000001	7fc00000	false
 float-compare	FLOAT	NOT_EQUALS	00000001	7fc00000	true
-float-compare	FLOAT	LESS_THAN	00000001	7fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	00000001	7fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	00000001	7fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	00000001	7fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	00000001	7fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	00000001	7fc00000	false
 float-compare	FLOAT	EQUALS	00000001	00000000	false
@@ -9148,14 +9148,14 @@ float-compare	FLOAT	GREATER_THAN	00000001	\N	\N
 float-compare	FLOAT	GREATER_THAN_EQUALS	00000001	\N	\N
 float-compare	FLOAT	EQUALS	80000001	ffc00000	false
 float-compare	FLOAT	NOT_EQUALS	80000001	ffc00000	true
-float-compare	FLOAT	LESS_THAN	80000001	ffc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	80000001	ffc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	80000001	ffc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	80000001	ffc00000	true	false
 float-compare	FLOAT	GREATER_THAN	80000001	ffc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	80000001	ffc00000	false
 float-compare	FLOAT	EQUALS	80000001	7fc00000	false
 float-compare	FLOAT	NOT_EQUALS	80000001	7fc00000	true
-float-compare	FLOAT	LESS_THAN	80000001	7fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	80000001	7fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	80000001	7fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	80000001	7fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	80000001	7fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	80000001	7fc00000	false
 float-compare	FLOAT	EQUALS	80000001	00000000	false
@@ -9268,14 +9268,14 @@ float-compare	FLOAT	GREATER_THAN	80000001	\N	\N
 float-compare	FLOAT	GREATER_THAN_EQUALS	80000001	\N	\N
 float-compare	FLOAT	EQUALS	7f7fffff	ffc00000	false
 float-compare	FLOAT	NOT_EQUALS	7f7fffff	ffc00000	true
-float-compare	FLOAT	LESS_THAN	7f7fffff	ffc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7f7fffff	ffc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7f7fffff	ffc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7f7fffff	ffc00000	true	false
 float-compare	FLOAT	GREATER_THAN	7f7fffff	ffc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7f7fffff	ffc00000	false
 float-compare	FLOAT	EQUALS	7f7fffff	7fc00000	false
 float-compare	FLOAT	NOT_EQUALS	7f7fffff	7fc00000	true
-float-compare	FLOAT	LESS_THAN	7f7fffff	7fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	7f7fffff	7fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	7f7fffff	7fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	7f7fffff	7fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	7f7fffff	7fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	7f7fffff	7fc00000	false
 float-compare	FLOAT	EQUALS	7f7fffff	00000000	false
@@ -9388,14 +9388,14 @@ float-compare	FLOAT	GREATER_THAN	7f7fffff	\N	\N
 float-compare	FLOAT	GREATER_THAN_EQUALS	7f7fffff	\N	\N
 float-compare	FLOAT	EQUALS	ff7fffff	ffc00000	false
 float-compare	FLOAT	NOT_EQUALS	ff7fffff	ffc00000	true
-float-compare	FLOAT	LESS_THAN	ff7fffff	ffc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ff7fffff	ffc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ff7fffff	ffc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ff7fffff	ffc00000	true	false
 float-compare	FLOAT	GREATER_THAN	ff7fffff	ffc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ff7fffff	ffc00000	false
 float-compare	FLOAT	EQUALS	ff7fffff	7fc00000	false
 float-compare	FLOAT	NOT_EQUALS	ff7fffff	7fc00000	true
-float-compare	FLOAT	LESS_THAN	ff7fffff	7fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	ff7fffff	7fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	ff7fffff	7fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	ff7fffff	7fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	ff7fffff	7fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	ff7fffff	7fc00000	false
 float-compare	FLOAT	EQUALS	ff7fffff	00000000	false
@@ -9508,14 +9508,14 @@ float-compare	FLOAT	GREATER_THAN	ff7fffff	\N	\N
 float-compare	FLOAT	GREATER_THAN_EQUALS	ff7fffff	\N	\N
 float-compare	FLOAT	EQUALS	3f800000	ffc00000	false
 float-compare	FLOAT	NOT_EQUALS	3f800000	ffc00000	true
-float-compare	FLOAT	LESS_THAN	3f800000	ffc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	3f800000	ffc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	3f800000	ffc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	3f800000	ffc00000	true	false
 float-compare	FLOAT	GREATER_THAN	3f800000	ffc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	3f800000	ffc00000	false
 float-compare	FLOAT	EQUALS	3f800000	7fc00000	false
 float-compare	FLOAT	NOT_EQUALS	3f800000	7fc00000	true
-float-compare	FLOAT	LESS_THAN	3f800000	7fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	3f800000	7fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	3f800000	7fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	3f800000	7fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	3f800000	7fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	3f800000	7fc00000	false
 float-compare	FLOAT	EQUALS	3f800000	00000000	false
@@ -9628,14 +9628,14 @@ float-compare	FLOAT	GREATER_THAN	3f800000	\N	\N
 float-compare	FLOAT	GREATER_THAN_EQUALS	3f800000	\N	\N
 float-compare	FLOAT	EQUALS	bf800000	ffc00000	false
 float-compare	FLOAT	NOT_EQUALS	bf800000	ffc00000	true
-float-compare	FLOAT	LESS_THAN	bf800000	ffc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	bf800000	ffc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	bf800000	ffc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	bf800000	ffc00000	true	false
 float-compare	FLOAT	GREATER_THAN	bf800000	ffc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	bf800000	ffc00000	false
 float-compare	FLOAT	EQUALS	bf800000	7fc00000	false
 float-compare	FLOAT	NOT_EQUALS	bf800000	7fc00000	true
-float-compare	FLOAT	LESS_THAN	bf800000	7fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	bf800000	7fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	bf800000	7fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	bf800000	7fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	bf800000	7fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	bf800000	7fc00000	false
 float-compare	FLOAT	EQUALS	bf800000	00000000	false
@@ -9748,14 +9748,14 @@ float-compare	FLOAT	GREATER_THAN	bf800000	\N	\N
 float-compare	FLOAT	GREATER_THAN_EQUALS	bf800000	\N	\N
 float-compare	FLOAT	EQUALS	3f000000	ffc00000	false
 float-compare	FLOAT	NOT_EQUALS	3f000000	ffc00000	true
-float-compare	FLOAT	LESS_THAN	3f000000	ffc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	3f000000	ffc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	3f000000	ffc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	3f000000	ffc00000	true	false
 float-compare	FLOAT	GREATER_THAN	3f000000	ffc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	3f000000	ffc00000	false
 float-compare	FLOAT	EQUALS	3f000000	7fc00000	false
 float-compare	FLOAT	NOT_EQUALS	3f000000	7fc00000	true
-float-compare	FLOAT	LESS_THAN	3f000000	7fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	3f000000	7fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	3f000000	7fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	3f000000	7fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	3f000000	7fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	3f000000	7fc00000	false
 float-compare	FLOAT	EQUALS	3f000000	00000000	false
@@ -9868,14 +9868,14 @@ float-compare	FLOAT	GREATER_THAN	3f000000	\N	\N
 float-compare	FLOAT	GREATER_THAN_EQUALS	3f000000	\N	\N
 float-compare	FLOAT	EQUALS	bf000000	ffc00000	false
 float-compare	FLOAT	NOT_EQUALS	bf000000	ffc00000	true
-float-compare	FLOAT	LESS_THAN	bf000000	ffc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	bf000000	ffc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	bf000000	ffc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	bf000000	ffc00000	true	false
 float-compare	FLOAT	GREATER_THAN	bf000000	ffc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	bf000000	ffc00000	false
 float-compare	FLOAT	EQUALS	bf000000	7fc00000	false
 float-compare	FLOAT	NOT_EQUALS	bf000000	7fc00000	true
-float-compare	FLOAT	LESS_THAN	bf000000	7fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	bf000000	7fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	bf000000	7fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	bf000000	7fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	bf000000	7fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	bf000000	7fc00000	false
 float-compare	FLOAT	EQUALS	bf000000	00000000	false
@@ -9988,14 +9988,14 @@ float-compare	FLOAT	GREATER_THAN	bf000000	\N	\N
 float-compare	FLOAT	GREATER_THAN_EQUALS	bf000000	\N	\N
 float-compare	FLOAT	EQUALS	3fc00000	ffc00000	false
 float-compare	FLOAT	NOT_EQUALS	3fc00000	ffc00000	true
-float-compare	FLOAT	LESS_THAN	3fc00000	ffc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	3fc00000	ffc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	3fc00000	ffc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	3fc00000	ffc00000	true	false
 float-compare	FLOAT	GREATER_THAN	3fc00000	ffc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	3fc00000	ffc00000	false
 float-compare	FLOAT	EQUALS	3fc00000	7fc00000	false
 float-compare	FLOAT	NOT_EQUALS	3fc00000	7fc00000	true
-float-compare	FLOAT	LESS_THAN	3fc00000	7fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	3fc00000	7fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	3fc00000	7fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	3fc00000	7fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	3fc00000	7fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	3fc00000	7fc00000	false
 float-compare	FLOAT	EQUALS	3fc00000	00000000	false
@@ -10108,14 +10108,14 @@ float-compare	FLOAT	GREATER_THAN	3fc00000	\N	\N
 float-compare	FLOAT	GREATER_THAN_EQUALS	3fc00000	\N	\N
 float-compare	FLOAT	EQUALS	c0200000	ffc00000	false
 float-compare	FLOAT	NOT_EQUALS	c0200000	ffc00000	true
-float-compare	FLOAT	LESS_THAN	c0200000	ffc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	c0200000	ffc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	c0200000	ffc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	c0200000	ffc00000	true	false
 float-compare	FLOAT	GREATER_THAN	c0200000	ffc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	c0200000	ffc00000	false
 float-compare	FLOAT	EQUALS	c0200000	7fc00000	false
 float-compare	FLOAT	NOT_EQUALS	c0200000	7fc00000	true
-float-compare	FLOAT	LESS_THAN	c0200000	7fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	c0200000	7fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	c0200000	7fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	c0200000	7fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	c0200000	7fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	c0200000	7fc00000	false
 float-compare	FLOAT	EQUALS	c0200000	00000000	false
@@ -10228,14 +10228,14 @@ float-compare	FLOAT	GREATER_THAN	c0200000	\N	\N
 float-compare	FLOAT	GREATER_THAN_EQUALS	c0200000	\N	\N
 float-compare	FLOAT	EQUALS	42ff3333	ffc00000	false
 float-compare	FLOAT	NOT_EQUALS	42ff3333	ffc00000	true
-float-compare	FLOAT	LESS_THAN	42ff3333	ffc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	42ff3333	ffc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	42ff3333	ffc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	42ff3333	ffc00000	true	false
 float-compare	FLOAT	GREATER_THAN	42ff3333	ffc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	42ff3333	ffc00000	false
 float-compare	FLOAT	EQUALS	42ff3333	7fc00000	false
 float-compare	FLOAT	NOT_EQUALS	42ff3333	7fc00000	true
-float-compare	FLOAT	LESS_THAN	42ff3333	7fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	42ff3333	7fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	42ff3333	7fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	42ff3333	7fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	42ff3333	7fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	42ff3333	7fc00000	false
 float-compare	FLOAT	EQUALS	42ff3333	00000000	false
@@ -10348,14 +10348,14 @@ float-compare	FLOAT	GREATER_THAN	42ff3333	\N	\N
 float-compare	FLOAT	GREATER_THAN_EQUALS	42ff3333	\N	\N
 float-compare	FLOAT	EQUALS	3dcccccd	ffc00000	false
 float-compare	FLOAT	NOT_EQUALS	3dcccccd	ffc00000	true
-float-compare	FLOAT	LESS_THAN	3dcccccd	ffc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	3dcccccd	ffc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	3dcccccd	ffc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	3dcccccd	ffc00000	true	false
 float-compare	FLOAT	GREATER_THAN	3dcccccd	ffc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	3dcccccd	ffc00000	false
 float-compare	FLOAT	EQUALS	3dcccccd	7fc00000	false
 float-compare	FLOAT	NOT_EQUALS	3dcccccd	7fc00000	true
-float-compare	FLOAT	LESS_THAN	3dcccccd	7fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	3dcccccd	7fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	3dcccccd	7fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	3dcccccd	7fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	3dcccccd	7fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	3dcccccd	7fc00000	false
 float-compare	FLOAT	EQUALS	3dcccccd	00000000	false
@@ -10468,14 +10468,14 @@ float-compare	FLOAT	GREATER_THAN	3dcccccd	\N	\N
 float-compare	FLOAT	GREATER_THAN_EQUALS	3dcccccd	\N	\N
 float-compare	FLOAT	EQUALS	40400000	ffc00000	false
 float-compare	FLOAT	NOT_EQUALS	40400000	ffc00000	true
-float-compare	FLOAT	LESS_THAN	40400000	ffc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	40400000	ffc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	40400000	ffc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	40400000	ffc00000	true	false
 float-compare	FLOAT	GREATER_THAN	40400000	ffc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	40400000	ffc00000	false
 float-compare	FLOAT	EQUALS	40400000	7fc00000	false
 float-compare	FLOAT	NOT_EQUALS	40400000	7fc00000	true
-float-compare	FLOAT	LESS_THAN	40400000	7fc00000	true
-float-compare	FLOAT	LESS_THAN_EQUALS	40400000	7fc00000	true
+float-compare-beyond-native	FLOAT	LESS_THAN	40400000	7fc00000	true	false
+float-compare-beyond-native	FLOAT	LESS_THAN_EQUALS	40400000	7fc00000	true	false
 float-compare	FLOAT	GREATER_THAN	40400000	7fc00000	false
 float-compare	FLOAT	GREATER_THAN_EQUALS	40400000	7fc00000	false
 float-compare	FLOAT	EQUALS	40400000	00000000	false
@@ -13385,10 +13385,10 @@ float-cast	FLOAT	INT64	bf000000	0
 float-cast	FLOAT	INT32	bf000000	0
 float-cast	FLOAT	INT16	bf000000	0
 float-cast	FLOAT	INT8	bf000000	0
-float-cast-error	FLOAT	UINT64	bf000000	Overflow exception: Value -0.500000 is not within UINT64 range
-float-cast-error	FLOAT	UINT32	bf000000	Overflow exception: Value -0.500000 is not within UINT32 range
-float-cast-error	FLOAT	UINT16	bf000000	Overflow exception: Value -0.500000 is not within UINT16 range
-float-cast-error	FLOAT	UINT8	bf000000	Overflow exception: Value -0.500000 is not within UINT8 range
+float-cast-error-beyond-native	FLOAT	UINT64	bf000000	Overflow exception: Value -0.500000 is not within UINT64 range	0
+float-cast-error-beyond-native	FLOAT	UINT32	bf000000	Overflow exception: Value -0.500000 is not within UINT32 range	0
+float-cast-error-beyond-native	FLOAT	UINT16	bf000000	Overflow exception: Value -0.500000 is not within UINT16 range	0
+float-cast-error-beyond-native	FLOAT	UINT8	bf000000	Overflow exception: Value -0.500000 is not within UINT8 range	0
 float-cast	FLOAT	SERIAL	bf000000	0
 float-cast	FLOAT	INT64	3fc00000	2
 float-cast	FLOAT	INT32	3fc00000	2
@@ -13475,10 +13475,10 @@ float-cast	FLOAT	INT64	becccccd	0
 float-cast	FLOAT	INT32	becccccd	0
 float-cast	FLOAT	INT16	becccccd	0
 float-cast	FLOAT	INT8	becccccd	0
-float-cast-error	FLOAT	UINT64	becccccd	Overflow exception: Value -0.400000 is not within UINT64 range
-float-cast-error	FLOAT	UINT32	becccccd	Overflow exception: Value -0.400000 is not within UINT32 range
-float-cast-error	FLOAT	UINT16	becccccd	Overflow exception: Value -0.400000 is not within UINT16 range
-float-cast-error	FLOAT	UINT8	becccccd	Overflow exception: Value -0.400000 is not within UINT8 range
+float-cast-error-beyond-native	FLOAT	UINT64	becccccd	Overflow exception: Value -0.400000 is not within UINT64 range	0
+float-cast-error-beyond-native	FLOAT	UINT32	becccccd	Overflow exception: Value -0.400000 is not within UINT32 range	0
+float-cast-error-beyond-native	FLOAT	UINT16	becccccd	Overflow exception: Value -0.400000 is not within UINT16 range	0
+float-cast-error-beyond-native	FLOAT	UINT8	becccccd	Overflow exception: Value -0.400000 is not within UINT8 range	0
 float-cast	FLOAT	SERIAL	becccccd	0
 float-cast	FLOAT	INT64	42fecccd	127
 float-cast	FLOAT	INT32	42fecccd	127
@@ -13635,7 +13635,7 @@ float-cast-error	FLOAT	UINT8	c7000100	Overflow exception: Value -32769.000000 is
 float-cast	FLOAT	SERIAL	c7000100	-32769
 float-cast	FLOAT	INT64	c7000080	-32768
 float-cast	FLOAT	INT32	c7000080	-32768
-float-cast-error	FLOAT	INT16	c7000080	Overflow exception: Value -32768.500000 is not within INT16 range
+float-cast-error-beyond-native	FLOAT	INT16	c7000080	Overflow exception: Value -32768.500000 is not within INT16 range	-32768
 float-cast-error	FLOAT	INT8	c7000080	Overflow exception: Value -32768.500000 is not within INT8 range
 float-cast-error	FLOAT	UINT64	c7000080	Overflow exception: Value -32768.500000 is not within UINT64 range
 float-cast-error	FLOAT	UINT32	c7000080	Overflow exception: Value -32768.500000 is not within UINT32 range
@@ -13699,7 +13699,7 @@ float-cast	FLOAT	SERIAL	c3010000	-129
 float-cast	FLOAT	INT64	c3008000	-128
 float-cast	FLOAT	INT32	c3008000	-128
 float-cast	FLOAT	INT16	c3008000	-128
-float-cast-error	FLOAT	INT8	c3008000	Overflow exception: Value -128.500000 is not within INT8 range
+float-cast-error-beyond-native	FLOAT	INT8	c3008000	Overflow exception: Value -128.500000 is not within INT8 range	-128
 float-cast-error	FLOAT	UINT64	c3008000	Overflow exception: Value -128.500000 is not within UINT64 range
 float-cast-error	FLOAT	UINT32	c3008000	Overflow exception: Value -128.500000 is not within UINT32 range
 float-cast-error	FLOAT	UINT16	c3008000	Overflow exception: Value -128.500000 is not within UINT16 range
@@ -13887,116 +13887,116 @@ float-cast	FLOAT	UINT8	\N	\N
 float-cast	FLOAT	SERIAL	\N	\N
 float-compare	DOUBLE	EQUALS	fff8000000000000	fff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	fff8000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	fff8000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	fff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff8000000000000	fff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	fff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	fff8000000000000	fff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff8000000000000	fff8000000000000	false
 float-compare	DOUBLE	EQUALS	fff8000000000000	7ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	fff8000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	fff8000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	7ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff8000000000000	7ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	7ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	fff8000000000000	7ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff8000000000000	7ff8000000000000	false
 float-compare	DOUBLE	EQUALS	fff8000000000000	0000000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	fff8000000000000	0000000000000000	true
-float-compare	DOUBLE	LESS_THAN	fff8000000000000	0000000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	0000000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff8000000000000	0000000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	0000000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	fff8000000000000	0000000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff8000000000000	0000000000000000	false
 float-compare	DOUBLE	EQUALS	fff8000000000000	8000000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	fff8000000000000	8000000000000000	true
-float-compare	DOUBLE	LESS_THAN	fff8000000000000	8000000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	8000000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff8000000000000	8000000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	8000000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	fff8000000000000	8000000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff8000000000000	8000000000000000	false
 float-compare	DOUBLE	EQUALS	fff8000000000000	7ff0000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	fff8000000000000	7ff0000000000000	true
-float-compare	DOUBLE	LESS_THAN	fff8000000000000	7ff0000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	7ff0000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff8000000000000	7ff0000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	7ff0000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	fff8000000000000	7ff0000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff8000000000000	7ff0000000000000	false
 float-compare	DOUBLE	EQUALS	fff8000000000000	fff0000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	fff8000000000000	fff0000000000000	true
-float-compare	DOUBLE	LESS_THAN	fff8000000000000	fff0000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	fff0000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff8000000000000	fff0000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	fff0000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	fff8000000000000	fff0000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff8000000000000	fff0000000000000	false
 float-compare	DOUBLE	EQUALS	fff8000000000000	0000000000000001	false
 float-compare	DOUBLE	NOT_EQUALS	fff8000000000000	0000000000000001	true
-float-compare	DOUBLE	LESS_THAN	fff8000000000000	0000000000000001	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	0000000000000001	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff8000000000000	0000000000000001	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	0000000000000001	true	false
 float-compare	DOUBLE	GREATER_THAN	fff8000000000000	0000000000000001	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff8000000000000	0000000000000001	false
 float-compare	DOUBLE	EQUALS	fff8000000000000	8000000000000001	false
 float-compare	DOUBLE	NOT_EQUALS	fff8000000000000	8000000000000001	true
-float-compare	DOUBLE	LESS_THAN	fff8000000000000	8000000000000001	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	8000000000000001	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff8000000000000	8000000000000001	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	8000000000000001	true	false
 float-compare	DOUBLE	GREATER_THAN	fff8000000000000	8000000000000001	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff8000000000000	8000000000000001	false
 float-compare	DOUBLE	EQUALS	fff8000000000000	7fefffffffffffff	false
 float-compare	DOUBLE	NOT_EQUALS	fff8000000000000	7fefffffffffffff	true
-float-compare	DOUBLE	LESS_THAN	fff8000000000000	7fefffffffffffff	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	7fefffffffffffff	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff8000000000000	7fefffffffffffff	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	7fefffffffffffff	true	false
 float-compare	DOUBLE	GREATER_THAN	fff8000000000000	7fefffffffffffff	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff8000000000000	7fefffffffffffff	false
 float-compare	DOUBLE	EQUALS	fff8000000000000	ffefffffffffffff	false
 float-compare	DOUBLE	NOT_EQUALS	fff8000000000000	ffefffffffffffff	true
-float-compare	DOUBLE	LESS_THAN	fff8000000000000	ffefffffffffffff	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	ffefffffffffffff	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff8000000000000	ffefffffffffffff	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	ffefffffffffffff	true	false
 float-compare	DOUBLE	GREATER_THAN	fff8000000000000	ffefffffffffffff	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff8000000000000	ffefffffffffffff	false
 float-compare	DOUBLE	EQUALS	fff8000000000000	3ff0000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	fff8000000000000	3ff0000000000000	true
-float-compare	DOUBLE	LESS_THAN	fff8000000000000	3ff0000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	3ff0000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff8000000000000	3ff0000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	3ff0000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	fff8000000000000	3ff0000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff8000000000000	3ff0000000000000	false
 float-compare	DOUBLE	EQUALS	fff8000000000000	bff0000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	fff8000000000000	bff0000000000000	true
-float-compare	DOUBLE	LESS_THAN	fff8000000000000	bff0000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	bff0000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff8000000000000	bff0000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	bff0000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	fff8000000000000	bff0000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff8000000000000	bff0000000000000	false
 float-compare	DOUBLE	EQUALS	fff8000000000000	3fe0000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	fff8000000000000	3fe0000000000000	true
-float-compare	DOUBLE	LESS_THAN	fff8000000000000	3fe0000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	3fe0000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff8000000000000	3fe0000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	3fe0000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	fff8000000000000	3fe0000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff8000000000000	3fe0000000000000	false
 float-compare	DOUBLE	EQUALS	fff8000000000000	bfe0000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	fff8000000000000	bfe0000000000000	true
-float-compare	DOUBLE	LESS_THAN	fff8000000000000	bfe0000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	bfe0000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff8000000000000	bfe0000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	bfe0000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	fff8000000000000	bfe0000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff8000000000000	bfe0000000000000	false
 float-compare	DOUBLE	EQUALS	fff8000000000000	3ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	fff8000000000000	3ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	fff8000000000000	3ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	3ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff8000000000000	3ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	3ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	fff8000000000000	3ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff8000000000000	3ff8000000000000	false
 float-compare	DOUBLE	EQUALS	fff8000000000000	c004000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	fff8000000000000	c004000000000000	true
-float-compare	DOUBLE	LESS_THAN	fff8000000000000	c004000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	c004000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff8000000000000	c004000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	c004000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	fff8000000000000	c004000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff8000000000000	c004000000000000	false
 float-compare	DOUBLE	EQUALS	fff8000000000000	405fe66666666666	false
 float-compare	DOUBLE	NOT_EQUALS	fff8000000000000	405fe66666666666	true
-float-compare	DOUBLE	LESS_THAN	fff8000000000000	405fe66666666666	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	405fe66666666666	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff8000000000000	405fe66666666666	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	405fe66666666666	true	false
 float-compare	DOUBLE	GREATER_THAN	fff8000000000000	405fe66666666666	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff8000000000000	405fe66666666666	false
 float-compare	DOUBLE	EQUALS	fff8000000000000	3fb999999999999a	false
 float-compare	DOUBLE	NOT_EQUALS	fff8000000000000	3fb999999999999a	true
-float-compare	DOUBLE	LESS_THAN	fff8000000000000	3fb999999999999a	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	3fb999999999999a	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff8000000000000	3fb999999999999a	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	3fb999999999999a	true	false
 float-compare	DOUBLE	GREATER_THAN	fff8000000000000	3fb999999999999a	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff8000000000000	3fb999999999999a	false
 float-compare	DOUBLE	EQUALS	fff8000000000000	4008000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	fff8000000000000	4008000000000000	true
-float-compare	DOUBLE	LESS_THAN	fff8000000000000	4008000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	4008000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff8000000000000	4008000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff8000000000000	4008000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	fff8000000000000	4008000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff8000000000000	4008000000000000	false
 float-compare	DOUBLE	EQUALS	fff8000000000000	\N	\N
@@ -14007,116 +14007,116 @@ float-compare	DOUBLE	GREATER_THAN	fff8000000000000	\N	\N
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff8000000000000	\N	\N
 float-compare	DOUBLE	EQUALS	7ff8000000000000	fff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	7ff8000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	7ff8000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	fff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff8000000000000	fff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	fff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff8000000000000	fff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff8000000000000	fff8000000000000	false
 float-compare	DOUBLE	EQUALS	7ff8000000000000	7ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	7ff8000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	7ff8000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	7ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff8000000000000	7ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	7ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff8000000000000	7ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff8000000000000	7ff8000000000000	false
 float-compare	DOUBLE	EQUALS	7ff8000000000000	0000000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	7ff8000000000000	0000000000000000	true
-float-compare	DOUBLE	LESS_THAN	7ff8000000000000	0000000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	0000000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff8000000000000	0000000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	0000000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff8000000000000	0000000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff8000000000000	0000000000000000	false
 float-compare	DOUBLE	EQUALS	7ff8000000000000	8000000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	7ff8000000000000	8000000000000000	true
-float-compare	DOUBLE	LESS_THAN	7ff8000000000000	8000000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	8000000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff8000000000000	8000000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	8000000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff8000000000000	8000000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff8000000000000	8000000000000000	false
 float-compare	DOUBLE	EQUALS	7ff8000000000000	7ff0000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	7ff8000000000000	7ff0000000000000	true
-float-compare	DOUBLE	LESS_THAN	7ff8000000000000	7ff0000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	7ff0000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff8000000000000	7ff0000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	7ff0000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff8000000000000	7ff0000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff8000000000000	7ff0000000000000	false
 float-compare	DOUBLE	EQUALS	7ff8000000000000	fff0000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	7ff8000000000000	fff0000000000000	true
-float-compare	DOUBLE	LESS_THAN	7ff8000000000000	fff0000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	fff0000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff8000000000000	fff0000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	fff0000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff8000000000000	fff0000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff8000000000000	fff0000000000000	false
 float-compare	DOUBLE	EQUALS	7ff8000000000000	0000000000000001	false
 float-compare	DOUBLE	NOT_EQUALS	7ff8000000000000	0000000000000001	true
-float-compare	DOUBLE	LESS_THAN	7ff8000000000000	0000000000000001	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	0000000000000001	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff8000000000000	0000000000000001	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	0000000000000001	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff8000000000000	0000000000000001	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff8000000000000	0000000000000001	false
 float-compare	DOUBLE	EQUALS	7ff8000000000000	8000000000000001	false
 float-compare	DOUBLE	NOT_EQUALS	7ff8000000000000	8000000000000001	true
-float-compare	DOUBLE	LESS_THAN	7ff8000000000000	8000000000000001	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	8000000000000001	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff8000000000000	8000000000000001	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	8000000000000001	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff8000000000000	8000000000000001	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff8000000000000	8000000000000001	false
 float-compare	DOUBLE	EQUALS	7ff8000000000000	7fefffffffffffff	false
 float-compare	DOUBLE	NOT_EQUALS	7ff8000000000000	7fefffffffffffff	true
-float-compare	DOUBLE	LESS_THAN	7ff8000000000000	7fefffffffffffff	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	7fefffffffffffff	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff8000000000000	7fefffffffffffff	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	7fefffffffffffff	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff8000000000000	7fefffffffffffff	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff8000000000000	7fefffffffffffff	false
 float-compare	DOUBLE	EQUALS	7ff8000000000000	ffefffffffffffff	false
 float-compare	DOUBLE	NOT_EQUALS	7ff8000000000000	ffefffffffffffff	true
-float-compare	DOUBLE	LESS_THAN	7ff8000000000000	ffefffffffffffff	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	ffefffffffffffff	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff8000000000000	ffefffffffffffff	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	ffefffffffffffff	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff8000000000000	ffefffffffffffff	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff8000000000000	ffefffffffffffff	false
 float-compare	DOUBLE	EQUALS	7ff8000000000000	3ff0000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	7ff8000000000000	3ff0000000000000	true
-float-compare	DOUBLE	LESS_THAN	7ff8000000000000	3ff0000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	3ff0000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff8000000000000	3ff0000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	3ff0000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff8000000000000	3ff0000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff8000000000000	3ff0000000000000	false
 float-compare	DOUBLE	EQUALS	7ff8000000000000	bff0000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	7ff8000000000000	bff0000000000000	true
-float-compare	DOUBLE	LESS_THAN	7ff8000000000000	bff0000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	bff0000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff8000000000000	bff0000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	bff0000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff8000000000000	bff0000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff8000000000000	bff0000000000000	false
 float-compare	DOUBLE	EQUALS	7ff8000000000000	3fe0000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	7ff8000000000000	3fe0000000000000	true
-float-compare	DOUBLE	LESS_THAN	7ff8000000000000	3fe0000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	3fe0000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff8000000000000	3fe0000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	3fe0000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff8000000000000	3fe0000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff8000000000000	3fe0000000000000	false
 float-compare	DOUBLE	EQUALS	7ff8000000000000	bfe0000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	7ff8000000000000	bfe0000000000000	true
-float-compare	DOUBLE	LESS_THAN	7ff8000000000000	bfe0000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	bfe0000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff8000000000000	bfe0000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	bfe0000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff8000000000000	bfe0000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff8000000000000	bfe0000000000000	false
 float-compare	DOUBLE	EQUALS	7ff8000000000000	3ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	7ff8000000000000	3ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	7ff8000000000000	3ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	3ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff8000000000000	3ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	3ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff8000000000000	3ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff8000000000000	3ff8000000000000	false
 float-compare	DOUBLE	EQUALS	7ff8000000000000	c004000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	7ff8000000000000	c004000000000000	true
-float-compare	DOUBLE	LESS_THAN	7ff8000000000000	c004000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	c004000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff8000000000000	c004000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	c004000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff8000000000000	c004000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff8000000000000	c004000000000000	false
 float-compare	DOUBLE	EQUALS	7ff8000000000000	405fe66666666666	false
 float-compare	DOUBLE	NOT_EQUALS	7ff8000000000000	405fe66666666666	true
-float-compare	DOUBLE	LESS_THAN	7ff8000000000000	405fe66666666666	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	405fe66666666666	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff8000000000000	405fe66666666666	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	405fe66666666666	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff8000000000000	405fe66666666666	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff8000000000000	405fe66666666666	false
 float-compare	DOUBLE	EQUALS	7ff8000000000000	3fb999999999999a	false
 float-compare	DOUBLE	NOT_EQUALS	7ff8000000000000	3fb999999999999a	true
-float-compare	DOUBLE	LESS_THAN	7ff8000000000000	3fb999999999999a	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	3fb999999999999a	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff8000000000000	3fb999999999999a	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	3fb999999999999a	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff8000000000000	3fb999999999999a	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff8000000000000	3fb999999999999a	false
 float-compare	DOUBLE	EQUALS	7ff8000000000000	4008000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	7ff8000000000000	4008000000000000	true
-float-compare	DOUBLE	LESS_THAN	7ff8000000000000	4008000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	4008000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff8000000000000	4008000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff8000000000000	4008000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff8000000000000	4008000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff8000000000000	4008000000000000	false
 float-compare	DOUBLE	EQUALS	7ff8000000000000	\N	\N
@@ -14127,14 +14127,14 @@ float-compare	DOUBLE	GREATER_THAN	7ff8000000000000	\N	\N
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff8000000000000	\N	\N
 float-compare	DOUBLE	EQUALS	0000000000000000	fff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	0000000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	0000000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	0000000000000000	fff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	0000000000000000	fff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	0000000000000000	fff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	0000000000000000	fff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	0000000000000000	fff8000000000000	false
 float-compare	DOUBLE	EQUALS	0000000000000000	7ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	0000000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	0000000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	0000000000000000	7ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	0000000000000000	7ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	0000000000000000	7ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	0000000000000000	7ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	0000000000000000	7ff8000000000000	false
 float-compare	DOUBLE	EQUALS	0000000000000000	0000000000000000	true
@@ -14247,14 +14247,14 @@ float-compare	DOUBLE	GREATER_THAN	0000000000000000	\N	\N
 float-compare	DOUBLE	GREATER_THAN_EQUALS	0000000000000000	\N	\N
 float-compare	DOUBLE	EQUALS	8000000000000000	fff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	8000000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	8000000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	8000000000000000	fff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	8000000000000000	fff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	8000000000000000	fff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	8000000000000000	fff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	8000000000000000	fff8000000000000	false
 float-compare	DOUBLE	EQUALS	8000000000000000	7ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	8000000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	8000000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	8000000000000000	7ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	8000000000000000	7ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	8000000000000000	7ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	8000000000000000	7ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	8000000000000000	7ff8000000000000	false
 float-compare	DOUBLE	EQUALS	8000000000000000	0000000000000000	true
@@ -14367,14 +14367,14 @@ float-compare	DOUBLE	GREATER_THAN	8000000000000000	\N	\N
 float-compare	DOUBLE	GREATER_THAN_EQUALS	8000000000000000	\N	\N
 float-compare	DOUBLE	EQUALS	7ff0000000000000	fff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	7ff0000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	7ff0000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff0000000000000	fff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff0000000000000	fff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff0000000000000	fff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff0000000000000	fff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff0000000000000	fff8000000000000	false
 float-compare	DOUBLE	EQUALS	7ff0000000000000	7ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	7ff0000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	7ff0000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7ff0000000000000	7ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7ff0000000000000	7ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7ff0000000000000	7ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	7ff0000000000000	7ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff0000000000000	7ff8000000000000	false
 float-compare	DOUBLE	EQUALS	7ff0000000000000	0000000000000000	false
@@ -14487,14 +14487,14 @@ float-compare	DOUBLE	GREATER_THAN	7ff0000000000000	\N	\N
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7ff0000000000000	\N	\N
 float-compare	DOUBLE	EQUALS	fff0000000000000	fff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	fff0000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	fff0000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff0000000000000	fff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff0000000000000	fff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff0000000000000	fff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	fff0000000000000	fff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff0000000000000	fff8000000000000	false
 float-compare	DOUBLE	EQUALS	fff0000000000000	7ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	fff0000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	fff0000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	fff0000000000000	7ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	fff0000000000000	7ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	fff0000000000000	7ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	fff0000000000000	7ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff0000000000000	7ff8000000000000	false
 float-compare	DOUBLE	EQUALS	fff0000000000000	0000000000000000	false
@@ -14607,14 +14607,14 @@ float-compare	DOUBLE	GREATER_THAN	fff0000000000000	\N	\N
 float-compare	DOUBLE	GREATER_THAN_EQUALS	fff0000000000000	\N	\N
 float-compare	DOUBLE	EQUALS	0000000000000001	fff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	0000000000000001	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	0000000000000001	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	0000000000000001	fff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	0000000000000001	fff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	0000000000000001	fff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	0000000000000001	fff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	0000000000000001	fff8000000000000	false
 float-compare	DOUBLE	EQUALS	0000000000000001	7ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	0000000000000001	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	0000000000000001	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	0000000000000001	7ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	0000000000000001	7ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	0000000000000001	7ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	0000000000000001	7ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	0000000000000001	7ff8000000000000	false
 float-compare	DOUBLE	EQUALS	0000000000000001	0000000000000000	false
@@ -14727,14 +14727,14 @@ float-compare	DOUBLE	GREATER_THAN	0000000000000001	\N	\N
 float-compare	DOUBLE	GREATER_THAN_EQUALS	0000000000000001	\N	\N
 float-compare	DOUBLE	EQUALS	8000000000000001	fff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	8000000000000001	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	8000000000000001	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	8000000000000001	fff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	8000000000000001	fff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	8000000000000001	fff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	8000000000000001	fff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	8000000000000001	fff8000000000000	false
 float-compare	DOUBLE	EQUALS	8000000000000001	7ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	8000000000000001	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	8000000000000001	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	8000000000000001	7ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	8000000000000001	7ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	8000000000000001	7ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	8000000000000001	7ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	8000000000000001	7ff8000000000000	false
 float-compare	DOUBLE	EQUALS	8000000000000001	0000000000000000	false
@@ -14847,14 +14847,14 @@ float-compare	DOUBLE	GREATER_THAN	8000000000000001	\N	\N
 float-compare	DOUBLE	GREATER_THAN_EQUALS	8000000000000001	\N	\N
 float-compare	DOUBLE	EQUALS	7fefffffffffffff	fff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	7fefffffffffffff	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	7fefffffffffffff	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7fefffffffffffff	fff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7fefffffffffffff	fff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7fefffffffffffff	fff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	7fefffffffffffff	fff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7fefffffffffffff	fff8000000000000	false
 float-compare	DOUBLE	EQUALS	7fefffffffffffff	7ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	7fefffffffffffff	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	7fefffffffffffff	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	7fefffffffffffff	7ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	7fefffffffffffff	7ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	7fefffffffffffff	7ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	7fefffffffffffff	7ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7fefffffffffffff	7ff8000000000000	false
 float-compare	DOUBLE	EQUALS	7fefffffffffffff	0000000000000000	false
@@ -14967,14 +14967,14 @@ float-compare	DOUBLE	GREATER_THAN	7fefffffffffffff	\N	\N
 float-compare	DOUBLE	GREATER_THAN_EQUALS	7fefffffffffffff	\N	\N
 float-compare	DOUBLE	EQUALS	ffefffffffffffff	fff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	ffefffffffffffff	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	ffefffffffffffff	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	ffefffffffffffff	fff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	ffefffffffffffff	fff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	ffefffffffffffff	fff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	ffefffffffffffff	fff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	ffefffffffffffff	fff8000000000000	false
 float-compare	DOUBLE	EQUALS	ffefffffffffffff	7ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	ffefffffffffffff	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	ffefffffffffffff	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	ffefffffffffffff	7ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	ffefffffffffffff	7ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	ffefffffffffffff	7ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	ffefffffffffffff	7ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	ffefffffffffffff	7ff8000000000000	false
 float-compare	DOUBLE	EQUALS	ffefffffffffffff	0000000000000000	false
@@ -15087,14 +15087,14 @@ float-compare	DOUBLE	GREATER_THAN	ffefffffffffffff	\N	\N
 float-compare	DOUBLE	GREATER_THAN_EQUALS	ffefffffffffffff	\N	\N
 float-compare	DOUBLE	EQUALS	3ff0000000000000	fff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	3ff0000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	3ff0000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	3ff0000000000000	fff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	3ff0000000000000	fff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	3ff0000000000000	fff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	3ff0000000000000	fff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	3ff0000000000000	fff8000000000000	false
 float-compare	DOUBLE	EQUALS	3ff0000000000000	7ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	3ff0000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	3ff0000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	3ff0000000000000	7ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	3ff0000000000000	7ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	3ff0000000000000	7ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	3ff0000000000000	7ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	3ff0000000000000	7ff8000000000000	false
 float-compare	DOUBLE	EQUALS	3ff0000000000000	0000000000000000	false
@@ -15207,14 +15207,14 @@ float-compare	DOUBLE	GREATER_THAN	3ff0000000000000	\N	\N
 float-compare	DOUBLE	GREATER_THAN_EQUALS	3ff0000000000000	\N	\N
 float-compare	DOUBLE	EQUALS	bff0000000000000	fff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	bff0000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	bff0000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	bff0000000000000	fff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	bff0000000000000	fff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	bff0000000000000	fff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	bff0000000000000	fff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	bff0000000000000	fff8000000000000	false
 float-compare	DOUBLE	EQUALS	bff0000000000000	7ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	bff0000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	bff0000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	bff0000000000000	7ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	bff0000000000000	7ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	bff0000000000000	7ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	bff0000000000000	7ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	bff0000000000000	7ff8000000000000	false
 float-compare	DOUBLE	EQUALS	bff0000000000000	0000000000000000	false
@@ -15327,14 +15327,14 @@ float-compare	DOUBLE	GREATER_THAN	bff0000000000000	\N	\N
 float-compare	DOUBLE	GREATER_THAN_EQUALS	bff0000000000000	\N	\N
 float-compare	DOUBLE	EQUALS	3fe0000000000000	fff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	3fe0000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	3fe0000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	3fe0000000000000	fff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	3fe0000000000000	fff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	3fe0000000000000	fff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	3fe0000000000000	fff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	3fe0000000000000	fff8000000000000	false
 float-compare	DOUBLE	EQUALS	3fe0000000000000	7ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	3fe0000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	3fe0000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	3fe0000000000000	7ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	3fe0000000000000	7ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	3fe0000000000000	7ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	3fe0000000000000	7ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	3fe0000000000000	7ff8000000000000	false
 float-compare	DOUBLE	EQUALS	3fe0000000000000	0000000000000000	false
@@ -15447,14 +15447,14 @@ float-compare	DOUBLE	GREATER_THAN	3fe0000000000000	\N	\N
 float-compare	DOUBLE	GREATER_THAN_EQUALS	3fe0000000000000	\N	\N
 float-compare	DOUBLE	EQUALS	bfe0000000000000	fff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	bfe0000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	bfe0000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	bfe0000000000000	fff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	bfe0000000000000	fff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	bfe0000000000000	fff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	bfe0000000000000	fff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	bfe0000000000000	fff8000000000000	false
 float-compare	DOUBLE	EQUALS	bfe0000000000000	7ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	bfe0000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	bfe0000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	bfe0000000000000	7ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	bfe0000000000000	7ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	bfe0000000000000	7ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	bfe0000000000000	7ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	bfe0000000000000	7ff8000000000000	false
 float-compare	DOUBLE	EQUALS	bfe0000000000000	0000000000000000	false
@@ -15567,14 +15567,14 @@ float-compare	DOUBLE	GREATER_THAN	bfe0000000000000	\N	\N
 float-compare	DOUBLE	GREATER_THAN_EQUALS	bfe0000000000000	\N	\N
 float-compare	DOUBLE	EQUALS	3ff8000000000000	fff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	3ff8000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	3ff8000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	3ff8000000000000	fff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	3ff8000000000000	fff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	3ff8000000000000	fff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	3ff8000000000000	fff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	3ff8000000000000	fff8000000000000	false
 float-compare	DOUBLE	EQUALS	3ff8000000000000	7ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	3ff8000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	3ff8000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	3ff8000000000000	7ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	3ff8000000000000	7ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	3ff8000000000000	7ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	3ff8000000000000	7ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	3ff8000000000000	7ff8000000000000	false
 float-compare	DOUBLE	EQUALS	3ff8000000000000	0000000000000000	false
@@ -15687,14 +15687,14 @@ float-compare	DOUBLE	GREATER_THAN	3ff8000000000000	\N	\N
 float-compare	DOUBLE	GREATER_THAN_EQUALS	3ff8000000000000	\N	\N
 float-compare	DOUBLE	EQUALS	c004000000000000	fff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	c004000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	c004000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	c004000000000000	fff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	c004000000000000	fff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	c004000000000000	fff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	c004000000000000	fff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	c004000000000000	fff8000000000000	false
 float-compare	DOUBLE	EQUALS	c004000000000000	7ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	c004000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	c004000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	c004000000000000	7ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	c004000000000000	7ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	c004000000000000	7ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	c004000000000000	7ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	c004000000000000	7ff8000000000000	false
 float-compare	DOUBLE	EQUALS	c004000000000000	0000000000000000	false
@@ -15807,14 +15807,14 @@ float-compare	DOUBLE	GREATER_THAN	c004000000000000	\N	\N
 float-compare	DOUBLE	GREATER_THAN_EQUALS	c004000000000000	\N	\N
 float-compare	DOUBLE	EQUALS	405fe66666666666	fff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	405fe66666666666	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	405fe66666666666	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	405fe66666666666	fff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	405fe66666666666	fff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	405fe66666666666	fff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	405fe66666666666	fff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	405fe66666666666	fff8000000000000	false
 float-compare	DOUBLE	EQUALS	405fe66666666666	7ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	405fe66666666666	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	405fe66666666666	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	405fe66666666666	7ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	405fe66666666666	7ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	405fe66666666666	7ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	405fe66666666666	7ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	405fe66666666666	7ff8000000000000	false
 float-compare	DOUBLE	EQUALS	405fe66666666666	0000000000000000	false
@@ -15927,14 +15927,14 @@ float-compare	DOUBLE	GREATER_THAN	405fe66666666666	\N	\N
 float-compare	DOUBLE	GREATER_THAN_EQUALS	405fe66666666666	\N	\N
 float-compare	DOUBLE	EQUALS	3fb999999999999a	fff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	3fb999999999999a	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	3fb999999999999a	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	3fb999999999999a	fff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	3fb999999999999a	fff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	3fb999999999999a	fff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	3fb999999999999a	fff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	3fb999999999999a	fff8000000000000	false
 float-compare	DOUBLE	EQUALS	3fb999999999999a	7ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	3fb999999999999a	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	3fb999999999999a	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	3fb999999999999a	7ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	3fb999999999999a	7ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	3fb999999999999a	7ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	3fb999999999999a	7ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	3fb999999999999a	7ff8000000000000	false
 float-compare	DOUBLE	EQUALS	3fb999999999999a	0000000000000000	false
@@ -16047,14 +16047,14 @@ float-compare	DOUBLE	GREATER_THAN	3fb999999999999a	\N	\N
 float-compare	DOUBLE	GREATER_THAN_EQUALS	3fb999999999999a	\N	\N
 float-compare	DOUBLE	EQUALS	4008000000000000	fff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	4008000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	4008000000000000	fff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	4008000000000000	fff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	4008000000000000	fff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	4008000000000000	fff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	4008000000000000	fff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	4008000000000000	fff8000000000000	false
 float-compare	DOUBLE	EQUALS	4008000000000000	7ff8000000000000	false
 float-compare	DOUBLE	NOT_EQUALS	4008000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN	4008000000000000	7ff8000000000000	true
-float-compare	DOUBLE	LESS_THAN_EQUALS	4008000000000000	7ff8000000000000	true
+float-compare-beyond-native	DOUBLE	LESS_THAN	4008000000000000	7ff8000000000000	true	false
+float-compare-beyond-native	DOUBLE	LESS_THAN_EQUALS	4008000000000000	7ff8000000000000	true	false
 float-compare	DOUBLE	GREATER_THAN	4008000000000000	7ff8000000000000	false
 float-compare	DOUBLE	GREATER_THAN_EQUALS	4008000000000000	7ff8000000000000	false
 float-compare	DOUBLE	EQUALS	4008000000000000	0000000000000000	false
@@ -18910,10 +18910,10 @@ float-cast	DOUBLE	INT64	8000000000000001	0
 float-cast	DOUBLE	INT32	8000000000000001	0
 float-cast	DOUBLE	INT16	8000000000000001	0
 float-cast	DOUBLE	INT8	8000000000000001	0
-float-cast-error	DOUBLE	UINT64	8000000000000001	Overflow exception: Value -0.000000 is not within UINT64 range
-float-cast-error	DOUBLE	UINT32	8000000000000001	Overflow exception: Value -0.000000 is not within UINT32 range
-float-cast-error	DOUBLE	UINT16	8000000000000001	Overflow exception: Value -0.000000 is not within UINT16 range
-float-cast-error	DOUBLE	UINT8	8000000000000001	Overflow exception: Value -0.000000 is not within UINT8 range
+float-cast-error-beyond-native	DOUBLE	UINT64	8000000000000001	Overflow exception: Value -0.000000 is not within UINT64 range	0
+float-cast-error-beyond-native	DOUBLE	UINT32	8000000000000001	Overflow exception: Value -0.000000 is not within UINT32 range	0
+float-cast-error-beyond-native	DOUBLE	UINT16	8000000000000001	Overflow exception: Value -0.000000 is not within UINT16 range	0
+float-cast-error-beyond-native	DOUBLE	UINT8	8000000000000001	Overflow exception: Value -0.000000 is not within UINT8 range	0
 float-cast	DOUBLE	SERIAL	8000000000000001	0
 float-cast-error	DOUBLE	INT64	7fefffffffffffff	Overflow exception: Value 179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.000000 is not within INT64 range
 float-cast-error	DOUBLE	INT32	7fefffffffffffff	Overflow exception: Value 179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.000000 is not within INT32 range
@@ -18964,10 +18964,10 @@ float-cast	DOUBLE	INT64	bfe0000000000000	0
 float-cast	DOUBLE	INT32	bfe0000000000000	0
 float-cast	DOUBLE	INT16	bfe0000000000000	0
 float-cast	DOUBLE	INT8	bfe0000000000000	0
-float-cast-error	DOUBLE	UINT64	bfe0000000000000	Overflow exception: Value -0.500000 is not within UINT64 range
-float-cast-error	DOUBLE	UINT32	bfe0000000000000	Overflow exception: Value -0.500000 is not within UINT32 range
-float-cast-error	DOUBLE	UINT16	bfe0000000000000	Overflow exception: Value -0.500000 is not within UINT16 range
-float-cast-error	DOUBLE	UINT8	bfe0000000000000	Overflow exception: Value -0.500000 is not within UINT8 range
+float-cast-error-beyond-native	DOUBLE	UINT64	bfe0000000000000	Overflow exception: Value -0.500000 is not within UINT64 range	0
+float-cast-error-beyond-native	DOUBLE	UINT32	bfe0000000000000	Overflow exception: Value -0.500000 is not within UINT32 range	0
+float-cast-error-beyond-native	DOUBLE	UINT16	bfe0000000000000	Overflow exception: Value -0.500000 is not within UINT16 range	0
+float-cast-error-beyond-native	DOUBLE	UINT8	bfe0000000000000	Overflow exception: Value -0.500000 is not within UINT8 range	0
 float-cast	DOUBLE	SERIAL	bfe0000000000000	0
 float-cast	DOUBLE	INT64	3ff8000000000000	2
 float-cast	DOUBLE	INT32	3ff8000000000000	2
@@ -19054,10 +19054,10 @@ float-cast	DOUBLE	INT64	bfd999999999999a	0
 float-cast	DOUBLE	INT32	bfd999999999999a	0
 float-cast	DOUBLE	INT16	bfd999999999999a	0
 float-cast	DOUBLE	INT8	bfd999999999999a	0
-float-cast-error	DOUBLE	UINT64	bfd999999999999a	Overflow exception: Value -0.400000 is not within UINT64 range
-float-cast-error	DOUBLE	UINT32	bfd999999999999a	Overflow exception: Value -0.400000 is not within UINT32 range
-float-cast-error	DOUBLE	UINT16	bfd999999999999a	Overflow exception: Value -0.400000 is not within UINT16 range
-float-cast-error	DOUBLE	UINT8	bfd999999999999a	Overflow exception: Value -0.400000 is not within UINT8 range
+float-cast-error-beyond-native	DOUBLE	UINT64	bfd999999999999a	Overflow exception: Value -0.400000 is not within UINT64 range	0
+float-cast-error-beyond-native	DOUBLE	UINT32	bfd999999999999a	Overflow exception: Value -0.400000 is not within UINT32 range	0
+float-cast-error-beyond-native	DOUBLE	UINT16	bfd999999999999a	Overflow exception: Value -0.400000 is not within UINT16 range	0
+float-cast-error-beyond-native	DOUBLE	UINT8	bfd999999999999a	Overflow exception: Value -0.400000 is not within UINT8 range	0
 float-cast	DOUBLE	SERIAL	bfd999999999999a	0
 float-cast	DOUBLE	INT64	405fd9999999999a	127
 float-cast	DOUBLE	INT32	405fd9999999999a	127
@@ -19150,7 +19150,7 @@ float-cast-error	DOUBLE	UINT16	c1e0000000200000	Overflow exception: Value -21474
 float-cast-error	DOUBLE	UINT8	c1e0000000200000	Overflow exception: Value -2147483649.000000 is not within UINT8 range
 float-cast	DOUBLE	SERIAL	c1e0000000200000	-2147483649
 float-cast	DOUBLE	INT64	c1e0000000100000	-2147483648
-float-cast-error	DOUBLE	INT32	c1e0000000100000	Overflow exception: Value -2147483648.500000 is not within INT32 range
+float-cast-error-beyond-native	DOUBLE	INT32	c1e0000000100000	Overflow exception: Value -2147483648.500000 is not within INT32 range	-2147483648
 float-cast-error	DOUBLE	INT16	c1e0000000100000	Overflow exception: Value -2147483648.500000 is not within INT16 range
 float-cast-error	DOUBLE	INT8	c1e0000000100000	Overflow exception: Value -2147483648.500000 is not within INT8 range
 float-cast-error	DOUBLE	UINT64	c1e0000000100000	Overflow exception: Value -2147483648.500000 is not within UINT64 range
@@ -19214,7 +19214,7 @@ float-cast-error	DOUBLE	UINT8	c0e0002000000000	Overflow exception: Value -32769.
 float-cast	DOUBLE	SERIAL	c0e0002000000000	-32769
 float-cast	DOUBLE	INT64	c0e0001000000000	-32768
 float-cast	DOUBLE	INT32	c0e0001000000000	-32768
-float-cast-error	DOUBLE	INT16	c0e0001000000000	Overflow exception: Value -32768.500000 is not within INT16 range
+float-cast-error-beyond-native	DOUBLE	INT16	c0e0001000000000	Overflow exception: Value -32768.500000 is not within INT16 range	-32768
 float-cast-error	DOUBLE	INT8	c0e0001000000000	Overflow exception: Value -32768.500000 is not within INT8 range
 float-cast-error	DOUBLE	UINT64	c0e0001000000000	Overflow exception: Value -32768.500000 is not within UINT64 range
 float-cast-error	DOUBLE	UINT32	c0e0001000000000	Overflow exception: Value -32768.500000 is not within UINT32 range
@@ -19278,7 +19278,7 @@ float-cast	DOUBLE	SERIAL	c060200000000000	-129
 float-cast	DOUBLE	INT64	c060100000000000	-128
 float-cast	DOUBLE	INT32	c060100000000000	-128
 float-cast	DOUBLE	INT16	c060100000000000	-128
-float-cast-error	DOUBLE	INT8	c060100000000000	Overflow exception: Value -128.500000 is not within INT8 range
+float-cast-error-beyond-native	DOUBLE	INT8	c060100000000000	Overflow exception: Value -128.500000 is not within INT8 range	-128
 float-cast-error	DOUBLE	UINT64	c060100000000000	Overflow exception: Value -128.500000 is not within UINT64 range
 float-cast-error	DOUBLE	UINT32	c060100000000000	Overflow exception: Value -128.500000 is not within UINT32 range
 float-cast-error	DOUBLE	UINT16	c060100000000000	Overflow exception: Value -128.500000 is not within UINT16 range
@@ -20433,53 +20433,53 @@ exact-compare	INT128	GREATER_THAN_EQUALS	\N	\N	\N
 exact-arith-error	INT128	INT128	ADD	-170141183460469231731687303715884105728	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot add.
 exact-arith	INT128	INT128	SUBTRACT	-170141183460469231731687303715884105728	-170141183460469231731687303715884105728	0
 exact-arith-error	INT128	INT128	MULTIPLY	-170141183460469231731687303715884105728	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	DIVIDE	-170141183460469231731687303715884105728	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	MODULO	-170141183460469231731687303715884105728	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
+exact-arith-error-beyond-native	INT128	INT128	DIVIDE	-170141183460469231731687303715884105728	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	1
+exact-arith-error-beyond-native	INT128	INT128	MODULO	-170141183460469231731687303715884105728	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	0
 exact-arith	INT128	INT128	ADD	-170141183460469231731687303715884105728	170141183460469231731687303715884105727	-1
 exact-arith-error	INT128	INT128	SUBTRACT	-170141183460469231731687303715884105728	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot subtract.
 exact-arith-error	INT128	INT128	MULTIPLY	-170141183460469231731687303715884105728	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	DIVIDE	-170141183460469231731687303715884105728	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	MODULO	-170141183460469231731687303715884105728	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
+exact-arith-error-beyond-native	INT128	INT128	DIVIDE	-170141183460469231731687303715884105728	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	-1
+exact-arith-error-beyond-native	INT128	INT128	MODULO	-170141183460469231731687303715884105728	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	-1
 exact-arith	INT128	INT128	ADD	-170141183460469231731687303715884105728	0	-170141183460469231731687303715884105728
-exact-arith-error	INT128	INT128	SUBTRACT	-170141183460469231731687303715884105728	0	Overflow exception: INT128 is out of range: cannot subtract.
-exact-arith-error	INT128	INT128	MULTIPLY	-170141183460469231731687303715884105728	0	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
+exact-arith-error-beyond-native	INT128	INT128	SUBTRACT	-170141183460469231731687303715884105728	0	Overflow exception: INT128 is out of range: cannot subtract.	-170141183460469231731687303715884105728
+exact-arith-error-beyond-native	INT128	INT128	MULTIPLY	-170141183460469231731687303715884105728	0	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	0
 exact-arith-error	INT128	INT128	DIVIDE	-170141183460469231731687303715884105728	0	Runtime exception: Divide by zero.
 exact-arith-error	INT128	INT128	MODULO	-170141183460469231731687303715884105728	0	Runtime exception: Modulo by zero.
 exact-arith	INT128	INT128	ADD	-170141183460469231731687303715884105728	1	-170141183460469231731687303715884105727
 exact-arith-error	INT128	INT128	SUBTRACT	-170141183460469231731687303715884105728	1	Overflow exception: INT128 is out of range: cannot subtract.
-exact-arith-error	INT128	INT128	MULTIPLY	-170141183460469231731687303715884105728	1	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	DIVIDE	-170141183460469231731687303715884105728	1	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	MODULO	-170141183460469231731687303715884105728	1	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
+exact-arith-error-beyond-native	INT128	INT128	MULTIPLY	-170141183460469231731687303715884105728	1	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	-170141183460469231731687303715884105728
+exact-arith-error-beyond-native	INT128	INT128	DIVIDE	-170141183460469231731687303715884105728	1	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	-170141183460469231731687303715884105728
+exact-arith-error-beyond-native	INT128	INT128	MODULO	-170141183460469231731687303715884105728	1	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	0
 exact-arith-error	INT128	INT128	ADD	-170141183460469231731687303715884105728	-1	Overflow exception: INT128 is out of range: cannot add.
 exact-arith	INT128	INT128	SUBTRACT	-170141183460469231731687303715884105728	-1	-170141183460469231731687303715884105727
 exact-arith-error	INT128	INT128	MULTIPLY	-170141183460469231731687303715884105728	-1	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
 exact-arith-error	INT128	INT128	DIVIDE	-170141183460469231731687303715884105728	-1	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	MODULO	-170141183460469231731687303715884105728	-1	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
+exact-arith-error-beyond-native	INT128	INT128	MODULO	-170141183460469231731687303715884105728	-1	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	0
 exact-arith	INT128	INT128	ADD	-170141183460469231731687303715884105728	2	-170141183460469231731687303715884105726
 exact-arith-error	INT128	INT128	SUBTRACT	-170141183460469231731687303715884105728	2	Overflow exception: INT128 is out of range: cannot subtract.
 exact-arith-error	INT128	INT128	MULTIPLY	-170141183460469231731687303715884105728	2	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	DIVIDE	-170141183460469231731687303715884105728	2	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	MODULO	-170141183460469231731687303715884105728	2	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
+exact-arith-error-beyond-native	INT128	INT128	DIVIDE	-170141183460469231731687303715884105728	2	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	-85070591730234615865843651857942052864
+exact-arith-error-beyond-native	INT128	INT128	MODULO	-170141183460469231731687303715884105728	2	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	0
 exact-arith-error	INT128	INT128	ADD	-170141183460469231731687303715884105728	-7	Overflow exception: INT128 is out of range: cannot add.
 exact-arith	INT128	INT128	SUBTRACT	-170141183460469231731687303715884105728	-7	-170141183460469231731687303715884105721
 exact-arith-error	INT128	INT128	MULTIPLY	-170141183460469231731687303715884105728	-7	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	DIVIDE	-170141183460469231731687303715884105728	-7	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	MODULO	-170141183460469231731687303715884105728	-7	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
+exact-arith-error-beyond-native	INT128	INT128	DIVIDE	-170141183460469231731687303715884105728	-7	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	24305883351495604533098186245126300818
+exact-arith-error-beyond-native	INT128	INT128	MODULO	-170141183460469231731687303715884105728	-7	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	-2
 exact-arith	INT128	INT128	ADD	-170141183460469231731687303715884105728	18446744073709551615	-170141183460469231713240559642174554113
 exact-arith-error	INT128	INT128	SUBTRACT	-170141183460469231731687303715884105728	18446744073709551615	Overflow exception: INT128 is out of range: cannot subtract.
 exact-arith-error	INT128	INT128	MULTIPLY	-170141183460469231731687303715884105728	18446744073709551615	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	DIVIDE	-170141183460469231731687303715884105728	18446744073709551615	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	MODULO	-170141183460469231731687303715884105728	18446744073709551615	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
+exact-arith-error-beyond-native	INT128	INT128	DIVIDE	-170141183460469231731687303715884105728	18446744073709551615	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	-9223372036854775808
+exact-arith-error-beyond-native	INT128	INT128	MODULO	-170141183460469231731687303715884105728	18446744073709551615	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	-9223372036854775808
 exact-arith	INT128	INT128	ADD	-170141183460469231731687303715884105728	18446744073709551616	-170141183460469231713240559642174554112
 exact-arith-error	INT128	INT128	SUBTRACT	-170141183460469231731687303715884105728	18446744073709551616	Overflow exception: INT128 is out of range: cannot subtract.
 exact-arith-error	INT128	INT128	MULTIPLY	-170141183460469231731687303715884105728	18446744073709551616	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	DIVIDE	-170141183460469231731687303715884105728	18446744073709551616	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	MODULO	-170141183460469231731687303715884105728	18446744073709551616	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
+exact-arith-error-beyond-native	INT128	INT128	DIVIDE	-170141183460469231731687303715884105728	18446744073709551616	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	-9223372036854775808
+exact-arith-error-beyond-native	INT128	INT128	MODULO	-170141183460469231731687303715884105728	18446744073709551616	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	0
 exact-arith-error	INT128	INT128	ADD	-170141183460469231731687303715884105728	-18446744073709551616	Overflow exception: INT128 is out of range: cannot add.
 exact-arith	INT128	INT128	SUBTRACT	-170141183460469231731687303715884105728	-18446744073709551616	-170141183460469231713240559642174554112
 exact-arith-error	INT128	INT128	MULTIPLY	-170141183460469231731687303715884105728	-18446744073709551616	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	DIVIDE	-170141183460469231731687303715884105728	-18446744073709551616	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	MODULO	-170141183460469231731687303715884105728	-18446744073709551616	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
+exact-arith-error-beyond-native	INT128	INT128	DIVIDE	-170141183460469231731687303715884105728	-18446744073709551616	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	9223372036854775808
+exact-arith-error-beyond-native	INT128	INT128	MODULO	-170141183460469231731687303715884105728	-18446744073709551616	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	0
 exact-arith	INT128	INT128	ADD	-170141183460469231731687303715884105728	\N	\N
 exact-arith	INT128	INT128	SUBTRACT	-170141183460469231731687303715884105728	\N	\N
 exact-arith	INT128	INT128	MULTIPLY	-170141183460469231731687303715884105728	\N	\N
@@ -20488,8 +20488,8 @@ exact-arith	INT128	INT128	MODULO	-170141183460469231731687303715884105728	\N	\N
 exact-arith	INT128	INT128	ADD	170141183460469231731687303715884105727	-170141183460469231731687303715884105728	-1
 exact-arith-error	INT128	INT128	SUBTRACT	170141183460469231731687303715884105727	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot subtract.
 exact-arith-error	INT128	INT128	MULTIPLY	170141183460469231731687303715884105727	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	DIVIDE	170141183460469231731687303715884105727	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	MODULO	170141183460469231731687303715884105727	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
+exact-arith-error-beyond-native	INT128	INT128	DIVIDE	170141183460469231731687303715884105727	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	0
+exact-arith-error-beyond-native	INT128	INT128	MODULO	170141183460469231731687303715884105727	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	170141183460469231731687303715884105727
 exact-arith-error	INT128	INT128	ADD	170141183460469231731687303715884105727	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot add.
 exact-arith	INT128	INT128	SUBTRACT	170141183460469231731687303715884105727	170141183460469231731687303715884105727	0
 exact-arith-error	INT128	INT128	MULTIPLY	170141183460469231731687303715884105727	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot multiply.
@@ -20542,9 +20542,9 @@ exact-arith	INT128	INT128	DIVIDE	170141183460469231731687303715884105727	\N	\N
 exact-arith	INT128	INT128	MODULO	170141183460469231731687303715884105727	\N	\N
 exact-arith	INT128	INT128	ADD	0	-170141183460469231731687303715884105728	-170141183460469231731687303715884105728
 exact-arith-error	INT128	INT128	SUBTRACT	0	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot subtract.
-exact-arith-error	INT128	INT128	MULTIPLY	0	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	DIVIDE	0	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	MODULO	0	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
+exact-arith-error-beyond-native	INT128	INT128	MULTIPLY	0	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	0
+exact-arith-error-beyond-native	INT128	INT128	DIVIDE	0	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	0
+exact-arith-error-beyond-native	INT128	INT128	MODULO	0	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	0
 exact-arith	INT128	INT128	ADD	0	170141183460469231731687303715884105727	170141183460469231731687303715884105727
 exact-arith	INT128	INT128	SUBTRACT	0	170141183460469231731687303715884105727	-170141183460469231731687303715884105727
 exact-arith	INT128	INT128	MULTIPLY	0	170141183460469231731687303715884105727	0
@@ -20597,9 +20597,9 @@ exact-arith	INT128	INT128	DIVIDE	0	\N	\N
 exact-arith	INT128	INT128	MODULO	0	\N	\N
 exact-arith	INT128	INT128	ADD	1	-170141183460469231731687303715884105728	-170141183460469231731687303715884105727
 exact-arith-error	INT128	INT128	SUBTRACT	1	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot subtract.
-exact-arith-error	INT128	INT128	MULTIPLY	1	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	DIVIDE	1	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	MODULO	1	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
+exact-arith-error-beyond-native	INT128	INT128	MULTIPLY	1	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	-170141183460469231731687303715884105728
+exact-arith-error-beyond-native	INT128	INT128	DIVIDE	1	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	0
+exact-arith-error-beyond-native	INT128	INT128	MODULO	1	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	1
 exact-arith-error	INT128	INT128	ADD	1	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot add.
 exact-arith	INT128	INT128	SUBTRACT	1	170141183460469231731687303715884105727	-170141183460469231731687303715884105726
 exact-arith	INT128	INT128	MULTIPLY	1	170141183460469231731687303715884105727	170141183460469231731687303715884105727
@@ -20653,10 +20653,10 @@ exact-arith	INT128	INT128	MODULO	1	\N	\N
 exact-arith-error	INT128	INT128	ADD	-1	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot add.
 exact-arith	INT128	INT128	SUBTRACT	-1	-170141183460469231731687303715884105728	170141183460469231731687303715884105727
 exact-arith-error	INT128	INT128	MULTIPLY	-1	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	DIVIDE	-1	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	MODULO	-1	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
+exact-arith-error-beyond-native	INT128	INT128	DIVIDE	-1	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	0
+exact-arith-error-beyond-native	INT128	INT128	MODULO	-1	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	-1
 exact-arith	INT128	INT128	ADD	-1	170141183460469231731687303715884105727	170141183460469231731687303715884105726
-exact-arith-error	INT128	INT128	SUBTRACT	-1	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot subtract.
+exact-arith-error-beyond-native	INT128	INT128	SUBTRACT	-1	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot subtract.	-170141183460469231731687303715884105728
 exact-arith	INT128	INT128	MULTIPLY	-1	170141183460469231731687303715884105727	-170141183460469231731687303715884105727
 exact-arith	INT128	INT128	DIVIDE	-1	170141183460469231731687303715884105727	0
 exact-arith	INT128	INT128	MODULO	-1	170141183460469231731687303715884105727	-1
@@ -20708,8 +20708,8 @@ exact-arith	INT128	INT128	MODULO	-1	\N	\N
 exact-arith	INT128	INT128	ADD	2	-170141183460469231731687303715884105728	-170141183460469231731687303715884105726
 exact-arith-error	INT128	INT128	SUBTRACT	2	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot subtract.
 exact-arith-error	INT128	INT128	MULTIPLY	2	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	DIVIDE	2	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	MODULO	2	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
+exact-arith-error-beyond-native	INT128	INT128	DIVIDE	2	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	0
+exact-arith-error-beyond-native	INT128	INT128	MODULO	2	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	2
 exact-arith-error	INT128	INT128	ADD	2	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot add.
 exact-arith	INT128	INT128	SUBTRACT	2	170141183460469231731687303715884105727	-170141183460469231731687303715884105725
 exact-arith-error	INT128	INT128	MULTIPLY	2	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot multiply.
@@ -20763,8 +20763,8 @@ exact-arith	INT128	INT128	MODULO	2	\N	\N
 exact-arith-error	INT128	INT128	ADD	-7	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot add.
 exact-arith	INT128	INT128	SUBTRACT	-7	-170141183460469231731687303715884105728	170141183460469231731687303715884105721
 exact-arith-error	INT128	INT128	MULTIPLY	-7	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	DIVIDE	-7	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	MODULO	-7	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
+exact-arith-error-beyond-native	INT128	INT128	DIVIDE	-7	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	0
+exact-arith-error-beyond-native	INT128	INT128	MODULO	-7	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	-7
 exact-arith	INT128	INT128	ADD	-7	170141183460469231731687303715884105727	170141183460469231731687303715884105720
 exact-arith-error	INT128	INT128	SUBTRACT	-7	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot subtract.
 exact-arith-error	INT128	INT128	MULTIPLY	-7	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot multiply.
@@ -20818,8 +20818,8 @@ exact-arith	INT128	INT128	MODULO	-7	\N	\N
 exact-arith	INT128	INT128	ADD	18446744073709551615	-170141183460469231731687303715884105728	-170141183460469231713240559642174554113
 exact-arith-error	INT128	INT128	SUBTRACT	18446744073709551615	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot subtract.
 exact-arith-error	INT128	INT128	MULTIPLY	18446744073709551615	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	DIVIDE	18446744073709551615	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	MODULO	18446744073709551615	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
+exact-arith-error-beyond-native	INT128	INT128	DIVIDE	18446744073709551615	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	0
+exact-arith-error-beyond-native	INT128	INT128	MODULO	18446744073709551615	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	18446744073709551615
 exact-arith-error	INT128	INT128	ADD	18446744073709551615	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot add.
 exact-arith	INT128	INT128	SUBTRACT	18446744073709551615	170141183460469231731687303715884105727	-170141183460469231713240559642174554112
 exact-arith-error	INT128	INT128	MULTIPLY	18446744073709551615	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot multiply.
@@ -20873,8 +20873,8 @@ exact-arith	INT128	INT128	MODULO	18446744073709551615	\N	\N
 exact-arith	INT128	INT128	ADD	18446744073709551616	-170141183460469231731687303715884105728	-170141183460469231713240559642174554112
 exact-arith-error	INT128	INT128	SUBTRACT	18446744073709551616	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot subtract.
 exact-arith-error	INT128	INT128	MULTIPLY	18446744073709551616	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	DIVIDE	18446744073709551616	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	MODULO	18446744073709551616	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
+exact-arith-error-beyond-native	INT128	INT128	DIVIDE	18446744073709551616	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	0
+exact-arith-error-beyond-native	INT128	INT128	MODULO	18446744073709551616	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	18446744073709551616
 exact-arith-error	INT128	INT128	ADD	18446744073709551616	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot add.
 exact-arith	INT128	INT128	SUBTRACT	18446744073709551616	170141183460469231731687303715884105727	-170141183460469231713240559642174554111
 exact-arith-error	INT128	INT128	MULTIPLY	18446744073709551616	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot multiply.
@@ -20928,8 +20928,8 @@ exact-arith	INT128	INT128	MODULO	18446744073709551616	\N	\N
 exact-arith-error	INT128	INT128	ADD	-18446744073709551616	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot add.
 exact-arith	INT128	INT128	SUBTRACT	-18446744073709551616	-170141183460469231731687303715884105728	170141183460469231713240559642174554112
 exact-arith-error	INT128	INT128	MULTIPLY	-18446744073709551616	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	DIVIDE	-18446744073709551616	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
-exact-arith-error	INT128	INT128	MODULO	-18446744073709551616	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN
+exact-arith-error-beyond-native	INT128	INT128	DIVIDE	-18446744073709551616	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	0
+exact-arith-error-beyond-native	INT128	INT128	MODULO	-18446744073709551616	-170141183460469231731687303715884105728	Overflow exception: INT128 is out of range: cannot negate INT128_MIN	-18446744073709551616
 exact-arith	INT128	INT128	ADD	-18446744073709551616	170141183460469231731687303715884105727	170141183460469231713240559642174554111
 exact-arith-error	INT128	INT128	SUBTRACT	-18446744073709551616	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot subtract.
 exact-arith-error	INT128	INT128	MULTIPLY	-18446744073709551616	170141183460469231731687303715884105727	Overflow exception: INT128 is out of range: cannot multiply.
@@ -25214,13 +25214,13 @@ exact-negate	INT128	18446744073709551616	-18446744073709551616
 exact-negate	INT128	-18446744073709551616	18446744073709551616
 exact-negate	INT128	\N	\N
 exact-negate	UINT128	0	0
-exact-negate	UINT128	1	340282366920938463463374607431768211455
-exact-negate	UINT128	2	340282366920938463463374607431768211454
-exact-negate	UINT128	7	340282366920938463463374607431768211449
-exact-negate	UINT128	18446744073709551615	340282366920938463444927863358058659841
-exact-negate	UINT128	18446744073709551616	340282366920938463444927863358058659840
-exact-negate	UINT128	170141183460469231731687303715884105728	170141183460469231731687303715884105728
-exact-negate	UINT128	340282366920938463463374607431768211455	1
+exact-negate-beyond-native	UINT128	1	340282366920938463463374607431768211455	Overflow exception: UINT128 is out of range: cannot subtract.
+exact-negate-beyond-native	UINT128	2	340282366920938463463374607431768211454	Overflow exception: UINT128 is out of range: cannot subtract.
+exact-negate-beyond-native	UINT128	7	340282366920938463463374607431768211449	Overflow exception: UINT128 is out of range: cannot subtract.
+exact-negate-beyond-native	UINT128	18446744073709551615	340282366920938463444927863358058659841	Overflow exception: UINT128 is out of range: cannot subtract.
+exact-negate-beyond-native	UINT128	18446744073709551616	340282366920938463444927863358058659840	Overflow exception: UINT128 is out of range: cannot subtract.
+exact-negate-beyond-native	UINT128	170141183460469231731687303715884105728	170141183460469231731687303715884105728	Overflow exception: UINT128 is out of range: cannot subtract.
+exact-negate-beyond-native	UINT128	340282366920938463463374607431768211455	1	Overflow exception: UINT128 is out of range: cannot subtract.
 exact-negate	UINT128	\N	\N
 exact-cast	INT128	INT64	0	0
 exact-cast	INT128	INT32	0	0
@@ -27359,7 +27359,7 @@ exact-cast	DECIMAL(38, 10)	UINT32	0.0000000000	0
 exact-cast	DECIMAL(38, 10)	UINT16	0.0000000000	0
 exact-cast	DECIMAL(38, 10)	UINT8	0.0000000000	0
 exact-cast	DECIMAL(38, 10)	INT128	0.0000000000	0
-exact-cast-error	DECIMAL(38, 10)	UINT128	0.0000000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.
+exact-cast-error-beyond-native	DECIMAL(38, 10)	UINT128	0.0000000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.	0
 exact-cast	DECIMAL(38, 10)	FLOAT	0.0000000000	00000000
 exact-cast	DECIMAL(38, 10)	DOUBLE	0.0000000000	0000000000000000
 exact-cast	DECIMAL(38, 10)	DECIMAL(4, 2)	0.0000000000	0.00
@@ -27378,7 +27378,7 @@ exact-cast	DECIMAL(38, 10)	UINT32	0.0000000001	0
 exact-cast	DECIMAL(38, 10)	UINT16	0.0000000001	0
 exact-cast	DECIMAL(38, 10)	UINT8	0.0000000001	0
 exact-cast	DECIMAL(38, 10)	INT128	0.0000000001	0
-exact-cast-error	DECIMAL(38, 10)	UINT128	0.0000000001	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.
+exact-cast-error-beyond-native	DECIMAL(38, 10)	UINT128	0.0000000001	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.	0
 exact-cast	DECIMAL(38, 10)	FLOAT	0.0000000001	2edbe6ff
 exact-cast	DECIMAL(38, 10)	DOUBLE	0.0000000001	3ddb7cdfd9d7bdbb
 exact-cast	DECIMAL(38, 10)	DECIMAL(4, 2)	0.0000000001	0.00
@@ -27416,7 +27416,7 @@ exact-cast	DECIMAL(38, 10)	UINT32	0.5000000000	1
 exact-cast	DECIMAL(38, 10)	UINT16	0.5000000000	1
 exact-cast	DECIMAL(38, 10)	UINT8	0.5000000000	1
 exact-cast	DECIMAL(38, 10)	INT128	0.5000000000	1
-exact-cast-error	DECIMAL(38, 10)	UINT128	0.5000000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.
+exact-cast-error-beyond-native	DECIMAL(38, 10)	UINT128	0.5000000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.	1
 exact-cast	DECIMAL(38, 10)	FLOAT	0.5000000000	3f000000
 exact-cast	DECIMAL(38, 10)	DOUBLE	0.5000000000	3fe0000000000000
 exact-cast	DECIMAL(38, 10)	DECIMAL(4, 2)	0.5000000000	0.50
@@ -27454,7 +27454,7 @@ exact-cast	DECIMAL(38, 10)	UINT32	1.5000000000	2
 exact-cast	DECIMAL(38, 10)	UINT16	1.5000000000	2
 exact-cast	DECIMAL(38, 10)	UINT8	1.5000000000	2
 exact-cast	DECIMAL(38, 10)	INT128	1.5000000000	2
-exact-cast-error	DECIMAL(38, 10)	UINT128	1.5000000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.
+exact-cast-error-beyond-native	DECIMAL(38, 10)	UINT128	1.5000000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.	2
 exact-cast	DECIMAL(38, 10)	FLOAT	1.5000000000	3fc00000
 exact-cast	DECIMAL(38, 10)	DOUBLE	1.5000000000	3ff8000000000000
 exact-cast	DECIMAL(38, 10)	DECIMAL(4, 2)	1.5000000000	1.50
@@ -27492,7 +27492,7 @@ exact-cast	DECIMAL(38, 10)	UINT32	2.5000000000	3
 exact-cast	DECIMAL(38, 10)	UINT16	2.5000000000	3
 exact-cast	DECIMAL(38, 10)	UINT8	2.5000000000	3
 exact-cast	DECIMAL(38, 10)	INT128	2.5000000000	3
-exact-cast-error	DECIMAL(38, 10)	UINT128	2.5000000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.
+exact-cast-error-beyond-native	DECIMAL(38, 10)	UINT128	2.5000000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.	3
 exact-cast	DECIMAL(38, 10)	FLOAT	2.5000000000	40200000
 exact-cast	DECIMAL(38, 10)	DOUBLE	2.5000000000	4004000000000000
 exact-cast	DECIMAL(38, 10)	DECIMAL(4, 2)	2.5000000000	2.50
@@ -27530,7 +27530,7 @@ exact-cast	DECIMAL(38, 10)	UINT32	12.3500000000	12
 exact-cast	DECIMAL(38, 10)	UINT16	12.3500000000	12
 exact-cast	DECIMAL(38, 10)	UINT8	12.3500000000	12
 exact-cast	DECIMAL(38, 10)	INT128	12.3500000000	12
-exact-cast-error	DECIMAL(38, 10)	UINT128	12.3500000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.
+exact-cast-error-beyond-native	DECIMAL(38, 10)	UINT128	12.3500000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.	12
 exact-cast	DECIMAL(38, 10)	FLOAT	12.3500000000	4145999a
 exact-cast	DECIMAL(38, 10)	DOUBLE	12.3500000000	4028b33333333333
 exact-cast	DECIMAL(38, 10)	DECIMAL(4, 2)	12.3500000000	12.35
@@ -27568,7 +27568,7 @@ exact-cast	DECIMAL(38, 10)	UINT32	0.0050000000	0
 exact-cast	DECIMAL(38, 10)	UINT16	0.0050000000	0
 exact-cast	DECIMAL(38, 10)	UINT8	0.0050000000	0
 exact-cast	DECIMAL(38, 10)	INT128	0.0050000000	0
-exact-cast-error	DECIMAL(38, 10)	UINT128	0.0050000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.
+exact-cast-error-beyond-native	DECIMAL(38, 10)	UINT128	0.0050000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.	0
 exact-cast	DECIMAL(38, 10)	FLOAT	0.0050000000	3ba3d70a
 exact-cast	DECIMAL(38, 10)	DOUBLE	0.0050000000	3f747ae147ae147b
 exact-cast	DECIMAL(38, 10)	DECIMAL(4, 2)	0.0050000000	0.01
@@ -27606,7 +27606,7 @@ exact-cast	DECIMAL(38, 10)	UINT32	0.1250000000	0
 exact-cast	DECIMAL(38, 10)	UINT16	0.1250000000	0
 exact-cast	DECIMAL(38, 10)	UINT8	0.1250000000	0
 exact-cast	DECIMAL(38, 10)	INT128	0.1250000000	0
-exact-cast-error	DECIMAL(38, 10)	UINT128	0.1250000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.
+exact-cast-error-beyond-native	DECIMAL(38, 10)	UINT128	0.1250000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.	0
 exact-cast	DECIMAL(38, 10)	FLOAT	0.1250000000	3e000000
 exact-cast	DECIMAL(38, 10)	DOUBLE	0.1250000000	3fc0000000000000
 exact-cast	DECIMAL(38, 10)	DECIMAL(4, 2)	0.1250000000	0.13
@@ -27644,7 +27644,7 @@ exact-cast	DECIMAL(38, 10)	UINT32	99.9500000000	100
 exact-cast	DECIMAL(38, 10)	UINT16	99.9500000000	100
 exact-cast	DECIMAL(38, 10)	UINT8	99.9500000000	100
 exact-cast	DECIMAL(38, 10)	INT128	99.9500000000	100
-exact-cast-error	DECIMAL(38, 10)	UINT128	99.9500000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.
+exact-cast-error-beyond-native	DECIMAL(38, 10)	UINT128	99.9500000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.	100
 exact-cast	DECIMAL(38, 10)	FLOAT	99.9500000000	42c7e667
 exact-cast	DECIMAL(38, 10)	DOUBLE	99.9500000000	4058fccccccccccd
 exact-cast	DECIMAL(38, 10)	DECIMAL(4, 2)	99.9500000000	99.95
@@ -27682,7 +27682,7 @@ exact-cast	DECIMAL(38, 10)	UINT32	127.5000000000	128
 exact-cast	DECIMAL(38, 10)	UINT16	127.5000000000	128
 exact-cast	DECIMAL(38, 10)	UINT8	127.5000000000	128
 exact-cast	DECIMAL(38, 10)	INT128	127.5000000000	128
-exact-cast-error	DECIMAL(38, 10)	UINT128	127.5000000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.
+exact-cast-error-beyond-native	DECIMAL(38, 10)	UINT128	127.5000000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.	128
 exact-cast	DECIMAL(38, 10)	FLOAT	127.5000000000	42ff0000
 exact-cast	DECIMAL(38, 10)	DOUBLE	127.5000000000	405fe00000000000
 exact-cast-error	DECIMAL(38, 10)	DECIMAL(4, 2)	127.5000000000	Overflow exception: Decimal Cast Failed: input 127.5000000000 is not in range of DECIMAL(4, 2)
@@ -27720,7 +27720,7 @@ exact-cast	DECIMAL(38, 10)	UINT32	255.5000000000	256
 exact-cast	DECIMAL(38, 10)	UINT16	255.5000000000	256
 exact-cast-error	DECIMAL(38, 10)	UINT8	255.5000000000	Overflow exception: Cast Failed: 255.5000000000 is not in UINT8 range
 exact-cast	DECIMAL(38, 10)	INT128	255.5000000000	256
-exact-cast-error	DECIMAL(38, 10)	UINT128	255.5000000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.
+exact-cast-error-beyond-native	DECIMAL(38, 10)	UINT128	255.5000000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.	256
 exact-cast	DECIMAL(38, 10)	FLOAT	255.5000000000	437f8001
 exact-cast	DECIMAL(38, 10)	DOUBLE	255.5000000000	406ff00000000000
 exact-cast-error	DECIMAL(38, 10)	DECIMAL(4, 2)	255.5000000000	Overflow exception: Decimal Cast Failed: input 255.5000000000 is not in range of DECIMAL(4, 2)
@@ -27758,7 +27758,7 @@ exact-cast	DECIMAL(38, 10)	UINT32	32767.5000000000	32768
 exact-cast	DECIMAL(38, 10)	UINT16	32767.5000000000	32768
 exact-cast-error	DECIMAL(38, 10)	UINT8	32767.5000000000	Overflow exception: Cast Failed: 32767.5000000000 is not in UINT8 range
 exact-cast	DECIMAL(38, 10)	INT128	32767.5000000000	32768
-exact-cast-error	DECIMAL(38, 10)	UINT128	32767.5000000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.
+exact-cast-error-beyond-native	DECIMAL(38, 10)	UINT128	32767.5000000000	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.	32768
 exact-cast	DECIMAL(38, 10)	FLOAT	32767.5000000000	46ffff00
 exact-cast	DECIMAL(38, 10)	DOUBLE	32767.5000000000	40dfffe000000000
 exact-cast-beyond-native	DECIMAL(38, 10)	DECIMAL(4, 2)	32767.5000000000	-0.50	fail
@@ -27796,7 +27796,7 @@ exact-cast-error	DECIMAL(38, 10)	UINT32	1000000000000000000000000000.0000000005	
 exact-cast-error	DECIMAL(38, 10)	UINT16	1000000000000000000000000000.0000000005	Overflow exception: Cast Failed: 1000000000000000000000000000.0000000005 is not in UINT16 range
 exact-cast-error	DECIMAL(38, 10)	UINT8	1000000000000000000000000000.0000000005	Overflow exception: Cast Failed: 1000000000000000000000000000.0000000005 is not in UINT8 range
 exact-cast	DECIMAL(38, 10)	INT128	1000000000000000000000000000.0000000005	1000000000000000000000000000
-exact-cast-error	DECIMAL(38, 10)	UINT128	1000000000000000000000000000.0000000005	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.
+exact-cast-error-beyond-native	DECIMAL(38, 10)	UINT128	1000000000000000000000000000.0000000005	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.	1000000000000000000000000000
 exact-cast	DECIMAL(38, 10)	FLOAT	1000000000000000000000000000.0000000005	6c4ecb8f
 exact-cast	DECIMAL(38, 10)	DOUBLE	1000000000000000000000000000.0000000005	4589d971e4fe8402
 exact-cast-beyond-native	DECIMAL(38, 10)	DECIMAL(4, 2)	1000000000000000000000000000.0000000005	0.00	fail
@@ -27834,7 +27834,7 @@ exact-cast-error	DECIMAL(38, 10)	UINT32	9999999999999999999999999999.9999999999	
 exact-cast-error	DECIMAL(38, 10)	UINT16	9999999999999999999999999999.9999999999	Overflow exception: Cast Failed: 9999999999999999999999999999.9999999999 is not in UINT16 range
 exact-cast-error	DECIMAL(38, 10)	UINT8	9999999999999999999999999999.9999999999	Overflow exception: Cast Failed: 9999999999999999999999999999.9999999999 is not in UINT8 range
 exact-cast	DECIMAL(38, 10)	INT128	9999999999999999999999999999.9999999999	10000000000000000000000000000
-exact-cast-error	DECIMAL(38, 10)	UINT128	9999999999999999999999999999.9999999999	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.
+exact-cast-error-beyond-native	DECIMAL(38, 10)	UINT128	9999999999999999999999999999.9999999999	Overflow exception: Value 340282366920938463463374607431768211455 is not within INT128 range.	10000000000000000000000000000
 exact-cast	DECIMAL(38, 10)	FLOAT	9999999999999999999999999999.9999999999	6e013f39
 exact-cast	DECIMAL(38, 10)	DOUBLE	9999999999999999999999999999.9999999999	45c027e72f1f1281
 exact-cast-beyond-native	DECIMAL(38, 10)	DECIMAL(4, 2)	9999999999999999999999999999.9999999999	0.00	fail
@@ -28477,7 +28477,7 @@ exact-cast	FLOAT	DECIMAL(3, 1)	3f000000	0.5
 exact-cast	FLOAT	DECIMAL(18, 0)	3f000000	1
 exact-cast	FLOAT	DECIMAL(38, 0)	3f000000	1
 exact-cast	FLOAT	INT128	bf000000	0
-exact-cast-beyond-native	FLOAT	UINT128	bf000000	0	fail
+exact-cast	FLOAT	UINT128	bf000000	0
 exact-cast	FLOAT	DECIMAL(4, 2)	bf000000	-0.50
 exact-cast	FLOAT	DECIMAL(9, 3)	bf000000	-0.500
 exact-cast	FLOAT	DECIMAL(18, 4)	bf000000	-0.5000
@@ -28567,7 +28567,7 @@ exact-cast	FLOAT	DECIMAL(3, 1)	40200000	2.5
 exact-cast	FLOAT	DECIMAL(18, 0)	40200000	3
 exact-cast	FLOAT	DECIMAL(38, 0)	40200000	3
 exact-cast	FLOAT	INT128	becccccd	0
-exact-cast-beyond-native	FLOAT	UINT128	becccccd	0	fail
+exact-cast	FLOAT	UINT128	becccccd	0
 exact-cast	FLOAT	DECIMAL(4, 2)	becccccd	-0.40
 exact-cast	FLOAT	DECIMAL(9, 3)	becccccd	-0.400
 exact-cast	FLOAT	DECIMAL(18, 4)	becccccd	-0.4000
@@ -29044,7 +29044,7 @@ exact-cast	DOUBLE	DECIMAL(3, 1)	0000000000000001	0.0
 exact-cast	DOUBLE	DECIMAL(18, 0)	0000000000000001	0
 exact-cast	DOUBLE	DECIMAL(38, 0)	0000000000000001	0
 exact-cast	DOUBLE	INT128	8000000000000001	0
-exact-cast-beyond-native	DOUBLE	UINT128	8000000000000001	0	fail
+exact-cast	DOUBLE	UINT128	8000000000000001	0
 exact-cast	DOUBLE	DECIMAL(4, 2)	8000000000000001	0.00
 exact-cast	DOUBLE	DECIMAL(9, 3)	8000000000000001	0.000
 exact-cast	DOUBLE	DECIMAL(18, 4)	8000000000000001	0.0000
@@ -29098,7 +29098,7 @@ exact-cast	DOUBLE	DECIMAL(3, 1)	3fe0000000000000	0.5
 exact-cast	DOUBLE	DECIMAL(18, 0)	3fe0000000000000	1
 exact-cast	DOUBLE	DECIMAL(38, 0)	3fe0000000000000	1
 exact-cast	DOUBLE	INT128	bfe0000000000000	0
-exact-cast-beyond-native	DOUBLE	UINT128	bfe0000000000000	0	fail
+exact-cast	DOUBLE	UINT128	bfe0000000000000	0
 exact-cast	DOUBLE	DECIMAL(4, 2)	bfe0000000000000	-0.50
 exact-cast	DOUBLE	DECIMAL(9, 3)	bfe0000000000000	-0.500
 exact-cast	DOUBLE	DECIMAL(18, 4)	bfe0000000000000	-0.5000
@@ -29188,7 +29188,7 @@ exact-cast	DOUBLE	DECIMAL(3, 1)	4004000000000000	2.5
 exact-cast	DOUBLE	DECIMAL(18, 0)	4004000000000000	3
 exact-cast	DOUBLE	DECIMAL(38, 0)	4004000000000000	3
 exact-cast	DOUBLE	INT128	bfd999999999999a	0
-exact-cast-beyond-native	DOUBLE	UINT128	bfd999999999999a	0	fail
+exact-cast	DOUBLE	UINT128	bfd999999999999a	0
 exact-cast	DOUBLE	DECIMAL(4, 2)	bfd999999999999a	-0.40
 exact-cast	DOUBLE	DECIMAL(9, 3)	bfd999999999999a	-0.400
 exact-cast	DOUBLE	DECIMAL(18, 4)	bfd999999999999a	-0.4000
@@ -32653,8 +32653,8 @@ temporal-parse	TIMESTAMP_SEC	323032342d30362d30312030303a30303a30302e30303030303
 temporal-parse	TIMESTAMP_MS	323032342d30362d30312030303a30303a30302e303030303031	1717200000000	2024-06-01 00:00:00
 temporal-parse	TIMESTAMP_NS	323032342d30362d30312030303a30303a30302e303030303031	1717200000000001000	2024-06-01 00:00:00.000001
 temporal-parse	TIMESTAMP_TZ	323032342d30362d30312030303a30303a30302e303030303031	1717200000000001	2024-06-01 00:00:00.000001+00
-temporal-parse	TIMESTAMP()	313937302d30312d30312030303a30303a30302d3130	0	1970-01-01 00:00:00
-temporal-parse	TIMESTAMP	313937302d30312d30312030303a30303a30302d3130	0	1970-01-01 00:00:00
+temporal-parse-offset-beyond-native	TIMESTAMP()	313937302d30312d30312030303a30303a30302d3130	0	1970-01-01 00:00:00	36000000000	1970-01-01 10:00:00
+temporal-parse-offset-beyond-native	TIMESTAMP	313937302d30312d30312030303a30303a30302d3130	0	1970-01-01 00:00:00	36000000000	1970-01-01 10:00:00
 temporal-parse	TIMESTAMP_SEC	313937302d30312d30312030303a30303a30302d3130	36000	1970-01-01 10:00:00
 temporal-parse	TIMESTAMP_MS	313937302d30312d30312030303a30303a30302d3130	36000000	1970-01-01 10:00:00
 temporal-parse	TIMESTAMP_NS	313937302d30312d30312030303a30303a30302d3130	36000000000000	1970-01-01 10:00:00
@@ -32707,26 +32707,26 @@ temporal-parse	TIMESTAMP_SEC	323032302d312d3220333a30343a3035	1577934245	2020-01
 temporal-parse	TIMESTAMP_MS	323032302d312d3220333a30343a3035	1577934245000	2020-01-02 03:04:05
 temporal-parse	TIMESTAMP_NS	323032302d312d3220333a30343a3035	1577934245000000000	2020-01-02 03:04:05
 temporal-parse	TIMESTAMP_TZ	323032302d312d3220333a30343a3035	1577934245000000	2020-01-02 03:04:05+00
-temporal-parse	TIMESTAMP()	323032302d30312d30325430333a30343a30352b30313330	1577934245000000	2020-01-02 03:04:05
-temporal-parse	TIMESTAMP	323032302d30312d30325430333a30343a30352b30313330	1577934245000000	2020-01-02 03:04:05
+temporal-parse-offset-beyond-native	TIMESTAMP()	323032302d30312d30325430333a30343a30352b30313330	1577934245000000	2020-01-02 03:04:05	1577928845000000	2020-01-02 01:34:05
+temporal-parse-offset-beyond-native	TIMESTAMP	323032302d30312d30325430333a30343a30352b30313330	1577934245000000	2020-01-02 03:04:05	1577928845000000	2020-01-02 01:34:05
 temporal-parse	TIMESTAMP_SEC	323032302d30312d30325430333a30343a30352b30313330	1577928845	2020-01-02 01:34:05
 temporal-parse	TIMESTAMP_MS	323032302d30312d30325430333a30343a30352b30313330	1577928845000	2020-01-02 01:34:05
 temporal-parse	TIMESTAMP_NS	323032302d30312d30325430333a30343a30352b30313330	1577928845000000000	2020-01-02 01:34:05
 temporal-parse	TIMESTAMP_TZ	323032302d30312d30325430333a30343a30352b30313330	1577928845000000	2020-01-02 01:34:05+00
-temporal-parse	TIMESTAMP()	323032302d30312d30322030333a30343a30352b30313a3330	1577934245000000	2020-01-02 03:04:05
-temporal-parse	TIMESTAMP	323032302d30312d30322030333a30343a30352b30313a3330	1577934245000000	2020-01-02 03:04:05
+temporal-parse-offset-beyond-native	TIMESTAMP()	323032302d30312d30322030333a30343a30352b30313a3330	1577934245000000	2020-01-02 03:04:05	1577928845000000	2020-01-02 01:34:05
+temporal-parse-offset-beyond-native	TIMESTAMP	323032302d30312d30322030333a30343a30352b30313a3330	1577934245000000	2020-01-02 03:04:05	1577928845000000	2020-01-02 01:34:05
 temporal-parse	TIMESTAMP_SEC	323032302d30312d30322030333a30343a30352b30313a3330	1577928845	2020-01-02 01:34:05
 temporal-parse	TIMESTAMP_MS	323032302d30312d30322030333a30343a30352b30313a3330	1577928845000	2020-01-02 01:34:05
 temporal-parse	TIMESTAMP_NS	323032302d30312d30322030333a30343a30352b30313a3330	1577928845000000000	2020-01-02 01:34:05
 temporal-parse	TIMESTAMP_TZ	323032302d30312d30322030333a30343a30352b30313a3330	1577928845000000	2020-01-02 01:34:05+00
-temporal-parse	TIMESTAMP()	323032302d30312d30325430333a30343a30355a2b3031	1577934245000000	2020-01-02 03:04:05
-temporal-parse	TIMESTAMP	323032302d30312d30325430333a30343a30355a2b3031	1577934245000000	2020-01-02 03:04:05
+temporal-parse-offset-beyond-native	TIMESTAMP()	323032302d30312d30325430333a30343a30355a2b3031	1577934245000000	2020-01-02 03:04:05	1577930645000000	2020-01-02 02:04:05
+temporal-parse-offset-beyond-native	TIMESTAMP	323032302d30312d30325430333a30343a30355a2b3031	1577934245000000	2020-01-02 03:04:05	1577930645000000	2020-01-02 02:04:05
 temporal-parse	TIMESTAMP_SEC	323032302d30312d30325430333a30343a30355a2b3031	1577930645	2020-01-02 02:04:05
 temporal-parse	TIMESTAMP_MS	323032302d30312d30325430333a30343a30355a2b3031	1577930645000	2020-01-02 02:04:05
 temporal-parse	TIMESTAMP_NS	323032302d30312d30325430333a30343a30355a2b3031	1577930645000000000	2020-01-02 02:04:05
 temporal-parse	TIMESTAMP_TZ	323032302d30312d30325430333a30343a30355a2b3031	1577930645000000	2020-01-02 02:04:05+00
-temporal-parse	TIMESTAMP()	323032302d30312d30322030333a30343a30352d30303a3330	1577934245000000	2020-01-02 03:04:05
-temporal-parse	TIMESTAMP	323032302d30312d30322030333a30343a30352d30303a3330	1577934245000000	2020-01-02 03:04:05
+temporal-parse-offset-beyond-native	TIMESTAMP()	323032302d30312d30322030333a30343a30352d30303a3330	1577934245000000	2020-01-02 03:04:05	1577936045000000	2020-01-02 03:34:05
+temporal-parse-offset-beyond-native	TIMESTAMP	323032302d30312d30322030333a30343a30352d30303a3330	1577934245000000	2020-01-02 03:04:05	1577936045000000	2020-01-02 03:34:05
 temporal-parse	TIMESTAMP_SEC	323032302d30312d30322030333a30343a30352d30303a3330	1577936045	2020-01-02 03:34:05
 temporal-parse	TIMESTAMP_MS	323032302d30312d30322030333a30343a30352d30303a3330	1577936045000	2020-01-02 03:34:05
 temporal-parse	TIMESTAMP_NS	323032302d30312d30322030333a30343a30352d30303a3330	1577936045000000000	2020-01-02 03:34:05
@@ -32809,20 +32809,20 @@ temporal-parse-beyond-native	TIMESTAMP_SEC	3239343234372d31322d3331	-92233413793
 temporal-parse-beyond-native	TIMESTAMP_MS	3239343234372d31322d3331	-9223341379309551	290308-12-11 (BC) 15:58:10.449	Conversion exception: Error occurred during parsing TIMESTAMP_MS. Given: "294247-12-31". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])
 temporal-parse-beyond-native	TIMESTAMP_NS	3239343234372d31322d3331	30657545224192000	1970-12-21 19:59:05.224192	Conversion exception: Error occurred during parsing TIMESTAMP_NS. Given: "294247-12-31". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])
 temporal-parse-beyond-native	TIMESTAMP_TZ	3239343234372d31322d3331	-9223341379309551616	290308-12-11 (BC) 15:58:10.448384+00	Conversion exception: Error occurred during parsing TIMESTAMP_TZ. Given: "294247-12-31". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])
-temporal-parse	TIMESTAMP()	323032302d30312d30322030333a30343a30352b3134	1577934245000000	2020-01-02 03:04:05
-temporal-parse	TIMESTAMP	323032302d30312d30322030333a30343a30352b3134	1577934245000000	2020-01-02 03:04:05
+temporal-parse-offset-beyond-native	TIMESTAMP()	323032302d30312d30322030333a30343a30352b3134	1577934245000000	2020-01-02 03:04:05	1577883845000000	2020-01-01 13:04:05
+temporal-parse-offset-beyond-native	TIMESTAMP	323032302d30312d30322030333a30343a30352b3134	1577934245000000	2020-01-02 03:04:05	1577883845000000	2020-01-01 13:04:05
 temporal-parse	TIMESTAMP_SEC	323032302d30312d30322030333a30343a30352b3134	1577883845	2020-01-01 13:04:05
 temporal-parse	TIMESTAMP_MS	323032302d30312d30322030333a30343a30352b3134	1577883845000	2020-01-01 13:04:05
 temporal-parse	TIMESTAMP_NS	323032302d30312d30322030333a30343a30352b3134	1577883845000000000	2020-01-01 13:04:05
 temporal-parse	TIMESTAMP_TZ	323032302d30312d30322030333a30343a30352b3134	1577883845000000	2020-01-01 13:04:05+00
-temporal-parse	TIMESTAMP()	323032302d30312d30322030333a30343a30352d32333a3539	1577934245000000	2020-01-02 03:04:05
-temporal-parse	TIMESTAMP	323032302d30312d30322030333a30343a30352d32333a3539	1577934245000000	2020-01-02 03:04:05
+temporal-parse-offset-beyond-native	TIMESTAMP()	323032302d30312d30322030333a30343a30352d32333a3539	1577934245000000	2020-01-02 03:04:05	1578020585000000	2020-01-03 03:03:05
+temporal-parse-offset-beyond-native	TIMESTAMP	323032302d30312d30322030333a30343a30352d32333a3539	1577934245000000	2020-01-02 03:04:05	1578020585000000	2020-01-03 03:03:05
 temporal-parse	TIMESTAMP_SEC	323032302d30312d30322030333a30343a30352d32333a3539	1578020585	2020-01-03 03:03:05
 temporal-parse	TIMESTAMP_MS	323032302d30312d30322030333a30343a30352d32333a3539	1578020585000	2020-01-03 03:03:05
 temporal-parse	TIMESTAMP_NS	323032302d30312d30322030333a30343a30352d32333a3539	1578020585000000000	2020-01-03 03:03:05
 temporal-parse	TIMESTAMP_TZ	323032302d30312d30322030333a30343a30352d32333a3539	1578020585000000	2020-01-03 03:03:05+00
-temporal-parse	TIMESTAMP()	323032302d30312d30322030333a30343a30352e3132333435362d31323a3334	1577934245123456	2020-01-02 03:04:05.123456
-temporal-parse	TIMESTAMP	323032302d30312d30322030333a30343a30352e3132333435362d31323a3334	1577934245123456	2020-01-02 03:04:05.123456
+temporal-parse-offset-beyond-native	TIMESTAMP()	323032302d30312d30322030333a30343a30352e3132333435362d31323a3334	1577934245123456	2020-01-02 03:04:05.123456	1577979485123456	2020-01-02 15:38:05.123456
+temporal-parse-offset-beyond-native	TIMESTAMP	323032302d30312d30322030333a30343a30352e3132333435362d31323a3334	1577934245123456	2020-01-02 03:04:05.123456	1577979485123456	2020-01-02 15:38:05.123456
 temporal-parse	TIMESTAMP_SEC	323032302d30312d30322030333a30343a30352e3132333435362d31323a3334	1577979485	2020-01-02 15:38:05
 temporal-parse	TIMESTAMP_MS	323032302d30312d30322030333a30343a30352e3132333435362d31323a3334	1577979485123	2020-01-02 15:38:05.123
 temporal-parse	TIMESTAMP_NS	323032302d30312d30322030333a30343a30352e3132333435362d31323a3334	1577979485123456000	2020-01-02 15:38:05.123456
@@ -32911,8 +32911,8 @@ temporal-parse-error	TIMESTAMP_SEC	3239343234382d30312d3031	Conversion exception
 temporal-parse-error	TIMESTAMP_MS	3239343234382d30312d3031	Conversion exception: Error occurred during parsing TIMESTAMP_MS. Given: "294248-01-01". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])
 temporal-parse-error	TIMESTAMP_NS	3239343234382d30312d3031	Conversion exception: Error occurred during parsing TIMESTAMP_NS. Given: "294248-01-01". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])
 temporal-parse-error	TIMESTAMP_TZ	3239343234382d30312d3031	Conversion exception: Error occurred during parsing TIMESTAMP_TZ. Given: "294248-01-01". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])
-temporal-parse	TIMESTAMP()	3239343234372d30312d31302030343a30303a35342e3737353830372d3031	9223372036854775807	294247-01-10 04:00:54.775807
-temporal-parse	TIMESTAMP	3239343234372d30312d31302030343a30303a35342e3737353830372d3031	9223372036854775807	294247-01-10 04:00:54.775807
+temporal-parse-beyond-native	TIMESTAMP()	3239343234372d30312d31302030343a30303a35342e3737353830372d3031	9223372036854775807	294247-01-10 04:00:54.775807	Conversion exception: Error occurred during parsing TIMESTAMP. Given: "294247-01-10 04:00:54.775807-01". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])
+temporal-parse-beyond-native	TIMESTAMP	3239343234372d30312d31302030343a30303a35342e3737353830372d3031	9223372036854775807	294247-01-10 04:00:54.775807	Conversion exception: Error occurred during parsing TIMESTAMP. Given: "294247-01-10 04:00:54.775807-01". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])
 temporal-parse-beyond-native	TIMESTAMP_SEC	3239343234372d30312d31302030343a30303a35342e3737353830372d3031	-9223372033254	290309-12-21 (BC) 20:59:06	Conversion exception: Error occurred during parsing TIMESTAMP_SEC. Given: "294247-01-10 04:00:54.775807-01". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])
 temporal-parse-beyond-native	TIMESTAMP_MS	3239343234372d30312d31302030343a30303a35342e3737353830372d3031	-9223372033254775	290309-12-21 (BC) 20:59:05.225	Conversion exception: Error occurred during parsing TIMESTAMP_MS. Given: "294247-01-10 04:00:54.775807-01". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])
 temporal-parse-beyond-native	TIMESTAMP_NS	3239343234372d30312d31302030343a30303a35342e3737353830372d3031	3599999999000	1970-01-01 00:59:59.999999	Conversion exception: Error occurred during parsing TIMESTAMP_NS. Given: "294247-01-10 04:00:54.775807-01". Expected format: (YYYY-MM-DD hh:mm:ss[.zzzzzz][+-TT[:tt]])
@@ -32984,7 +32984,7 @@ case-int64	5	\N
 case-int64	6	0
 case-int64	7	\N
 case-int64	8	-7
-contains	0	0	false
+contains-beyond-native	0	0	false	true
 contains	0	1	false
 contains	0	2	false
 contains	0	3	false
@@ -32993,7 +32993,7 @@ contains	0	5	\N
 contains	0	6	false
 contains	0	7	false
 contains	0	8	false
-contains	1	0	false
+contains-beyond-native	1	0	false	true
 contains	1	1	true
 contains	1	2	false
 contains	1	3	false
@@ -33002,7 +33002,7 @@ contains	1	5	\N
 contains	1	6	false
 contains	1	7	false
 contains	1	8	false
-contains	2	0	false
+contains-beyond-native	2	0	false	true
 contains	2	1	true
 contains	2	2	true
 contains	2	3	false
@@ -33011,7 +33011,7 @@ contains	2	5	\N
 contains	2	6	false
 contains	2	7	false
 contains	2	8	false
-contains	3	0	false
+contains-beyond-native	3	0	false	true
 contains	3	1	true
 contains	3	2	true
 contains	3	3	true
@@ -33020,7 +33020,7 @@ contains	3	5	\N
 contains	3	6	false
 contains	3	7	false
 contains	3	8	false
-contains	4	0	false
+contains-beyond-native	4	0	false	true
 contains	4	1	false
 contains	4	2	false
 contains	4	3	false
@@ -33038,7 +33038,7 @@ contains	5	5	\N
 contains	5	6	\N
 contains	5	7	\N
 contains	5	8	\N
-contains	6	0	false
+contains-beyond-native	6	0	false	true
 contains	6	1	false
 contains	6	2	false
 contains	6	3	false
@@ -33047,7 +33047,7 @@ contains	6	5	\N
 contains	6	6	true
 contains	6	7	false
 contains	6	8	false
-contains	7	0	false
+contains-beyond-native	7	0	false	true
 contains	7	1	true
 contains	7	2	true
 contains	7	3	true
@@ -33056,7 +33056,7 @@ contains	7	5	\N
 contains	7	6	false
 contains	7	7	true
 contains	7	8	false
-contains	8	0	false
+contains-beyond-native	8	0	false	true
 contains	8	1	false
 contains	8	2	false
 contains	8	3	false
@@ -33158,7 +33158,7 @@ float-hash	FLOAT	bfc00000	bea5eddb90611331
 float-hash	FLOAT	7f800000	1859c1ae2ddbd950
 float-hash	FLOAT	ff800000	9d189489b6789c75
 float-hash	FLOAT	7fc00000	81b9490e94094d70
-float-hash	FLOAT	ffc00000	c2395d71248aab98
+float-hash-beyond-native	FLOAT	ffc00000	c2395d71248aab98	81b9490e94094d70
 float-hash	DOUBLE	0000000000000000	0000000000000000
 float-hash	DOUBLE	8000000000000000	0000000000000000
 float-hash	DOUBLE	3ff8000000000000	17af14cfd2582833
@@ -33166,7 +33166,7 @@ float-hash	DOUBLE	bff8000000000000	1bc8424ff69d6eb5
 float-hash	DOUBLE	7ff0000000000000	6ca125ea9ee95261
 float-hash	DOUBLE	fff0000000000000	3bce641691c8039f
 float-hash	DOUBLE	7ff8000000000000	7f45b3e5de93871e
-float-hash	DOUBLE	fff8000000000000	4f92438f73566776
+float-hash-beyond-native	DOUBLE	fff8000000000000	4f92438f73566776	7f45b3e5de93871e
 hash	INTERNAL_ID	0:0	0000000000000000
 hash	INTERNAL_ID	0:1	4179b061e0c0e0d0
 hash	INTERNAL_ID	1:0	4179b061e0c0e0d0

@@ -235,6 +235,33 @@ public final class ExactScalars {
         boolean wideRight = precision(right.type()) > 18;
         long low;
         long high;
+        if (precision(result) < precision(left.type()) + precision(right.type()) + 1) {
+          // Capped at precision 38 (change 135.17, D13): checked against the result bound.
+          if (wideLeft) {
+            low =
+                DecimalDefinitions.multiplyDecimal128By64To128CappedLow(
+                    ll, lh, rl, boundLow, boundHigh);
+            high =
+                DecimalDefinitions.multiplyDecimal128By64To128CappedHigh(
+                    ll, lh, rl, boundLow, boundHigh, errors);
+            if (errors.takeFailure()) {
+              throw DecimalDefinitions.multiplyDecimal128By64To128CappedHighFailure(
+                  ll, lh, rl, boundLow, boundHigh);
+            }
+          } else {
+            low =
+                DecimalDefinitions.multiplyDecimal64By128To128CappedLow(
+                    ll, rl, rh, boundLow, boundHigh);
+            high =
+                DecimalDefinitions.multiplyDecimal64By128To128CappedHigh(
+                    ll, rl, rh, boundLow, boundHigh, errors);
+            if (errors.takeFailure()) {
+              throw DecimalDefinitions.multiplyDecimal64By128To128CappedHighFailure(
+                  ll, rl, rh, boundLow, boundHigh);
+            }
+          }
+          return new Value(result, low, high);
+        }
         if (wideLeft) {
           low = DecimalDefinitions.multiplyDecimal128By64To128Low(ll, lh, rl);
           high = DecimalDefinitions.multiplyDecimal128By64To128High(ll, lh, rl);
@@ -255,17 +282,21 @@ public final class ExactScalars {
     return wide(operator, result.id() == LogicalTypeId.INT128, ll, lh, rl, rh, result);
   }
 
-  /** Negation: {@code INT128} fails at its minimum, {@code UINT128} wraps. */
+  /**
+   * Negation: {@code INT128} fails at its minimum, {@code UINT128} at every non-zero value (change
+   * 135.17, D10).
+   */
   public static Value negate(Value operand) {
     long low = operand.low();
     long high = operand.high();
-    if (operand.type().id() == LogicalTypeId.UINT128) {
-      return new Value(
-          operand.type(),
-          Int128Definitions.negateUInt128Low(low, high),
-          Int128Definitions.negateUInt128High(low, high));
-    }
     ErrorSink errors = new ErrorSink();
+    if (operand.type().id() == LogicalTypeId.UINT128) {
+      long negatedHigh = Int128Definitions.negateUInt128High(low, high, errors);
+      if (errors.takeFailure()) {
+        throw Int128Definitions.negateUInt128HighFailure(low, high);
+      }
+      return new Value(operand.type(), Int128Definitions.negateUInt128Low(low, high), negatedHigh);
+    }
     long negatedHigh = Int128Definitions.negateInt128High(low, high, errors);
     if (errors.takeFailure()) {
       throw Int128Definitions.negateInt128HighFailure(low, high);
@@ -273,12 +304,18 @@ public final class ExactScalars {
     return new Value(operand.type(), Int128Definitions.negateInt128Low(low, high), negatedHigh);
   }
 
-  /** A comparison of two values of one exact type. */
+  /**
+   * A comparison of two values of one exact type, or of two mismatched exact types as the exact
+   * comparison kernels compute it (change 135.17, D5).
+   */
   public static boolean compare(ScalarImplementation operator, Value left, Value right) {
     long ll = left.low();
     long lh = left.high();
     long rl = right.low();
     long rh = right.high();
+    if (!left.type().equals(right.type())) {
+      return compareMixed(operator, left, right);
+    }
     boolean unsigned = left.type().id() == LogicalTypeId.UINT128;
     if (operator == ScalarImplementation.EQUALS) {
       return Int128Definitions.equalsInt128(ll, lh, rl, rh);
@@ -307,6 +344,97 @@ public final class ExactScalars {
           : Int128Definitions.greaterThanEqualsInt128(ll, lh, rl, rh);
     }
     throw new IllegalArgumentException(operator + " is not a comparison");
+  }
+
+  /**
+   * A comparison of two mismatched exact types through the definitions the kernel of the bound
+   * comparison names: a signed value (an integer, {@code INT128} or decimal) with a {@code
+   * UINT128}, either way round, or two signed values at different scales. The operand with the
+   * smaller scale is multiplied by {@code 10^(scale difference)}.
+   */
+  private static boolean compareMixed(ScalarImplementation operator, Value left, Value right) {
+    long ll = left.low();
+    long lh = left.high();
+    long rl = right.low();
+    long rh = right.high();
+    int leftScale = scaleOrZero(left.type());
+    int rightScale = scaleOrZero(right.type());
+    int leftExponent = Math.max(0, rightScale - leftScale);
+    int rightExponent = Math.max(0, leftScale - rightScale);
+    long lfl = Int128Math.pow10Low(leftExponent);
+    long lfh = Int128Math.pow10High(leftExponent);
+    long rfl = Int128Math.pow10Low(rightExponent);
+    long rfh = Int128Math.pow10High(rightExponent);
+    boolean leftUnsigned = left.type().id() == LogicalTypeId.UINT128;
+    boolean rightUnsigned = right.type().id() == LogicalTypeId.UINT128;
+    if (leftUnsigned && rightUnsigned) {
+      throw new IllegalArgumentException("two UINT128 operands are one exact type");
+    }
+    if (rightUnsigned) {
+      if (operator == ScalarImplementation.EQUALS) {
+        return Int128Definitions.equalsInt128UInt128(ll, lh, rl, rh, rfl, rfh);
+      }
+      if (operator == ScalarImplementation.NOT_EQUALS) {
+        return Int128Definitions.notEqualsInt128UInt128(ll, lh, rl, rh, rfl, rfh);
+      }
+      if (operator == ScalarImplementation.LESS_THAN) {
+        return Int128Definitions.lessThanInt128UInt128(ll, lh, rl, rh, rfl, rfh);
+      }
+      if (operator == ScalarImplementation.LESS_THAN_EQUALS) {
+        return Int128Definitions.lessThanEqualsInt128UInt128(ll, lh, rl, rh, rfl, rfh);
+      }
+      if (operator == ScalarImplementation.GREATER_THAN) {
+        return Int128Definitions.greaterThanInt128UInt128(ll, lh, rl, rh, rfl, rfh);
+      }
+      if (operator == ScalarImplementation.GREATER_THAN_EQUALS) {
+        return Int128Definitions.greaterThanEqualsInt128UInt128(ll, lh, rl, rh, rfl, rfh);
+      }
+    } else if (leftUnsigned) {
+      if (operator == ScalarImplementation.EQUALS) {
+        return Int128Definitions.equalsUInt128Int128(ll, lh, rl, rh, lfl, lfh);
+      }
+      if (operator == ScalarImplementation.NOT_EQUALS) {
+        return Int128Definitions.notEqualsUInt128Int128(ll, lh, rl, rh, lfl, lfh);
+      }
+      if (operator == ScalarImplementation.LESS_THAN) {
+        return Int128Definitions.lessThanUInt128Int128(ll, lh, rl, rh, lfl, lfh);
+      }
+      if (operator == ScalarImplementation.LESS_THAN_EQUALS) {
+        return Int128Definitions.lessThanEqualsUInt128Int128(ll, lh, rl, rh, lfl, lfh);
+      }
+      if (operator == ScalarImplementation.GREATER_THAN) {
+        return Int128Definitions.greaterThanUInt128Int128(ll, lh, rl, rh, lfl, lfh);
+      }
+      if (operator == ScalarImplementation.GREATER_THAN_EQUALS) {
+        return Int128Definitions.greaterThanEqualsUInt128Int128(ll, lh, rl, rh, lfl, lfh);
+      }
+    } else {
+      if (operator == ScalarImplementation.EQUALS) {
+        return DecimalDefinitions.equalsDecimal128Scaled(ll, lh, rl, rh, lfl, lfh, rfl, rfh);
+      }
+      if (operator == ScalarImplementation.NOT_EQUALS) {
+        return DecimalDefinitions.notEqualsDecimal128Scaled(ll, lh, rl, rh, lfl, lfh, rfl, rfh);
+      }
+      if (operator == ScalarImplementation.LESS_THAN) {
+        return DecimalDefinitions.lessThanDecimal128Scaled(ll, lh, rl, rh, lfl, lfh, rfl, rfh);
+      }
+      if (operator == ScalarImplementation.LESS_THAN_EQUALS) {
+        return DecimalDefinitions.lessThanEqualsDecimal128Scaled(
+            ll, lh, rl, rh, lfl, lfh, rfl, rfh);
+      }
+      if (operator == ScalarImplementation.GREATER_THAN) {
+        return DecimalDefinitions.greaterThanDecimal128Scaled(ll, lh, rl, rh, lfl, lfh, rfl, rfh);
+      }
+      if (operator == ScalarImplementation.GREATER_THAN_EQUALS) {
+        return DecimalDefinitions.greaterThanEqualsDecimal128Scaled(
+            ll, lh, rl, rh, lfl, lfh, rfl, rfh);
+      }
+    }
+    throw new IllegalArgumentException(operator + " is not a comparison");
+  }
+
+  private static int scaleOrZero(LogicalType type) {
+    return type.extraTypeInfo() instanceof LogicalType.DecimalTypeInfo info ? info.scale() : 0;
   }
 
   private static Value wide(

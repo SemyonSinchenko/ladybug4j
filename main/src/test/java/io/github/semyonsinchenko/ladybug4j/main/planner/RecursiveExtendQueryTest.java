@@ -180,7 +180,8 @@ class RecursiveExtendQueryTest {
   private static boolean semanticPasses(List<Node> path, Semantic semantic) {
     if (semantic == Semantic.WALK) return true;
     if (semantic == Semantic.ACYCLIC) {
-      int last = path.size() - 3;
+      // GQL ACYCLIC (change 135.17, D12): every node distinct, the end nodes included.
+      int last = path.size() - 1;
       for (int i = 0; i <= last; i++) {
         for (int j = i + 1; j <= last; j++) {
           if (path.get(i).equals(path.get(j))) return false;

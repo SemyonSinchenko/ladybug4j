@@ -19,6 +19,7 @@ class MainContractsTest {
             MainContracts.class,
             TestDatabases.class,
             QueryResults.class,
+            CompileThreadLeakExtension.class,
             io.github.semyonsinchenko.ladybug4j.main.client.NestedTestStreams.class),
         "io.github.semyonsinchenko.ladybug4j.main",
         "io.github.semyonsinchenko.ladybug4j.main.client");

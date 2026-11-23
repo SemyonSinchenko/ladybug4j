@@ -310,6 +310,7 @@ class RunnerArgumentsTest {
           Map.entry("codegen.tieredThreshold", List.of("10", "-1")),
           Map.entry("codegen.adaptiveBatchThreshold", List.of("100000", "0")),
           Map.entry("scheduler.rowsPerWorker", List.of("8", "0")),
+          Map.entry("execution.vectorCapacity", List.of("16384", "3000")),
           Map.entry("database.exclusiveReads", List.of("true", "yes")));
 
   @Test

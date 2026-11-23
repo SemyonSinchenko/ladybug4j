@@ -36,6 +36,9 @@ public final class MemoryGovernor {
   private final MemoryMetrics metrics;
   private final MemoryManager.Holder holder;
 
+  /** The database-wide arena census row of this governor's holder kind. */
+  private final ArenaCensus.Row arenaCensus;
+
   /** Reserved plus current plus unused worker credit; the only admission authority. */
   private final AtomicLong outstanding = new AtomicLong();
 
@@ -64,6 +67,9 @@ public final class MemoryGovernor {
 
   /** The execution region of {@code EXECUTION_REGION} mode; {@code null} in the other modes. */
   private final ExecutionRegion region;
+
+  /** The stream region of {@code RESULT_STREAM_REGION} mode; {@code null} in the other modes. */
+  private final ResultStreamRegion resultRegion;
 
   /**
    * Creates a standalone root governor with the hard limit {@code limitBytes} reporting into {@code
@@ -107,6 +113,31 @@ public final class MemoryGovernor {
         regionSettings);
   }
 
+  /**
+   * Creates a standalone root governor in {@link SegmentLifetimeMode#RESULT_STREAM_REGION} mode
+   * whose stream region uses {@code streamSettings}; for unit tests and benchmarks.
+   */
+  public MemoryGovernor(
+      long limitBytes, MemoryMetrics metrics, ResultStreamRegion.Settings streamSettings) {
+    this(standaloneHolder(limitBytes), limitBytes, 0, metrics, streamSettings);
+  }
+
+  private MemoryGovernor(
+      MemoryManager.Holder holder,
+      long limitBytes,
+      long floorBytes,
+      MemoryMetrics metrics,
+      ResultStreamRegion.Settings streamSettings) {
+    this(
+        holder,
+        limitBytes,
+        floorBytes,
+        metrics,
+        SegmentLifetimeMode.RESULT_STREAM_REGION,
+        null,
+        streamSettings);
+  }
+
   private MemoryGovernor(
       MemoryManager.Holder holder,
       long limitBytes,
@@ -114,6 +145,24 @@ public final class MemoryGovernor {
       MemoryMetrics metrics,
       SegmentLifetimeMode segmentLifetimeMode,
       ExecutionRegion.Settings regionSettings) {
+    this(
+        holder,
+        limitBytes,
+        floorBytes,
+        metrics,
+        segmentLifetimeMode,
+        regionSettings,
+        ResultStreamRegion.Settings.defaults(limitBytes));
+  }
+
+  private MemoryGovernor(
+      MemoryManager.Holder holder,
+      long limitBytes,
+      long floorBytes,
+      MemoryMetrics metrics,
+      SegmentLifetimeMode segmentLifetimeMode,
+      ExecutionRegion.Settings regionSettings,
+      ResultStreamRegion.Settings streamSettings) {
     if (metrics == null) {
       throw new IllegalArgumentException("metrics");
     }
@@ -125,6 +174,7 @@ public final class MemoryGovernor {
           "memory floor " + floorBytes + " outside [0, limit " + limitBytes + "]");
     }
     this.holder = holder;
+    this.arenaCensus = holder.arenaCensusRow();
     this.limitBytes = limitBytes;
     this.floorBytes = floorBytes;
     this.floorRemaining = new AtomicLong();
@@ -137,6 +187,14 @@ public final class MemoryGovernor {
       this.region = new ExecutionRegion(this, regionSettings);
     } else {
       this.region = null;
+    }
+    if (segmentLifetimeMode == SegmentLifetimeMode.RESULT_STREAM_REGION) {
+      if (streamSettings == null) {
+        throw new IllegalArgumentException("streamSettings");
+      }
+      this.resultRegion = new ResultStreamRegion(this, streamSettings);
+    } else {
+      this.resultRegion = null;
     }
   }
 
@@ -185,7 +243,8 @@ public final class MemoryGovernor {
    * MemoryMetrics)} whose owners scope their segments by {@code segmentLifetimeMode}. An {@code
    * EXECUTION_REGION} governor uses {@code regionSettings}, or {@link
    * ExecutionRegion.Settings#defaults} for {@code limitBytes} when it is {@code null}; the other
-   * modes ignore it.
+   * modes ignore it. A {@code RESULT_STREAM_REGION} governor uses {@link
+   * ResultStreamRegion.Settings#defaults} for {@code limitBytes}.
    */
   public static MemoryGovernor child(
       MemoryManager manager,
@@ -230,6 +289,19 @@ public final class MemoryGovernor {
     return region;
   }
 
+  /**
+   * The client-result stream region of {@code RESULT_STREAM_REGION} mode, or {@code null} in the
+   * other modes.
+   */
+  public ResultStreamRegion resultRegion() {
+    return resultRegion;
+  }
+
+  /** The arena census row that every arena of this governor's owners and region counts in. */
+  ArenaCensus.Row arenaCensus() {
+    return arenaCensus;
+  }
+
   /** The configured hard limit in bytes. */
   public long limitBytes() {
     return limitBytes;
@@ -259,22 +331,25 @@ public final class MemoryGovernor {
   }
 
   /**
-   * Ends the execution region, if any, then returns the unused floor to the budget and closes the
-   * holder; idempotent. Bytes still outstanding, such as those of a live result, stay reserved
-   * under the holder until released. A region whose members are still open stays allocated and
-   * accounted as a leak: the floor and holder still close, and the region's failure is thrown
-   * afterwards.
+   * Ends the execution or result-stream region, if any, then returns the unused floor to the budget
+   * and closes the holder; idempotent. Bytes still outstanding, such as those of a live result,
+   * stay reserved under the holder until released. A region whose members are still open stays
+   * allocated and accounted as a leak: the floor and holder still close, and the region's failure
+   * is thrown afterwards.
    *
-   * @throws IllegalStateException if the execution region still had open members
+   * @throws IllegalStateException if the region still had open members
    */
   public void close() {
     RuntimeException regionFailure = null;
-    if (region != null) {
-      try {
+    try {
+      if (region != null) {
         region.close();
-      } catch (RuntimeException failure) {
-        regionFailure = failure;
       }
+      if (resultRegion != null) {
+        resultRegion.close();
+      }
+    } catch (RuntimeException failure) {
+      regionFailure = failure;
     }
     long unused = floorRemaining.getAndSet(FLOOR_CLOSED);
     if (unused > 0) {

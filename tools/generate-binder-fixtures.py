@@ -15,6 +15,8 @@ keep their exact message and the phase (prepare or execute) that raised them.
 Usage:
     python3 tools/generate-binder-fixtures.py            # rerun the oracle, rewrite expected.json + manifest
     python3 tools/generate-binder-fixtures.py --check    # verify committed fixtures (no oracle)
+    python3 tools/generate-binder-fixtures.py --rewrite-skeletons  # corpus fields over the recorded oracle (no oracle)
+    python3 tools/generate-binder-fixtures.py --capture-new  # as --rewrite-skeletons, running the oracle for new entries only
     python3 tools/generate-binder-fixtures.py --worker <lib>   # internal: one entry, JSON on stdin/stdout
 """
 
@@ -154,6 +156,15 @@ NATIVE_FAILURES = {
     "binder-error": "binder-error",
     # Native binds and answers the query, with a result that is a native defect.
     "defect": "bound",
+    # Native rejects the query with a binder error whose message is a defect (it names the wrong
+    # function); Ladybug4j rejects it with a corrected message, which unit tests pin.
+    "error-message": "binder-error",
+    # Native folds a constant to a wrapped value; Ladybug4j rejects it with an overflow error
+    # (unsigned negation, change 135.17 D10), which unit tests pin.
+    "wraps": "bound",
+    # Native folding fails with an overflow error although the exact result is representable;
+    # Ladybug4j binds it (change 135.17 D11), and unit tests pin the value.
+    "overflow-error": "overflow-error",
 }
 # The message prefix of a failed native assertion (UNREACHABLE_CODE, DASSERT).
 ASSERTION_PREFIX = "Assertion failed in file "
@@ -684,6 +695,53 @@ def generate() -> None:
     print(f"wrote {EXPECTED.relative_to(REPO)} ({len(entries)} entries)")
 
 
+def rewrite_skeletons(capture_new: bool = False) -> None:
+    """Rewrites expected.json and the manifest from corpus.yaml over the recorded oracle records,
+    without the native library: for a change to an entry's intent, native-failure or note (an
+    entry moved to beyond-native), never to its query, parameters or schema, which need a new
+    capture. With `capture_new`, an entry with no recorded oracle (a new id) runs the oracle; the
+    recorded entries are kept as they are."""
+    recorded = json.loads(MANIFEST.read_text())
+    previous = {entry["id"]: entry for entry in json.loads(EXPECTED.read_text())["entries"]}
+    library = oracle_library() if capture_new else None
+    entries = []
+    for entry in read_corpus():
+        skeleton = resolve(entry)
+        old = previous.get(skeleton["id"])
+        if old is None:
+            if library is None:
+                raise SystemExit(f"{skeleton['id']}: no recorded oracle; use --capture-new")
+            skeleton["oracle"] = classify(
+                run_oracle(
+                    library,
+                    skeleton["query"],
+                    skeleton.get("parameters", {}),
+                    skeleton.get("schema", DEFAULT_SCHEMA),
+                )
+            )
+            if not agrees(skeleton, skeleton["oracle"]):
+                raise SystemExit(
+                    f"{skeleton['id']}: oracle says {skeleton['oracle']} but intent is "
+                    f"{skeleton['intent']}; fix the corpus entry"
+                )
+            entries.append(skeleton)
+            continue
+        for key in ("query", "parameters", "schema", "queryFile"):
+            if skeleton.get(key) != old.get(key):
+                raise SystemExit(f"{skeleton['id']}: {key} changed; rerun the generator")
+        skeleton["oracle"] = old["oracle"]
+        if not agrees(skeleton, skeleton["oracle"]):
+            raise SystemExit(
+                f"{skeleton['id']}: recorded oracle {skeleton['oracle']} disagrees with intent "
+                f"{skeleton['intent']}"
+            )
+        entries.append(skeleton)
+    check_entries(read_corpus(), entries)
+    EXPECTED.write_text(json.dumps(expectations_document(entries), indent=2, ensure_ascii=False) + "\n")
+    MANIFEST.write_text(json.dumps(manifest(recorded["nativeFacts"]), indent=2) + "\n")
+    print(f"rewrote {EXPECTED.relative_to(REPO)} ({len(entries)} entries) from the recorded oracle")
+
+
 def manifest(facts: list[dict]) -> dict:
     return {
         "schema": SCHEMA,
@@ -744,6 +802,10 @@ if __name__ == "__main__":
         worker(sys.argv[2])
     elif sys.argv[1:] == ["--check"]:
         check()
+    elif sys.argv[1:] == ["--rewrite-skeletons"]:
+        rewrite_skeletons()
+    elif sys.argv[1:] == ["--capture-new"]:
+        rewrite_skeletons(capture_new=True)
     elif not sys.argv[1:]:
         generate()
     else:

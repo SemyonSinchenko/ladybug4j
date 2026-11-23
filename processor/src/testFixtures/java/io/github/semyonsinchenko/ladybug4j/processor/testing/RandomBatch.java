@@ -266,8 +266,8 @@ public final class RandomBatch implements AutoCloseable {
 
   /**
    * Floating values (change 122): NaN of both signs, signed zeros, infinities, the extremes, halves
-   * between integers, and values past the narrow integer ranges, so casts both succeed and fail.
-   * {@code FLOAT} columns take them narrowed.
+   * between integers, values past the narrow integer ranges, and values rounding to a lower bound
+   * or past it, so casts both succeed and fail. {@code FLOAT} columns take them narrowed.
    */
   private static final double[] FLOATING = {
     Double.longBitsToDouble(0xfff8000000000000L),
@@ -287,7 +287,14 @@ public final class RandomBatch implements AutoCloseable {
     0.1,
     3.0,
     -7.0,
-    1e10
+    1e10,
+    // Change 135.17 (D11): values that round up to a lower bound, and just below it.
+    -0.4,
+    -0.5,
+    -0.6,
+    -128.4,
+    -128.5,
+    -128.6
   };
 
   private static Object[] randomValues(
@@ -403,6 +410,14 @@ public final class RandomBatch implements AutoCloseable {
           case 3 -> twoTo64;
           case 4 -> unsigned ? twoTo64.add(BigInteger.TWO) : twoTo64.negate();
           case 5 -> max.shiftRight(1).add(BigInteger.ONE);
+          // Change 135.17 (D5): one unit around 2^53 and 2^63, which DOUBLE cannot tell apart.
+          case 6 -> {
+            BigInteger near =
+                BigInteger.ONE
+                    .shiftLeft(random.nextBoolean() ? 53 : 63)
+                    .add(BigInteger.valueOf(random.nextInt(3) - 1));
+            yield !unsigned && random.nextBoolean() ? near.negate() : near;
+          }
           default -> BigInteger.valueOf(unsigned ? random.nextInt(9) : random.nextInt(9) - 4);
         };
     return new RowReferenceEvaluator.Int(type, value);
@@ -422,6 +437,13 @@ public final class RandomBatch implements AutoCloseable {
           case 2 -> BigInteger.valueOf(random.nextBoolean() ? 5 : -5);
           case 3 -> BigInteger.valueOf(random.nextBoolean() ? 15 : -25).min(max).max(max.negate());
           case 4 -> max.divide(BigInteger.TWO);
+          // Change 135.17 (D5): a small whole number of some decimal unit, so values at different
+          // scales and integers are often equal.
+          case 5 ->
+              BigInteger.valueOf(random.nextInt(5) - 2)
+                  .multiply(BigInteger.TEN.pow(random.nextInt(decimal.scale() + 1)))
+                  .min(max)
+                  .max(max.negate());
           default -> BigInteger.valueOf(random.nextInt(9) - 4);
         };
     return new BigDecimal(unscaled, decimal.scale());

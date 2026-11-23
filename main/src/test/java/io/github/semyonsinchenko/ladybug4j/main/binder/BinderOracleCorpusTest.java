@@ -104,6 +104,20 @@ class BinderOracleCorpusTest {
               TestConstants.evaluator(),
               entry.parameters());
     } catch (BinderException e) {
+      // Native's binder error names the wrong function; Ladybug4j's corrected message is pinned by
+      // unit tests, so only its departure from native's is checked here.
+      if (entry.intent().equals("beyond-native") && "error-message".equals(entry.nativeFailure())) {
+        return e.getMessage().equals(entry.message())
+            ? "native's defective message " + e.getMessage()
+            : null;
+      }
+      // Native folds a wrapped value; Ladybug4j's overflow error is pinned by unit tests (change
+      // 135.17, D10).
+      if (entry.intent().equals("beyond-native") && "wraps".equals(entry.nativeFailure())) {
+        return e.getMessage().startsWith("Overflow exception: ")
+            ? null
+            : "native wraps, but Ladybug4j fails with " + e.getMessage();
+      }
       if (entry.intent().equals("bound")
           || entry.intent().equals("unsupported")
           || entry.intent().equals("beyond-native")) {
@@ -136,6 +150,12 @@ class BinderOracleCorpusTest {
       return e.diagnosticId().equals(entry.feature())
           ? null
           : "feature " + e.diagnosticId() + " but expected " + entry.feature();
+    }
+    if (entry.intent().equals("beyond-native") && "error-message".equals(entry.nativeFailure())) {
+      return "bound, but native and Ladybug4j reject it";
+    }
+    if (entry.intent().equals("beyond-native") && "wraps".equals(entry.nativeFailure())) {
+      return "bound, but Ladybug4j rejects the value native wraps";
     }
     // Native fails internally; Ladybug4j binds on purpose, and unit tests pin the result.
     if (entry.intent().equals("beyond-native")) {

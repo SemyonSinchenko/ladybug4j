@@ -164,10 +164,14 @@ These rules are mandatory, including in prototype code.
 
 ### Owners and leases
 
-- Every native buffer has exactly one owner and zero or more retained leases.
-- A lease is the authority to access its bounded `MemorySegment`. A segment must never outlive its lease.
-- `MemoryOwner.close()` is idempotent: it rejects new leases, releases the owner's root reference, and defers physical release until the last retained lease closes. For a member of an execution region (the `EXECUTION_REGION` lifetime mode of execution governors), closing the last authority only marks the member closed: its bytes stay reserved, are never handed out again, and are physically released when the execution ends, after the execution's arena closes.
-- Scope closure must report outstanding non-result leases as leaks.
+- Every native buffer has exactly one owner and zero or more retained leases. Owners and leases are logical authorities: closing is idempotent, access through a closed lease fails deterministically, bytes are accounted by pool, and leaks are reported.
+- A lease is the authority to access its bounded `MemorySegment`. A segment must never outlive its lease; the checked-lease lifetime mode detects violations.
+- `MemoryOwner.close()` is idempotent: it rejects new leases, releases the owner's root reference, and defers physical release until the last retained lease or publication retain closes.
+- Physical lifetime belongs to a region where one applies: an execution (the `EXECUTION_REGION` mode of execution governors) or a client-result stream (the `RESULT_STREAM_REGION` mode of result governors). Region members share one segment scope per execution or per stream epoch. Closing a member's last authority only marks its slice closed: its bytes stay reserved, are never handed out again, and are physically released when the execution ends or the epoch closes, after that scope closed. A stream epoch retires when its closed bytes reach the retention cap and closes when its last member is released.
+- A buffer gets a segment scope of its own only by a rule counted by reason: a first allocation at or above the execution region's size threshold, a request at or above a stream region's retention cap, an allocation past the execution region's cap (for a grown buffer, once it would pass the cap), a region chunk over the limit, an adopted Arrow buffer, spillable state, and every buffer of a governor without a region (page cache, derived structures, statement-retained chunks).
+- Execution-region members are never published or transferred to a result. Result-stream members may be published to Arrow exports but never move to another result.
+- Scope closure must report outstanding non-result leases as leaks. A region that ends with open members reports them as a leak and keeps its bytes.
+- A result batch's close or its Arrow array's release marks its slices closed. The release that empties an epoch closes it on the releasing thread, without waiting on a lock held across execution or I/O and without calling into Python.
 - A batch/chunk closes its leases exactly once.
 - Generated stages borrow input/output buffers. They do not close, retain indefinitely, or own them.
 - A task must retain every buffer before publishing work to another thread.
@@ -247,6 +251,7 @@ A hot path is any loop that runs per row, value, edge, page, or steady-state bat
   - logging and string building;
   - `Math.*Exact` on values already proven in range;
   - per-value interface dispatch.
+- Keep one hot loop per hand-written hot method; a method with loops per type or flavor dispatches once and calls one small method per loop. Every method of the hot classes listed in `HotMethodSizeArchitectureTest` stays within its bytecode budget (1,000 bytes; constructors and class initializers excepted), and a change that adds a hot class adds it to that list.
 - Do a dispatch per page or per batch, not per value. Keep call sites monomorphic: for example, do not mix heap and native `MemorySegment` implementations at one kernel call site.
 - Build exception messages only on the failure path. A diagnostic must not cost anything when no error occurs.
 - Prefer word-at-a-time bit manipulation and bulk little-endian loads over byte-by-byte assembly or per-value division and modulo.

@@ -501,8 +501,9 @@ public final class FixedWidthValues {
   /**
    * Encodes the {@code DOUBLE} ({@code FIXED_8}) or {@code FLOAT} ({@code FIXED_4}) order keys of
    * {@code positions} into {@code records}, each at {@code at + i * stride}: the null byte, then
-   * the big-endian bits normalized as native's {@code OrderByKeyEncoder} does (all inverted for a
-   * value below zero, else the sign bit flipped), all inverted when {@code desc}.
+   * the big-endian bits normalized by {@code OrderKeyDefinitions} into the total order of {@link
+   * Double#compare} and {@link Float#compare} (every NaN canonical, then all inverted when the sign
+   * bit is set, else the sign bit flipped), all inverted when {@code desc}.
    */
   public static void encodeFloatingOrderKeys(
       ValueForm form,

@@ -49,9 +49,11 @@ final class BenchmarkWorker {
   /**
    * Generated stage classes, as {@code StageCacheKey.className} names them. They are hidden
    * classes, whose names in compilation events carry a {@code /0x...} suffix (change 135.6.2: the
-   * pattern without it counted no C2 compilation of a generated stage).
+   * pattern without it counted no C2 compilation of a generated stage). JDK 25 JFR names them with
+   * a {@code .0x...} suffix instead (spike change 135.22 found the counters were still zero).
    */
-  static final Pattern STAGE_CLASS = Pattern.compile("(^|[.$/])Stage_[0-9a-f]{16}(/0x[0-9a-f]+)?$");
+  static final Pattern STAGE_CLASS =
+      Pattern.compile("(^|[.$/])Stage_[0-9a-f]{16}([./]0x[0-9a-f]+)?$");
 
   private static final String COLD = "cold";
   private static final String WARMUP = "warmup";
@@ -422,6 +424,7 @@ final class BenchmarkWorker {
     long gcCountBefore = gcCount();
     long gcMillisBefore = gcMillis();
     measuredStart = ProcessFacts.read();
+    List<MemoryStatus.ArenaCount> arenasBefore = database.memoryStatus().arenas();
     // Wall clock of the measured window, so a profiler recording of the whole fork can be cut to
     // the measured executions offline.
     long startEpochMillis = System.currentTimeMillis();
@@ -480,6 +483,11 @@ final class BenchmarkWorker {
         "arenaClosesPerExecution", executed == 0 ? null : measuredFacts.arenasClosed / executed);
     memory.put(
         "morselsPerExecution", executed == 0 ? null : (double) measuredFacts.morsels / executed);
+    memory.put(
+        "arenaCensusPerExecution",
+        times.isEmpty()
+            ? null
+            : arenaCensus(arenasBefore, database.memoryStatus().arenas(), times.size()));
     ProcessFacts.Counters measuredCounters = measuredEnd.since(measuredStart);
     memory.put(
         "contextSwitchesPerExecution",
@@ -677,6 +685,42 @@ final class BenchmarkWorker {
     executions++;
     recordProfile(result, phase);
     return nanos;
+  }
+
+  /**
+   * The database-wide shared arenas opened and closed per measured execution, from the census
+   * difference between {@code before} and {@code after}: one entry per pool, holder kind, reason
+   * and purpose that changed, so every lifetime (execution, results, retained chunks, page cache,
+   * derived structures) is counted, not only the execution governor's.
+   */
+  static List<Object> arenaCensus(
+      List<MemoryStatus.ArenaCount> before, List<MemoryStatus.ArenaCount> after, int executions) {
+    Map<String, long[]> earlier = new LinkedHashMap<>();
+    for (MemoryStatus.ArenaCount count : before) {
+      earlier.put(censusKey(count), new long[] {count.opened(), count.closed()});
+    }
+    List<Object> entries = new ArrayList<>();
+    for (MemoryStatus.ArenaCount count : after) {
+      long[] base = earlier.getOrDefault(censusKey(count), new long[2]);
+      long opened = count.opened() - base[0];
+      long closed = count.closed() - base[1];
+      if (opened == 0 && closed == 0) {
+        continue;
+      }
+      Map<String, Object> entry = new LinkedHashMap<>();
+      entry.put("pool", count.pool().name());
+      entry.put("holderKind", count.holderKind());
+      entry.put("reason", count.reason().name());
+      entry.put("purpose", count.purpose() == null ? null : count.purpose().name());
+      entry.put("opened", (double) opened / executions);
+      entry.put("closed", (double) closed / executions);
+      entries.add(entry);
+    }
+    return entries;
+  }
+
+  private static String censusKey(MemoryStatus.ArenaCount count) {
+    return count.pool() + "/" + count.holderKind() + "/" + count.reason() + "/" + count.purpose();
   }
 
   /** Adds the execution's compile time and keeps its regions as the phase's last ones. */

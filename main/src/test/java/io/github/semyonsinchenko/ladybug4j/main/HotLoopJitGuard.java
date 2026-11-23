@@ -42,16 +42,20 @@ final class HotLoopJitGuard {
           "MATCH (p:Person) RETURN p.id, count(*)",
           "MATCH (p:Person) RETURN min(p.lastName)",
           "MATCH (p:Person) RETURN p.id ORDER BY p.id DESC LIMIT 10",
-          "MATCH (p:Person) RETURN p.firstName, min(p.id), max(p.id)");
+          "MATCH (p:Person) RETURN p.firstName, min(p.id), max(p.id)",
+          "MATCH (p:Person) RETURN p.firstName, sum(p.id), avg(p.id)");
 
   /**
    * The methods change 135.6 restructured, and their new loop methods; the loops change 135.13
-   * added for the grouped {@code MIN}/{@code MAX} and the top-k boundary pre-filter.
+   * added for the grouped {@code MIN}/{@code MAX} and the top-k boundary pre-filter; the grouped
+   * {@code COUNT}, {@code SUM} and {@code AVG} loops per state area of change 135.18.
    */
   static final Set<String> WATCHED =
       Set.of(
           "io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction::offerInt64sInArea",
           "io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries::groupByArea",
+          "io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction::countStarsInArea",
+          "io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction::sumInt64sInArea",
           "io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues::keepLongKeysAtMost",
           "io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor::fillPositions",
           "io.github.semyonsinchenko.ladybug4j.processor.HashTable$WorkerPartitions::appendEntries",

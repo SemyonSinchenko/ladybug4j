@@ -21,6 +21,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import java.util.ArrayList;
@@ -98,10 +99,10 @@ class HashTableNestedKeyTest {
   @Timeout(300)
   void everyDuplicateMatchesOnceUnderEverySelectionNullPolicyAndCollision() {
     for (LogicalType type : NestedKeyTypes.ALL) {
-      for (HashTable.NullKeys nullKeys : HashTable.NullKeys.values()) {
+      for (KeyEquality equality : KeyEquality.values()) {
         for (SelectionForm form : SelectionForm.values()) {
           for (boolean collide : new boolean[] {false, true}) {
-            checkAppendAndProbe(type, nullKeys, form, collide);
+            checkAppendAndProbe(type, equality, form, collide);
           }
         }
       }
@@ -109,11 +110,11 @@ class HashTableNestedKeyTest {
   }
 
   private void checkAppendAndProbe(
-      LogicalType type, HashTable.NullKeys nullKeys, SelectionForm form, boolean collide) {
-    String what = type + " " + nullKeys + " " + form + (collide ? " colliding" : "");
+      LogicalType type, KeyEquality equality, SelectionForm form, boolean collide) {
+    String what = type + " " + equality + " " + form + (collide ? " colliding" : "");
     Object[][] rows = rows(type);
     try (HashTableFixture fixture =
-        HashTableFixture.nested(governor, options(), List.of(type), nullKeys, false)) {
+        HashTableFixture.nested(governor, options(), List.of(type), equality, false)) {
       VectorView[] keys = fixture.load(rows, 0, rows.length);
       int[] tuples = selected(form, rows.length);
       // Hashing the selection alone agrees with hashing every row.
@@ -168,7 +169,7 @@ class HashTableNestedKeyTest {
           what + ": the chunk merge copies no data");
       int expectedStored = 0;
       for (int tuple : tuples) {
-        expectedStored += rows[tuple][0] == null && nullKeys == HashTable.NullKeys.SKIP ? 0 : 1;
+        expectedStored += rows[tuple][0] == null && equality == KeyEquality.JOIN ? 0 : 1;
       }
       assertEquals(expectedStored, stored, what);
       assertEquals(expectedStored, fixture.table.rows(), what);
@@ -179,7 +180,7 @@ class HashTableNestedKeyTest {
       probes.add(null);
       for (Object probe : probes) {
         List<Long> expected = new ArrayList<>();
-        if (probe != null || nullKeys == HashTable.NullKeys.EQUAL) {
+        if (probe != null || equality == KeyEquality.GROUPING) {
           for (int tuple : tuples) {
             if (java.util.Objects.equals(
                 NestedKeyTypes.normalized(rows[tuple][0]), NestedKeyTypes.normalized(probe))) {
@@ -216,8 +217,7 @@ class HashTableNestedKeyTest {
     assertEquals(
         NestedVectors.layoutOf(build), NestedVectors.layoutOf(probe), "same physical layout");
     try (HashTableFixture fixture =
-        HashTableFixture.nested(
-            governor, options(), List.of(build), HashTable.NullKeys.SKIP, false)) {
+        HashTableFixture.nested(governor, options(), List.of(build), KeyEquality.JOIN, false)) {
       fixture.forcedHash = FORCED;
       fixture.publish(0, new Object[][] {{buildValue}}, 0);
       fixture.table.finalizeState();
@@ -265,8 +265,7 @@ class HashTableNestedKeyTest {
       {NestedTestValues.union(0, 5L)}
     };
     try (HashTableFixture fixture =
-        HashTableFixture.nested(
-            governor, options(), List.of(type), HashTable.NullKeys.EQUAL, false)) {
+        HashTableFixture.nested(governor, options(), List.of(type), KeyEquality.GROUPING, false)) {
       fixture.publish(0, rows, 0);
       fixture.table.finalizeState();
       assertEquals(5, fixture.table.rows(), "every row is stored under EQUAL null keys");
@@ -287,7 +286,7 @@ class HashTableNestedKeyTest {
         Object[][] rows = rows(type);
         try (HashTableFixture fixture =
             HashTableFixture.nested(
-                governor, options(), List.of(type), HashTable.NullKeys.EQUAL, false)) {
+                governor, options(), List.of(type), KeyEquality.GROUPING, false)) {
           if (collide) {
             fixture.forcedHash = FORCED;
           }
@@ -330,16 +329,14 @@ class HashTableNestedKeyTest {
               .map(value -> new Object[] {value})
               .toArray(Object[][]::new);
       try (HashTableFixture fixture =
-          HashTableFixture.nested(
-              governor, options(), List.of(type), HashTable.NullKeys.SKIP, true)) {
+          HashTableFixture.nested(governor, options(), List.of(type), KeyEquality.JOIN, true)) {
         fixture.forcedHash = FORCED;
         fixture.publish(0, distinct, 0);
         fixture.table.finalizeState();
         assertEquals(distinct.length, fixture.table.rows(), type.toString());
       }
       try (HashTableFixture fixture =
-          HashTableFixture.nested(
-              governor, options(), List.of(type), HashTable.NullKeys.SKIP, true)) {
+          HashTableFixture.nested(governor, options(), List.of(type), KeyEquality.JOIN, true)) {
         fixture.forcedHash = FORCED;
         fixture.publish(0, distinct, 0);
         fixture.publish(1, new Object[][] {distinct[distinct.length - 1]}, 100);
@@ -351,7 +348,7 @@ class HashTableNestedKeyTest {
       Object[][] rows = rows(type);
       try (HashTableFixture fixture =
           HashTableFixture.nested(
-              governor, options(), List.of(type), HashTable.NullKeys.EQUAL, false)) {
+              governor, options(), List.of(type), KeyEquality.GROUPING, false)) {
         fixture.forcedHash = FORCED;
         for (int worker = 0; worker < 2; worker++) {
           HashTable.WorkerPartitions partitions =
@@ -390,8 +387,7 @@ class HashTableNestedKeyTest {
   void releasingAPartitionReturnsItsChunkAndNestedStoreBytes() {
     LogicalType type = NestedKeyTypes.LIST_OF_STRUCT;
     try (HashTableFixture fixture =
-        HashTableFixture.nested(
-            governor, options(), List.of(type), HashTable.NullKeys.SKIP, false)) {
+        HashTableFixture.nested(governor, options(), List.of(type), KeyEquality.JOIN, false)) {
       Object[][] rows = new Object[3000][];
       for (int i = 0; i < rows.length; i++) {
         rows[i] =
@@ -440,7 +436,7 @@ class HashTableNestedKeyTest {
     MemoryGovernor small = new MemoryGovernor(6L << 20, new MemoryMetrics());
     LogicalType type = NestedKeyTypes.LIST_INT64;
     try (HashTableFixture fixture =
-        HashTableFixture.nested(small, options(), List.of(type), HashTable.NullKeys.SKIP, false)) {
+        HashTableFixture.nested(small, options(), List.of(type), KeyEquality.JOIN, false)) {
       Object[][] rows = new Object[16][];
       HashTable.WorkerPartitions partitions =
           fixture.table.openPartitions(small, 0, 0, TestPlans.capacity());
@@ -471,7 +467,7 @@ class HashTableNestedKeyTest {
     for (LogicalType type : NestedKeyTypes.ALL) {
       try (HashTableFixture fixture =
           HashTableFixture.nested(
-              governor, options(), List.of(type), HashTable.NullKeys.EQUAL, false)) {
+              governor, options(), List.of(type), KeyEquality.GROUPING, false)) {
         Object[][] rows = rows(type);
         VectorView[] keys = fixture.load(rows, 0, rows.length);
         HashTable.WorkerPartitions partitions =

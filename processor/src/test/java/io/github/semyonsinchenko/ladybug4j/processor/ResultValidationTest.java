@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.ScriptedCapacity;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
 import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
@@ -76,7 +77,8 @@ class ResultValidationTest {
         ReadOnlyTransaction.open(file),
         governor,
         scope,
-        new ExecutionOptions(threads, Duration.ofMinutes(1), Duration.ofSeconds(10)));
+        ScriptedCapacity.fit(
+            new ExecutionOptions(threads, Duration.ofMinutes(1), Duration.ofSeconds(10))));
   }
 
   private static PhysicalPlan numbers(int batches, int rows) {

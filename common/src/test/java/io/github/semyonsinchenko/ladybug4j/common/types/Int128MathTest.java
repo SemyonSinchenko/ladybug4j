@@ -202,6 +202,58 @@ class Int128MathTest {
     }
   }
 
+  /**
+   * {@code compareScaled} against BigInteger over signed and unsigned operands of the boundary
+   * samples, unscaled and with either side scaled by every power of ten up to 10^38 (change 135.17,
+   * D5).
+   */
+  @Test
+  void scaledComparisonsAgreeWithTheReference() {
+    List<BigInteger> values = new ArrayList<>();
+    for (BigInteger value : samples().subList(0, 80)) {
+      if (inSigned(value)) {
+        values.add(value);
+      }
+    }
+    values.add(BigInteger.TEN.pow(38).subtract(BigInteger.ONE).negate());
+    values.add(TWO_128.subtract(BigInteger.ONE));
+    values.add(BigInteger.ONE.shiftLeft(127));
+    int[] exponents = {0, 1, 2, 18, 19, 20, 37, 38};
+    for (BigInteger left : values) {
+      for (BigInteger right : values) {
+        for (boolean leftSigned : new boolean[] {true, false}) {
+          for (boolean rightSigned : new boolean[] {true, false}) {
+            BigInteger l = leftSigned ? toSigned(left) : left.mod(TWO_128);
+            BigInteger r = rightSigned ? toSigned(right) : right.mod(TWO_128);
+            for (int exponent : exponents) {
+              BigInteger factor = BigInteger.TEN.pow(exponent);
+              long fl = low(factor);
+              long fh = high(factor);
+              String pair = l + " " + r + " 10^" + exponent;
+              assertEquals(
+                  Integer.signum(l.multiply(factor).compareTo(r)),
+                  Integer.signum(
+                      Int128Math.compareScaled(
+                          low(l), high(l), leftSigned, fl, fh, low(r), high(r), rightSigned, 1, 0)),
+                  "left scaled " + pair);
+              assertEquals(
+                  Integer.signum(l.compareTo(r.multiply(factor))),
+                  Integer.signum(
+                      Int128Math.compareScaled(
+                          low(l), high(l), leftSigned, 1, 0, low(r), high(r), rightSigned, fl, fh)),
+                  "right scaled " + pair);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private static BigInteger toSigned(BigInteger value) {
+    BigInteger unsigned = value.mod(TWO_128);
+    return unsigned.compareTo(INT128_MAX) > 0 ? unsigned.subtract(TWO_128) : unsigned;
+  }
+
   @Test
   void divisionCoversEveryDivisorWidth() {
     SplittableRandom random = new SplittableRandom(7);
@@ -355,6 +407,7 @@ class Int128MathTest {
             total += Int128Math.multiplyOverflows(ll, lh, rl, rh) ? 1 : 0;
             total += Int128Math.divideLow(ll, lh, rl, rh) + Int128Math.divideHigh(ll, lh, rl, rh);
             total += Int128Math.remainderLow(ll, lh, rl, 0) + Int128Math.compare(ll, lh, rl, rh);
+            total += Int128Math.compareScaled(ll, lh, true, 1, 0, rl, rh, false, rl, 0);
           }
           sink += total;
         });

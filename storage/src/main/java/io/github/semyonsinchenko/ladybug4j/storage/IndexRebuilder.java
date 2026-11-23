@@ -2,7 +2,6 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexType;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
@@ -25,6 +24,12 @@ import java.util.List;
  * IndexRebuildDeniedException} so the slot discloses SCAN.
  */
 final class IndexRebuilder {
+
+  /**
+   * The rows of the rebuild scan's chunk. A rebuild runs outside any execution, so it has no
+   * execution vector capacity; its batch is the native default, a storage constant.
+   */
+  static final int SCAN_BATCH_ROWS = 2048;
 
   private IndexRebuilder() {}
 
@@ -94,7 +99,7 @@ final class IndexRebuilder {
               List.of(NodeTable.INTERNAL_ID_COLUMN_ID, info.columnId()),
               governor,
               scanScope);
-      chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scanScope);
+      chunk = DataChunk.create(SCAN_BATCH_ROWS, governor, scanScope);
       for (int slot = 0; slot < scan.vectorLayouts().size(); slot++) {
         chunk.setVector(
             slot,

@@ -1,6 +1,5 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -11,8 +10,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * The accumulated-table scan source: native {@code FTableScan} ({@code
  * src/processor/operator/table_scan/ftable_scan_function.cpp}) over the finalized table of an
- * accumulate. Workers draw row ranges of up to {@value #MORSEL_ROWS} rows. When every column goes
- * to one output chunk, each range is written densely into it (native {@code
+ * accumulate. Workers draw row ranges of up to the execution's vector capacity in rows. When every
+ * column goes to one output chunk, each range is written densely into it (native {@code
  * DEFAULT_VECTOR_CAPACITY} morsels). When the columns go to several chunks, as for an accumulate
  * whose payloads lay in several groups, each batch is one accumulated row written at row 0 of every
  * chunk, so the chunks' cross product is that row alone (native one-tuple morsels of a table with
@@ -31,8 +30,6 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the range dispenser is per execution.
  */
 public final class FactorizedTableScan implements PhysicalOperator {
-
-  static final int MORSEL_ROWS = Limits.DEFAULT_VECTOR_CAPACITY;
 
   private final int id;
   private final RowBufferSource child;
@@ -139,7 +136,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
   @Override
   public OperatorSharedState createSharedState(ExecutionContext context) {
     RowBufferSource collected = (RowBufferSource) context.sharedState(child.producer().id());
-    return new RowRanges(collected.finalized(), nullRowWhenEmpty);
+    return new RowRanges(collected.finalized(), nullRowWhenEmpty, context.vectorCapacity());
   }
 
   /**
@@ -184,11 +181,11 @@ public final class FactorizedTableScan implements PhysicalOperator {
      */
     private final java.util.concurrent.atomic.AtomicBoolean nullRow;
 
-    RowRanges(List<RowBuffer> tables, boolean nullRowWhenEmpty) {
+    RowRanges(List<RowBuffer> tables, boolean nullRowWhenEmpty, int morselRows) {
       this.tables = tables;
       long rangeCount = 0;
       for (RowBuffer table : tables) {
-        rangeCount = Math.addExact(rangeCount, (table.rows() + MORSEL_ROWS - 1) / MORSEL_ROWS);
+        rangeCount = Math.addExact(rangeCount, (table.rows() + morselRows - 1) / morselRows);
       }
       int count = Math.toIntExact(rangeCount);
       this.tableIndexes = new int[count];
@@ -197,10 +194,10 @@ public final class FactorizedTableScan implements PhysicalOperator {
       int range = 0;
       for (int t = 0; t < tables.size(); t++) {
         long rows = tables.get(t).rows();
-        for (long start = 0; start < rows; start += MORSEL_ROWS) {
+        for (long start = 0; start < rows; start += morselRows) {
           tableIndexes[range] = t;
           starts[range] = start;
-          counts[range] = (int) Math.min(MORSEL_ROWS, rows - start);
+          counts[range] = (int) Math.min(morselRows, rows - start);
           range++;
         }
       }

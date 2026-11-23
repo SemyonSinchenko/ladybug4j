@@ -93,7 +93,7 @@ class PerTypeDispatchSitesTest {
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:sumAll"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
-          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:sumEach"
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:sumEachInArea"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:unsignedSum"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",

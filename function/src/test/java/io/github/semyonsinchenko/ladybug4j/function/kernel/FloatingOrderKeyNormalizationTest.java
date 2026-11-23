@@ -6,25 +6,64 @@ import java.util.SplittableRandom;
 import org.junit.jupiter.api.Test;
 
 /**
- * The branch-free floating order-key normalization (change 135.13) equals native's rule, written
- * with the branch: all bits inverted when the value is {@code < 0}, otherwise the sign bit flipped.
- * Checked over every special value and random bit patterns of both signs, NaN payloads included, in
- * both directions.
+ * The branch-free floating order-key normalization (change 135.13) equals its rule written with
+ * branches (change 135.17 D3): every NaN as the canonical NaN, then all bits inverted when the sign
+ * bit is set, otherwise the sign bit flipped. Its unsigned order equals {@link Double#compare} and
+ * {@link Float#compare}, reversed by the descending mask. Checked over every special value and
+ * random bit patterns of both signs, NaN payloads included, in both directions.
  */
 class FloatingOrderKeyNormalizationTest {
 
   private static long reference(double value, long mask) {
-    long bits = Double.doubleToRawLongBits(value);
-    return (value < 0 ? ~bits : bits ^ Long.MIN_VALUE) ^ mask;
+    long bits = Double.doubleToLongBits(value);
+    return (bits < 0 ? ~bits : bits ^ Long.MIN_VALUE) ^ mask;
   }
 
   private static int reference(float value, int mask) {
-    int bits = Float.floatToRawIntBits(value);
-    return (value < 0 ? ~bits : bits ^ Integer.MIN_VALUE) ^ mask;
+    int bits = Float.floatToIntBits(value);
+    return (bits < 0 ? ~bits : bits ^ Integer.MIN_VALUE) ^ mask;
+  }
+
+  private static void assertDoubleOrder(double left, double right) {
+    String what = Double.doubleToRawLongBits(left) + " vs " + Double.doubleToRawLongBits(right);
+    int expected = Integer.signum(Double.compare(left, right));
+    assertEquals(
+        expected,
+        Integer.signum(
+            Long.compareUnsigned(
+                OrderKeyDefinitions.normalizeDouble(left, 0L),
+                OrderKeyDefinitions.normalizeDouble(right, 0L))),
+        what);
+    assertEquals(
+        -expected,
+        Integer.signum(
+            Long.compareUnsigned(
+                OrderKeyDefinitions.normalizeDouble(left, -1L),
+                OrderKeyDefinitions.normalizeDouble(right, -1L))),
+        what);
+  }
+
+  private static void assertFloatOrder(float left, float right) {
+    String what = Float.floatToRawIntBits(left) + " vs " + Float.floatToRawIntBits(right);
+    int expected = Integer.signum(Float.compare(left, right));
+    assertEquals(
+        expected,
+        Integer.signum(
+            Integer.compareUnsigned(
+                OrderKeyDefinitions.normalizeFloat(left, 0),
+                OrderKeyDefinitions.normalizeFloat(right, 0))),
+        what);
+    assertEquals(
+        -expected,
+        Integer.signum(
+            Integer.compareUnsigned(
+                OrderKeyDefinitions.normalizeFloat(left, -1),
+                OrderKeyDefinitions.normalizeFloat(right, -1))),
+        what);
   }
 
   @Test
-  void doublesMatchTheBranchingRule() {
+  void doublesMatchTheBranchingRuleAndDoubleCompare() {
     long[] special = {
       0L,
       Long.MIN_VALUE,
@@ -52,10 +91,19 @@ class FloatingOrderKeyNormalizationTest {
         assertEquals(reference(value, mask), OrderKeyDefinitions.normalizeDouble(value, mask));
       }
     }
+    for (long left : special) {
+      for (long right : special) {
+        assertDoubleOrder(Double.longBitsToDouble(left), Double.longBitsToDouble(right));
+      }
+    }
+    for (int i = 0; i < 200_000; i++) {
+      assertDoubleOrder(
+          Double.longBitsToDouble(random.nextLong()), Double.longBitsToDouble(random.nextLong()));
+    }
   }
 
   @Test
-  void floatsMatchTheBranchingRule() {
+  void floatsMatchTheBranchingRuleAndFloatCompare() {
     int[] special = {
       0,
       Integer.MIN_VALUE,
@@ -82,6 +130,15 @@ class FloatingOrderKeyNormalizationTest {
         float value = Float.intBitsToFloat(random.nextInt());
         assertEquals(reference(value, mask), OrderKeyDefinitions.normalizeFloat(value, mask));
       }
+    }
+    for (int left : special) {
+      for (int right : special) {
+        assertFloatOrder(Float.intBitsToFloat(left), Float.intBitsToFloat(right));
+      }
+    }
+    for (int i = 0; i < 200_000; i++) {
+      assertFloatOrder(
+          Float.intBitsToFloat(random.nextInt()), Float.intBitsToFloat(random.nextInt()));
     }
   }
 }

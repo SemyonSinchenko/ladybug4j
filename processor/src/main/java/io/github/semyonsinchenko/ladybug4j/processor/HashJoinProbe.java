@@ -19,6 +19,7 @@ import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorKeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
@@ -588,7 +589,7 @@ final class HashJoinProbe implements PhysicalOperator {
               buildKeys,
               buildPositions,
               candidates,
-              false,
+              KeyEquality.JOIN,
               equalView);
           for (int j = 0; j < candidates; j++) {
             int position = candidatePositions[j];

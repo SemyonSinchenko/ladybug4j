@@ -26,8 +26,12 @@ Execution SHALL implement `COUNT_STAR` and `COUNT` (returning `INT64`), `SUM` ov
 - **THEN** each distinct value forms its own group, and grouping and `DISTINCT` results equal the hand-checked results
 
 #### Scenario: Floating group keys
-- **WHEN** rows are grouped by a `DOUBLE` key holding 1.5, 1.5, -0.0, 0.0, NaN, NaN and null, with `COUNT(*)`
-- **THEN** the groups are 1.5 with 2 rows, one zero group with 2 rows, one group per NaN row with 1 row each, and the null group with 1 row, as native's key equality gives; `COUNT(DISTINCT)` over the same values is 4
+- **WHEN** rows are grouped by a `DOUBLE` key holding 1.5, 1.5, -0.0, 0.0, NaN, a NaN with another payload, -NaN and null, with `COUNT(*)`
+- **THEN** the groups are 1.5 with 2 rows, one zero group with 2 rows, one NaN group with 3 rows whose key is the canonical NaN `0x7ff8000000000000`, and the null group with 1 row, and `COUNT(DISTINCT)` over the same values is 3, where native `v0.22.1` makes one group per NaN row (`beyond-native`)
+
+#### Scenario: NaN groups are worker independent
+- **WHEN** `GROUP BY`, `DISTINCT` and `COUNT(DISTINCT)` run over `DOUBLE` and `FLOAT` values holding NaNs of both signs and several payloads, with 1 and 4 workers, 1 and 16 partitions and with directory resets
+- **THEN** every run returns the same rows, all NaNs form one group or one distinct value, and the emitted NaN key is the canonical NaN
 
 #### Scenario: Exact numeric group keys
 - **WHEN** rows are grouped by an `INT128` key holding 2^64, 2^64, 1 and 2^64 + 1, by a `UINT128` key, and by a `DECIMAL(38, 2)` key, with `COUNT(*)` and `COUNT(DISTINCT)`
@@ -56,7 +60,7 @@ An ungrouped aggregate over empty input SHALL return exactly one row, in which `
 - **THEN** the result has no row
 
 ### Requirement: Group key equality
-Group keys SHALL be compared with the native key equality of the shared hash table. All rows whose key columns are equal SHALL form one group, and a null key value SHALL equal another null key value, so null forms one group per key combination.
+Group keys SHALL be compared with the grouping key equality of the shared hash table (processor/hash-table, requirement "Join and grouping key equality"): native key equality, except that every `FLOAT` or `DOUBLE` NaN equals every other NaN. All rows whose key columns are equal SHALL form one group, and a null key value SHALL equal another null key value, so null forms one group per key combination. A NaN group key SHALL be emitted as the canonical NaN (`0x7fc00000` for `FLOAT`, `0x7ff8000000000000` for `DOUBLE`). `DISTINCT` and the `DISTINCT` aggregates SHALL use the same equality. The NaN rule is a recorded divergence from native `v0.22.1` (corpus intent `beyond-native`), which makes one group per NaN row.
 
 #### Scenario: Null group
 - **WHEN** rows with keys `"a"`, null, `"a"`, null, and `"b"` are grouped with `COUNT(*)`
@@ -65,6 +69,14 @@ Group keys SHALL be compared with the native key equality of the shared hash tab
 #### Scenario: Multi-column internal-ID and string keys
 - **WHEN** rows are grouped by a node's internal ID and a string property
 - **THEN** each group holds exactly the rows whose ID table, ID offset, and string bytes are all equal
+
+#### Scenario: NaN group
+- **WHEN** rows with the `DOUBLE` keys NaN, -NaN and 1.0 are grouped with `COUNT(*)`
+- **THEN** the result is the canonical NaN with 2 rows and 1.0 with 1 row
+
+#### Scenario: NaN distinct values
+- **WHEN** `RETURN DISTINCT` and `COUNT(DISTINCT)` run over a `FLOAT` property holding NaNs of both signs and several payloads and finite values, in every execution mode with 1 and 4 workers
+- **THEN** the NaNs form one distinct value, emitted as the canonical NaN
 
 ### Requirement: Multiplicity and factorized inputs
 An aggregate SHALL weight each input tuple by its multiplicity: the result set's multiplicity times the selected counts of the unflat groups that are neither the key group nor the argument's group. `COUNT_STAR`, `COUNT`, `SUM`, and `AVG` SHALL count a tuple that many times. `MIN`, `MAX`, and every `DISTINCT` aggregate SHALL ignore multiplicity. Factorized input SHALL NOT be flattened to compute this.
@@ -301,11 +313,15 @@ When every row of a batch updates one entry (an aggregate without grouping), `MI
 - **THEN** after every batch the result equals that of single-row updates with the same multiplicity, bit for bit
 
 ### Requirement: Grouped updates per state area
-For a grouped batch, `MIN` and `MAX` over the fixed-width integer and floating types SHALL group the batch's entries by the state area they live in once per batch, shared by the batch's aggregates, and update each area's entries in a loop whose state area and argument segments are read through local copies, so the per-row loop reads no entry slot or vector field. Every entry SHALL see its rows in row order, so the resulting state equals the state that updating the rows one at a time leaves, also for NaN and signed zeros. A grouping SHALL be redone when any entry or slot of the batch changes.
+For a grouped batch, `COUNT`, `COUNT_STAR`, `SUM` and `AVG` over every argument type, and `MIN` and `MAX` over the fixed-width integer and floating types, `BOOL`, `INT128`, `UINT128` and `STRING`, SHALL group the batch's entries by the state area they live in once per batch, shared by the batch's aggregates, and update each area's entries in a loop whose state area and argument segments are read through local copies, so the per-row loop reads no entry slot or vector field. Every entry SHALL see its rows in row order, so the resulting state equals the state that updating the rows one at a time leaves, also for NaN and signed zeros. A grouping SHALL be redone when any entry or slot of the batch changes. When several entries of one batch overflow, the overflow reported SHALL be the first in area order, sums before counts within an area.
 
 #### Scenario: Several areas against single-row updates
 - **WHEN** batches of 48 tuples over three state areas with repeated groups update `MIN` and `MAX` over every fixed-width integer type, `FLOAT` and `DOUBLE`, with and without NaN and with nulls, the slots defined once and the entries re-pointed per batch
 - **THEN** after every batch each group's result equals that of a group updated with the same rows one at a time
+
+#### Scenario: Grouped counts and sums against single-row updates
+- **WHEN** batches over three state areas with repeated groups update `COUNT`, `COUNT_STAR`, `SUM` and `AVG` over every integer width, `FLOAT`, `DOUBLE` and `INT128`, and `MIN` and `MAX` over `BOOL`, `INT128`, `UINT128` and `STRING`, with nulls, an offset argument window and multiplicities 1 and 3
+- **THEN** every entry's state equals the state single-row updates leave
 
 ### Requirement: MIN and MAX total ordering
 `MIN` and `MAX` SHALL order `BOOL` with false before true, the signed integer types, `SERIAL`, `INT128`, `DATE` and the timestamp types numerically, the unsigned integer types and `UINT128` numerically as unsigned values, `FLOAT` and `DOUBLE` by the total order of Java's `Float.compare` and `Double.compare` (numeric order, -0.0 before 0.0, every NaN after +inf and equal to every other NaN), and `STRING` by unsigned byte comparison, where a proper prefix is smaller. `MIN` SHALL return the value that orders first and `MAX` the value that orders last; a NaN result SHALL be the canonical NaN (`0x7fc00000` for `FLOAT`, `0x7ff8000000000000` for `DOUBLE`), so the result over a `FLOAT` or `DOUBLE` input, NaNs and signed zeros included, SHALL NOT depend on the input order, the worker count or the partitioning. Over inputs without NaN and without both a 0.0 and a -0.0 the results equal native's; native's choice between the two zeros also depends on the processing order. This is a recorded divergence from native `v0.22.1` (corpus intent `beyond-native`), whose floating `MIN` and `MAX` replace the current value by IEEE `<` and `>`, so that a NaN input makes its result depend on the processing order.

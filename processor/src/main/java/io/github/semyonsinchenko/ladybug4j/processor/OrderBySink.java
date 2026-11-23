@@ -1,6 +1,5 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
@@ -39,8 +38,11 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  */
 final class OrderBySink implements PhysicalOperator {
 
-  /** Native {@code TopKBuffer}'s minimum reduction threshold: five vectors of rows. */
-  static final long MIN_REDUCE_ROWS = 5L * Limits.DEFAULT_VECTOR_CAPACITY;
+  /**
+   * Native {@code OrderByConfig::MIN_SIZE_TO_REDUCE}, {@code TopKBuffer}'s minimum reduction
+   * threshold: this many vectors of rows.
+   */
+  static final int MIN_REDUCE_VECTORS = 5;
 
   /**
    * How the sink reads its input and stores it: the flat-part payload columns (one per output slot
@@ -150,9 +152,14 @@ final class OrderBySink implements PhysicalOperator {
     return keyText;
   }
 
-  /** Native {@code TopKBuffer::reduce}'s threshold for {@code k}: {@code max(10 240, 2k)}. */
-  static long reduceThreshold(long k) {
-    return Math.max(MIN_REDUCE_ROWS, k > Long.MAX_VALUE / 2 ? Long.MAX_VALUE : 2 * k);
+  /** Native {@code TopKBuffer::reduce}'s threshold for {@code k}: {@code max(5 vectors, 2k)}. */
+  static long reduceThreshold(long k, int vectorCapacity) {
+    return Math.max(minReduceRows(vectorCapacity), k > Long.MAX_VALUE / 2 ? Long.MAX_VALUE : 2 * k);
+  }
+
+  /** The smallest reduction threshold at {@code vectorCapacity}: five vectors of rows. */
+  static long minReduceRows(int vectorCapacity) {
+    return (long) MIN_REDUCE_VECTORS * vectorCapacity;
   }
 
   @Override
@@ -387,7 +394,8 @@ final class OrderBySink implements PhysicalOperator {
         listChunkOf[g] = new int[group.size()];
         listPositions[g] = new int[][] {HeapScratch.emptyInts()};
       }
-      this.threshold = bound >= 0 ? reduceThreshold(bound) : Long.MAX_VALUE;
+      this.threshold =
+          bound >= 0 ? reduceThreshold(bound, worker.execution().vectorCapacity()) : Long.MAX_VALUE;
       this.prefilterFirstKey =
           bound >= 0
               && rowChunk != null
@@ -397,7 +405,7 @@ final class OrderBySink implements PhysicalOperator {
 
     private long[] compactScratch() {
       if (compactScratch.length == 0) {
-        compactScratch = new long[Limits.DEFAULT_VECTOR_CAPACITY];
+        compactScratch = new long[worker.execution().vectorCapacity()];
       }
       return compactScratch;
     }
@@ -538,7 +546,12 @@ final class OrderBySink implements PhysicalOperator {
 
     private SortRun openRun() {
       return new SortRun(
-          keys, columns.payloadLayouts(), columns.listLayouts(), worker.governor(), freshScope());
+          keys,
+          columns.payloadLayouts(),
+          columns.listLayouts(),
+          worker.governor(),
+          freshScope(),
+          worker.execution().vectorCapacity());
     }
 
     /** Sorts the run and keeps its first {@code bound} rows in a fresh run; sets the boundary. */

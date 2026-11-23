@@ -1,6 +1,5 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -10,10 +9,13 @@ import java.util.List;
  * One worker's scan of a {@link NodeTableSource}: native {@code NodeTableScanState} for a single
  * worker.
  *
- * <p>Batching is the native one, whichever source serves it: one batch per window of {@value
- * NativeFormat#CHUNKED_NODE_GROUP_CAPACITY} offsets aligned inside a node group, holding that
+ * <p>Batching is the native one, whichever source serves it: one batch per window of as many
+ * offsets as the output chunk's capacity, the execution's vector capacity (native {@code
+ * DEFAULT_VECTOR_CAPACITY}), from the start of the opened range inside a node group, holding that
  * window's visible, semi-masked rows densely in ascending offset order; windows with no such row
- * are skipped. Batch vectors follow {@link #vectorLayouts()} in slot order.
+ * are skipped. Range starts are aligned to the format's chunked-node-group capacity ({@value
+ * NativeFormat#CHUNKED_NODE_GROUP_CAPACITY} rows), independent of the vector capacity. Batch
+ * vectors follow {@link #vectorLayouts()} in slot order.
  *
  * <p>Lifetime: one scan, one worker ({@code WORKER_LOCAL}); the scan owns its scratch, which {@link
  * #close()} releases. Output chunks belong to the caller.
@@ -40,8 +42,8 @@ public interface NodeTableScan extends AutoCloseable {
 
   /**
    * Fills {@code output} with the next batch of the opened range and returns whether one was
-   * emitted. The chunk must have capacity at least {@value Limits#DEFAULT_VECTOR_CAPACITY} and
-   * carry exactly the vectors of {@link #vectorLayouts()} in slot order.
+   * emitted. The chunk's capacity bounds the batch window, and it must carry exactly the vectors of
+   * {@link #vectorLayouts()} in slot order.
    */
   boolean next(DataChunk output);
 

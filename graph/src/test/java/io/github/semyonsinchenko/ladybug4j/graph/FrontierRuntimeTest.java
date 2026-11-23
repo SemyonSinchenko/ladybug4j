@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -14,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
+import io.github.semyonsinchenko.ladybug4j.common.testing.TestVectorCapacity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkPool;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionWriter;
@@ -99,6 +101,16 @@ class FrontierRuntimeTest {
 
     FrontierRuntime runtime(
         InMemoryTables tables, int n, RecursiveRun policy, int workers, EdgeStepFactory step) {
+      return runtime(tables, n, policy, workers, step, TestVectorCapacity.rows());
+    }
+
+    FrontierRuntime runtime(
+        InMemoryTables tables,
+        int n,
+        RecursiveRun policy,
+        int workers,
+        EdgeStepFactory step,
+        int vectorCapacity) {
       return new FrontierRuntime(
           new RecursiveGraph(
               List.of(new RecursiveGraph.NodeExtent(0, n - 1)),
@@ -110,6 +122,7 @@ class FrontierRuntimeTest {
           governor,
           scope,
           workers,
+          vectorCapacity,
           step);
     }
 
@@ -533,6 +546,7 @@ class FrontierRuntimeTest {
               env.governor,
               env.scope,
               1,
+              TestVectorCapacity.rows(),
               null)) {
         assertEquals(
             List.of(List.of("0:1:1"), List.of("0:0:1", "0:2:1")),
@@ -607,6 +621,7 @@ class FrontierRuntimeTest {
                     env.governor,
                     env.scope,
                     workers,
+                    TestVectorCapacity.rows(),
                     null)) {
           var result = collect(env, runtime, source, executor, 0);
           assertEquals(n + 1, result.get(1).size());
@@ -823,8 +838,16 @@ class FrontierRuntimeTest {
         DataChunk source = env.sources(false, 0, 0);
         Executor executor = new Executor(1)) {
       long before = env.governor.outstandingBytes();
+      // The 512 KiB limit is sized so the runtime's batches of the default capacity fit and only
+      // the outbox growth is denied.
       FrontierRuntime runtime =
-          env.runtime(tables, 2, policy(Activation.WALK, false, 1, 0), 1, null);
+          env.runtime(
+              tables,
+              2,
+              policy(Activation.WALK, false, 1, 0),
+              1,
+              null,
+              Limits.DEFAULT_VECTOR_CAPACITY);
       RuntimeException failure =
           assertThrows(
               RuntimeException.class,

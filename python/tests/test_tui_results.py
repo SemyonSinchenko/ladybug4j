@@ -80,21 +80,32 @@ def test_a_result_up_to_the_cap_has_no_cut_notice(jvm, tmp_path, max_rows):
 def test_repeated_queries_do_not_accumulate(jvm, tmp_path):
     # One worker gives every run the same batches, so one query's bytes are comparable.
     database = ladybug4j.Database(BULK_DB, threads=1)
+    # Change 135.20: the TUI cuts the result at max_rows and closes it; the batches production made
+    # before the close stay reserved in the result's region until its shown batches go, and how
+    # many there are depends on timing. One query's bytes are therefore bounded by the same query
+    # read to its end, which allocates every batch a cut run can allocate.
+    table = ladybug4j.Connection(database).execute(BULK_QUERY).get_as_arrow()
+    gc.collect()
+    one_query_bytes, holders = client_results(database)
+    assert one_query_bytes > 0 and len(holders) == 1
+    del table
+    gc.collect()
+    assert client_results(database) == (0, [])
     app = TuiApp(database, max_rows=20_000, state_dir=tmp_path)
 
     async def scenario(app, pilot):
         await run_statement(app, pilot, BULK_QUERY)
         await side_workers_idle(app, pilot)
         gc.collect()
-        one_query_bytes, holders = client_results(database)
-        assert len(grid(app)._batches) > 1 and one_query_bytes > 0 and len(holders) == 1
+        current, holders = client_results(database)
+        assert len(grid(app)._batches) > 1 and 0 < current <= one_query_bytes and len(holders) == 1
         for _ in range(9):
             await run_statement(app, pilot, BULK_QUERY)
-        await side_workers_idle(app, pilot)
-        gc.collect()
-        current, holders = client_results(database)
-        assert len(holders) <= 1
-        assert current <= one_query_bytes
+            await side_workers_idle(app, pilot)
+            gc.collect()
+            current, holders = client_results(database)
+            assert len(holders) <= 1
+            assert current <= one_query_bytes
 
     run_app(app, scenario)
 

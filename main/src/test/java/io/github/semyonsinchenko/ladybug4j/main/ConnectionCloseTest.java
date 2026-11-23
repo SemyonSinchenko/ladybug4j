@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
@@ -148,6 +149,10 @@ class ConnectionCloseTest {
   @Timeout(60)
   void aFailureBeforeTheFirstBatchFailsExecuteWithNoResultHolder() {
     DatabaseOptions limited = options(1, 256 * MIB).withQueryMemoryLimitBytes(64 * 1024);
+    // Pins the default capacity: the 64 KiB limit is sized for its batches.
+    limited =
+        limited.withExecution(
+            limited.execution().withVectorCapacity(Limits.DEFAULT_VECTOR_CAPACITY));
     try (Database database = Database.open(ReadOnlyApiTest.bulkDatabase(), limited);
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(BULK_QUERY);

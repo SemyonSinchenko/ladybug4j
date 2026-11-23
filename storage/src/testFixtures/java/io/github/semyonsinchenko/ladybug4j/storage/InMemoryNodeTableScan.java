@@ -1,6 +1,5 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -9,8 +8,8 @@ import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import java.util.List;
 
 /**
- * The scan of an {@link InMemoryNodeTable} with native batching: one batch per aligned window of
- * {@value NativeFormat#CHUNKED_NODE_GROUP_CAPACITY} offsets, holding its visible, semi-masked rows
+ * The scan of an {@link InMemoryNodeTable} with native batching: one batch per window of the output
+ * chunk's capacity of offsets from the opened range's start, holding its visible, semi-masked rows
  * in ascending order, as {@link NodeTableScanState} emits them. Only row metrics are counted: the
  * source touches no pages.
  *
@@ -30,7 +29,7 @@ final class InMemoryNodeTableScan implements NodeTableScan {
   private final int[] columnIds;
   private final SemiMask mask;
   private final ScanMetrics metrics = new ScanMetrics();
-  private final int[] positions = new int[WINDOW];
+  private int[] positions = new int[WINDOW];
   private final NestedValues[] nestedCopies;
   private final VectorView[] nestedViews;
   private long cursor;
@@ -120,19 +119,18 @@ final class InMemoryNodeTableScan implements NodeTableScan {
     if (closed) {
       throw new IllegalStateException(table.tableName() + ": node scan state is closed");
     }
-    if (output.capacity() < Limits.DEFAULT_VECTOR_CAPACITY) {
-      throw new IllegalArgumentException(
-          "morsel capacity "
-              + output.capacity()
-              + " below the vector capacity "
-              + Limits.DEFAULT_VECTOR_CAPACITY);
+    int batch = output.capacity();
+    if (positions.length < batch) {
+      positions = new int[batch];
     }
     output.reset(0);
     SemiMask enabled = mask != null && mask.isEnabled() ? mask : null;
     while (cursor < end) {
       long windowStart = cursor;
-      // Node groups are whole windows, so the window end is aligned or the range end.
-      long windowEnd = Math.min(end, windowStart - windowStart % WINDOW + WINDOW);
+      // A window holds the chunk's capacity of offsets and never crosses a node group.
+      long groupEnd =
+          windowStart - windowStart % NativeFormat.NODE_GROUP_SIZE + NativeFormat.NODE_GROUP_SIZE;
+      long windowEnd = Math.min(Math.min(end, groupEnd), windowStart + batch);
       cursor = windowEnd;
       if (enabled != null && !enabled.anyMasked(windowStart, windowEnd)) {
         continue;
@@ -181,13 +179,6 @@ final class InMemoryNodeTableScan implements NodeTableScan {
               + " outside the table's "
               + table.cardinality()
               + " rows");
-    }
-    if (output.capacity() < Limits.DEFAULT_VECTOR_CAPACITY) {
-      throw new IllegalArgumentException(
-          "morsel capacity "
-              + output.capacity()
-              + " below the vector capacity "
-              + Limits.DEFAULT_VECTOR_CAPACITY);
     }
     output.reset(0);
     if (!table.isVisible(offset)) {

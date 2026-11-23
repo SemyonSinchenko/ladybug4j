@@ -154,7 +154,10 @@ class OrderKeysPrefilterTest {
                 Double.POSITIVE_INFINITY,
                 Double.MIN_VALUE,
                 -Double.MIN_VALUE,
-                42.0
+                42.0,
+                // NaNs of the other sign and another payload, which order as the canonical NaN.
+                Double.longBitsToDouble(0xfff8000000000000L),
+                Double.longBitsToDouble(0x7ff0000000000001L)
               })
           .mapToLong(Double::doubleToRawLongBits)
           .toArray();
@@ -178,7 +181,7 @@ class OrderKeysPrefilterTest {
       for (int i = 0; i < floats.length; i++) {
         bits[i] = Float.floatToRawIntBits(floats[i]);
       }
-      // A negative NaN, which orders by its raw bits.
+      // A negative NaN, which orders as the canonical NaN.
       bits[floats.length] = Float.floatToRawIntBits(Float.NaN) | Integer.MIN_VALUE;
       return bits;
     }

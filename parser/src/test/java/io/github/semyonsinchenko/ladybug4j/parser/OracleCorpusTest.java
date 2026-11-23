@@ -44,6 +44,13 @@ class OracleCorpusTest {
           checkColumns(statements, entry.columns());
         }
       }
+      // Native parses the query but drops part of it; Ladybug4j keeps it, so the native columns
+      // describe the defect, and unit tests pin Ladybug4j's parse.
+      case "beyond-native" -> {
+        List<Statement> statements = Parser.parseQuery(entry.query());
+        assertEquals(1, statements.size());
+        assertEquals(StatementType.QUERY, statements.get(0).statementType());
+      }
       case "parser-error" -> {
         ParserException failure =
             assertThrows(ParserException.class, () -> Parser.parseQuery(entry.query()));

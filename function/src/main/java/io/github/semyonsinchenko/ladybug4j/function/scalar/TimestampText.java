@@ -7,10 +7,12 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Native timestamp text of Ladybug {@code v0.22.1}: the string parsers {@code
- * Timestamp::fromCStringLocal} (TIMESTAMP, offset ignored) and {@code
- * Timestamp::tryConvertTimestamp} (the other four types, offset applied), and the value text of
- * {@code TypeUtils::toString}. A timestamp value is a signed count since 1970-01-01 00:00:00 UTC in
- * its type's unit: µs for TIMESTAMP and TIMESTAMP_TZ, s, ms or ns for the others.
+ * Timestamp::fromCStringLocal} (TIMESTAMP) and {@code Timestamp::tryConvertTimestamp} (the other
+ * four types), and the value text of {@code TypeUtils::toString}. Every type applies a UTC offset
+ * in the text; native's TIMESTAMP parser ignores it, a recorded divergence (change 135.17, D14), so
+ * the parsers differ only in TIMESTAMP's acceptance of a date followed by a lone separator. A
+ * timestamp value is a signed count since 1970-01-01 00:00:00 UTC in its type's unit: µs for
+ * TIMESTAMP and TIMESTAMP_TZ, s, ms or ns for the others.
  *
  * <p>The date part is {@link DateParser}'s. Parsing works on the UTF-8 bytes native receives and
  * allocates nothing on success. Native wraps where a parsed value leaves the {@code INT64} range;
@@ -25,7 +27,7 @@ public final class TimestampText {
    * The version of the parsing and formatting semantics; any behavior change bumps it, so generated
    * stages that call this class are compiled again.
    */
-  public static final int SEMANTICS_VERSION = 1;
+  public static final int SEMANTICS_VERSION = 2;
 
   /**
    * {@link #tryParse}'s result for bytes the type's parser rejects, or whose value leaves the
@@ -134,10 +136,11 @@ public final class TimestampText {
   }
 
   /**
-   * The µs value of a string: native {@code tryConvertTimestamp} when {@code applyOffset}, else
-   * {@code fromCStringLocal}; {@link #INVALID} when rejected or outside the {@code INT64} range.
+   * The µs value of a string: native {@code tryConvertTimestamp} when {@code requireTime}, else
+   * {@code fromCStringLocal} with the offset applied; {@link #INVALID} when rejected or outside the
+   * {@code INT64} range.
    */
-  private static long parseMicros(MemorySegment buf, long offset, int len, boolean applyOffset) {
+  private static long parseMicros(MemorySegment buf, long offset, int len, boolean requireTime) {
     long prefix = DateParser.parsePrefix(buf, offset, len);
     if (prefix == DateParser.INVALID_PREFIX) {
       return INVALID;
@@ -152,7 +155,7 @@ public final class TimestampText {
     long time = 0;
     // After the separator, tryConvertTimestamp needs a time; fromCStringLocal reads one only when
     // bytes remain, so it accepts a date followed by a lone 'T'.
-    if (!dateOnly && (pos < len || applyOffset)) {
+    if (!dateOnly && (pos < len || requireTime)) {
       // Native Time::tryConvertInternal, then Time::tryConvertTime's bound of one day.
       while (pos < len && isSpace(byteAt(buf, offset, pos))) {
         pos++;
@@ -256,9 +259,6 @@ public final class TimestampText {
     long withTime = micros + time;
     if (((micros ^ withTime) & (time ^ withTime)) < 0) {
       return INVALID;
-    }
-    if (!applyOffset) {
-      return withTime;
     }
     long result = withTime - offsetMicros;
     return ((withTime ^ offsetMicros) & (withTime ^ result)) < 0 ? INVALID : result;

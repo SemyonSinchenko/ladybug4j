@@ -6060,8 +6060,9 @@
     },
     {
       "id": "fold-contains-empty",
-      "intent": "bound",
+      "intent": "beyond-native",
       "query": "RETURN \"abc\" CONTAINS \"\" AS a, \"\" CONTAINS \"\" AS b, \"aé\" CONTAINS \"é\" AS c",
+      "nativeFailure": "defect",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -6796,12 +6797,9 @@
     },
     {
       "id": "list-append-mismatch",
-      "intent": "binder-error",
+      "intent": "beyond-native",
       "query": "MATCH (p:Person) RETURN list_prepend([p.ID], 'a')",
-      "span": {
-        "text": "list_prepend([p.ID], 'a')",
-        "startOffset": 24
-      },
+      "nativeFailure": "error-message",
       "oracle": {
         "outcome": "binder-error",
         "phase": "prepare",
@@ -8940,8 +8938,9 @@
     },
     {
       "id": "with-renamed-node-twice",
-      "intent": "bound",
+      "intent": "beyond-native",
       "query": "MATCH (a:Organisation) WITH a AS k, a AS j RETURN k, j",
+      "nativeFailure": "defect",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -10897,6 +10896,116 @@
       }
     },
     {
+      "id": "simplify-keeps-aggregate-case",
+      "intent": "beyond-native",
+      "query": "MATCH (p:Person) RETURN CASE WHEN true THEN 0 ELSE count(*) END AS v, CASE WHEN false THEN count(*) ELSE 1 END AS w",
+      "nativeFailure": "defect",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "v",
+            "typeId": 23
+          },
+          {
+            "name": "w",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "simplify-keeps-aggregate-boolean",
+      "intent": "beyond-native",
+      "query": "MATCH (p:Person) RETURN false AND count(*) > 0 AS a, true OR count(*) > 0 AS b",
+      "nativeFailure": "defect",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a",
+            "typeId": 22
+          },
+          {
+            "name": "b",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "simplify-keeps-aggregate-with",
+      "intent": "beyond-native",
+      "query": "MATCH (p:Person) WITH CASE WHEN true THEN 0 ELSE count(*) END AS v RETURN v",
+      "nativeFailure": "defect",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "v",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "simplify-keeps-aggregate-grouped",
+      "intent": "beyond-native",
+      "query": "MATCH (p:Person) RETURN p.ID % 2 AS g, CASE WHEN true THEN 1 ELSE count(*) END AS v",
+      "nativeFailure": "defect",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "g",
+            "typeId": 23
+          },
+          {
+            "name": "v",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "simplify-drops-scope-aggregate",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WITH count(*) AS c RETURN CASE WHEN true THEN 0 ELSE c END AS v, false AND c > 0 AS a",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "v",
+            "typeId": 23
+          },
+          {
+            "name": "a",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "0",
+            "False"
+          ]
+        ]
+      }
+    },
+    {
       "id": "case-constant-folded",
       "intent": "bound",
       "query": "RETURN CASE WHEN 1 > 2 THEN 'a' WHEN 2 > 1 THEN 'b' END, CASE WHEN 1 = 1 THEN 1 END, CASE 3 WHEN 1 THEN 'x' ELSE 'y' END",
@@ -12201,8 +12310,9 @@
     },
     {
       "id": "int-width-arith-folded",
-      "intent": "bound",
+      "intent": "beyond-native",
       "query": "RETURN CAST(-7 AS INT8) / CAST(2 AS INT8), CAST(-7 AS INT8) % CAST(2 AS INT8), CAST(200 AS UINT8) / CAST(3 AS UINT8), -CAST(5 AS UINT8), -CAST(24 AS UINT8)",
+      "nativeFailure": "wraps",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -12236,6 +12346,47 @@
             "66",
             "251",
             "232"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "int-width-arith-folded-checked",
+      "intent": "bound",
+      "query": "RETURN CAST(-7 AS INT8) / CAST(2 AS INT8), CAST(-7 AS INT8) % CAST(2 AS INT8), CAST(200 AS UINT8) / CAST(3 AS UINT8), -CAST(0 AS UINT8), -CAST(0 AS UINT64)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "/(CAST(-7, INT8),CAST(2, INT8))",
+            "typeId": 26
+          },
+          {
+            "name": "%(CAST(-7, INT8),CAST(2, INT8))",
+            "typeId": 26
+          },
+          {
+            "name": "/(CAST(200, UINT8),CAST(3, UINT8))",
+            "typeId": 30
+          },
+          {
+            "name": "NEGATE(CAST(0, UINT8))",
+            "typeId": 30
+          },
+          {
+            "name": "NEGATE(CAST(0, UINT64))",
+            "typeId": 27
+          }
+        ],
+        "rows": [
+          [
+            "-3",
+            "-1",
+            "66",
+            "0",
+            "0"
           ]
         ]
       }
@@ -14316,17 +14467,31 @@
     },
     {
       "id": "float-cast-fold-overflow-uint32",
-      "intent": "overflow-error",
+      "intent": "beyond-native",
       "query": "RETURN CAST(-0.5 AS UINT32)",
       "schema": "float-types",
+      "nativeFailure": "overflow-error",
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: Value -0.500000 is not within UINT32 range",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "float-cast-fold-overflow-uint32-rounded",
+      "intent": "overflow-error",
+      "query": "RETURN CAST(-0.6 AS UINT32)",
+      "schema": "float-types",
       "span": {
-        "text": "CAST(-0.5 AS UINT32)",
+        "text": "CAST(-0.6 AS UINT32)",
         "startOffset": 7
       },
       "oracle": {
         "outcome": "overflow-error",
         "phase": "prepare",
-        "message": "Overflow exception: Value -0.500000 is not within UINT32 range",
+        "message": "Overflow exception: Value -0.600000 is not within UINT32 range",
         "columns": null,
         "rows": null
       }
@@ -14743,8 +14908,9 @@
     },
     {
       "id": "exact-literal-uint128-compare",
-      "intent": "bound",
+      "intent": "beyond-native",
       "query": "RETURN 170141183460469231731687303715884105728 = 170141183460469231731687303715884105729, 170141183460469231731687303715884105728 > 1",
+      "nativeFailure": "defect",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -14980,9 +15146,10 @@
     },
     {
       "id": "exact-common-double",
-      "intent": "bound",
+      "intent": "beyond-native",
       "query": "MATCH (n:T) RETURN n.g = n.i64, n.s2 = n.dbl, n.s2 = n.h, n.d = 1.5",
       "schema": "exact-types",
+      "nativeFailure": "defect",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -15010,9 +15177,10 @@
     },
     {
       "id": "exact-common-128",
-      "intent": "bound",
+      "intent": "beyond-native",
       "query": "MATCH (n:T) RETURN n.i64 = n.h, n.h = n.u, n.h = 1, n.u = 1, n.u < 340282366920938463463374607431768211455",
       "schema": "exact-types",
+      "nativeFailure": "defect",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -15083,9 +15251,10 @@
     },
     {
       "id": "exact-arith-decimal-result-types",
-      "intent": "bound",
+      "intent": "beyond-native",
       "query": "MATCH (n:T) RETURN n.a + n.b, n.a - 1, n.a * n.b, n.a % n.b, -n.a, n.a / n.b",
       "schema": "exact-types",
+      "nativeFailure": "defect",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -15126,9 +15295,10 @@
     },
     {
       "id": "exact-arith-decimal-integer",
-      "intent": "bound",
+      "intent": "beyond-native",
       "query": "MATCH (n:T) RETURN n.d9 + n.i32, n.d * n.i32, n.d38 % n.d4, n.d + n.h",
       "schema": "exact-types",
+      "nativeFailure": "defect",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -15361,8 +15531,9 @@
     },
     {
       "id": "exact-arith-fold-decimal",
-      "intent": "bound",
+      "intent": "beyond-native",
       "query": "RETURN CAST(1 AS DECIMAL(4, 1)) + CAST(2 AS DECIMAL(4, 1)), CAST(1.5 AS DECIMAL(4, 1)) * CAST(2.5 AS DECIMAL(4, 1)), -CAST(1.5 AS DECIMAL(4, 1)), CAST(7.5 AS DECIMAL(4, 1)) % CAST(2 AS DECIMAL(4, 1)), CAST(7.5 AS DECIMAL(4, 1)) / 2",
+      "nativeFailure": "defect",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -15486,16 +15657,39 @@
     },
     {
       "id": "exact-arith-fold-modulo-min",
-      "intent": "overflow-error",
+      "intent": "beyond-native",
       "query": "RETURN -170141183460469231731687303715884105728 % -1",
-      "span": {
-        "text": "-170141183460469231731687303715884105728 % -1",
-        "startOffset": 7
-      },
+      "nativeFailure": "overflow-error",
       "oracle": {
         "outcome": "overflow-error",
         "phase": "prepare",
         "message": "Overflow exception: INT128 is out of range: cannot negate INT128_MIN",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-arith-fold-minimum-product",
+      "intent": "beyond-native",
+      "query": "RETURN -170141183460469231731687303715884105728 * 1",
+      "nativeFailure": "overflow-error",
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: INT128 is out of range: cannot negate INT128_MIN",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-arith-fold-minimum-difference",
+      "intent": "beyond-native",
+      "query": "RETURN -170141183460469231731687303715884105727 - 1",
+      "nativeFailure": "overflow-error",
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: INT128 is out of range: cannot subtract.",
         "columns": null,
         "rows": null
       }
@@ -15534,10 +15728,23 @@
     },
     {
       "id": "exact-arith-fold-decimal-add-overflow",
-      "intent": "overflow-error",
+      "intent": "beyond-native",
       "query": "RETURN CAST(999.9 AS DECIMAL(4, 1)) + CAST(999.9 AS DECIMAL(4, 1))",
+      "nativeFailure": "overflow-error",
+      "oracle": {
+        "outcome": "overflow-error",
+        "phase": "prepare",
+        "message": "Overflow exception: Decimal Addition result is out of range",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "exact-arith-fold-decimal-add-overflow-cap",
+      "intent": "overflow-error",
+      "query": "RETURN CAST(999999999999999999 AS DECIMAL(18, 0)) + CAST(1 AS DECIMAL(18, 0))",
       "span": {
-        "text": "CAST(999.9 AS DECIMAL(4, 1)) + CAST(999.9 AS DECIMAL(4, 1))",
+        "text": "CAST(999999999999999999 AS DECIMAL(18, 0)) + CAST(1 AS DECIMAL(18, 0))",
         "startOffset": 7
       },
       "oracle": {
@@ -16563,7 +16770,7 @@
     },
     {
       "id": "exact-param-typed",
-      "intent": "bound",
+      "intent": "beyond-native",
       "query": "RETURN $x, $y, $y + $y",
       "schema": "exact-types",
       "parameters": {
@@ -16574,6 +16781,7 @@
           "DECIMAL(5, 3)": "12.345"
         }
       },
+      "nativeFailure": "defect",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -16800,9 +17008,10 @@
     },
     {
       "id": "temporal-literal-offsets",
-      "intent": "bound",
+      "intent": "beyond-native",
       "query": "RETURN timestamp('1970-01-01 00:00:00-10'), CAST('1970-01-01 00:00:00-10' AS TIMESTAMP_TZ)",
       "schema": "temporal-types",
+      "nativeFailure": "defect",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -16901,9 +17110,10 @@
     },
     {
       "id": "temporal-literal-offset-forms",
-      "intent": "bound",
+      "intent": "beyond-native",
       "query": "RETURN timestamp('2020-01-02T03:04:05+0130'), timestamp('2020-01-02 03:04:05+01:30'), timestamp('2020-01-02T03:04:05Z+01'), timestamp('2020-01-02 03:04:05-00:30')",
       "schema": "temporal-types",
+      "nativeFailure": "defect",
       "oracle": {
         "outcome": "bound",
         "phase": null,

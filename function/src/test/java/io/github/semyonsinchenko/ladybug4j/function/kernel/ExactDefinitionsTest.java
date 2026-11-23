@@ -120,12 +120,16 @@ class ExactDefinitionsTest {
         checked++;
       }
     }
-    for (String[] record : ExpressionCases.records("exact-arith-beyond-native")) {
-      Outcome outcome = arithmetic(record[0], record[1], record[2], record[3], record[4]);
-      assertBeyondNative(record[6], outcome, String.join(" ", record));
-      checked++;
+    for (String kind : List.of("exact-arith-beyond-native", "exact-arith-error-beyond-native")) {
+      for (String[] record : ExpressionCases.records(kind)) {
+        Outcome outcome = arithmetic(record[0], record[1], record[2], record[3], record[4]);
+        assertBeyondNative(record[6], outcome, String.join(" ", record));
+        checked++;
+      }
     }
     assertTrue(checked > 1800, "checked " + checked);
+    // INT128_MIN results that native rejects are answers (change 135.17, D11).
+    assertTrue(ExpressionCases.records("exact-arith-error-beyond-native").size() > 20);
   }
 
   @Test
@@ -150,6 +154,18 @@ class ExactDefinitionsTest {
         assertOutcome(record[2], kind.endsWith("-error"), outcome, String.join(" ", record));
       }
     }
+    // Native wraps a non-zero UINT128; Ladybug4j fails as 0 - v (change 135.17, D10).
+    List<String[]> beyond = ExpressionCases.records("exact-negate-beyond-native");
+    assertFalse(beyond.isEmpty());
+    for (String[] record : beyond) {
+      Outcome outcome =
+          wide(
+              "Int128Definitions.negateUInt128",
+              "UINT128",
+              args(parse("UINT128", record[1])),
+              true);
+      assertEquals(record[3], outcome.failure(), String.join(" ", record));
+    }
   }
 
   @Test
@@ -166,12 +182,76 @@ class ExactDefinitionsTest {
         checked++;
       }
     }
-    for (String[] record : ExpressionCases.records("exact-cast-beyond-native")) {
-      Outcome outcome = cast(record[0], record[1], record[2]);
-      assertBeyondNative(record[4], outcome, String.join(" ", record));
-      checked++;
+    for (String kind : List.of("exact-cast-beyond-native", "exact-cast-error-beyond-native")) {
+      for (String[] record : ExpressionCases.records(kind)) {
+        Outcome outcome = cast(record[0], record[1], record[2]);
+        assertBeyondNative(record[4], outcome, String.join(" ", record));
+        checked++;
+      }
     }
     assertTrue(checked > 4000, "checked " + checked);
+  }
+
+  /**
+   * Change 135.17 (D13): a product capped at precision 38 is exact below 10^38 and fails with the
+   * multiplication message at or above it, past the INT128 range included, in both operand orders.
+   */
+  @Test
+  void cappedProductsAreChecked() {
+    BigInteger bound = BigInteger.TEN.pow(38);
+    BigInteger[] wides = {
+      BigInteger.ZERO,
+      BigInteger.TEN.pow(37),
+      bound.subtract(BigInteger.ONE),
+      BigInteger.TEN.pow(34).add(BigInteger.valueOf(7)),
+      INT128_MAX,
+      INT128_MIN
+    };
+    long[] narrows = {0, 1, -1, 9, 10, -10, 9999, -9999, 999_999_999_999_999_999L};
+    for (BigInteger wide : wides) {
+      for (long narrow : narrows) {
+        for (BigInteger value : new BigInteger[] {wide, wide.negate()}) {
+          if (value.compareTo(INT128_MIN) < 0 || value.compareTo(INT128_MAX) > 0) {
+            continue;
+          }
+          BigInteger exact = value.multiply(BigInteger.valueOf(narrow));
+          boolean fits = exact.abs().compareTo(bound) < 0;
+          for (boolean narrowLeft : new boolean[] {true, false}) {
+            ErrorSink sink = new ErrorSink();
+            long low;
+            long high;
+            if (narrowLeft) {
+              low =
+                  DecimalDefinitions.multiplyDecimal64By128To128CappedLow(
+                      narrow, low(value), high(value), low(bound), high(bound));
+              high =
+                  DecimalDefinitions.multiplyDecimal64By128To128CappedHigh(
+                      narrow, low(value), high(value), low(bound), high(bound), sink);
+            } else {
+              low =
+                  DecimalDefinitions.multiplyDecimal128By64To128CappedLow(
+                      low(value), high(value), narrow, low(bound), high(bound));
+              high =
+                  DecimalDefinitions.multiplyDecimal128By64To128CappedHigh(
+                      low(value), high(value), narrow, low(bound), high(bound), sink);
+            }
+            String what = value + " * " + narrow;
+            assertEquals(!fits, sink.takeFailure(), what);
+            if (fits) {
+              BigInteger words =
+                  BigInteger.valueOf(high)
+                      .shiftLeft(64)
+                      .add(new BigInteger(Long.toUnsignedString(low)));
+              assertEquals(exact, words, what);
+            }
+          }
+        }
+      }
+    }
+    assertEquals(
+        "Overflow exception: Decimal Multiplication Result is out of range",
+        DecimalDefinitions.multiplyDecimal16By128To128CappedHighFailure((short) 2, 0, 0, 0, 0)
+            .nativeMessage());
   }
 
   @Test
@@ -703,19 +783,18 @@ class ExactDefinitionsTest {
   // ---------------------------------------------------------------------------------------------
   // References
 
-  /** Native INT128 arithmetic: exact, with its INT128_MIN rules; null where it fails. */
+  /**
+   * INT128 arithmetic: exact, null where it fails. INT128_MIN operands and results are exact
+   * (change 135.17, D11), where native fails.
+   */
   private static BigInteger signedReference(String operator, BigInteger left, BigInteger right) {
-    boolean minimum = left.equals(INT128_MIN) || right.equals(INT128_MIN);
     BigInteger result =
         switch (operator) {
           case "ADD" -> left.add(right);
-          case "SUBTRACT" -> {
-            BigInteger difference = left.subtract(right);
-            yield difference.equals(INT128_MIN) ? null : difference;
-          }
-          case "MULTIPLY" -> minimum ? null : left.multiply(right);
-          case "DIVIDE" -> right.signum() == 0 || minimum ? null : left.divide(right);
-          default -> right.signum() == 0 || minimum ? null : left.remainder(right);
+          case "SUBTRACT" -> left.subtract(right);
+          case "MULTIPLY" -> left.multiply(right);
+          case "DIVIDE" -> right.signum() == 0 ? null : left.divide(right);
+          default -> right.signum() == 0 ? null : left.remainder(right);
         };
     return result == null || result.compareTo(INT128_MIN) < 0 || result.compareTo(INT128_MAX) > 0
         ? null

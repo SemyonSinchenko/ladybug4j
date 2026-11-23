@@ -62,6 +62,18 @@ committed files, and the expression generator's `--check` reruns the oracle.
 | `UINT128`, `UINT64` (`exact-common-uint128-uint64`) | `Type Mismatch: Cannot compare types UINT128 and UINT64` |
 | list of `DECIMAL(18, 3)` and `DECIMAL(4, 1)` (`exact-common-list`) | `LIST_CREATION(n.d,CAST(n.d4, DECIMAL(18, 3)))` |
 
+Ladybug4j diverges for comparisons (change 135.17, D5, `beyond-native`): where both operands are
+exact (an integer of any width, `SERIAL`, `INT128`, `UINT128` or a decimal) and the common type
+above is `DOUBLE`, the comparison is exact. A narrower integer operand is cast to `INT128` and a
+decimal of precision at most 18 to `DECIMAL(38, s)`, and the comparison compares the signs, then
+the magnitudes with the operand of the smaller scale multiplied by `10^(scale difference)` (a
+product reaching `2^128` exceeds the other operand). The bound expressions, and so the column
+names, are those exact forms: `EQUALS(n.g,CAST(n.i64, INT128))`, `EQUALS(CAST(n.s2, DECIMAL(38,
+2)),n.h)`, `EQUALS(n.h,n.u)` and `EQUALS(n.u,CAST(1, INT128))`; the corpus entries
+`exact-common-double`, `exact-common-128` and `exact-literal-uint128-compare` are `beyond-native`
+with native's captures. `UINT128` with an unsigned integer stays native's binder error, and
+arithmetic common types are unchanged.
+
 ## 3. Arithmetic binding
 
 - Result types are `resultingParams` (`src/function/vector_arithmetic_functions.cpp:507-607`).
@@ -74,6 +86,40 @@ committed files, and the expression generator's `--check` reruns the oracle.
   precision of decimal multiplication greater than 38`. A non-decimal operand takes the other
   operand's decimal type, including `INT128` (`exact-arith-decimal-integer`:
   `+(CAST(n.d, DECIMAL(19, 4)),CAST(n.h, DECIMAL(19, 4)))`). `/` binds the `DOUBLE` overload.
+
+Ladybug4j diverges (change 135.17, D13, decided by the maintainer on 2026-11-20, `beyond-native`):
+- `+` and `-` give `DECIMAL(min(cap, i + s + 1), min(that, s))` with `i = max(p1 − s1, p2 − s2)`
+  and `s = max(s1, s2)`: the added digit is an integer digit, and native's scale adjustment is
+  dropped. `cap` is 18 when both operands have precision at most 18, so the result stays
+  `INT64`-backed and overflow at the cap is the checked addition or subtraction error; otherwise
+  it is 38. `DECIMAL(2, 1) + DECIMAL(2, 1)` is `DECIMAL(3, 1)` (9.5 + 0.5 = 10.0),
+  `DECIMAL(18, 4) + DECIMAL(18, 4)` is `DECIMAL(18, 4)` (native `DECIMAL(19, 5)`, `INT128`-backed),
+  `DECIMAL(20, 2) + DECIMAL(20, 2)` is `DECIMAL(21, 2)`.
+- An integer column or expression operand is `DECIMAL(d, 0)` with `d` native's
+  `NumericLimits::maxNumDigits` for its type
+  (`src/include/function/cast/functions/numeric_limits.h:56-93`: 3, 5, 10, 19 for `INT8`, `INT16`,
+  `INT32`, `INT64` and `SERIAL`; 3, 5, 10, 20 for the unsigned widths), and 38 for `INT128` and
+  `UINT128` (39 digits, above the precision limit; values beyond 38 digits fail the cast). An
+  integer constant (a literal or a folded constant; a parameter is typed by its type) takes the
+  digit count of its value, at least 1, so `n.dec + 1` stays as narrow as the decimal:
+  `DECIMAL(10, 2) + 1` is `DECIMAL(11, 2)`, `INT64`-backed. The operand is cast to the result type
+  for `+`, `-` and `%`, and to `DECIMAL(d, 0)` for `*`: `CAST(1.5 AS DECIMAL(4, 2)) * 100` is 150.00
+  as `DECIMAL(8, 2)`, which native fails (100 does not fit `DECIMAL(4, 2)`). `%` keeps native's
+  result type.
+- A product with an integer operand whose `p1 + p2 + 1` exceeds 38 is capped at precision 38 with
+  scale `s1 + s2` when native binds it (twice the decimal's precision plus one at most 38), and a
+  product reaching `10^38` fails at run time with native's `Decimal Multiplication Result is out of
+  range` (the `DECIMAL_MULTIPLY_CAPPED` kernels): `DECIMAL(4, 1) * INT128` is `DECIMAL(38, 1)`
+  where native binds `DECIMAL(9, 2)`. Where native fails to bind, Ladybug4j fails with native's
+  message. Reasons: constants keep the `INT64` speed, and Ladybug4j never fails at binding where
+  native binds.
+- Ladybug4j's bindings of the table below: `+(CAST(n.a, DECIMAL(13, 4)),CAST(n.b, DECIMAL(13,
+  4)))` and `-(CAST(n.a, DECIMAL(11, 2)),CAST(1, DECIMAL(11, 2)))`; the others are unchanged. The
+  corpus entries `exact-arith-decimal-result-types`, `exact-arith-decimal-integer`,
+  `exact-arith-fold-decimal`, `exact-param-typed` and `exact-arith-fold-decimal-add-overflow`
+  are `beyond-native` with native's captures; `exact-arith-fold-decimal-add-overflow-cap`
+  overflows in both. The expression fixture's decimal records keep native's result types, which
+  the kernel tests pass explicitly.
 
 | Expression, `a` `DECIMAL(10, 2)`, `b` `DECIMAL(6, 4)` (`exact-arith-decimal-result-types`) | Type |
 |---|---|
@@ -101,10 +147,20 @@ committed files, and the expression generator's `--check` reruns the oracle.
   (`int128_t.h:117`), even `INT128_MIN * 1`, `* 0`, `/ 1`, `/ -1` and `% 3`
   (`exact-arith-fold-divide-min`, `exact-arith-fold-modulo-min`). Negating `INT128_MIN` fails the
   same way.
+- **Beyond native (change 135.17, D11):** Ladybug4j returns every exact `INT128` result that is
+  representable: `INT128_MIN - 0`, `-1 - INT128_MAX`, `INT128_MIN * 1`, `* 0`, `/ 1`, `% 3` and
+  `% -1` (0) are answers; `INT128_MIN * -1`, `/ -1` and `- 1` still fail with native's message for
+  the operation (`cannot negate INT128_MIN` for `*` and `/` with an `INT128_MIN` operand). The
+  expression fixture records these as `exact-arith-error-beyond-native` with native's message and
+  Ladybug4j's value; the binder corpus entries `exact-arith-fold-modulo-min`,
+  `exact-arith-fold-minimum-product` and `exact-arith-fold-minimum-difference` are
+  `beyond-native` with `native-failure: overflow-error`.
 - Division and modulo truncate toward zero: `-7 / 2` is -3 and `-7 % 2` is -1. A zero divisor
   fails with `Runtime exception: Divide by zero.` or `Modulo by zero.`.
 - `UINT128` `+`, `-` and `*` fail with `UINT128 is out of range: cannot add.`, `subtract.` and
-  `multiply.`. `UINT128` negation wraps: `-(1)` is `2^128 − 1`.
+  `multiply.`. `UINT128` negation wraps: `-(1)` is `2^128 − 1`. Ladybug4j fails it for every
+  non-zero value with `UINT128 is out of range: cannot subtract.`, the message of `0 - x` (change
+  135.17, D10; `exact-negate-beyond-native` records).
 - `UINT128` `+` misses one overflow (`uint128_t.cpp:76-81`): when both high words are
   `UINT64_MAX` and the low words carry, the sum wraps, so `(2^128 − 1) + (2^128 − 1)` returns
   `2^128 − 2`. The fixture records it as `exact-arith-beyond-native`; Ladybug4j fails with the
@@ -147,11 +203,16 @@ Native results that differ from these rules, recorded as `exact-cast-beyond-nati
   physical type (`cast_decimal.h:31`), so a negative decimal wraps: `DECIMAL(9, 3)` `-0.001` →
   `UINT64` is 18446744073709551.
 - Floating → `INT128`/`UINT128` ignores `tryCastTo`'s result (`cast_functions.h:144`, `:151`): NaN,
-  infinities and out-of-range values give 0 or another unspecified value.
+  infinities and out-of-range values give 0 or another unspecified value. Ladybug4j rounds half to
+  even first and fails when the rounded value is outside the range (change 135.17, D11), so
+  `-0.4` → `UINT128` is 0.
 
 Native failures that the rules reproduce:
 - Any decimal with precision above 18 cast to `UINT128` fails with `Value
   340282366920938463463374607431768211455 is not within INT128 range.`, whatever its value.
+  **Beyond native (change 135.17, D11):** Ladybug4j casts a non-negative one, rounding half away
+  from zero as the other decimal → integer casts do (every such value fits, since `|v| < 10^38`);
+  the fixture records them as `exact-cast-error-beyond-native`.
 - A negative decimal cast to `UINT128` fails with `Cannot cast negative value to UINT128.`, even
   when it would round to 0.
 

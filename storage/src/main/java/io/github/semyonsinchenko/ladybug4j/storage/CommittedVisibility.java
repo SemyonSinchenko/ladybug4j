@@ -91,7 +91,7 @@ public final class CommittedVisibility {
 
   /** Whether the row at absolute chunked-group position {@code row} is visible. */
   public boolean isVisible(long row) {
-    int vectorIdx = (int) (row >> 11); // row / DEFAULT_VECTOR_CAPACITY
+    int vectorIdx = (int) (row >> 11); // row / DELETED_VERSIONS_SLOTS, a format fact
     if (vectorIdx >= vectors.size()) {
       return true;
     }

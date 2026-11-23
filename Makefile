@@ -16,7 +16,7 @@ GRADLE := ./gradlew --no-daemon
 TIMEOUT := timeout --foreground
 
 .DEFAULT_GOAL := help
-.PHONY: help check-jdk build test allocation-test gc-test integration-test check format check-format \
+.PHONY: help check-jdk build test allocation-test gc-test capacity-test integration-test check format check-format \
 	compatibility-fixtures differential-test dist fat-jar inspect inspect-usage support-matrix build-manifest \
 	python-test python-wheel jmh-smoke spike-smoke profile-query bench-jar bench-run repeat-test cli-py python-tui install clean-cli-py \
 	ldbc-dataset ldbc-capture ldbc-compatibility hf-dataset temporal-dataset temporal-capture native-bench \
@@ -28,6 +28,7 @@ help:
 	@echo "  test                    unit tests"
 	@echo "  allocation-test         heap allocation checks, one at a time (part of check)"
 	@echo "  gc-test                 checks that need a garbage collection (not part of check)"
+	@echo "  capacity-test           engine tests with 1024 and 16384 rows per batch (not part of check)"
 	@echo "  integration-test        generated-stage and vector smoke tests"
 	@echo "  check                   the full gate: formatting, then every check"
 	@echo "  format                  format Java sources"
@@ -89,6 +90,13 @@ test: check-jdk
 
 allocation-test: check-jdk
 	$(TIMEOUT) 1800s $(GRADLE) allocationTest
+
+# The modules whose behaviour depends on the batch size, once per size; each run takes about as
+# long as their unit tests.
+CAPACITY_MODULES := :graph :processor :codegen :main
+capacity-test: check-jdk
+	$(TIMEOUT) 2400s $(GRADLE) $(addsuffix :capacityTest,$(CAPACITY_MODULES)) -PvectorCapacity=1024
+	$(TIMEOUT) 2400s $(GRADLE) $(addsuffix :capacityTest,$(CAPACITY_MODULES)) -PvectorCapacity=16384
 
 gc-test: check-jdk
 	$(TIMEOUT) 600s $(GRADLE) gcTest

@@ -4,7 +4,6 @@ import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.im
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.partial;
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.placeholder;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import java.util.List;
@@ -175,6 +174,16 @@ public final class ProcessorContracts {
           Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.WORKER_LOCAL),
           "replaces the operator instances of one expression-stage region with one worker-local"
               + " state that reproduces their batches, selections, and row counts");
+
+  /** ScanPredicateStage. */
+  public static final SupportEntry SCAN_PREDICATE_KERNEL =
+      implemented(
+          "processor",
+          "ScanPredicateStage",
+          "LBJ-processor-scan-predicate-kernel",
+          Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.WORKER_LOCAL),
+          "evaluates one stage of an extend's owned predicates through a generated stage over the"
+              + " extend's scan chunk, agreeing with the interpreted evaluator on rows and errors");
 
   /** StageBindings. */
   public static final SupportEntry STAGE_BINDINGS =
@@ -427,9 +436,8 @@ public final class ProcessorContracts {
           "FactorizedTableScan",
           "LBJ-processor-factorized-table-scan",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "row ranges of up to "
-              + Limits.DEFAULT_VECTOR_CAPACITY
-              + " rows from a finalized accumulated table, written densely when every column"
+          "row ranges of up to the execution vector capacity from a finalized accumulated"
+              + " table, written densely when every column"
               + " goes to one chunk and one row per batch across the chunks of an accumulate"
               + " with several payload groups; an expressions scan reads some columns of a"
               + " correlated optional leg's outer accumulate, and an optional accumulate's scan"
@@ -702,17 +710,16 @@ public final class ProcessorContracts {
           "ORDER BY without a limit as a full sort (ORDER_BY, ORDER_BY_SCAN) and with one as a"
               + " top-k (TOP_K, TOP_K_SCAN); keys of BOOL, every integer width, INT128 and UINT128"
               + " (17-byte keys, high word first), DECIMAL (as the integer of its physical width),"
-              + " SERIAL, FLOAT and DOUBLE (native's floating key encoding), DATE, and STRING,"
-              + " ascending or"
-              + " descending, in byte-comparable records with native null placement (last"
-              + " ascending, first descending) and full comparison of strings longer than 12 bytes;"
-              + " ties in any order, deterministic with one worker; SKIP and LIMIT count result"
-              + " rows after factorization and multiplicity, at the top-k or, when skip + limit"
-              + " overflows, at the full sort's scan; unflat payload groups stay factorized and"
-              + " multiplicity is a row weight; nested list, fixed-size list, struct, map, and"
-              + " dense-union payloads move through the shared nested storage while nested keys"
-              + " fail at bind with native's Cannot order by message; per-worker sorted runs in"
-              + " Arrow-layout columns"
+              + " SERIAL, FLOAT and DOUBLE (the Double.compare total order: -0.0 before 0.0, every"
+              + " NaN after +inf; beyond native), DATE, and STRING, ascending or descending, in"
+              + " byte-comparable records with native null placement (last ascending, first"
+              + " descending) and full comparison of strings longer than 12 bytes; ties in any"
+              + " order, deterministic with one worker; SKIP and LIMIT count result rows after"
+              + " factorization and multiplicity, at the top-k or, when skip + limit overflows, at"
+              + " the full sort's scan; unflat payload groups stay factorized and multiplicity is a"
+              + " row weight; nested list, fixed-size list, struct, map, and dense-union payloads"
+              + " move through the shared nested storage while nested keys fail at bind with"
+              + " native's Cannot order by message; per-worker sorted runs in Arrow-layout columns"
               + " leased from EXECUTION, LSD radix sorted, merged by a single-threaded scan; top-k"
               + " state bounded by max(10240, 2 x (skip + limit)) rows per worker with a boundary"
               + " filter; LIMIT 0 stores nothing; memory denial fails with"
@@ -799,6 +806,7 @@ public final class ProcessorContracts {
         PIPELINE,
         EXPRESSION_STAGE_REGION,
         REGION_STAGE,
+        SCAN_PREDICATE_KERNEL,
         STAGE_BINDINGS,
         REGION_STATUS_SOURCE,
         TASK,

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedPropertyExpression;
 import java.math.BigInteger;
@@ -88,6 +89,29 @@ class LiteralTransformTest {
     assertEquals(new LiteralValue.DoubleValue(-3.5), value("- 3.5"));
     assertEquals("-3.5", literal("- 3.5").rawName());
     assertEquals("-1.5E3", literal("-1.5E3").rawName());
+  }
+
+  /**
+   * Beyond native (change 135.17, D9): native drops a property lookup on a number literal, so
+   * {@code RETURN 5.x} returns 5; Ladybug4j keeps it, for the binder to reject.
+   */
+  @Test
+  void aPropertyLookupOnANumberLiteralIsKept() {
+    ParsedPropertyExpression property = (ParsedPropertyExpression) Parsed.returned("5.x");
+    assertEquals("x", property.propertyName());
+    assertEquals("5.x", property.rawName());
+    assertEquals("5.x", property.span().textOf("RETURN 5.x"));
+    ParsedLiteralExpression five = (ParsedLiteralExpression) property.child();
+    assertEquals(new LiteralValue.Int64Value(5), five.value());
+    // A minus sign negates the lookup instead of folding into the literal.
+    ParsedFunctionExpression negate = (ParsedFunctionExpression) Parsed.returned("-5.x.y");
+    assertEquals("NEGATE", negate.functionName());
+    assertEquals("-5.x.y", negate.rawName());
+    ParsedPropertyExpression outer = (ParsedPropertyExpression) negate.children().getFirst();
+    assertEquals("y", outer.propertyName());
+    assertEquals(
+        new LiteralValue.Int64Value(5),
+        ((ParsedLiteralExpression) ((ParsedPropertyExpression) outer.child()).child()).value());
   }
 
   @Test

@@ -1,6 +1,5 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -13,10 +12,12 @@ import java.util.List;
  * the morsel loop, mirroring the committed part of the native {@code TableScanState}/{@code
  * NodeTableScanState} for a single worker.
  *
- * <p>{@link #next} fills caller-provided {@link DataChunk}s of at most {@value
- * Limits#DEFAULT_VECTOR_CAPACITY} rows with dense, ascending output and returns whether a morsel
- * was emitted. The chunk capacity bounds the morsel; a chunk of the default vector capacity
- * receives exactly one morsel. Empty tables end the scan immediately.
+ * <p>{@link #next} fills caller-provided {@link DataChunk}s with dense, ascending output and
+ * returns whether a morsel was emitted. The chunk capacity, the execution's vector capacity, bounds
+ * the morsel as native {@code DEFAULT_VECTOR_CAPACITY} does: a morsel never crosses a chunked
+ * group, starts where the previous one of its range ended, and holds at most that many rows. Range
+ * alignment is the format's chunked-node-group capacity and independent of it. Empty tables end the
+ * scan immediately.
  *
  * <p>Lifetime: one scan, single worker ({@code WORKER_LOCAL}); the state borrows the table and its
  * database's {@link BufferManager}, and owns its page pins (returned after every batch) and decode
@@ -188,21 +189,15 @@ public final class NodeTableScanState implements NodeTableScan {
 
   /**
    * Fills {@code output} with the next batch of the opened range (the whole table unless {@link
-   * #openRange} narrowed it) and returns whether one was emitted. The chunk must be open with
-   * capacity at least the default vector capacity and carry exactly the vectors of {@link
-   * #vectorLayouts()} in slot order.
+   * #openRange} narrowed it) and returns whether one was emitted. The chunk must be open, carry
+   * exactly the vectors of {@link #vectorLayouts()} in slot order, and its capacity bounds the
+   * batch.
    */
   public boolean next(DataChunk output) {
     if (closed) {
       throw new IllegalStateException(table.tableName() + ": node scan state is closed");
     }
-    if (output.capacity() < Limits.DEFAULT_VECTOR_CAPACITY) {
-      throw new IllegalArgumentException(
-          "morsel capacity "
-              + output.capacity()
-              + " below the vector capacity "
-              + Limits.DEFAULT_VECTOR_CAPACITY);
-    }
+    groupState.batchCapacity = output.capacity();
     output.reset(0);
     List<NodeGroup> groups = table.nodeGroups().groups();
     try {
@@ -243,13 +238,7 @@ public final class NodeTableScanState implements NodeTableScan {
               + table.cardinality()
               + " rows");
     }
-    if (output.capacity() < Limits.DEFAULT_VECTOR_CAPACITY) {
-      throw new IllegalArgumentException(
-          "morsel capacity "
-              + output.capacity()
-              + " below the vector capacity "
-              + Limits.DEFAULT_VECTOR_CAPACITY);
-    }
+    groupState.batchCapacity = output.capacity();
     output.reset(0);
     int group = (int) (offset / NativeFormat.NODE_GROUP_SIZE);
     try {

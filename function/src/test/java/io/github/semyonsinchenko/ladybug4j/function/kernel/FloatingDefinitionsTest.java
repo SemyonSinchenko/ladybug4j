@@ -56,8 +56,12 @@ class FloatingDefinitionsTest {
           new Target("UINT16", "UInt16", 16, false),
           new Target("UINT8", "UInt8", 8, false));
 
+  /**
+   * Native results where they are IEEE, and the IEEE result where native's negated {@code <} and
+   * {@code <=} make a NaN operand true (the {@code beyond-native} records, change 135.17 D1).
+   */
   @Test
-  void comparisonsEqualTheNativeFixture() throws Exception {
+  void comparisonsEqualTheNativeFixtureOrItsIeeeDivergence() throws Exception {
     int checked = 0;
     for (String[] record : ExpressionCases.records("float-compare")) {
       String type = record[0];
@@ -66,18 +70,40 @@ class FloatingDefinitionsTest {
         assertTrue(ExpressionCases.isNull(record[4]));
         continue;
       }
-      Object result =
-          call(
-              ComparisonDefinitions.class,
-              COMPARISONS.get(operator) + suffix(type),
-              primitive(type),
-              value(type, record[2]),
-              value(type, record[3]));
       assertEquals(
-          Boolean.valueOf(record[4]), result, type + " " + operator + " " + record[2] + record[3]);
+          Boolean.valueOf(record[4]),
+          compare(type, operator, record[2], record[3]),
+          type + " " + operator + " " + record[2] + " " + record[3]);
       checked++;
     }
     assertTrue(checked > 1000);
+    int diverged = 0;
+    for (String[] record : ExpressionCases.records("float-compare-beyond-native")) {
+      String type = record[0];
+      String operator = record[1];
+      String what = type + " " + operator + " " + record[2] + " " + record[3];
+      assertTrue(operator.equals("LESS_THAN") || operator.equals("LESS_THAN_EQUALS"), what);
+      assertTrue(isNaN(value(type, record[2])) || isNaN(value(type, record[3])), what);
+      assertEquals("true", record[4], what);
+      assertEquals(Boolean.valueOf(record[5]), compare(type, operator, record[2], record[3]), what);
+      assertFalse(Boolean.valueOf(record[5]), what);
+      diverged++;
+    }
+    assertTrue(diverged > 100, "beyond-native NaN records: " + diverged);
+  }
+
+  private static boolean isNaN(Object value) {
+    return value instanceof Float f ? Float.isNaN(f) : Double.isNaN((Double) value);
+  }
+
+  private static Object compare(String type, String operator, String left, String right)
+      throws Exception {
+    return call(
+        ComparisonDefinitions.class,
+        COMPARISONS.get(operator) + suffix(type),
+        primitive(type),
+        value(type, left),
+        value(type, right));
   }
 
   @Test
@@ -161,7 +187,12 @@ class FloatingDefinitionsTest {
   @Test
   void castsEqualTheNativeFixture() throws Exception {
     int checked = 0;
-    for (String kind : List.of("float-cast", "float-cast-error", "float-cast-beyond-native")) {
+    for (String kind :
+        List.of(
+            "float-cast",
+            "float-cast-error",
+            "float-cast-beyond-native",
+            "float-cast-error-beyond-native")) {
       for (String[] record : ExpressionCases.records(kind)) {
         String source = record[0];
         String target = record[1];
@@ -190,6 +221,10 @@ class FloatingDefinitionsTest {
           if (kind.equals("float-cast")) {
             assertFalse(sink.takeFailure(), what);
             assertEquals(new BigInteger(record[3]), unsigned(width, result), what);
+          } else if (kind.equals("float-cast-error-beyond-native")) {
+            // Native fails before rounding; the rounded value fits (change 135.17, D11).
+            assertFalse(sink.takeFailure(), what);
+            assertEquals(new BigInteger(record[4]), unsigned(width, result), what);
           } else {
             // A beyond-native value fails with the message native gives a value out of range.
             assertTrue(sink.takeFailure(), what);
@@ -235,7 +270,10 @@ class FloatingDefinitionsTest {
     assertTrue(checked > 1000);
   }
 
-  /** Native's range check, then half-even rounding, then the P3 check of the rounded value. */
+  /**
+   * Half-even rounding, then the range check of the rounded value (change 135.17, D11; native
+   * checks the unrounded value first).
+   */
   @Test
   void floatingToIntegerCastsMatchABigDecimalReference() throws Exception {
     double[] values = {
@@ -250,6 +288,12 @@ class FloatingDefinitionsTest {
       127.6,
       -128.4,
       -128.5,
+      -128.6,
+      -0.6,
+      -32768.5,
+      -32768.6,
+      -2147483648.5,
+      -2147483648.6,
       255.5,
       65535.5,
       2147483647.5,
@@ -278,11 +322,7 @@ class FloatingDefinitionsTest {
         boolean finite = Double.isFinite(value);
         BigDecimal exact = finite ? new BigDecimal(value) : null;
         BigDecimal rounded = finite ? exact.setScale(0, RoundingMode.HALF_EVEN) : null;
-        boolean fails =
-            !finite
-                || exact.compareTo(min) < 0
-                || exact.compareTo(max) >= 0
-                || rounded.compareTo(max) >= 0;
+        boolean fails = !finite || rounded.compareTo(min) < 0 || rounded.compareTo(max) >= 0;
         ErrorSink sink = new ErrorSink();
         Object result =
             CastDefinitions.class
@@ -299,10 +339,16 @@ class FloatingDefinitionsTest {
 
   @Test
   void specialValuesFollowIeee() {
-    assertTrue(ComparisonDefinitions.lessThanDouble(Double.NaN, 1.0));
-    assertTrue(ComparisonDefinitions.lessThanDouble(1.0, Double.NaN));
-    assertTrue(ComparisonDefinitions.lessThanEqualsFloat(Float.NaN, 1.0f));
+    // IEEE, not native's negated < and <= (change 135.17, D1).
+    assertFalse(ComparisonDefinitions.lessThanDouble(Double.NaN, 1.0));
+    assertFalse(ComparisonDefinitions.lessThanDouble(1.0, Double.NaN));
+    assertFalse(ComparisonDefinitions.lessThanEqualsDouble(Double.NaN, Double.NaN));
+    assertFalse(ComparisonDefinitions.lessThanFloat(1.0f, Float.NaN));
+    assertFalse(ComparisonDefinitions.lessThanEqualsFloat(Float.NaN, 1.0f));
+    assertFalse(ComparisonDefinitions.equalsFloat(Float.NaN, Float.NaN));
+    assertTrue(ComparisonDefinitions.notEqualsFloat(Float.NaN, 1.0f));
     assertTrue(ComparisonDefinitions.notEqualsDouble(Double.NaN, Double.NaN));
+    assertTrue(ComparisonDefinitions.lessThanEqualsDouble(-0.0, 0.0));
     assertFalse(ComparisonDefinitions.greaterThanEqualsDouble(Double.NaN, 1.0));
     assertTrue(ComparisonDefinitions.equalsDouble(-0.0, 0.0));
     assertFalse(ComparisonDefinitions.lessThanDouble(-0.0, 0.0));
@@ -320,16 +366,19 @@ class FloatingDefinitionsTest {
     assertEquals(Float.POSITIVE_INFINITY, CastDefinitions.castDoubleToFloat(1e300));
   }
 
-  /** The order key sorts as native's: -0.0, -inf, negatives, -NaN, 0.0, positives, +inf, NaN. */
+  /**
+   * The order key sorts in the total order of {@link Double#compare} (change 135.17 D3, {@code
+   * beyond-native}): -inf, negatives, -0.0, 0.0, positives, +inf, then every NaN as one value.
+   * Native's key put -0.0 first and -NaN among the negatives.
+   */
   @Test
-  void orderKeysSortAsNative() {
+  void orderKeysSortInTheTotalOrder() {
     double[] ascending = {
-      -0.0,
       Double.NEGATIVE_INFINITY,
       -Double.MAX_VALUE,
       -1.5,
-      Double.longBitsToDouble(0xfff8000000000000L),
       -Double.MIN_VALUE,
+      -0.0,
       0.0,
       Double.MIN_VALUE,
       1.5,
@@ -348,13 +397,16 @@ class FloatingDefinitionsTest {
                   OrderKeyDefinitions.normalizeDouble(ascending[i], -1L))
               > 0);
     }
+    long nan = OrderKeyDefinitions.normalizeDouble(Double.NaN, 0);
+    for (long bits : new long[] {0xfff8000000000000L, 0x7ff0000000000001L, 0xffffffffffffffffL}) {
+      assertEquals(nan, OrderKeyDefinitions.normalizeDouble(Double.longBitsToDouble(bits), 0));
+    }
     float[] floats = {
-      -0.0f,
       Float.NEGATIVE_INFINITY,
       -Float.MAX_VALUE,
       -1.5f,
-      Float.intBitsToFloat(0xffc00000),
       -Float.MIN_VALUE,
+      -0.0f,
       0.0f,
       Float.MIN_VALUE,
       1.5f,
@@ -370,7 +422,11 @@ class FloatingDefinitionsTest {
               < 0,
           floats[i - 1] + " < " + floats[i]);
     }
-    assertEquals(0L, OrderKeyDefinitions.normalizeDouble(-0.0, 0));
+    int floatNaN = OrderKeyDefinitions.normalizeFloat(Float.NaN, 0);
+    for (int bits : new int[] {0xffc00000, 0x7f800001, 0xffffffff}) {
+      assertEquals(floatNaN, OrderKeyDefinitions.normalizeFloat(Float.intBitsToFloat(bits), 0));
+    }
+    assertEquals(0x000fffffffffffffL, OrderKeyDefinitions.normalizeDouble(-1.0 / 0.0, 0));
   }
 
   @Test

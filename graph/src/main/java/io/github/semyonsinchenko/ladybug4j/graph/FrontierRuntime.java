@@ -3,7 +3,6 @@ package io.github.semyonsinchenko.ladybug4j.graph;
 import static io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts.LE_INT;
 import static io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts.LE_LONG;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
@@ -81,6 +80,8 @@ public final class FrontierRuntime implements AutoCloseable {
   private long sourceRuns, levels, totalEntries, edgesScanned, stepCalls, rowsIn, rowsOut;
   private long denseSwitches, inlineLevels, dispatchedLevels;
   private final int stateCount;
+  // The rows of every bound and neighbour batch, a power of two: the execution's vector capacity.
+  private final int vectorCapacity;
   // Last recording run's single source, for the zero-length path of a zero lower bound.
   private int sourceTable = -1;
   private long sourceOffset;
@@ -95,6 +96,9 @@ public final class FrontierRuntime implements AutoCloseable {
    * <p>A recording run requires every step to project relationship column 1 ({@code _ID}) and
    * accepts exactly one selected source per {@link #run}; a non-recording run pays nothing for the
    * parent buffers.
+   *
+   * <p>{@code vectorCapacity}, a power of two, is the row capacity of every bound and neighbour
+   * batch, the execution's vector capacity; the step factory's neighbour chunks have it.
    */
   public FrontierRuntime(
       RecursiveGraph graph,
@@ -103,6 +107,7 @@ public final class FrontierRuntime implements AutoCloseable {
       MemoryGovernor governor,
       MemoryScope scope,
       int slotCount,
+      int vectorCapacity,
       EdgeStepFactory stepFactory) {
     this.graph = Objects.requireNonNull(graph, "graph");
     this.policy = Objects.requireNonNull(policy, "policy");
@@ -111,6 +116,9 @@ public final class FrontierRuntime implements AutoCloseable {
     Objects.requireNonNull(scope, "scope");
     Objects.requireNonNull(snapshot, "snapshot");
     if (slotCount < 1) throw new IllegalArgumentException("slotCount");
+    if (vectorCapacity < 1 || Integer.bitCount(vectorCapacity) != 1)
+      throw new IllegalArgumentException("vectorCapacity: not a positive power of two");
+    this.vectorCapacity = vectorCapacity;
     if (recordParents && slotCount > MAX_RECORD_BUFFERS)
       throw new IllegalArgumentException("slotCount: too large for parent records");
     relTableIds = relTableIds(graph, recordParents);
@@ -465,7 +473,7 @@ public final class FrontierRuntime implements AutoCloseable {
         int table = sparseTable[parity].getAtIndex(LE_INT, from);
         int count = 0;
         while (from < entries
-            && count < Limits.DEFAULT_VECTOR_CAPACITY
+            && count < vectorCapacity
             && sparseTable[parity].getAtIndex(LE_INT, from) == table) {
           put(slot.boundOffsets, count++, get(sparseOffset[parity], from++));
         }
@@ -487,7 +495,7 @@ public final class FrontierRuntime implements AutoCloseable {
           long offset = (w << 6) + Long.numberOfTrailingZeros(word);
           word &= word - 1;
           put(slot.boundOffsets, count++, offset);
-          if (count == Limits.DEFAULT_VECTOR_CAPACITY) {
+          if (count == vectorCapacity) {
             expandBound(slot, t, count, current);
             if (stop(current)) return;
             count = 0;
@@ -642,7 +650,7 @@ public final class FrontierRuntime implements AutoCloseable {
     Node node = nodes[table];
     MemorySegment data = bucket.data;
     for (int i = 0; i < bucket.size; i++) {
-      if ((i & (Limits.DEFAULT_VECTOR_CAPACITY - 1)) == 0 && stop(current)) return false;
+      if ((i & (vectorCapacity - 1)) == 0 && stop(current)) return false;
       long offset = get(data, i);
       boolean exists = get(node.stamps, offset) == stamp;
       if (!exists && node.visited != null && get(node.visited, offset) == epoch) continue;
@@ -1258,13 +1266,13 @@ public final class FrontierRuntime implements AutoCloseable {
       stateColumn = spec.columns().size();
       try {
         scan = spec.table().scan(snapshot, direction, spec.columns(), null, null, governor, scope);
-        neighbours = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+        neighbours = DataChunk.create(vectorCapacity, governor, scope);
         for (int c = 0; c < stateColumn; c++)
           neighbours.setVector(
               c,
               ValueVector.allocate(
                   scan.vectorLayouts().get(c),
-                  Limits.DEFAULT_VECTOR_CAPACITY,
+                  vectorCapacity,
                   neighbours.state(),
                   governor,
                   scope));
@@ -1280,14 +1288,12 @@ public final class FrontierRuntime implements AutoCloseable {
               stateColumn + k,
               ValueVector.allocate(
                   VectorLayout.fixedWidth(8, false),
-                  Limits.DEFAULT_VECTOR_CAPACITY,
+                  vectorCapacity,
                   neighbours.state(),
                   governor,
                   scope));
         }
-        neighbours
-            .packedSliceWriter()
-            .begin(Limits.DEFAULT_VECTOR_CAPACITY, Limits.DEFAULT_VECTOR_CAPACITY);
+        neighbours.packedSliceWriter().begin(vectorCapacity, vectorCapacity);
         neighbours.reset(0);
         if (recordParents) {
           int edgeVector = spec.columns().indexOf(1);
@@ -1342,19 +1348,14 @@ public final class FrontierRuntime implements AutoCloseable {
         for (int i = 0; i < partitions; i++) buckets[i] = new Bucket();
         if (recordParents) buffer = new ParentBuffer(slot);
         parentBuffer = buffer;
-        bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+        bound = DataChunk.create(vectorCapacity, governor, scope);
         bound.setVector(
             0,
             ValueVector.allocate(
-                VectorLayout.internalId(false),
-                Limits.DEFAULT_VECTOR_CAPACITY,
-                bound.state(),
-                governor,
-                scope));
+                VectorLayout.internalId(false), vectorCapacity, bound.state(), governor, scope));
         boundOffsets = bound.vector(0).idOffsetData();
         boundTables = bound.vector(0).tableIdData();
-        parents =
-            ScratchBuffers.allocate((long) Limits.DEFAULT_VECTOR_CAPACITY * 4, governor, scope);
+        parents = ScratchBuffers.allocate((long) vectorCapacity * 4, governor, scope);
         parentRows = parents.segment();
         for (int step = 0; step < graph.steps().size(); step++)
           for (RelDirection direction : graph.steps().get(step).directions())

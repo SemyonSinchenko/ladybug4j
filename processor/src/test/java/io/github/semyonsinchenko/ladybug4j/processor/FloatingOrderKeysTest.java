@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -27,9 +28,12 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
- * {@code FLOAT} and {@code DOUBLE} order keys (change 122): native's encoding pinned byte for byte
- * for the special values, and the encoded order of every special value equal to native's {@code
- * ORDER BY} over {@code floats-db}'s table {@code S}, captured through liblbug.
+ * {@code FLOAT} and {@code DOUBLE} order keys (change 122, total order since change 135.17 D3): the
+ * encoding pinned byte for byte for the special values, and the encoded order of every special
+ * value of {@code floats-db}'s table {@code S} equal to {@link Double#compare} and {@link
+ * Float#compare}, nulls last ascending and first descending. Native's {@code ORDER BY}, captured
+ * through liblbug, differs only in placing -0.0 and the NaN with the sign bit set ({@code
+ * beyond-native}).
  */
 class FloatingOrderKeysTest {
 
@@ -38,35 +42,45 @@ class FloatingOrderKeysTest {
 
   @Test
   void encodedKeysArePinned() {
-    assertArrayEquals(hex("000000000000000000"), encode(ValueForm.FIXED_8, -0.0, false));
+    assertArrayEquals(hex("007fffffffffffffff"), encode(ValueForm.FIXED_8, -0.0, false));
     assertArrayEquals(hex("008000000000000000"), encode(ValueForm.FIXED_8, 0.0, false));
     assertArrayEquals(hex("00000fffffffffffff"), encode(ValueForm.FIXED_8, -1.0 / 0.0, false));
-    // A NaN with the sign bit set is not < 0, so only its sign bit flips.
-    assertArrayEquals(
-        hex("007ff8000000000000"),
-        encode(ValueForm.FIXED_8, Double.longBitsToDouble(0xfff8000000000000L), false));
-    assertArrayEquals(
-        hex("00fff8000000000000"),
-        encode(ValueForm.FIXED_8, Double.longBitsToDouble(0x7ff8000000000000L), false));
+    assertArrayEquals(hex("00fff0000000000000"), encode(ValueForm.FIXED_8, 1.0 / 0.0, false));
+    // Every NaN, of either sign and any payload, encodes as the canonical NaN, after +inf.
+    for (long nan : new long[] {0x7ff8000000000000L, 0xfff8000000000000L, 0x7ff0000000000001L}) {
+      assertArrayEquals(
+          hex("00fff8000000000000"),
+          encode(ValueForm.FIXED_8, Double.longBitsToDouble(nan), false));
+      assertArrayEquals(
+          hex("ff0007ffffffffffff"), encode(ValueForm.FIXED_8, Double.longBitsToDouble(nan), true));
+    }
     assertArrayEquals(hex("ff7fffffffffffffff"), encode(ValueForm.FIXED_8, 0.0, true));
     assertArrayEquals(hex("00bfc00000"), encode(ValueForm.FIXED_4, 1.5f, false));
     assertArrayEquals(hex("00403fffff"), encode(ValueForm.FIXED_4, -1.5f, false));
+    assertArrayEquals(hex("007fffffff"), encode(ValueForm.FIXED_4, -0.0f, false));
+    assertArrayEquals(hex("0080000000"), encode(ValueForm.FIXED_4, 0.0f, false));
+    for (int nan : new int[] {0x7fc00000, 0xffc00000, 0xff800001}) {
+      assertArrayEquals(
+          hex("00ffc00000"), encode(ValueForm.FIXED_4, Float.intBitsToFloat(nan), false));
+    }
   }
 
   @Test
-  void encodedOrderEqualsNativeOrderBy() throws IOException {
+  void encodedOrderIsTheTotalOrder() throws IOException {
     String text = Files.readString(CAPTURES);
     List<String[]> table = rows(text, "full-projection-S", 3);
     for (boolean isFloat : new boolean[] {false, true}) {
       int column = isFloat ? 2 : 1;
       String suffix = isFloat ? "f" : "d";
       for (boolean descending : new boolean[] {false, true}) {
-        List<String[]> nativeOrder =
-            rows(text, "order-by-S-" + suffix + (descending ? "-desc" : ""), 2);
-        List<String> expected = new ArrayList<>();
-        for (String[] row : nativeOrder) {
-          expected.add(row[0]);
-        }
+        // The reference: nulls last ascending, values by the total order; ties (the NaNs) by id.
+        List<String[]> reference = new ArrayList<>(table);
+        reference.sort(
+            (a, b) -> {
+              int order = totalOrder(a[column], b[column], isFloat);
+              order = descending ? -order : order;
+              return order != 0 ? order : Integer.compare(id(a), id(b));
+            });
         List<String[]> encoded = new ArrayList<>();
         for (String[] row : table) {
           String bits = row[column];
@@ -84,14 +98,57 @@ class FloatingOrderKeysTest {
                           descending);
           encoded.add(new String[] {row[0], HexFormat.of().formatHex(key)});
         }
-        encoded.sort((a, b) -> a[1].compareTo(b[1]));
-        List<String> actual = new ArrayList<>();
-        for (String[] row : encoded) {
-          actual.add(row[0]);
-        }
-        assertEquals(expected, actual, suffix + " descending=" + descending);
+        encoded.sort(
+            (a, b) -> {
+              int order = a[1].compareTo(b[1]);
+              return order != 0 ? order : Integer.compare(id(a), id(b));
+            });
+        assertEquals(ids(reference), ids(encoded), suffix + " descending=" + descending);
+        // Native's captured order differs from the total order (change 135.17 D3).
+        List<String[]> nativeOrder =
+            rows(text, "order-by-S-" + suffix + (descending ? "-desc" : ""), 2);
+        assertNotEquals(ids(nativeOrder), ids(encoded), suffix + " descending=" + descending);
       }
     }
+    // Ascending DOUBLE: -inf, -max, -1.5, -subnormal, -0.0, 0.0, subnormal, 1.5, max, +inf, the
+    // two NaNs (tied, here by id), null. Native: 5, 3, 9, 11, 1, 7, 4, 6, 10, 8, 2, 0, 12.
+    assertEquals(
+        List.of("3", "9", "11", "7", "5", "4", "6", "10", "8", "2", "0", "1", "12"),
+        ids(sortedByKey(table, 1, false)));
+  }
+
+  private static List<String[]> sortedByKey(List<String[]> table, int column, boolean isFloat) {
+    List<String[]> sorted = new ArrayList<>(table);
+    sorted.sort(
+        (a, b) -> {
+          int order = totalOrder(a[column], b[column], isFloat);
+          return order != 0 ? order : Integer.compare(id(a), id(b));
+        });
+    return sorted;
+  }
+
+  /** Nulls last; values by {@link Double#compare} or {@link Float#compare} of their bits. */
+  private static int totalOrder(String left, String right, boolean isFloat) {
+    if (left == null || right == null) {
+      return left == null ? (right == null ? 0 : 1) : -1;
+    }
+    long l = Long.parseUnsignedLong(left, 16);
+    long r = Long.parseUnsignedLong(right, 16);
+    return isFloat
+        ? Float.compare(Float.intBitsToFloat((int) l), Float.intBitsToFloat((int) r))
+        : Double.compare(Double.longBitsToDouble(l), Double.longBitsToDouble(r));
+  }
+
+  private static int id(String[] row) {
+    return Integer.parseInt(row[0]);
+  }
+
+  private static List<String> ids(List<String[]> rows) {
+    List<String> out = new ArrayList<>();
+    for (String[] row : rows) {
+      out.add(row[0]);
+    }
+    return out;
   }
 
   private static byte[] nullKey(int bytes, boolean descending) {

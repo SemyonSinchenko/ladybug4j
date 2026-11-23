@@ -20,9 +20,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Requirement "Query execution uses a region by default" (common/vector-memory): the governors of
- * client results, of a query result and of a session-table export, never use the execution-region
- * lifetime mode, even while the execution's own governor does.
+ * Requirement "Query execution uses a region by default" (common/vector-memory, change 135.20): the
+ * governors of client results, of a query result and of a session-table export, use the
+ * result-stream region mode, never the execution-region mode, while the execution's own governor
+ * uses the execution region.
  */
 class ClientResultsGovernorModeTest {
 
@@ -30,7 +31,7 @@ class ClientResultsGovernorModeTest {
 
   @Test
   @Timeout(120)
-  void theResultGovernorIsNotARegionWhileTheExecutionGovernorIs() {
+  void theResultGovernorIsAStreamRegionWhileTheExecutionGovernorIsAnExecutionRegion() {
     DatabaseOptions options = TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20));
     assertTrue(options.execution().executionRegion(), "the default execution uses a region");
     try (Database database = Database.open(TestDatabases.benchmark(), options);
@@ -40,8 +41,9 @@ class ClientResultsGovernorModeTest {
       assertEquals(MemoryPool.CLIENT_RESULTS, results.holder().pool());
       long rows = 0;
       for (ResultBatch batch = result.next(); batch != null; batch = result.next()) {
-        assertEquals(SegmentLifetimeMode.OWNER, results.segmentLifetimeMode());
+        assertEquals(SegmentLifetimeMode.RESULT_STREAM_REGION, results.segmentLifetimeMode());
         assertNull(results.region(), "the result governor has no execution region");
+        assertNotNull(results.resultRegion());
         rows += batch.rowCount();
         batch.close();
       }
@@ -54,14 +56,16 @@ class ClientResultsGovernorModeTest {
   }
 
   @Test
-  void aSessionTableExportGovernorIsNotARegion() {
+  void aSessionTableExportGovernorIsAStreamRegion() {
     DatabaseOptions options = TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20));
     try (Database database = Database.open(TestDatabases.benchmark(), options)) {
       ResultHolder holder = ArrowExport.openHolder(database.memory(), "export test");
       try {
         assertEquals(MemoryPool.CLIENT_RESULTS, holder.governor().holder().pool());
-        assertEquals(SegmentLifetimeMode.OWNER, holder.governor().segmentLifetimeMode());
+        assertEquals(
+            SegmentLifetimeMode.RESULT_STREAM_REGION, holder.governor().segmentLifetimeMode());
         assertNull(holder.governor().region());
+        assertNotNull(holder.governor().resultRegion());
       } finally {
         holder.release();
       }

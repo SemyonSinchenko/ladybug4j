@@ -560,12 +560,14 @@ public final class CastDefinitions {
 
   // Floating casts (change 122). Integer to floating rounds to nearest even; UINT64 halves with a
   // sticky bit first, because Java has no unsigned conversion. FLOAT to DOUBLE is exact and DOUBLE
-  // to FLOAT unchecked, as native's. Floating to integer follows tryCastWithOverflowCheckFloat
-  // (numeric_cast.h): the source must satisfy min <= v < max, the target's bounds as powers of
-  // two (a FLOAT source widens to double exactly), then rounds half to even. A value just below
-  // max passes native's check and rounds to max, which C++ converts with undefined behavior;
-  // here it fails with native's overflow message (design P3). The failure methods render the
-  // source value with native's %f.
+  // to FLOAT unchecked, as native's. Floating to integer rounds half to even (native's
+  // nearbyint) and then requires min <= rounded < max, the target's bounds as powers of two (a
+  // FLOAT source widens to double exactly); NaN fails every comparison. Native checks the
+  // unrounded source instead (tryCastWithOverflowCheckFloat, numeric_cast.h), so -128.4 fails
+  // there for INT8, and a value just below max passes and rounds to max, which C++ converts with
+  // undefined behavior; here the first returns -128 (change 135.17, D11) and the second fails
+  // with native's overflow message (design P3). The failure methods render the source value with
+  // native's %f.
 
   public static double castDoubleToDouble(double value) {
     return value;
@@ -649,8 +651,7 @@ public final class CastDefinitions {
 
   public static long castDoubleToInt64(double value, ErrorSink errors) {
     double rounded = Math.rint(value);
-    if (!(value >= -9.223372036854775808E18 && value < 9.223372036854775808E18)
-        || rounded >= 9.223372036854775808E18) {
+    if (!(rounded >= -9.223372036854775808E18 && rounded < 9.223372036854775808E18)) {
       errors.fail();
     }
     return (long) rounded;
@@ -663,7 +664,7 @@ public final class CastDefinitions {
 
   public static int castDoubleToInt32(double value, ErrorSink errors) {
     double rounded = Math.rint(value);
-    if (!(value >= -2147483648.0 && value < 2147483648.0) || rounded >= 2147483648.0) {
+    if (!(rounded >= -2147483648.0 && rounded < 2147483648.0)) {
       errors.fail();
     }
     return (int) (long) rounded;
@@ -676,7 +677,7 @@ public final class CastDefinitions {
 
   public static short castDoubleToInt16(double value, ErrorSink errors) {
     double rounded = Math.rint(value);
-    if (!(value >= -32768.0 && value < 32768.0) || rounded >= 32768.0) {
+    if (!(rounded >= -32768.0 && rounded < 32768.0)) {
       errors.fail();
     }
     return (short) (long) rounded;
@@ -689,7 +690,7 @@ public final class CastDefinitions {
 
   public static byte castDoubleToInt8(double value, ErrorSink errors) {
     double rounded = Math.rint(value);
-    if (!(value >= -128.0 && value < 128.0) || rounded >= 128.0) {
+    if (!(rounded >= -128.0 && rounded < 128.0)) {
       errors.fail();
     }
     return (byte) (long) rounded;
@@ -702,8 +703,7 @@ public final class CastDefinitions {
 
   public static long castDoubleToUInt64(double value, ErrorSink errors) {
     double rounded = Math.rint(value);
-    if (!(value >= 0.0 && value < 1.8446744073709551616E19)
-        || rounded >= 1.8446744073709551616E19) {
+    if (!(rounded >= 0.0 && rounded < 1.8446744073709551616E19)) {
       errors.fail();
     }
     return rounded < 9.223372036854775808E18
@@ -718,7 +718,7 @@ public final class CastDefinitions {
 
   public static int castDoubleToUInt32(double value, ErrorSink errors) {
     double rounded = Math.rint(value);
-    if (!(value >= 0.0 && value < 4294967296.0) || rounded >= 4294967296.0) {
+    if (!(rounded >= 0.0 && rounded < 4294967296.0)) {
       errors.fail();
     }
     return (int) (long) rounded;
@@ -731,7 +731,7 @@ public final class CastDefinitions {
 
   public static short castDoubleToUInt16(double value, ErrorSink errors) {
     double rounded = Math.rint(value);
-    if (!(value >= 0.0 && value < 65536.0) || rounded >= 65536.0) {
+    if (!(rounded >= 0.0 && rounded < 65536.0)) {
       errors.fail();
     }
     return (short) (long) rounded;
@@ -744,7 +744,7 @@ public final class CastDefinitions {
 
   public static byte castDoubleToUInt8(double value, ErrorSink errors) {
     double rounded = Math.rint(value);
-    if (!(value >= 0.0 && value < 256.0) || rounded >= 256.0) {
+    if (!(rounded >= 0.0 && rounded < 256.0)) {
       errors.fail();
     }
     return (byte) (long) rounded;
@@ -757,8 +757,7 @@ public final class CastDefinitions {
 
   public static long castFloatToInt64(float value, ErrorSink errors) {
     double rounded = Math.rint(value);
-    if (!(value >= -9.223372036854775808E18 && value < 9.223372036854775808E18)
-        || rounded >= 9.223372036854775808E18) {
+    if (!(rounded >= -9.223372036854775808E18 && rounded < 9.223372036854775808E18)) {
       errors.fail();
     }
     return (long) rounded;
@@ -771,7 +770,7 @@ public final class CastDefinitions {
 
   public static int castFloatToInt32(float value, ErrorSink errors) {
     double rounded = Math.rint(value);
-    if (!(value >= -2147483648.0 && value < 2147483648.0) || rounded >= 2147483648.0) {
+    if (!(rounded >= -2147483648.0 && rounded < 2147483648.0)) {
       errors.fail();
     }
     return (int) (long) rounded;
@@ -784,7 +783,7 @@ public final class CastDefinitions {
 
   public static short castFloatToInt16(float value, ErrorSink errors) {
     double rounded = Math.rint(value);
-    if (!(value >= -32768.0 && value < 32768.0) || rounded >= 32768.0) {
+    if (!(rounded >= -32768.0 && rounded < 32768.0)) {
       errors.fail();
     }
     return (short) (long) rounded;
@@ -797,7 +796,7 @@ public final class CastDefinitions {
 
   public static byte castFloatToInt8(float value, ErrorSink errors) {
     double rounded = Math.rint(value);
-    if (!(value >= -128.0 && value < 128.0) || rounded >= 128.0) {
+    if (!(rounded >= -128.0 && rounded < 128.0)) {
       errors.fail();
     }
     return (byte) (long) rounded;
@@ -810,8 +809,7 @@ public final class CastDefinitions {
 
   public static long castFloatToUInt64(float value, ErrorSink errors) {
     double rounded = Math.rint(value);
-    if (!(value >= 0.0 && value < 1.8446744073709551616E19)
-        || rounded >= 1.8446744073709551616E19) {
+    if (!(rounded >= 0.0 && rounded < 1.8446744073709551616E19)) {
       errors.fail();
     }
     return rounded < 9.223372036854775808E18
@@ -826,7 +824,7 @@ public final class CastDefinitions {
 
   public static int castFloatToUInt32(float value, ErrorSink errors) {
     double rounded = Math.rint(value);
-    if (!(value >= 0.0 && value < 4294967296.0) || rounded >= 4294967296.0) {
+    if (!(rounded >= 0.0 && rounded < 4294967296.0)) {
       errors.fail();
     }
     return (int) (long) rounded;
@@ -839,7 +837,7 @@ public final class CastDefinitions {
 
   public static short castFloatToUInt16(float value, ErrorSink errors) {
     double rounded = Math.rint(value);
-    if (!(value >= 0.0 && value < 65536.0) || rounded >= 65536.0) {
+    if (!(rounded >= 0.0 && rounded < 65536.0)) {
       errors.fail();
     }
     return (short) (long) rounded;
@@ -852,7 +850,7 @@ public final class CastDefinitions {
 
   public static byte castFloatToUInt8(float value, ErrorSink errors) {
     double rounded = Math.rint(value);
-    if (!(value >= 0.0 && value < 256.0) || rounded >= 256.0) {
+    if (!(rounded >= 0.0 && rounded < 256.0)) {
       errors.fail();
     }
     return (byte) (long) rounded;

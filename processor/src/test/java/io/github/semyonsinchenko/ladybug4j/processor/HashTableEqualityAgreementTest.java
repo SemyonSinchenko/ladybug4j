@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorKeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
@@ -24,71 +25,81 @@ import org.junit.jupiter.api.Timeout;
  * Every key equality path agrees with the comparison definitions for every key type (hash-table
  * scenario "Every equality path agrees"): stored-against-probe, probe-against-probe,
  * stored-against-stored, and the vector key-equality kernel, over equal pairs, boundary values,
- * {@code -0.0}/{@code 0.0}, NaN and nulls.
+ * {@code -0.0}/{@code 0.0}, NaNs of several payloads and both signs, and nulls, under join and
+ * under grouping equality (change 135.17, D2: grouping makes every NaN equal, join keeps IEEE).
  */
 class HashTableEqualityAgreementTest {
+
+  private static final double NEGATIVE_NAN = Double.longBitsToDouble(0xfff8_0000_0000_0000L);
+  private static final double PAYLOAD_NAN = Double.longBitsToDouble(0x7ff0_0000_dead_beefL);
 
   private final MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
 
   @Test
   @Timeout(300)
   void allFourEqualityPathsAgreeWithTheDefinitions() {
-    for (KeyType type : KeyType.values()) {
-      try (HashTableFixture fixture = fixture(type.physicalType())) {
-        Object[][] rows = values(type);
-        HashTable.WorkerPartitions partitions =
-            fixture.table.openPartitions(governor, 0, 0, TestPlans.capacity());
-        partitions.openDirectory(1024);
-        long[] handles = fixture.findOrAppend(partitions, rows, 0);
-        fixture.table.publish(0, partitions);
-        fixture.table.finalizeState();
-        VectorView[] probe = fixture.load(rows, 0, rows.length);
-        ValueVector keys = fixture.keyVectors[0];
-        try (Arena arena = Arena.ofConfined();
-            ValueVector out =
-                ValueVector.allocate(
-                    VectorLayout.booleanLayout(false),
-                    TestPlans.capacity(),
-                    fixture.chunk.state(),
-                    governor,
-                    fixture.scope)) {
-          for (int left = 0; left < rows.length; left++) {
-            for (int right = 0; right < rows.length; right++) {
-              boolean expected = expected(type, rows[left][0], rows[right][0]);
-              String pair = type + " (" + left + ", " + right + ")";
-              assertEquals(
-                  expected,
-                  fixture.table.keyEquals(
-                      0, handles[left], fixture.table.keyShape(0), probe[0], right, fixture.nested),
-                  "stored-vector " + pair);
-              assertEquals(
-                  expected,
-                  fixture.table.probeKeyEquals(
-                      0, fixture.table.keyShape(0), probe[0], left, right, fixture.nested),
-                  "probe-probe " + pair);
-              assertEquals(
-                  expected,
-                  fixture.table.entryKeysEqual(handles[left], handles[right], fixture.nested),
-                  "stored-stored " + pair);
-              MemorySegment leftPositions = positions(arena, left);
-              MemorySegment rightPositions = positions(arena, right);
-              VectorView outView = out.openWriteView(0, 1);
-              VectorKeyEquality.equalsAt(
-                  type, keys, leftPositions, keys, rightPositions, 1, true, outView);
-              assertEquals(expected, outView.getBoolean(0), "vector kernel " + pair);
-            }
+    for (KeyEquality equality : KeyEquality.values()) {
+      for (KeyType type : KeyType.values()) {
+        agree(equality, type);
+      }
+    }
+  }
+
+  private void agree(KeyEquality equality, KeyType type) {
+    try (HashTableFixture fixture = fixture(type.physicalType(), equality)) {
+      Object[][] rows = values(type);
+      HashTable.WorkerPartitions partitions =
+          fixture.table.openPartitions(governor, 0, 0, TestPlans.capacity());
+      partitions.openDirectory(1024);
+      long[] handles = fixture.findOrAppend(partitions, rows, 0);
+      fixture.table.publish(0, partitions);
+      fixture.table.finalizeState();
+      VectorView[] probe = fixture.load(rows, 0, rows.length);
+      ValueVector keys = fixture.keyVectors[0];
+      try (Arena arena = Arena.ofConfined();
+          ValueVector out =
+              ValueVector.allocate(
+                  VectorLayout.booleanLayout(false),
+                  TestPlans.capacity(),
+                  fixture.chunk.state(),
+                  governor,
+                  fixture.scope)) {
+        for (int left = 0; left < rows.length; left++) {
+          for (int right = 0; right < rows.length; right++) {
+            boolean expected = expected(equality, type, rows[left][0], rows[right][0]);
+            String pair = equality + " " + type + " (" + left + ", " + right + ")";
+            assertEquals(
+                expected,
+                fixture.table.keyEquals(
+                    0, handles[left], fixture.table.keyShape(0), probe[0], right, fixture.nested),
+                "stored-vector " + pair);
+            assertEquals(
+                expected,
+                fixture.table.probeKeyEquals(
+                    0, fixture.table.keyShape(0), probe[0], left, right, fixture.nested),
+                "probe-probe " + pair);
+            assertEquals(
+                expected,
+                fixture.table.entryKeysEqual(handles[left], handles[right], fixture.nested),
+                "stored-stored " + pair);
+            MemorySegment leftPositions = positions(arena, left);
+            MemorySegment rightPositions = positions(arena, right);
+            VectorView outView = out.openWriteView(0, 1);
+            VectorKeyEquality.equalsAt(
+                type, keys, leftPositions, keys, rightPositions, 1, equality, outView);
+            assertEquals(expected, outView.getBoolean(0), "vector kernel " + pair);
           }
         }
       }
     }
   }
 
-  private HashTableFixture fixture(PhysicalTypeId type) {
+  private HashTableFixture fixture(PhysicalTypeId type, KeyEquality equality) {
     return new HashTableFixture(
         governor,
         ExecutionOptions.withThreads(1),
         List.of(type),
-        HashTable.NullKeys.EQUAL,
+        equality,
         0,
         false,
         HashTable.NO_ROW_LIMIT,
@@ -123,8 +134,10 @@ class HashTableEqualityAgreementTest {
             {new long[] {0, 0}},
             {new long[] {1, 0}}
           };
-      case FLOAT -> new Object[][] {{-0.0d}, {0.0d}, {1.5d}, {null}, {Double.NaN}, {Double.NaN}};
-      case DOUBLE -> new Object[][] {{-0.0d}, {0.0d}, {1.5d}, {null}, {Double.NaN}, {Double.NaN}};
+      case FLOAT, DOUBLE ->
+          new Object[][] {
+            {-0.0d}, {0.0d}, {1.5d}, {null}, {Double.NaN}, {NEGATIVE_NAN}, {PAYLOAD_NAN}
+          };
       case STRING -> new Object[][] {{"ab"}, {"ab"}, {"abc"}, {null}, {""}, {""}};
       case INTERNAL_ID ->
           new Object[][] {
@@ -138,11 +151,17 @@ class HashTableEqualityAgreementTest {
     };
   }
 
-  private static boolean expected(KeyType type, Object left, Object right) {
+  private static boolean expected(KeyEquality equality, KeyType type, Object left, Object right) {
     boolean leftNull = left == null;
     boolean rightNull = right == null;
     if (leftNull || rightNull) {
-      return leftNull && rightNull;
+      return leftNull && rightNull && equality == KeyEquality.GROUPING;
+    }
+    if (equality == KeyEquality.GROUPING && (type == KeyType.FLOAT || type == KeyType.DOUBLE)) {
+      return type == KeyType.FLOAT
+          ? ComparisonDefinitions.groupingEqualsFloat(
+              (float) (double) (Double) left, (float) (double) (Double) right)
+          : ComparisonDefinitions.groupingEqualsDouble((Double) left, (Double) right);
     }
     return switch (type) {
       case BOOL -> ComparisonDefinitions.equalsBool((Boolean) left, (Boolean) right);

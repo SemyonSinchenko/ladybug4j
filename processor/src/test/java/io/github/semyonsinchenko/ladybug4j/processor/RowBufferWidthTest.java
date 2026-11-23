@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -30,7 +31,9 @@ class RowBufferWidthTest {
         IllegalArgumentException failure =
             assertThrows(
                 IllegalArgumentException.class,
-                () -> new RowBuffer(List.of(layout), governor, scope));
+                () ->
+                    new RowBuffer(
+                        List.of(layout), governor, scope, Limits.DEFAULT_VECTOR_CAPACITY));
         assertEquals("unsupported fixed width 12", failure.getMessage());
       } finally {
         vector.close();

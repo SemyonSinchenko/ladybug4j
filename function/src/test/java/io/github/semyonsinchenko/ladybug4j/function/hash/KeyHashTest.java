@@ -133,6 +133,44 @@ class KeyHashTest {
     assertFalse(ComparisonDefinitions.equalsInternalId(1, 2, 2, 1));
   }
 
+  /**
+   * Change 135.17 (D2): grouping equality makes every NaN, of any sign and payload, equal, and
+   * every NaN hashes as the canonical NaN, so equal grouping keys hash alike; signed zeros stay
+   * equal and hash as {@code murmurhash64(0)}.
+   */
+  @Test
+  void everyNaNIsOneGroupingKeyWithOneHash() {
+    double[] nans = {
+      Double.NaN,
+      Double.longBitsToDouble(0xfff8_0000_0000_0000L),
+      Double.longBitsToDouble(0x7ff0_0000_0000_0001L),
+      Double.longBitsToDouble(0xffff_ffff_ffff_ffffL)
+    };
+    float[] floatNans = {
+      Float.NaN,
+      Float.intBitsToFloat(0xffc0_0000),
+      Float.intBitsToFloat(0x7f80_0001),
+      Float.intBitsToFloat(0xffff_ffff)
+    };
+    for (int i = 0; i < nans.length; i++) {
+      for (int j = 0; j < nans.length; j++) {
+        assertTrue(ComparisonDefinitions.groupingEqualsDouble(nans[i], nans[j]));
+        assertTrue(ComparisonDefinitions.groupingEqualsFloat(floatNans[i], floatNans[j]));
+      }
+      assertEquals(0x7f45b3e5de93871eL, HashDefinitions.hashDouble(nans[i]), "canonical NaN");
+      assertEquals(0x81b9490e94094d70L, HashDefinitions.hashFloat(floatNans[i]), "canonical NaN");
+      assertFalse(ComparisonDefinitions.groupingEqualsDouble(nans[i], 1.5));
+      assertFalse(ComparisonDefinitions.groupingEqualsDouble(0.0, nans[i]));
+      assertFalse(ComparisonDefinitions.groupingEqualsFloat(floatNans[i], Float.POSITIVE_INFINITY));
+    }
+    assertTrue(ComparisonDefinitions.groupingEqualsDouble(-0.0, 0.0));
+    assertTrue(ComparisonDefinitions.groupingEqualsFloat(-0.0f, 0.0f));
+    assertTrue(ComparisonDefinitions.groupingEqualsDouble(1.5, 1.5));
+    assertFalse(ComparisonDefinitions.groupingEqualsDouble(1.5, -1.5));
+    assertEquals(HashDefinitions.hashDouble(0.0), HashDefinitions.hashDouble(-0.0));
+    assertEquals(HashDefinitions.hashFloat(0.0f), HashDefinitions.hashFloat(-0.0f));
+  }
+
   @Test
   void theKernelsHashEveryTypeLikeTheScalarDefinition() {
     SplittableRandom random = new SplittableRandom(36);

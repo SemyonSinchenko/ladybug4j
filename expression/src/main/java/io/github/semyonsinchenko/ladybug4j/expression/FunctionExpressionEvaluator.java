@@ -74,9 +74,7 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
             function.kernel().constants().isEmpty()
                 ? new long[0]
                 : KernelDescriptors.constants(
-                    function.kernel(),
-                    function.children().getFirst().logicalType(),
-                    function.logicalType()));
+                    function.kernel(), childTypes(function), function.logicalType()));
     DataChunkState shared = null;
     for (ExpressionEvaluator child : children) {
       if (child.isResultFlat()) {
@@ -224,5 +222,14 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
     } else {
       result.close();
     }
+  }
+
+  /** The logical types of a function's children, which its kernel constants derive from. */
+  private static List<LogicalType> childTypes(ExpressionDescription.Function function) {
+    List<LogicalType> types = new java.util.ArrayList<>(function.children().size());
+    for (ExpressionDescription child : function.children()) {
+      types.add(child.logicalType());
+    }
+    return types;
   }
 }

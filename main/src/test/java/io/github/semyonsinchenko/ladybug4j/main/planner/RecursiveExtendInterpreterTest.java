@@ -23,7 +23,9 @@ import org.junit.jupiter.api.Test;
 /**
  * The reference interpreter's independent DFS on native's recursive-join test graphs (task 4.6,
  * design D11): the two-cycle trail count, the three-cycle acyclic count, and the complete four-node
- * {@code knows} graph's trail and acyclic counts.
+ * {@code knows} graph's trail and acyclic counts. The trail counts are native's; the acyclic counts
+ * follow GQL ACYCLIC (change 135.17, D12), where no node repeats, the end nodes included, so they
+ * are hand-counted rather than native's 1 and 54.
  */
 class RecursiveExtendInterpreterTest {
 
@@ -95,13 +97,33 @@ class RecursiveExtendInterpreterTest {
 
   @Test
   void threeCycleAcyclicCount() {
+    // The only length-3 walk returns to node 0; length 1 and 2 reach nodes 1 and 2.
     assertEquals(
-        1,
+        0,
         run(
                 threeCycle(),
                 "MATCH (a:Person)-[:knows* ACYCLIC 3..3]->(b:Person)"
                     + " WHERE a.ID = 0 RETURN b.ID")
             .size());
+    assertEquals(
+        List.of(List.of(1L), List.of(2L)),
+        run(
+                threeCycle(),
+                "MATCH (a:Person)-[:knows* ACYCLIC 1..3]->(b:Person)"
+                    + " WHERE a.ID = 0 RETURN b.ID")
+            .stream()
+            .sorted(java.util.Comparator.comparingLong(row -> (Long) row.getFirst()))
+            .toList());
+  }
+
+  @Test
+  void selfLoopIsNotAcyclic() {
+    InMemoryGraph graph = graph(2, new int[][] {{0, 0}, {0, 1}});
+    assertEquals(
+        List.of(List.of(1L)),
+        run(
+            graph,
+            "MATCH (a:Person)-[:knows* ACYCLIC 1..2]->(b:Person)" + " WHERE a.ID = 0 RETURN b.ID"));
   }
 
   @Test
@@ -116,11 +138,19 @@ class RecursiveExtendInterpreterTest {
 
   @Test
   void completeFourNodeAcyclicCount() {
+    // A length-4 path needs five distinct nodes; a length-3 one visits the other three in order.
     assertEquals(
-        54,
+        0,
         run(
                 completeFour(),
                 "MATCH (a:Person)-[:knows* ACYCLIC 4..4]->(b:Person)"
+                    + " WHERE a.ID = 0 RETURN b.ID")
+            .size());
+    assertEquals(
+        6,
+        run(
+                completeFour(),
+                "MATCH (a:Person)-[:knows* ACYCLIC 3..3]->(b:Person)"
                     + " WHERE a.ID = 0 RETURN b.ID")
             .size());
   }

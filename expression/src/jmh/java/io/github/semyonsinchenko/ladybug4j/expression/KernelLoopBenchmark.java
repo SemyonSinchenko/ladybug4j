@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
+import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -31,8 +32,10 @@ import org.openjdk.jmh.annotations.TearDown;
  * Change 124.9 Phase 1: one 2048-row batch of an interpreted kernel over the design's grid - shape,
  * input selection form, selectivity (the share of input rows the selection keeps, and the share of
  * them the filter passes), and null share. {@code x < c} runs as a filter, {@code x + y} and Kleene
- * {@code a AND b} as evaluations. Run the same class on HEAD and on the change for the current and
- * the new loop shapes. A smoke measurement, not a benchmark conclusion.
+ * {@code a AND b} as evaluations. Change 135.18 adds the per-row shapes: a string equality and
+ * {@code CONTAINS} against a constant and an internal-ID equality, all as filters. Run the same
+ * class on HEAD and on the change for the current and the new loop shapes. A smoke measurement, not
+ * a benchmark conclusion.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)
@@ -41,7 +44,7 @@ public class KernelLoopBenchmark {
 
   private static final int ROWS = 2048;
 
-  @Param({"lt-filter", "add", "and"})
+  @Param({"lt-filter", "add", "and", "eq-string", "contains", "id-eq"})
   public String shape;
 
   @Param({"ALL", "INDEXED", "BITMASK"})
@@ -72,16 +75,34 @@ public class KernelLoopBenchmark {
     Long[] y = new Long[ROWS];
     Boolean[] a = new Boolean[ROWS];
     Boolean[] b = new Boolean[ROWS];
+    String[] strings = new String[ROWS];
+    long[] tableIds = new long[ROWS];
+    long[] offsets = new long[ROWS];
+    long[] otherOffsets = new long[ROWS];
     for (int i = 0; i < ROWS; i++) {
       x[i] = random.nextInt(100) < nulls ? null : (long) random.nextInt(100_000);
       y[i] = random.nextInt(100) < nulls ? null : (long) random.nextInt(100_000);
       a[i] = random.nextInt(100) < nulls ? null : random.nextDouble() * 100 < selectivity;
       b[i] = random.nextInt(100) < nulls ? null : random.nextBoolean();
+      // Short inline and long values; `selectivity` percent equal the constant or contain "key".
+      boolean hit = random.nextDouble() * 100 < selectivity;
+      strings[i] =
+          random.nextInt(100) < nulls
+              ? null
+              : hit
+                  ? "key"
+                  : (random.nextBoolean() ? "v" : "a longer value ") + random.nextInt(1000);
+      tableIds[i] = random.nextInt(2);
+      offsets[i] = random.nextInt(1000);
+      otherOffsets[i] = hit ? offsets[i] : offsets[i] + 1;
     }
     chunk.setVector(0, TestVectors.int64(chunk.state(), governor, scope, x));
     chunk.setVector(1, TestVectors.int64(chunk.state(), governor, scope, y));
     chunk.setVector(2, TestVectors.bools(chunk.state(), governor, scope, a));
     chunk.setVector(3, TestVectors.bools(chunk.state(), governor, scope, b));
+    chunk.setVector(4, TestVectors.strings(chunk.state(), governor, scope, strings));
+    chunk.setVector(5, TestVectors.ids(chunk.state(), governor, scope, tableIds, offsets));
+    chunk.setVector(6, TestVectors.ids(chunk.state(), governor, scope, tableIds, otherOffsets));
     SelectionForm selectionForm = SelectionForm.valueOf(form);
     List<Integer> positions = new ArrayList<>();
     for (int i = 0; i < ROWS; i++) {
@@ -113,6 +134,10 @@ public class KernelLoopBenchmark {
                       LogicalTypeId.INT64, (long) (selectivity * 1000), source("c")));
           case "add" -> call("+", ref(LogicalTypeId.INT64, 0), ref(LogicalTypeId.INT64, 1));
           case "and" -> call("AND", ref(LogicalTypeId.BOOL, 2), ref(LogicalTypeId.BOOL, 3));
+          case "eq-string" -> call("EQUALS", ref(LogicalTypeId.STRING, 4), string("key"));
+          case "contains" -> call("CONTAINS", ref(LogicalTypeId.STRING, 4), string("key"));
+          case "id-eq" ->
+              call("EQUALS", ref(LogicalTypeId.INTERNAL_ID, 5), ref(LogicalTypeId.INTERNAL_ID, 6));
           default -> throw new IllegalArgumentException(shape);
         };
     reselect();
@@ -126,6 +151,11 @@ public class KernelLoopBenchmark {
       chunk.setSelection(selection);
       chunk.setCount(selected);
     }
+  }
+
+  private static ExpressionDescription string(String value) {
+    return new ExpressionDescription.Literal(
+        LogicalTypeId.STRING, new Utf8ConstantPool().encode(value), source(value));
   }
 
   private static SourceRef source(String text) {
@@ -163,7 +193,7 @@ public class KernelLoopBenchmark {
   @Benchmark
   public boolean batch() {
     reselect();
-    if (shape.equals("lt-filter")) {
+    if (!shape.equals("add") && !shape.equals("and")) {
       return evaluator.select(chunk);
     }
     evaluator.evaluate();

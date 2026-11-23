@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import java.util.ArrayList;
 import java.util.List;
@@ -178,7 +179,7 @@ final class HashAggregate implements PhysicalOperator {
               List.of(),
               stateBytes,
               stringState,
-              HashTable.NullKeys.EQUAL,
+              KeyEquality.GROUPING,
               false,
               false,
               HashTable.NO_ROW_LIMIT);
@@ -197,7 +198,7 @@ final class HashAggregate implements PhysicalOperator {
                 List.of(),
                 0,
                 false,
-                HashTable.NullKeys.EQUAL,
+                KeyEquality.GROUPING,
                 false,
                 false,
                 HashTable.NO_ROW_LIMIT);

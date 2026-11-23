@@ -292,12 +292,10 @@ class PathValueQueriesTest {
   }
 
   /**
-   * Change 114 scenario "Values with trail and acyclic": over the cyclic graph with 1 and 3
-   * workers, the TRAIL and ACYCLIC path values of length 1 to 3 equal the walks that pass the
-   * semantic's enumeration rule. {@code is_trail} is true on every TRAIL row. The ACYCLIC rule
-   * never compares the last two nodes, so {@code is_acyclic}, which compares every node, is false
-   * on the ACYCLIC rows whose last node repeats an earlier one, as in native's {@code
-   * path-likes-acyclic} capture.
+   * Change 114 scenario "Values with trail and acyclic", with GQL ACYCLIC (change 135.17, D12):
+   * over the cyclic graph with 1 and 3 workers, the TRAIL and ACYCLIC path values of length 1 to 3
+   * equal the walks whose {@code is_trail}, respectively {@code is_acyclic}, is true. Native's
+   * {@code path-likes-acyclic} capture also keeps walks that end at an earlier node.
    */
   @Test
   void trailAndAcyclicPathValuesAreTheWalksOfTheirSemantic() {
@@ -309,7 +307,7 @@ class PathValueQueriesTest {
         List<List<Object>> acyclic = new ArrayList<>();
         for (List<Object> walk : walks) {
           if (walk.get(1).equals(Boolean.TRUE)) trails.add(walk);
-          if (passesAcyclicRule(walk.get(0))) acyclic.add(walk);
+          if (walk.get(2).equals(Boolean.TRUE)) acyclic.add(walk);
         }
         List<List<Object>> trailRows =
             sorted(on, threads, "MATCH p = (a:P)-[:R* TRAIL 1..3]->(b:P)");
@@ -318,27 +316,26 @@ class PathValueQueriesTest {
         List<List<Object>> acyclicRows =
             sorted(on, threads, "MATCH p = (a:P)-[:R* ACYCLIC 1..3]->(b:P)");
         assertEquals(acyclic, acyclicRows, "ACYCLIC with " + threads + " threads");
-        assertTrue(acyclicRows.size() < walks.size(), "ACYCLIC drops some walks");
+        assertTrue(!acyclicRows.isEmpty(), "the cyclic graph has acyclic paths");
         assertTrue(
-            acyclicRows.stream().anyMatch(row -> row.get(2).equals(Boolean.FALSE)),
-            "some ACYCLIC row repeats its last node, so is_acyclic is false");
+            walks.stream()
+                .anyMatch(row -> row.get(2).equals(Boolean.FALSE) && endsAtAnEarlier(row)),
+            "some walk ends at an earlier node, which native's rule would keep");
       }
     }
   }
 
-  /**
-   * The acyclic enumeration rule of the recursive-runtime spec: no two of {@code v0 … v(L-2)} are
-   * equal. Nodes come from the path's relationships, which follow the forward pattern.
-   */
-  private static boolean passesAcyclicRule(Object path) {
+  /** Whether the path's destination equals one of its earlier nodes, the source included. */
+  private static boolean endsAtAnEarlier(List<Object> row) {
     @SuppressWarnings("unchecked")
-    List<Object> rels = (List<Object>) ((NestedTestValues.Struct) path).fields().get(1);
+    List<Object> rels = (List<Object>) ((NestedTestValues.Struct) row.get(0)).fields().get(1);
     List<Long> nodes = new ArrayList<>();
     for (Object element : rels) {
       nodes.add(((InternalId) ((NestedTestValues.Struct) element).fields().get(0)).offset());
     }
-    nodes.removeLast();
-    return new java.util.HashSet<>(nodes).size() == nodes.size();
+    long destination =
+        ((InternalId) ((NestedTestValues.Struct) rels.getLast()).fields().get(1)).offset();
+    return nodes.contains(destination);
   }
 
   /** {@code match} returning the path and its two checks, sorted. */

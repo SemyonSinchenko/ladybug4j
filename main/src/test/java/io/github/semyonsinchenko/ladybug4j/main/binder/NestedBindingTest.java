@@ -119,6 +119,33 @@ class NestedBindingTest {
         names(query));
   }
 
+  /**
+   * Beyond native (change 135.17, D9): a property lookup on a number literal fails as on the other
+   * literal types, with native's message for {@code RETURN (5).x}; native {@code v0.22.1} drops the
+   * lookup of {@code RETURN 5.x} and returns 5.
+   */
+  @Test
+  void aPropertyLookupOnANumberLiteralFails() {
+    assertEquals(
+        "Binder exception: 5 has data type INT64 but (NODE,REL,STRUCT,ANY) was expected.",
+        binderError("RETURN 5.x"));
+    assertEquals(
+        "Binder exception: 5 has data type INT64 but (NODE,REL,STRUCT,ANY) was expected.",
+        binderError("RETURN -5.x"));
+    assertEquals(
+        "Binder exception: 5.500000 has data type DOUBLE but (NODE,REL,STRUCT,ANY) was expected.",
+        binderError("RETURN 5.5.x"));
+    assertEquals(
+        "Binder exception: 5 has data type INT64 but (NODE,REL,STRUCT,ANY) was expected.",
+        binderError("RETURN (5).x"));
+    assertEquals(
+        "Binder exception: a has data type STRING but (NODE,REL,STRUCT,ANY) was expected.",
+        binderError("RETURN 'a'.x"));
+    assertEquals(
+        "Binder exception: True has data type BOOL but (NODE,REL,STRUCT,ANY) was expected.",
+        binderError("RETURN true.x"));
+  }
+
   @Test
   void fieldAccessErrorsCarryNativeMessages() {
     assertEquals("Binder exception: Invalid struct field name: z.", binderError("RETURN {a: 1}.z"));

@@ -919,4 +919,60 @@ class BinderScenarioTest {
         StaleBindingException.class,
         () -> otherRegistry.requireCompatible(BinderFixtures.benchmarkSnapshot(), REGISTRY));
   }
+
+  /**
+   * A constant empty needle is decided at bind time (change 135.17, D4): {@code x CONTAINS ''}
+   * binds as {@code IS_NOT_NULL(x) OR NULL}, true for a non-null and null for a null {@code x},
+   * keeping the call's unique name, nullability and column name. A parameter needle and a non-empty
+   * literal stay calls; a constant haystack folds.
+   */
+  @Test
+  void aConstantEmptyNeedleBindsAsANullPreservingTest() {
+    BoundRegularQuery query =
+        bind(
+            "MATCH (p:Person) RETURN p.firstName CONTAINS '', p.firstName CONTAINS \"\" AS e,"
+                + " p.firstName CONTAINS 'a', NOT p.firstName CONTAINS ''");
+    List<BoundExpression> items = projection(query).projectionExpressions();
+    ScalarFunctionExpression empty = assertInstanceOf(ScalarFunctionExpression.class, items.get(0));
+    assertEquals(ExpressionType.OR, empty.expressionType());
+
+    assertEquals("CONTAINS(p.firstName,)", empty.render());
+    assertEquals(LogicalType.BOOL, empty.type());
+    ScalarFunctionExpression notNull =
+        assertInstanceOf(ScalarFunctionExpression.class, empty.children().get(0));
+    assertEquals(ExpressionType.IS_NOT_NULL, notNull.expressionType());
+    assertInstanceOf(PropertyExpression.class, notNull.children().get(0));
+    LiteralExpression unknown = assertInstanceOf(LiteralExpression.class, empty.children().get(1));
+    assertTrue(unknown.isNull());
+    assertEquals(LogicalType.BOOL, unknown.type());
+    // The call's unique name, whose needle ID the null literal reuses: no ID is consumed.
+    assertEquals("CONTAINS(_0_p.firstName," + unknown.uniqueName() + ")", empty.uniqueName());
+    assertEquals(ExpressionType.OR, items.get(1).expressionType());
+    assertEquals("e", items.get(1).render());
+    assertEquals(
+        ScalarImplementation.CONTAINS,
+        ((ScalarFunctionExpression) items.get(2)).overload().scalarImplementation());
+    ScalarFunctionExpression negated = (ScalarFunctionExpression) items.get(3);
+    assertEquals(ExpressionType.NOT, negated.expressionType());
+    assertEquals("NOT(CONTAINS(p.firstName,))", negated.render());
+    assertEquals(
+        List.of(
+            "CONTAINS(p.firstName,)",
+            "e",
+            "CONTAINS(p.firstName,a)",
+            "NOT(CONTAINS(p.firstName,))"),
+        query.statementResult().columns().stream().map(BoundStatementResult.Column::name).toList());
+    // A filter predicate takes the same form.
+    BoundExpression where =
+        match(bind("MATCH (p:Person) WHERE p.firstName CONTAINS '' RETURN p.ID"))
+            .predicate()
+            .orElseThrow();
+    assertEquals(ExpressionType.OR, where.expressionType());
+    // A constant haystack folds to the literal.
+    BoundExpression folded =
+        projection(bind("RETURN 'abc' CONTAINS '' AS f")).projectionExpressions().get(0);
+    assertEquals(
+        new BoundValue.BooleanValue(true),
+        assertInstanceOf(LiteralExpression.class, folded).value());
+  }
 }

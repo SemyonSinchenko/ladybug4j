@@ -16,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Agg;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Batch;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.ChunkSpec;
@@ -240,7 +241,7 @@ class AggregateMemoryTest {
         governor,
         ExecutionOptions.withThreads(1).withHashPartitionBits(0),
         List.of(PhysicalTypeId.INT64),
-        HashTable.NullKeys.EQUAL,
+        KeyEquality.GROUPING,
         17,
         HashTable.NO_ROW_LIMIT,
         false);

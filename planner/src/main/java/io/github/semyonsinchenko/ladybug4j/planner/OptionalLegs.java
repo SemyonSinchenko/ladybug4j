@@ -326,7 +326,7 @@ final class OptionalLegs {
    * side first; {@code null} when the predicate cannot be unnested.
    */
   private static JoinCondition unnestableCondition(BoundExpression predicate, Schema outer) {
-    if (predicate.expressionType() != ExpressionType.EQUALS) {
+    if (!PredicateForms.isKeyEquality(predicate)) {
       return null;
     }
     BoundExpression left = predicate.children().get(0);
@@ -373,7 +373,7 @@ final class OptionalLegs {
       correlatedNames.add(expression.uniqueName());
     }
     for (BoundExpression predicate : predicates) {
-      if (predicate.expressionType() != ExpressionType.EQUALS) {
+      if (!PredicateForms.isKeyEquality(predicate)) {
         continue;
       }
       BoundExpression lhs = predicate.children().get(0);

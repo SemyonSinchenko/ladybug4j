@@ -943,8 +943,14 @@ public final class Planner {
     if (body.hasAggregates()) {
       List<AggregateFunctionExpression> aggregates = new ArrayList<>();
       List<BoundExpression> inputs = new ArrayList<>();
+      // A repeated aggregate (RETURN count(p.ID), count(p.ID)) is one value under one unique
+      // name: it is computed once, and every item reads it.
+      Set<String> aggregateNames = new HashSet<>();
       for (BoundExpression expression : body.aggregateExpressions()) {
         AggregateFunctionExpression aggregate = (AggregateFunctionExpression) expression;
+        if (!aggregateNames.add(aggregate.uniqueName())) {
+          continue;
+        }
         aggregates.add(aggregate);
         if (!aggregate.children().isEmpty()) {
           inputs.add(aggregate.children().getFirst());

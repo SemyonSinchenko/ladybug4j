@@ -558,6 +558,17 @@ final class AggregateTestPlans {
     return new Outcome(rows, context.profile());
   }
 
+  /**
+   * A floating cell: {@code NaN} only for the canonical NaN (a {@code FLOAT} widens to the
+   * canonical {@code DOUBLE} NaN), any other NaN with its bits, so a test sees which NaN came out.
+   */
+  private static String floating(double value) {
+    long bits = Double.doubleToRawLongBits(value);
+    return Double.isNaN(value) && bits != Double.doubleToLongBits(Double.NaN)
+        ? "NaN(" + Long.toHexString(bits) + ")"
+        : Double.toString(value);
+  }
+
   static String render(ResultBatches.Drained table, long row, int column) {
     if (table.isNull(row, column)) {
       return "null";
@@ -569,7 +580,7 @@ final class AggregateTestPlans {
       }
       case STRING -> table.getString(row, column);
       case BOOL -> Boolean.toString(table.getBoolean(row, column));
-      case DOUBLE, FLOAT -> Double.toString(table.getDouble(row, column));
+      case DOUBLE, FLOAT -> floating(table.getDouble(row, column));
       case INT128 -> table.getBigInteger(row, column).toString();
       case UINT64 -> Long.toUnsignedString(table.getLong(row, column));
       default -> Long.toString(table.getLong(row, column));

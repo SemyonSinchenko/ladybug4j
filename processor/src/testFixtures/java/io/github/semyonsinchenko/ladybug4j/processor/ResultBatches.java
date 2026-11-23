@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ResultStreamRegion;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
@@ -28,9 +29,21 @@ public final class ResultBatches {
 
   private ResultBatches() {}
 
-  /** A result holder over a fresh standalone governor of {@code limitBytes}. */
+  /**
+   * A result holder over a fresh standalone governor of {@code limitBytes} in the result-stream
+   * region mode with the default settings for that limit, as production's result holders are.
+   */
   public static ResultHolder holder(long limitBytes) {
-    return ResultHolder.create(new MemoryGovernor(limitBytes, new MemoryMetrics()), "test result");
+    return streamHolder(limitBytes, ResultStreamRegion.Settings.defaults(limitBytes));
+  }
+
+  /**
+   * A result holder over a fresh standalone governor of {@code limitBytes} in the result-stream
+   * region mode with {@code settings}, as production's result holders are.
+   */
+  public static ResultHolder streamHolder(long limitBytes, ResultStreamRegion.Settings settings) {
+    return ResultHolder.create(
+        new MemoryGovernor(limitBytes, new MemoryMetrics(), settings), "test result");
   }
 
   /**
@@ -82,7 +95,7 @@ public final class ResultBatches {
               layouts,
               holder,
               holder.governor().metrics(),
-              RowBuffer.INITIAL_ROWS,
+              Limits.DEFAULT_VECTOR_CAPACITY,
               RowBuffer.INITIAL_STRING_BYTES,
               null);
       result.add(batch);
@@ -128,7 +141,25 @@ public final class ResultBatches {
   /** {@link #start} with result batches limited to {@code resultLimitBytes} in total. */
   public static Stream start(
       TaskScheduler scheduler, PhysicalPlan plan, ExecutionContext context, long resultLimitBytes) {
-    ResultHolder holder = holder(resultLimitBytes);
+    return start(
+        scheduler,
+        plan,
+        context,
+        resultLimitBytes,
+        ResultStreamRegion.Settings.defaults(resultLimitBytes));
+  }
+
+  /**
+   * {@link #start} with result batches limited to {@code resultLimitBytes} in a result-stream
+   * region of {@code settings}, such as a small retention cap that makes a memory bound tight.
+   */
+  public static Stream start(
+      TaskScheduler scheduler,
+      PhysicalPlan plan,
+      ExecutionContext context,
+      long resultLimitBytes,
+      ResultStreamRegion.Settings settings) {
+    ResultHolder holder = streamHolder(resultLimitBytes, settings);
     ResultStream stream =
         new QueryProcessor(scheduler).start(plan, context, holder, failure -> failure);
     return new Stream(stream, holder);

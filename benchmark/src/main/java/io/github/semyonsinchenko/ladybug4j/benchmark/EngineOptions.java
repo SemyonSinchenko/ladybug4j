@@ -30,6 +30,7 @@ final class EngineOptions {
           "codegen.tieredThreshold",
           "codegen.adaptiveBatchThreshold",
           "scheduler.rowsPerWorker",
+          "execution.vectorCapacity",
           "database.exclusiveReads");
 
   private EngineOptions() {}
@@ -100,6 +101,8 @@ final class EngineOptions {
         case "codegen.adaptiveBatchThreshold" ->
             codegen = codegen.withAdaptiveBatchThreshold(intValue(value));
         case "scheduler.rowsPerWorker" -> execution = execution.withRowsPerWorker(intValue(value));
+        case "execution.vectorCapacity" ->
+            execution = execution.withVectorCapacity(intValue(value));
         // Applied after the loop: it is a database option, not an execution option.
         case "database.exclusiveReads" -> booleanValue(value);
         default -> throw new IllegalArgumentException("unknown engine option " + entry.getKey());
@@ -131,7 +134,8 @@ final class EngineOptions {
         execution.singleWorkerPipelines(),
         execution.executionRegion(),
         execution.regionSettings(),
-        execution.rowsPerWorker());
+        execution.rowsPerWorker(),
+        execution.vectorCapacity());
   }
 
   private static CodegenOptions withTieredThreshold(CodegenOptions codegen, int threshold) {

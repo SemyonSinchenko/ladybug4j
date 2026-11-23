@@ -15,8 +15,17 @@ import java.util.Map;
  */
 final class BinderOracleRecords {
 
-  /** One corpus entry with its native outcome; rows hold native value renderings. */
-  record Entry(String id, String query, String outcome, String message, List<List<String>> rows) {}
+  /**
+   * One corpus entry with its intent and native outcome; rows hold native value renderings. A
+   * {@code beyond-native} entry's rows are native's, which Ladybug4j departs from on purpose.
+   */
+  record Entry(
+      String id,
+      String intent,
+      String query,
+      String outcome,
+      String message,
+      List<List<String>> rows) {}
 
   private BinderOracleRecords() {}
 
@@ -43,6 +52,7 @@ final class BinderOracleRecords {
       entries.add(
           new Entry(
               (String) entry.get("id"),
+              (String) entry.get("intent"),
               (String) entry.get("query"),
               (String) oracle.get("outcome"),
               (String) oracle.get("message"),

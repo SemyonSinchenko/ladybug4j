@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -109,7 +110,12 @@ class PathProbeCancellationTest {
         Transaction transaction = storage.transaction()) {
       context =
           ExecutionContext.create(
-              transaction, governor, scope, ExecutionOptions.withThreads(threads));
+              transaction,
+              governor,
+              scope,
+              // Pins the default capacity: the counted probe batches are vectors of the default.
+              ExecutionOptions.withThreads(threads)
+                  .withVectorCapacity(Limits.DEFAULT_VECTOR_CAPACITY));
       if (cancel) {
         try (ResultBatches.Stream stream = ResultBatches.start(scheduler, plan, context)) {
           ResultBatch first = stream.stream().next();
@@ -159,6 +165,6 @@ class PathProbeCancellationTest {
     return InMemoryQueries.execute(
         storage,
         InMemoryQueries.map(storage, InMemoryStatistics.of(storage), query),
-        ExecutionOptions.withThreads(threads));
+        ExecutionOptions.withThreads(threads).withVectorCapacity(Limits.DEFAULT_VECTOR_CAPACITY));
   }
 }

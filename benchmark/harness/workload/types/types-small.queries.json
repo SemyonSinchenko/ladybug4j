@@ -808,6 +808,22 @@
     {
       "name": "es-extend",
       "cypher": "MATCH (a:T)-[e:E]->(b:T) WHERE e.s < 's10' RETURN count(*)"
+    },
+    {
+      "name": "ed1-extend",
+      "cypher": "MATCH (a:T)-[e:E]->(b:T) WHERE e.x < -800000.000 RETURN count(*)"
+    },
+    {
+      "name": "ed2-extend",
+      "cypher": "MATCH (a:T)-[e:E]->(b:T) WHERE e.x * 2.0 < -1600000.000 RETURN count(*)"
+    },
+    {
+      "name": "ed4-extend",
+      "cypher": "MATCH (a:T)-[e:E]->(b:T) WHERE e.x * 2.0 + 1.0 < -1799999.000 OR e.w < -900000000000000 RETURN count(*)"
+    },
+    {
+      "name": "ed8-extend",
+      "cypher": "MATCH (a:T)-[e:E]->(b:T) WHERE (((e.x * 2.0 + 1.0) * 0.5 - 3.0) * 1.5 < -1200003.750 AND e.w > 0) OR e.x > 900000.000 RETURN count(*)"
     }
   ]
 }

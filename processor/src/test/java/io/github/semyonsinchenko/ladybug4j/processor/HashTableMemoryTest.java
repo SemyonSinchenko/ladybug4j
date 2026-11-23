@@ -18,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -172,7 +173,7 @@ class HashTableMemoryTest {
                 governor,
                 HashTableTest.options(0, 14, false),
                 types,
-                HashTable.NullKeys.EQUAL,
+                KeyEquality.GROUPING,
                 0,
                 HashTable.NO_ROW_LIMIT,
                 false);

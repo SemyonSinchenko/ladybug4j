@@ -51,7 +51,7 @@ class RuntimeHelpersTest {
   }
 
   @Test
-  void utf8StartAndLengthValidateTheOffsets() {
+  void utf8RangeReadsStartAndLengthOnce() {
     try (Arena arena = Arena.ofConfined()) {
       int rows = 4;
       MemorySegment data = arena.allocate(64);
@@ -63,21 +63,27 @@ class RuntimeHelpersTest {
             (long) row * 4,
             offsetsAt[row]);
       }
-      assertEquals(3, VectorOps.utf8Start(data, offsets, 0, 1));
-      assertEquals(2, VectorOps.utf8Length(offsets, 0, 1, 3));
-      assertEquals(0, VectorOps.utf8Length(offsets, 0, 2, 5));
-      assertEquals(4, VectorOps.utf8Length(offsets, 0, 3, 5));
+      long second = VectorOps.utf8Range(data, offsets, 0, 1);
+      assertEquals(3, VectorOps.utf8Start(second));
+      assertEquals(2, VectorOps.utf8Length(second));
+      long empty = VectorOps.utf8Range(data, offsets, 0, 2);
+      assertEquals(5, VectorOps.utf8Start(empty));
+      assertEquals(0, VectorOps.utf8Length(empty));
+      // A base shifts the row: buffer row 3 through base 1 and row 2.
+      long last = VectorOps.utf8Range(data, offsets, 1, 2);
+      assertEquals(5, VectorOps.utf8Start(last));
+      assertEquals(4, VectorOps.utf8Length(last));
     }
   }
 
   @Test
-  void utf8StartRejectsAnOutOfRangeLength() {
+  void utf8RangeRejectsAnOutOfRangeEnd() {
     try (Arena arena = Arena.ofConfined()) {
       MemorySegment data = arena.allocate(4);
       MemorySegment offsets = arena.allocate(8);
       offsets.set(ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN), 0L, 0);
       offsets.set(ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN), 4L, 9);
-      assertThrows(IllegalStateException.class, () -> VectorOps.utf8Start(data, offsets, 0, 0));
+      assertThrows(IllegalStateException.class, () -> VectorOps.utf8Range(data, offsets, 0, 0));
     }
   }
 

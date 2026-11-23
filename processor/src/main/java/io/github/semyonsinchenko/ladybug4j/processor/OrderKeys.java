@@ -31,6 +31,11 @@ import java.util.List;
  *       {@code INT64} key; the key's logical type, not its bytes, tells them apart;
  *   <li>the other integer types and {@code SERIAL} (change 121): the type's byte width, big-endian,
  *       with the sign bit flipped for a signed type and unchanged for an unsigned one;
+ *   <li>{@code DOUBLE} and {@code FLOAT} (change 135.17 D3, {@code beyond-native}): 8 or 4 bytes,
+ *       big-endian, in the total order of {@code Double.compare}: every NaN canonical, then all
+ *       bits inverted when the sign bit is set, otherwise the sign bit flipped. Native inverts by
+ *       {@code value < 0} instead, which puts -0.0 before -inf and a negative NaN among the
+ *       negatives;
  *   <li>{@code STRING}: 12 prefix bytes, zero-padded, then one length byte {@code min(length, 13)}.
  * </ul>
  *
@@ -177,7 +182,7 @@ final class OrderKeys {
   /**
    * @param unsigned whether each key orders as unsigned values
    * @param floating whether each key is a {@code DOUBLE} ({@code FIXED_8}) or {@code FLOAT} ({@code
-   *     FIXED_4}) key, encoded with native's floating normalization
+   *     FIXED_4}) key, encoded in the total order of {@code Double.compare}
    * @param payloadColumns each key's column in the run's payload buffer, where long strings are
    *     read for a full comparison
    */

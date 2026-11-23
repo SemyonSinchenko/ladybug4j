@@ -87,7 +87,7 @@ The projection body SHALL be planned with explicit native-ordered operators:
 - a final projection;
 - multiplicity reducer and limit for `SKIP`/`LIMIT`.
 
-A statement without a reading clause SHALL start from a dummy scan.
+A statement without a reading clause SHALL start from a dummy scan. The aggregate SHALL compute each aggregate unique name once, however often the projection repeats it.
 
 #### Scenario: Implicit grouping with order and limit
 - **WHEN** benchmark query 11 is planned
@@ -104,6 +104,10 @@ A statement without a reading clause SHALL start from a dummy scan.
 #### Scenario: No reading clause
 - **WHEN** `RETURN 1 < 2` is planned
 - **THEN** the plan is a projection over a dummy scan
+
+#### Scenario: Repeated aggregate
+- **WHEN** `MATCH (p:Person) RETURN count(p.ID), count(p.ID), count(*), count(*) AS c` is planned
+- **THEN** the aggregate computes `COUNT(p.ID)` and `COUNT_STAR()` once each, and the final projection reads each of them for two columns
 
 ### Requirement: Factorization schemas
 Every operator SHALL publish a schema of factorization groups. Each group records its expressions and whether it is flat or single-state. An operator MUST consume only expressions in its input scope. An operator MUST explicitly flatten every group that its native rule requires flat before consuming it. Ties that native leaves implementation-defined SHALL resolve by lowest group position. Operators derive their schema without enforcing scope or flatness. The validation checkpoints enforce both. Construction fails only for a structurally malformed operator.
@@ -735,3 +739,10 @@ A subquery inside another subquery's WHERE SHALL be planned over the enclosing s
 #### Scenario: Nested exists
 - **WHEN** `MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE EXISTS { MATCH (b)-[:knows]->(c:Person) } } RETURN a.ID` is planned
 - **THEN** the inner mark join lies in the build side of the outer mark join, with the outer subquery's plan of `b` as its probe
+
+### Requirement: Mixed exact comparisons are no key equalities
+An equality bound as an exact comparison of mismatched exact types (binder/query-binding requirement "Exact comparisons of mismatched exact types") SHALL NOT be a primary-key lookup candidate, a primary-key lookup of an optional leg, the key of a secondary index scan, or a pushed column predicate, because its operands are not of the key's type. The filter SHALL apply it.
+
+#### Scenario: No primary-key lookup for a mixed equality
+- **WHEN** `MATCH (n:P) WHERE n.k = -1 RETURN n.x` and `MATCH (n:P) WHERE n.k = 340282366920938463463374607431768211455 RETURN n.x` are planned with `k` a `UINT128` primary key
+- **THEN** the first plan has no primary-key lookup candidate and a filter applies the equality, and the second, whose constant is a `UINT128`, has the lookup candidate

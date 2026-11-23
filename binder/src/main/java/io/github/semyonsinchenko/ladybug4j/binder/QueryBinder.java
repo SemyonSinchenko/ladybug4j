@@ -420,7 +420,8 @@ final class QueryBinder {
               function.nullable(),
               function.alias(),
               function.span(),
-              function.fixedUniqueName());
+              function.fixedUniqueName(),
+              function.fixedRendering());
       case AggregateFunctionExpression aggregate ->
           new AggregateFunctionExpression(
               aggregate.uniqueName(),

@@ -16,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import java.lang.foreign.MemorySegment;
@@ -93,7 +94,7 @@ class VectorKeyEqualityTest {
             vectors[1],
             identity,
             4,
-            false,
+            KeyEquality.JOIN,
             view);
         assertResults(view, true, false, false, false);
         VectorKeyEquality.equalsAt(
@@ -103,7 +104,7 @@ class VectorKeyEqualityTest {
             vectors[1],
             identity,
             4,
-            true,
+            KeyEquality.GROUPING,
             view);
         assertResults(view, true, false, false, true);
       } finally {
@@ -128,7 +129,7 @@ class VectorKeyEqualityTest {
           right,
           positions(1, 2, 0, 0),
           4,
-          false,
+          KeyEquality.JOIN,
           view);
       assertResults(view, true, true, true, false);
     } finally {
@@ -153,7 +154,7 @@ class VectorKeyEqualityTest {
                   longs,
                   positions(0, 1),
                   2,
-                  false,
+                  KeyEquality.JOIN,
                   view));
       assertThrows(
           IllegalArgumentException.class,
@@ -165,7 +166,7 @@ class VectorKeyEqualityTest {
                   dates,
                   positions(0, 1),
                   2,
-                  false,
+                  KeyEquality.JOIN,
                   view));
       for (PhysicalTypeId keyType :
           new PhysicalTypeId[] {
@@ -181,7 +182,7 @@ class VectorKeyEqualityTest {
                     longs,
                     positions(0, 1),
                     2,
-                    false,
+                    KeyEquality.JOIN,
                     view));
       }
     } finally {
@@ -216,7 +217,7 @@ class VectorKeyEqualityTest {
                   keys,
                   backward,
                   CAPACITY,
-                  true,
+                  KeyEquality.GROUPING,
                   view));
     } finally {
       keys.close();
@@ -251,7 +252,7 @@ class VectorKeyEqualityTest {
             right,
             positions(rightRows),
             pairs,
-            false,
+            KeyEquality.JOIN,
             view);
         VectorView l = left.view();
         VectorView r = right.view();
@@ -278,16 +279,30 @@ class VectorKeyEqualityTest {
     }
   }
 
+  /**
+   * Join equality is IEEE {@code ==}; grouping equality (change 135.17, D2) also makes every NaN,
+   * of any sign and payload, equal to every other NaN. {@code -0.0} equals {@code 0.0} under both.
+   */
   @Test
-  void floatingPointKeysFollowIeeeEquality() {
+  void floatingPointKeysFollowJoinAndGroupingEquality() {
+    double[] values = {
+      0.0,
+      -0.0,
+      Double.NaN,
+      Double.longBitsToDouble(0xfff8_0000_0000_0000L),
+      Double.longBitsToDouble(0x7ff0_0000_dead_beefL),
+      1.5
+    };
+    // (-0.0, 0.0), (NaN, NaN), (0.0, 0.0), (NaN, -NaN), (-NaN, payload NaN), (NaN, 1.5), (1.5, 0.0)
+    MemorySegment left = positions(1, 2, 0, 2, 3, 2, 5);
+    MemorySegment right = positions(0, 2, 0, 3, 4, 5, 0);
     for (PhysicalTypeId type : new PhysicalTypeId[] {PhysicalTypeId.DOUBLE, PhysicalTypeId.FLOAT}) {
       ValueVector keys =
           ValueVector.allocate(
               VectorLayout.forPhysicalType(type), CAPACITY, state, governor, scope);
-      keys.setBaseAndCount(0, 3);
-      VectorView write = keys.openWriteView(0, 3);
-      double[] values = {0.0, -0.0, Double.NaN};
-      for (int row = 0; row < 3; row++) {
+      keys.setBaseAndCount(0, values.length);
+      VectorView write = keys.openWriteView(0, values.length);
+      for (int row = 0; row < values.length; row++) {
         write.setValid(row);
         if (type == PhysicalTypeId.DOUBLE) {
           write.setDouble(row, values[row]);
@@ -296,10 +311,13 @@ class VectorKeyEqualityTest {
         }
       }
       try (ValueVector out = output()) {
-        VectorView view = out.openWriteView(0, 3);
+        VectorView view = out.openWriteView(0, 7);
         VectorKeyEquality.equalsAt(
-            KeyType.of(type), keys, positions(1, 2, 0), keys, positions(0, 2, 0), 3, true, view);
-        assertResults(view, true, false, true);
+            KeyType.of(type), keys, left, keys, right, 7, KeyEquality.JOIN, view);
+        assertResults(view, true, false, true, false, false, false, false);
+        VectorKeyEquality.equalsAt(
+            KeyType.of(type), keys, left, keys, right, 7, KeyEquality.GROUPING, view);
+        assertResults(view, true, true, true, true, true, false, false);
       } finally {
         keys.close();
       }
@@ -327,7 +345,14 @@ class VectorKeyEqualityTest {
       try (ValueVector out = output()) {
         VectorView view = out.openWriteView(0, 3);
         VectorKeyEquality.equalsAt(
-            type, keys, positions(0, 0, 2), keys, positions(0, 1, 3), 3, true, view);
+            type,
+            keys,
+            positions(0, 0, 2),
+            keys,
+            positions(0, 1, 3),
+            3,
+            KeyEquality.GROUPING,
+            view);
         assertResults(view, true, false, false);
       } finally {
         keys.close();
@@ -353,7 +378,8 @@ class VectorKeyEqualityTest {
         TestVectors.integers(state, governor, scope, Long.BYTES, 1500L, 1500L, 1000L);
     try (ValueVector out = output()) {
       VectorView view = out.openWriteView(0, 2);
-      VectorKeyEquality.equalsAt(type, keys, positions(0, 0), keys, positions(1, 2), 2, true, view);
+      VectorKeyEquality.equalsAt(
+          type, keys, positions(0, 0), keys, positions(1, 2), 2, KeyEquality.GROUPING, view);
       assertResults(view, true, false);
     } finally {
       keys.close();

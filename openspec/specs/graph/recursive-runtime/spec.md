@@ -192,17 +192,6 @@ After a parent-recording run, the runtime SHALL enumerate, for each reached dest
 - **WHEN** paths of length 1..3 are enumerated with path elements from node 0 of `0 → 1` (edge a), `1 → 2` (edge b), `2 → 1` (edge c)
 - **THEN** the reported paths are (dst 1, nodes [], rels [a]), (dst 2, nodes [1], rels [a, b]) and (dst 1, nodes [1, 2], rels [a, b, c]), and a length-0 path, when the bounds allow it, has no nodes and no rels
 
-### Requirement: Path semantics at enumeration
-Enumeration SHALL keep a path `v0 … vL` with edges `e1 … eL` only if it passes its semantic. Walk keeps every path. Trail SHALL reject a path in which a relationship ID repeats. Acyclic SHALL reject a path in which two of `v0 … v(L-2)` are equal, which is the rule native `v0.22.1` applies: the last two nodes are never compared.
-
-#### Scenario: Native trail and acyclic counts
-- **WHEN** paths from one node are enumerated on native's test graphs: the two-cycle with trail 1..3, the three-cycle with acyclic 3..3, and the complete four-node `knows` graph with trail 3..3 and acyclic 4..4
-- **THEN** the counts are 2, 1, 24 and 54, as native's own tests expect
-
-#### Scenario: Acyclic against a reference
-- **WHEN** acyclic paths of length 1..5 are enumerated on a seeded graph with cycles and no self-loops
-- **THEN** the reported paths equal those of a plain-Java reference that enumerates every walk and applies the acyclic rule
-
 ### Requirement: Path node and output masks
 Enumeration MAY take a path-node mask and an output-node mask. A path SHALL be kept only if every intermediate node `v1 … v(L-1)` is in the path-node mask; the source and the destination are never tested against it. A destination outside the output-node mask SHALL report no path.
 
@@ -234,4 +223,19 @@ Path elements SHALL be reported for the same paths, in the same order, as enumer
 
 #### Scenario: Elements follow the semantic
 - **WHEN** trail and acyclic paths of length 1..4 are enumerated with and without path elements on a seeded graph with cycles
-- **THEN** both runs report the same destinations and lengths in the same order, and every reported element list passes the trail rule or the acyclic rule (no two of `v0 … v(L-2)` equal)
+- **THEN** both runs report the same destinations and lengths in the same order, and every reported element list passes the trail rule or the acyclic rule (no two of `v0 … vL` equal, the end nodes included)
+
+### Requirement: GQL path semantics at enumeration
+Enumeration SHALL keep a path `v0 … vL` with edges `e1 … eL` only if it passes its semantic. Walk keeps every path. Trail SHALL reject a path in which a relationship ID repeats. Acyclic SHALL reject a path in which any two of `v0 … vL` are equal, end nodes included, as GQL `ACYCLIC` defines it; a length-0 path is acyclic and a path through a self-loop is not. This is a recorded divergence from native `v0.22.1` (corpus intent `beyond-native`), which compares only `v0 … v(L-2)`.
+
+#### Scenario: Trail counts as native and acyclic counts
+- **WHEN** paths from one node are enumerated on native's test graphs: the two-cycle with trail 1..3, the three-cycle with acyclic 3..3 and 1..3, and the complete four-node `knows` graph with trail 3..3 and acyclic 3..3 and 4..4
+- **THEN** the trail counts are 2 and 24, as native's own tests expect, and the acyclic counts are 0 and 2 on the three-cycle and 6 and 0 on the complete graph, where native's tests expect 1 for the three-cycle 3..3 and 54 for the complete graph 4..4
+
+#### Scenario: Acyclic against a reference
+- **WHEN** acyclic paths are enumerated on seeded multigraphs with cycles, self-loops and parallel edges, forward, backward and in both directions, with bounds 0..U and 1..U for U from 1 to 4, and with one and four workers
+- **THEN** the reported paths equal those of a plain-Java reference that enumerates every walk and keeps those whose nodes are pairwise distinct
+
+#### Scenario: Self-loop is not acyclic
+- **WHEN** acyclic paths of length 1..4 are enumerated from node 0 of the graph `0 → 1`, `1 → 1`, `1 → 2` with 1, 2 and 8 workers
+- **THEN** only the length-1 path to node 1 and the length-2 path to node 2 are reported, in every run

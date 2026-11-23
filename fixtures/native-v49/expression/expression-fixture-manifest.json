@@ -144492,7 +144492,8 @@
       {
         "type": "FLOAT",
         "value": "ffc00000",
-        "hash": "c2395d71248aab98"
+        "hash": "c2395d71248aab98",
+        "beyondNative": "81b9490e94094d70"
       },
       {
         "type": "DOUBLE",
@@ -144532,7 +144533,8 @@
       {
         "type": "DOUBLE",
         "value": "fff8000000000000",
-        "hash": "4f92438f73566776"
+        "hash": "4f92438f73566776",
+        "beyondNative": "7f45b3e5de93871e"
       },
       {
         "type": "INTERNAL_ID",
@@ -144624,7 +144626,7 @@
   },
   "casesFile": {
     "path": "expression-cases.tsv",
-    "sha256": "84148260b0a9c984d63263abb7f1852b8a5d3cde3d4c70cfc5e59c6dd02007ed"
+    "sha256": "f33aba2e7ea73b891f515fb61b40a763ae844250fb3fb3189af63d595b5ec7e3"
   },
   "nativeFacts": [
     {

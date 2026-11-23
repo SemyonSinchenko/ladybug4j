@@ -1,6 +1,5 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
@@ -356,7 +355,8 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
   /** The per-execution state: the output rows, the runtime, the masks, and the profile counters. */
   static final class RecursiveExtendShared implements OperatorSharedState, RowBufferSource {
 
-    private static final int CAPACITY = Limits.DEFAULT_VECTOR_CAPACITY;
+    // The rows of every frontier, path, and output chunk: the execution's vector capacity.
+    private final int capacity;
 
     private final RecursiveExtend operator;
     private final ExecutionContext context;
@@ -377,6 +377,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
     RecursiveExtendShared(RecursiveExtend operator, ExecutionContext context) {
       this.operator = operator;
       this.context = context;
+      this.capacity = context.vectorCapacity();
       this.nodeTableIds = new long[operator.graph().nodes().size()];
       this.outputTables = new boolean[nodeTableIds.length];
       for (int t = 0; t < nodeTableIds.length; t++) {
@@ -396,7 +397,12 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         }
         path = resolve(SemiMaskTargetType.RECURSIVE_EXTEND_PATH_NODE);
         if (!operator.emptyPattern()) {
-          buffer = new RowBuffer(operator.layouts(), context.governor(), context.queryScope());
+          buffer =
+              new RowBuffer(
+                  operator.layouts(),
+                  context.governor(),
+                  context.queryScope(),
+                  context.vectorCapacity());
         }
       } catch (RuntimeException | Error failure) {
         closeMasks(path, output, input, failure);
@@ -463,6 +469,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
                 coordinator.governor(),
                 runner.execution().queryScope(),
                 runner.slots(),
+                capacity,
                 stepFactory(runner));
         if (operator.enumerating()) {
           enumerate(runner, coordinator);
@@ -511,7 +518,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       try (DataChunk source = sourceChunk(governor, scope, false);
           DataChunk frontier = idChunk(governor, scope);
           Emitter emitter = new Emitter(governor, scope, runner)) {
-        long[] multiplicities = new long[CAPACITY];
+        long[] multiplicities = new long[capacity];
         LevelSink sink =
             (level, view) -> {
               runner.level(level, view);
@@ -739,30 +746,29 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       }
     }
 
-    private static DataChunk idChunk(MemoryGovernor governor, MemoryScope scope) {
-      DataChunk chunk = DataChunk.create(CAPACITY, governor, scope);
+    private DataChunk idChunk(MemoryGovernor governor, MemoryScope scope) {
+      DataChunk chunk = DataChunk.create(capacity, governor, scope);
       chunk.setVector(
           0,
           ValueVector.allocate(
-              VectorLayout.internalId(false), CAPACITY, chunk.state(), governor, scope));
+              VectorLayout.internalId(false), capacity, chunk.state(), governor, scope));
       return chunk;
     }
 
-    private static DataChunk pathChunk(
-        MemoryGovernor governor, MemoryScope scope, boolean trackPath) {
-      DataChunk chunk = DataChunk.create(CAPACITY, governor, scope);
+    private DataChunk pathChunk(MemoryGovernor governor, MemoryScope scope, boolean trackPath) {
+      DataChunk chunk = DataChunk.create(capacity, governor, scope);
       chunk.setVector(
           0,
           ValueVector.allocate(
-              VectorLayout.internalId(false), CAPACITY, chunk.state(), governor, scope));
+              VectorLayout.internalId(false), capacity, chunk.state(), governor, scope));
       chunk.setVector(
           1,
           ValueVector.allocate(
-              VectorLayout.fixedWidth(8, false), CAPACITY, chunk.state(), governor, scope));
+              VectorLayout.fixedWidth(8, false), capacity, chunk.state(), governor, scope));
       if (trackPath) {
         for (int slot = 2; slot < 4; slot++) {
           chunk.setVector(
-              slot, ValueVector.allocate(ELEMENT_IDS, CAPACITY, chunk.state(), governor, scope));
+              slot, ValueVector.allocate(ELEMENT_IDS, capacity, chunk.state(), governor, scope));
         }
       }
       return chunk;
@@ -828,19 +834,19 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
 
       Emitter(MemoryGovernor governor, MemoryScope scope, LevelRunner runner) {
         this.runner = runner;
-        this.chunk = DataChunk.create(CAPACITY, governor, scope);
+        this.chunk = DataChunk.create(capacity, governor, scope);
         chunk.setVector(
             0,
             ValueVector.allocate(
-                VectorLayout.internalId(false), CAPACITY, chunk.state(), governor, scope));
+                VectorLayout.internalId(false), capacity, chunk.state(), governor, scope));
         chunk.setVector(
             1,
             ValueVector.allocate(
-                VectorLayout.internalId(false), CAPACITY, chunk.state(), governor, scope));
+                VectorLayout.internalId(false), capacity, chunk.state(), governor, scope));
         chunk.setVector(
             2,
             ValueVector.allocate(
-                VectorLayout.fixedWidth(8, false), CAPACITY, chunk.state(), governor, scope));
+                VectorLayout.fixedWidth(8, false), capacity, chunk.state(), governor, scope));
         boolean track = operator.trackPath();
         this.views =
             track
@@ -853,13 +859,13 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         this.chunkOf = track ? new int[] {0, 0, 0, 1, 1} : new int[] {0, 0, 0};
         this.positions =
             track
-                ? new int[][] {new int[CAPACITY], new int[CAPACITY]}
-                : new int[][] {new int[CAPACITY]};
-        for (int i = 0; i < CAPACITY; i++) positions[0][i] = i;
-        chunk.reset(CAPACITY);
-        this.bound = chunk.vector(0).openWriteView(0, CAPACITY);
-        this.nbr = chunk.vector(1).openWriteView(0, CAPACITY);
-        this.length = chunk.vector(2).openWriteView(0, CAPACITY);
+                ? new int[][] {new int[capacity], new int[capacity]}
+                : new int[][] {new int[capacity]};
+        for (int i = 0; i < capacity; i++) positions[0][i] = i;
+        chunk.reset(capacity);
+        this.bound = chunk.vector(0).openWriteView(0, capacity);
+        this.nbr = chunk.vector(1).openWriteView(0, capacity);
+        this.length = chunk.vector(2).openWriteView(0, capacity);
       }
 
       void begin() {
@@ -892,7 +898,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
           flush();
           return false;
         }
-        if (count == CAPACITY) {
+        if (count == capacity) {
           flush();
           if (stopped) return false;
         }

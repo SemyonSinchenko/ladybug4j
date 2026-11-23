@@ -16,9 +16,11 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -50,9 +52,9 @@ class HashTableTest {
   }
 
   private HashTableFixture fixture(
-      ExecutionOptions options, HashTable.NullKeys nullKeys, PhysicalTypeId... types) {
+      ExecutionOptions options, KeyEquality equality, PhysicalTypeId... types) {
     return new HashTableFixture(
-        governor, options, List.of(types), nullKeys, 0, HashTable.NO_ROW_LIMIT, false);
+        governor, options, List.of(types), equality, 0, HashTable.NO_ROW_LIMIT, false);
   }
 
   static Object[][] rows(Object... singleKeys) {
@@ -166,7 +168,7 @@ class HashTableTest {
         List.of(),
         0,
         false,
-        HashTable.NullKeys.SKIP,
+        KeyEquality.JOIN,
         false,
         true,
         HashTable.NO_ROW_LIMIT);
@@ -287,8 +289,52 @@ class HashTableTest {
         assertEquals(numbers(0), fixture.lookup(-0.0), type + " -0.0 matches 0.0");
         assertEquals(numbers(0), fixture.lookup(0.0), type.name());
         assertEquals(List.of(), fixture.lookup(Double.NaN), type + " NaN matches nothing");
+        // Change 135.17, D2: join equality stays IEEE for every NaN, though all NaNs hash alike.
+        for (long bits : new long[] {0xfff8_0000_0000_0000L, 0x7ff0_0000_dead_beefL}) {
+          double nan = Double.longBitsToDouble(bits);
+          assertEquals(List.of(), fixture.lookup(nan), type + " NaN matches nothing");
+          assertEquals(fixture.hashOf(Double.NaN), fixture.hashOf(nan), type + " one NaN hash");
+        }
         assertEquals(
             HashDefinitions.hashInteger(0), fixture.hashOf(-0.0), "signed zero hashes as 0");
+      }
+    }
+  }
+
+  /**
+   * Change 135.17 (D2): a grouping table makes every NaN one key, of any sign and payload, with one
+   * hash, and stores each NaN key as the canonical NaN; signed zeros stay equal. The join table
+   * above keeps IEEE equality.
+   */
+  @Test
+  void groupingTablesMakeEveryNaNOneKeyStoredAsTheCanonicalNaN() {
+    double negativeNaN = Double.longBitsToDouble(0xfff8_0000_0000_0000L);
+    double payloadNaN = Double.longBitsToDouble(0x7ff0_0000_dead_beefL);
+    for (PhysicalTypeId type : new PhysicalTypeId[] {PhysicalTypeId.DOUBLE, PhysicalTypeId.FLOAT}) {
+      try (HashTableFixture fixture = fixture(options(4, 14, false), KeyEquality.GROUPING, type)) {
+        fixture.publish(0, rows(0.0, Double.NaN, negativeNaN, payloadNaN, 1.5), 0);
+        fixture.table.finalizeState();
+        assertEquals(numbers(0), fixture.lookup(-0.0), type + " -0.0 matches 0.0");
+        for (double nan : new double[] {Double.NaN, negativeNaN, payloadNaN}) {
+          assertEquals(numbers(1, 2, 3), fixture.lookup(nan), type + " every NaN is one key");
+          assertEquals(fixture.hashOf(Double.NaN), fixture.hashOf(nan), type + " one NaN hash");
+        }
+        assertEquals(numbers(4), fixture.lookup(1.5), type.name());
+        for (long entry : fixture.entries(Double.NaN)) {
+          MemorySegment values = fixture.table.keys(entry).values(0);
+          long local = fixture.table.localRow(entry);
+          if (type == PhysicalTypeId.DOUBLE) {
+            assertEquals(
+                0x7ff8_0000_0000_0000L,
+                values.get(ValueLayout.JAVA_LONG_UNALIGNED, local << 3),
+                "canonical DOUBLE NaN");
+          } else {
+            assertEquals(
+                0x7fc0_0000,
+                values.get(ValueLayout.JAVA_INT_UNALIGNED, local << 2),
+                "canonical FLOAT NaN");
+          }
+        }
       }
     }
   }
@@ -347,7 +393,7 @@ class HashTableTest {
   @Test
   void equalNullKeysMatchEachOtherAndNothingElse() {
     try (HashTableFixture fixture =
-        fixture(options(4, 14, false), HashTable.NullKeys.EQUAL, PhysicalTypeId.INT32)) {
+        fixture(options(4, 14, false), KeyEquality.GROUPING, PhysicalTypeId.INT32)) {
       fixture.publish(0, rows(null, 0L, null, 5L), 0);
       fixture.table.finalizeState();
       assertEquals(4, fixture.table.rows());
@@ -490,7 +536,7 @@ class HashTableTest {
               List.of(List.of(HashTableFixture.ID_PAYLOAD)),
               0,
               false,
-              HashTable.NullKeys.SKIP,
+              KeyEquality.JOIN,
               false,
               true,
               HashTable.NO_ROW_LIMIT);
@@ -639,7 +685,7 @@ class HashTableTest {
             governor,
             options(4, 14, true),
             List.of(PhysicalTypeId.INTERNAL_ID),
-            HashTable.NullKeys.SKIP,
+            KeyEquality.JOIN,
             0,
             5,
             false);
@@ -669,7 +715,7 @@ class HashTableTest {
             governor,
             options(4, 9, false),
             List.of(PhysicalTypeId.INT64),
-            HashTable.NullKeys.SKIP,
+            KeyEquality.JOIN,
             8,
             HashTable.NO_ROW_LIMIT,
             false)) {
@@ -726,7 +772,7 @@ class HashTableTest {
               List.of(),
               0,
               false,
-              HashTable.NullKeys.EQUAL,
+              KeyEquality.GROUPING,
               false,
               false,
               HashTable.NO_ROW_LIMIT);
@@ -833,7 +879,7 @@ class HashTableTest {
               governor,
               options(4, 14, direct),
               List.of(PhysicalTypeId.INTERNAL_ID),
-              HashTable.NullKeys.SKIP,
+              KeyEquality.JOIN,
               0,
               HashTable.NO_ROW_LIMIT,
               true)) {

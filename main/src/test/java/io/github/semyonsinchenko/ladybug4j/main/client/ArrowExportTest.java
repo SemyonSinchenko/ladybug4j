@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
+import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -100,7 +101,14 @@ class ArrowExportTest {
   private static ResultHolder holder(MemoryManager memory, long limit) {
     return ResultHolder.create(
         MemoryGovernor.child(
-            memory, MemoryPool.CLIENT_RESULTS, "result test", limit, 0, new MemoryMetrics()),
+            memory,
+            MemoryPool.CLIENT_RESULTS,
+            "result test",
+            limit,
+            0,
+            new MemoryMetrics(),
+            SegmentLifetimeMode.RESULT_STREAM_REGION,
+            null),
         "result test");
   }
 
@@ -653,6 +661,9 @@ class ArrowExportTest {
     assertTrue(export.isClosed());
     assertEquals(0, source.releases.get());
     assertEquals(List.of("result test"), holderNames());
+    // Change 135.20: the export's buffer is a closed slice until the region closes.
+    assertEquals(0, holder.governor().resultRegion().openMemberBytes());
+    holder.release();
     assertEquals(0, holder.governor().outstandingBytes());
   }
 
@@ -1065,7 +1076,11 @@ class ArrowExportTest {
       }
     }
     assertTrue(held > 0);
-    assertEquals(0, holder.governor().outstandingBytes(), "the failed batch's retains closed");
+    // Change 135.20: the retains marked their slices closed; the bytes return with the region.
+    assertEquals(
+        0, holder.governor().resultRegion().openMemberBytes(), "the failed batch's retains closed");
+    holder.release();
+    assertEquals(0, holder.governor().outstandingBytes(), "the region returned the bytes");
     small.release();
     assertTrue(small.isClosed());
     assertEquals(List.of(), tight.close());

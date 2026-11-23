@@ -1,6 +1,5 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -11,11 +10,12 @@ import java.util.List;
  * RelTableScanState}.
  *
  * <p>Batching is the native one, whichever source serves it. A captured bound batch is served in
- * ascending node-offset order (stable for duplicates); a batch holds at most {@value
- * Limits#DEFAULT_VECTOR_CAPACITY} visible, neighbor-masked children, never mixes bound nodes of two
- * node groups, and splits a longer list across batches. Parents without a surviving child are not
- * served. Each batch installs a packed-child-slice descriptor (served parent positions plus prefix
- * offsets) on the output chunk state; batch vectors follow {@link #vectorLayouts()} in slot order.
+ * ascending node-offset order (stable for duplicates); a batch holds at most the output chunk's
+ * capacity, the execution's vector capacity (native {@code DEFAULT_VECTOR_CAPACITY}), of visible,
+ * neighbor-masked children, never mixes bound nodes of two node groups, and splits a longer list
+ * across batches. Parents without a surviving child are not served. Each batch installs a
+ * packed-child-slice descriptor (served parent positions plus prefix offsets) on the output chunk
+ * state; batch vectors follow {@link #vectorLayouts()} in slot order.
  *
  * <p>Lifetime: one scan, one worker ({@code WORKER_LOCAL}); the scan owns its scratch, which {@link
  * #close()} releases. Output chunks belong to the caller; the packed descriptor is batch-local and

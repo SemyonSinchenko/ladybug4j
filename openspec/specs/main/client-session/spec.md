@@ -231,11 +231,11 @@ The profile of a handle whose stream ended SHALL list its execution profile as o
 - **THEN** the call fails with the invalid-state client error
 
 ### Requirement: Memory status table
-The memory-status table SHALL list the database budget, the per-query limit, each pool's counters, and each current holder with its pool and bytes, and SHALL never block reservations or releases.
+The memory-status table SHALL list the database budget, the per-query limit, each pool's counters, and each current holder with its pool and bytes, and SHALL never block reservations or releases. A client result's holder SHALL report the chunk bytes of its result-stream region.
 
 #### Scenario: Result holder listed
 - **WHEN** the memory status is requested while a streaming handle holds untaken batches
-- **THEN** it contains that result's holder in `CLIENT_RESULTS` with those batches' bytes
+- **THEN** it contains that result's holder in `CLIENT_RESULTS` with its region's chunk bytes, at least those batches' bytes
 
 ### Requirement: Exporting a result handle
 Exporting a streaming handle SHALL fill the given stream with the handle's result stream as specified by the Arrow export capability, and move the handle to the exported state. A handle SHALL be exported at most once. Exporting a handle that is not streaming, or that was already exported, SHALL fail with the invalid-state client error without touching the address.

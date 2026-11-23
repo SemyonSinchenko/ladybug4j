@@ -1,6 +1,5 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
@@ -227,8 +226,7 @@ public final class Task {
         if (descriptor.operatorOwned()) {
           continue;
         }
-        DataChunk chunk =
-            DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, context.governor(), scope);
+        DataChunk chunk = DataChunk.create(context.vectorCapacity(), context.governor(), scope);
         resultSet.addChunk(chunk);
         chunks.add(chunk);
         if (descriptor.singleState()) {

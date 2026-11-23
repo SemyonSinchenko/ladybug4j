@@ -1,5 +1,15 @@
 #!/usr/bin/env python3
-"""Generate/check the bounded v0.22.1 string-kernel oracle fixture."""
+"""Generate/check the bounded v0.22.1 string-kernel oracle fixture.
+
+Usage:
+    python3 tools/generate-string-kernel-fixtures.py                      # rerun the oracle (lbug_cli)
+    python3 tools/generate-string-kernel-fixtures.py --rebuild-database   # rebuild the database first
+    python3 tools/generate-string-kernel-fixtures.py --check              # verify (no oracle)
+    python3 tools/generate-string-kernel-fixtures.py --rewrite-resolution # manifest resolution only (no oracle)
+
+The captures stay native evidence. Where Ladybug4j departs from them on purpose, the manifest's
+`nativeSemanticResolution` names the native result and the Ladybug4j result (`beyond-native`).
+"""
 from __future__ import annotations
 
 import hashlib
@@ -19,6 +29,19 @@ SCHEMA = "ladybug4j.string-kernel-fixture-manifest/2"
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\[[0-9;]*[Hf]|\x1b\[[0-9;]*[ABCDJKsu]|\x1b\][^\x07]*(?:\x07|$)")
 EDGE_VALUES = ["", "ascii", "café", "漢字", "🙂", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaab", "a" * 400, None]
 ALPHABET = "abcdefghijklmnopqrstuvwxyz"
+# Native `v0.22.1` Find::operation overwrites its initial empty-needle result, so the captured
+# `empty` column is false; Ladybug4j returns true for every non-null value (change 135.17 D4).
+NATIVE_SEMANTIC_RESOLUTION = {
+    "emptyNeedleContained": False,
+    "reason": "Pinned v0.22.1 Find::operation overwrites its initial empty-needle result; the captured native output records it.",
+    "ladybug4jEmptyNeedleContained": True,
+    "intent": "beyond-native",
+    "divergence": (
+        "Ladybug4j returns true for CONTAINS with an empty needle over every non-null value, as "
+        "upstream b786c7ea4 does after the tag; null operands stay null (change 135.17, D4). The "
+        "captured `empty` column stays native evidence."
+    ),
+}
 RESULT_FILES = {
     "equals": "oracle-equals.jsonl",
     "contains": "oracle-contains.jsonl",
@@ -215,10 +238,7 @@ def generate(rebuild_database=False):
                 "--rebuild-database rebuilds it first from the fixed CSV corpus."
             ),
         },
-        "nativeSemanticResolution": {
-            "emptyNeedleContained": False,
-            "reason": "Pinned v0.22.1 Find::operation overwrites its initial empty-needle result; captured native output is authoritative.",
-        },
+        "nativeSemanticResolution": NATIVE_SEMANTIC_RESOLUTION,
         "files": files,
     }
     MANIFEST.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
@@ -304,14 +324,27 @@ def check():
     assert evidence["crossesPageBoundary"] is True and data["num_pages"] > 1
     assert indexes["num_values"] == 5008
     assert corpus["pureJvmCases"] == ["invalid-utf8"]
-    assert manifest["nativeSemanticResolution"]["emptyNeedleContained"] is False
+    assert manifest["nativeSemanticResolution"] == NATIVE_SEMANTIC_RESOLUTION
     print("string-kernel fixtures OK")
+
+
+def rewrite_resolution():
+    """Rewrites only the manifest's `nativeSemanticResolution`, without the oracle: for a change
+    to how Ladybug4j departs from a capture, never to the captures."""
+    manifest = json.loads(MANIFEST.read_text())
+    manifest["nativeSemanticResolution"] = NATIVE_SEMANTIC_RESOLUTION
+    MANIFEST.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+    print("rewrote", MANIFEST.relative_to(REPO))
 
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--check"]:
         check()
+    elif sys.argv[1:] == ["--rewrite-resolution"]:
+        rewrite_resolution()
     elif sys.argv[1:] in ([], ["--rebuild-database"]):
         generate(rebuild_database=sys.argv[1:] == ["--rebuild-database"])
     else:
-        raise SystemExit("usage: generate-string-kernel-fixtures.py [--check | --rebuild-database]")
+        raise SystemExit(
+            "usage: generate-string-kernel-fixtures.py [--check | --rebuild-database | --rewrite-resolution]"
+        )

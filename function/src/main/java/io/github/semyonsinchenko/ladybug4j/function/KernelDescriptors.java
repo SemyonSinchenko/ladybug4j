@@ -226,6 +226,7 @@ public final class KernelDescriptors {
             VectorCapability.PRIMITIVE_LANES,
             1,
             "src/include/function/null/null_functions.h"));
+    // Version 2: every value contains the empty needle (change 135.17, D4).
     table.add(
         descriptor(
             ScalarImplementation.CONTAINS,
@@ -236,6 +237,7 @@ public final class KernelDescriptors {
             ErrorBehavior.NEVER,
             VectorCapability.BYTE_STRING_KERNEL,
             4,
+            2,
             "src/include/function/string/functions/find_function.h"));
     table.add(
         descriptor(
@@ -454,6 +456,11 @@ public final class KernelDescriptors {
         boolean divides =
             arithmetic.implementation() == ScalarImplementation.DIVIDE
                 || arithmetic.implementation() == ScalarImplementation.MODULO;
+        // Version 2: INT128_MIN operands and results are exact where representable (change
+        // 135.17, D11).
+        boolean exactMinimum =
+            type == PhysicalTypeId.INT128
+                && arithmetic.implementation() != ScalarImplementation.ADD;
         table.add(
             descriptor(
                 arithmetic.implementation(),
@@ -464,8 +471,10 @@ public final class KernelDescriptors {
                 divides ? ErrorBehavior.RUNTIME : ErrorBehavior.OVERFLOW,
                 VectorCapability.PRIMITIVE_LANES,
                 divides ? 16 : 2,
+                exactMinimum ? 2 : 1,
                 type == PhysicalTypeId.INT128 ? int128Source : "src/common/types/uint128_t.cpp"));
       }
+      // UINT128 version 2: negation is checked (change 135.17, D10).
       table.add(
           descriptor(
               ScalarImplementation.NEGATE,
@@ -473,9 +482,10 @@ public final class KernelDescriptors {
               List.of(type),
               type,
               NullRule.PROPAGATE,
-              type == PhysicalTypeId.INT128 ? ErrorBehavior.OVERFLOW : ErrorBehavior.NEVER,
+              ErrorBehavior.OVERFLOW,
               VectorCapability.PRIMITIVE_LANES,
               2,
+              type == PhysicalTypeId.INT128 ? 1 : 2,
               "src/function/arithmetic/negate.cpp"));
     }
     // Casts to and from the 128-bit types: every integer width, both 128-bit types and the
@@ -500,6 +510,8 @@ public final class KernelDescriptors {
                 wideCastFails(source, target) ? ErrorBehavior.OVERFLOW : ErrorBehavior.NEVER,
                 VectorCapability.PRIMITIVE_LANES,
                 2,
+                // Version 2: a floating source rounds before the range check (change 135.17, D11).
+                target == PhysicalTypeId.UINT128 && FLOATING.contains(source) ? 2 : 1,
                 castSource));
       }
     }
@@ -538,6 +550,7 @@ public final class KernelDescriptors {
       }
     }
     decimalDescriptors(table, numeric);
+    exactComparisonDescriptors(table, comparisons);
     for (PhysicalTypeId type : WIDE) {
       table.add(
           aggregate(ScalarImplementation.COUNT, List.of(type), PhysicalTypeId.INT64, "count"));
@@ -602,6 +615,24 @@ public final class KernelDescriptors {
         }
       }
     }
+    // Products capped at precision 38 (change 135.17, D13): one narrow and one 128-bit operand,
+    // checked against the result bound.
+    for (PhysicalTypeId narrow :
+        List.of(PhysicalTypeId.INT16, PhysicalTypeId.INT32, PhysicalTypeId.INT64)) {
+      for (boolean narrowLeft : new boolean[] {true, false}) {
+        PhysicalTypeId left = narrowLeft ? narrow : PhysicalTypeId.INT128;
+        PhysicalTypeId right = narrowLeft ? PhysicalTypeId.INT128 : narrow;
+        table.add(
+            decimalDescriptor(
+                ScalarImplementation.DECIMAL_MULTIPLY_CAPPED,
+                "multiply" + decimalSuffix(left) + "By" + decimalBits(right) + "To128Capped",
+                List.of(left, right),
+                PhysicalTypeId.INT128,
+                ErrorBehavior.OVERFLOW,
+                bound(PhysicalTypeId.INT128),
+                source));
+      }
+    }
     for (PhysicalTypeId from : numeric) {
       for (PhysicalTypeId to : DECIMAL_WIDTHS) {
         List<KernelConstant> constants = new ArrayList<>(factor(to == PhysicalTypeId.INT128));
@@ -644,6 +675,7 @@ public final class KernelDescriptors {
             !FLOATING.contains(to)
                 && to != PhysicalTypeId.INT128
                 && !(to == PhysicalTypeId.INT64 && from != PhysicalTypeId.INT128);
+        // Version 2: an INT128-backed decimal casts to UINT128 (change 135.17, D11).
         table.add(
             decimalDescriptor(
                 ScalarImplementation.CAST_FROM_DECIMAL,
@@ -652,9 +684,74 @@ public final class KernelDescriptors {
                 to,
                 fails ? ErrorBehavior.OVERFLOW : ErrorBehavior.NEVER,
                 factor(from == PhysicalTypeId.INT128),
+                from == PhysicalTypeId.INT128 && to == PhysicalTypeId.UINT128 ? 2 : 1,
                 castSource));
       }
     }
+  }
+
+  /**
+   * The exact comparisons between mismatched exact types (change 135.17, D5), where native compares
+   * {@code DOUBLE} casts: per comparison, {@code INT128} with {@code UINT128} and {@code UINT128}
+   * with {@code INT128}, the unsigned operand scaled by the signed one's decimal scale, and the
+   * {@code DECIMAL_*} refinements over two {@code INT128}-backed values at different scales, each
+   * operand scaled to the other's scale. The signed operand of a mixed pair is an {@code INT128} or
+   * a decimal of precision above 18, as the binder casts it.
+   */
+  private static void exactComparisonDescriptors(
+      List<KernelDescriptor> table, List<ScalarImplementation> comparisons) {
+    String source = "src/include/function/comparison/comparison_functions.h";
+    for (ScalarImplementation comparison : comparisons) {
+      String name = comparisonName(comparison);
+      table.add(
+          exactComparison(
+              comparison,
+              new KernelMethod("Int128Definitions", name + "Int128UInt128"),
+              List.of(PhysicalTypeId.INT128, PhysicalTypeId.UINT128),
+              List.of(KernelConstant.RIGHT_FACTOR_LOW, KernelConstant.RIGHT_FACTOR_HIGH),
+              source));
+      table.add(
+          exactComparison(
+              comparison,
+              new KernelMethod("Int128Definitions", name + "UInt128Int128"),
+              List.of(PhysicalTypeId.UINT128, PhysicalTypeId.INT128),
+              List.of(KernelConstant.LEFT_FACTOR_LOW, KernelConstant.LEFT_FACTOR_HIGH),
+              source));
+      table.add(
+          exactComparison(
+              comparison.scaledComparison(),
+              new KernelMethod("DecimalDefinitions", name + "Decimal128Scaled"),
+              List.of(PhysicalTypeId.INT128, PhysicalTypeId.INT128),
+              List.of(
+                  KernelConstant.LEFT_FACTOR_LOW,
+                  KernelConstant.LEFT_FACTOR_HIGH,
+                  KernelConstant.RIGHT_FACTOR_LOW,
+                  KernelConstant.RIGHT_FACTOR_HIGH),
+              source));
+    }
+  }
+
+  private static KernelDescriptor exactComparison(
+      ScalarImplementation implementation,
+      KernelMethod definition,
+      List<PhysicalTypeId> inputTypes,
+      List<KernelConstant> constants,
+      String nativeSource) {
+    return new KernelDescriptor(
+        implementation,
+        definition,
+        inputTypes,
+        PhysicalTypeId.BOOL,
+        NullRule.PROPAGATE,
+        ErrorBehavior.NEVER,
+        SideEffect.NONE,
+        VectorCapability.PRIMITIVE_LANES,
+        4,
+        1,
+        FunctionOverload.CODEGEN_ABI_VERSION,
+        "",
+        nativeSource,
+        constants);
   }
 
   private static KernelDescriptor decimalDescriptor(
@@ -664,6 +761,19 @@ public final class KernelDescriptors {
       PhysicalTypeId outputType,
       ErrorBehavior errorBehavior,
       List<KernelConstant> constants,
+      String nativeSource) {
+    return decimalDescriptor(
+        implementation, method, inputTypes, outputType, errorBehavior, constants, 1, nativeSource);
+  }
+
+  private static KernelDescriptor decimalDescriptor(
+      ScalarImplementation implementation,
+      String method,
+      List<PhysicalTypeId> inputTypes,
+      PhysicalTypeId outputType,
+      ErrorBehavior errorBehavior,
+      List<KernelConstant> constants,
+      int kernelVersion,
       String nativeSource) {
     return new KernelDescriptor(
         implementation,
@@ -675,7 +785,7 @@ public final class KernelDescriptors {
         SideEffect.NONE,
         VectorCapability.PRIMITIVE_LANES,
         inputTypes.contains(PhysicalTypeId.INT128) || outputType == PhysicalTypeId.INT128 ? 4 : 2,
-        1,
+        kernelVersion,
         FunctionOverload.CODEGEN_ABI_VERSION,
         "",
         nativeSource,
@@ -808,7 +918,10 @@ public final class KernelDescriptors {
     } else if (decimalOutput && implementation == ScalarImplementation.SUBTRACT) {
       refined = ScalarImplementation.DECIMAL_SUBTRACT;
     } else if (decimalOutput && implementation == ScalarImplementation.MULTIPLY) {
-      refined = ScalarImplementation.DECIMAL_MULTIPLY;
+      refined =
+          isCappedProduct(inputs, output)
+              ? ScalarImplementation.DECIMAL_MULTIPLY_CAPPED
+              : ScalarImplementation.DECIMAL_MULTIPLY;
     } else if (decimalInput && implementation == ScalarImplementation.CAST_TO_DECIMAL) {
       refined =
           scale(output) >= scale(inputs.getFirst())
@@ -816,6 +929,8 @@ public final class KernelDescriptors {
               : ScalarImplementation.DECIMAL_DOWNSCALE;
     } else if (decimalInput && ScalarImplementation.CAST_FROM_DECIMAL.evaluates(implementation)) {
       refined = ScalarImplementation.CAST_FROM_DECIMAL;
+    } else if (isScaledComparison(implementation, inputs)) {
+      refined = implementation.scaledComparison();
     }
     if (refined != implementation || refined == ScalarImplementation.CAST_TO_DECIMAL) {
       return lookup(refined, physical, output.physicalType());
@@ -824,13 +939,50 @@ public final class KernelDescriptors {
   }
 
   /**
-   * The values of {@code descriptor}'s constants for an expression whose source operand has type
-   * {@code source} and whose result has type {@code result}, in argument order.
+   * Whether a decimal product's precision is capped below {@code p1 + p2 + 1}, which the {@code
+   * DECIMAL_MULTIPLY_CAPPED} kernels check (change 135.17, D13).
+   */
+  private static boolean isCappedProduct(List<LogicalType> inputs, LogicalType output) {
+    return inputs.size() == 2
+        && inputs.get(0).extraTypeInfo() instanceof LogicalType.DecimalTypeInfo left
+        && inputs.get(1).extraTypeInfo() instanceof LogicalType.DecimalTypeInfo right
+        && precision(output) < left.precision() + right.precision() + 1;
+  }
+
+  /**
+   * Whether a comparison compares two {@code INT128}-backed values at different scales, which the
+   * {@code DECIMAL_*} comparisons refine (change 135.17, D5).
+   */
+  private static boolean isScaledComparison(
+      ScalarImplementation implementation, List<LogicalType> inputs) {
+    if (inputs.size() != 2) {
+      return false;
+    }
+    if (!implementation.isComparison()) {
+      return false;
+    }
+    LogicalType left = inputs.get(0);
+    LogicalType right = inputs.get(1);
+    return left.physicalType() == PhysicalTypeId.INT128
+        && right.physicalType() == PhysicalTypeId.INT128
+        && scaleOrZero(left) != scaleOrZero(right);
+  }
+
+  /** A decimal's scale, or 0 for every other type. */
+  private static int scaleOrZero(LogicalType type) {
+    return type.extraTypeInfo() instanceof LogicalType.DecimalTypeInfo info ? info.scale() : 0;
+  }
+
+  /**
+   * The values of {@code descriptor}'s constants for an expression whose operands have the types
+   * {@code inputs} (the first is the source operand of a cast) and whose result has type {@code
+   * result}, in argument order.
    *
    * @throws IllegalArgumentException when a decimal constant meets a non-decimal type
    */
   public static long[] constants(
-      KernelDescriptor descriptor, LogicalType source, LogicalType result) {
+      KernelDescriptor descriptor, List<LogicalType> inputs, LogicalType result) {
+    LogicalType source = inputs.getFirst();
     long[] values = new long[descriptor.constants().size()];
     for (int i = 0; i < values.length; i++) {
       values[i] =
@@ -842,9 +994,22 @@ public final class KernelDescriptors {
             case FACTOR_LOW -> Int128Math.pow10Low(factorExponent(descriptor, source, result));
             case FACTOR_HIGH -> Int128Math.pow10High(factorExponent(descriptor, source, result));
             case SOURCE_SCALE -> scale(source);
+            case LEFT_FACTOR_LOW -> Int128Math.pow10Low(scaleGap(inputs.get(1), inputs.get(0)));
+            case LEFT_FACTOR_HIGH -> Int128Math.pow10High(scaleGap(inputs.get(1), inputs.get(0)));
+            case RIGHT_FACTOR_LOW -> Int128Math.pow10Low(scaleGap(inputs.get(0), inputs.get(1)));
+            case RIGHT_FACTOR_HIGH -> Int128Math.pow10High(scaleGap(inputs.get(0), inputs.get(1)));
           };
     }
     return values;
+  }
+
+  /**
+   * The exponent of the factor that scales the operand of type {@code scaled} to the scale of the
+   * operand of type {@code other}: their scale difference when {@code other}'s scale is larger,
+   * else 0.
+   */
+  private static int scaleGap(LogicalType other, LogicalType scaled) {
+    return Math.max(0, scaleOrZero(other) - scaleOrZero(scaled));
   }
 
   private static int factorExponent(
@@ -880,11 +1045,15 @@ public final class KernelDescriptors {
   /**
    * The {@code FLOAT} and {@code DOUBLE} kernels of change 122, after every earlier descriptor: the
    * six comparisons, the unchecked arithmetic and {@code ^}, the casts between integer and floating
-   * types, and the aggregate inputs. A float to integer cast fails as {@code OVERFLOW}.
+   * types, and the aggregate inputs. A float to integer cast fails as {@code OVERFLOW}. {@code <}
+   * and {@code <=} are version 2: IEEE instead of native's negations (change 135.17, D1).
    */
   private static void floatingDescriptors(
       List<KernelDescriptor> table, List<ScalarImplementation> comparisons) {
     for (ScalarImplementation comparison : comparisons) {
+      boolean ieeeLess =
+          comparison == ScalarImplementation.LESS_THAN
+              || comparison == ScalarImplementation.LESS_THAN_EQUALS;
       for (PhysicalTypeId type : FLOATING) {
         table.add(
             descriptor(
@@ -896,6 +1065,7 @@ public final class KernelDescriptors {
                 ErrorBehavior.NEVER,
                 VectorCapability.PRIMITIVE_LANES,
                 1,
+                ieeeLess ? 2 : 1,
                 "src/include/function/comparison/comparison_functions.h"));
       }
     }
@@ -986,6 +1156,8 @@ public final class KernelDescriptors {
                 ErrorBehavior.OVERFLOW,
                 VectorCapability.PRIMITIVE_LANES,
                 1,
+                // Version 2: the rounded value is range-checked (change 135.17, D11).
+                2,
                 casts));
       }
     }
@@ -1616,6 +1788,30 @@ public final class KernelDescriptors {
       VectorCapability capability,
       int costPerRow,
       String nativeSource) {
+    return descriptor(
+        implementation,
+        definition,
+        inputTypes,
+        outputType,
+        nullRule,
+        errorBehavior,
+        capability,
+        costPerRow,
+        1,
+        nativeSource);
+  }
+
+  private static KernelDescriptor descriptor(
+      ScalarImplementation implementation,
+      KernelMethod definition,
+      List<PhysicalTypeId> inputTypes,
+      PhysicalTypeId outputType,
+      NullRule nullRule,
+      ErrorBehavior errorBehavior,
+      VectorCapability capability,
+      int costPerRow,
+      int kernelVersion,
+      String nativeSource) {
     return new KernelDescriptor(
         implementation,
         definition,
@@ -1626,7 +1822,7 @@ public final class KernelDescriptors {
         SideEffect.NONE,
         capability,
         costPerRow,
-        1,
+        kernelVersion,
         FunctionOverload.CODEGEN_ABI_VERSION,
         "",
         nativeSource,
@@ -1688,7 +1884,8 @@ public final class KernelDescriptors {
 
   /**
    * The checked arithmetic of every integer width other than {@code INT64} (change 121), over the
-   * width's own definitions. Unsigned negation wraps, so it never fails.
+   * width's own definitions. Unsigned negation fails for every non-zero operand (change 135.17,
+   * D10, version 2).
    */
   private static void integerArithmeticDescriptors(List<KernelDescriptor> table) {
     record Arithmetic(ScalarImplementation implementation, String method, String source) {}
@@ -1731,9 +1928,10 @@ public final class KernelDescriptors {
               List.of(type),
               type,
               NullRule.PROPAGATE,
-              unsignedWidth(type) ? ErrorBehavior.NEVER : ErrorBehavior.OVERFLOW,
+              ErrorBehavior.OVERFLOW,
               VectorCapability.PRIMITIVE_LANES,
               1,
+              unsignedWidth(type) ? 2 : 1,
               "src/function/arithmetic/negate.cpp"));
     }
   }
@@ -1838,99 +2036,110 @@ public final class KernelDescriptors {
     };
   }
 
+  /** The definition-name prefix of a comparison: {@code equals}, ..., {@code greaterThanEquals}. */
+  private static String comparisonName(ScalarImplementation comparison) {
+    return switch (comparison) {
+      case EQUALS -> "equals";
+      case NOT_EQUALS -> "notEquals";
+      case LESS_THAN -> "lessThan";
+      case LESS_THAN_EQUALS -> "lessThanEquals";
+      case GREATER_THAN -> "greaterThan";
+      case GREATER_THAN_EQUALS -> "greaterThanEquals";
+      case UNIMPLEMENTED,
+          AND,
+          NOT,
+          IS_NOT_NULL,
+          OR,
+          IS_NULL,
+          ADD,
+          SUBTRACT,
+          MULTIPLY,
+          DIVIDE,
+          MODULO,
+          NEGATE,
+          CAST_TO_INT64,
+          CAST_TO_INT32,
+          CAST_TO_INT16,
+          CAST_TO_INT8,
+          CAST_TO_UINT64,
+          CAST_TO_UINT32,
+          CAST_TO_UINT16,
+          CAST_TO_UINT8,
+          POWER,
+          CAST_TO_DOUBLE,
+          CAST_TO_FLOAT,
+          CAST_TO_INT128,
+          CAST_TO_UINT128,
+          DECIMAL_ADD,
+          DECIMAL_SUBTRACT,
+          DECIMAL_MULTIPLY,
+          DECIMAL_MULTIPLY_CAPPED,
+          CAST_TO_DECIMAL,
+          DECIMAL_UPSCALE,
+          DECIMAL_DOWNSCALE,
+          CAST_FROM_DECIMAL,
+          DECIMAL_EQUALS,
+          DECIMAL_NOT_EQUALS,
+          DECIMAL_LESS_THAN,
+          DECIMAL_LESS_THAN_EQUALS,
+          DECIMAL_GREATER_THAN,
+          DECIMAL_GREATER_THAN_EQUALS,
+          CAST_TO_DATE,
+          CAST_TO_TIMESTAMP,
+          CAST_TO_TIMESTAMP_SEC,
+          CAST_TO_TIMESTAMP_MS,
+          CAST_TO_TIMESTAMP_NS,
+          CAST_TO_TIMESTAMP_TZ,
+          CONTAINS,
+          TO_DATE,
+          COUNT,
+          SUM,
+          AVG,
+          MIN,
+          MAX,
+          LIST_CREATION,
+          ARRAY_VALUE,
+          LIST_SIZE,
+          LIST_EXTRACT,
+          LIST_SLICE,
+          LIST_CONTAINS,
+          LIST_POSITION,
+          LIST_CONCAT,
+          LIST_APPEND,
+          LIST_PREPEND,
+          LIST_REVERSE,
+          RANGE,
+          LIST_TRANSFORM,
+          LIST_FILTER,
+          STRUCT_PACK,
+          STRUCT_EXTRACT,
+          MAP_CREATION,
+          MAP_EXTRACT,
+          MAP_KEYS,
+          MAP_VALUES,
+          UNION_VALUE,
+          UNION_TAG,
+          UNION_EXTRACT,
+          LABEL,
+          PATTERN_PACK,
+          QUANTIFIER_ALL,
+          QUANTIFIER_ANY,
+          QUANTIFIER_NONE,
+          QUANTIFIER_SINGLE,
+          PATH_PACK,
+          PATH_NODES,
+          PATH_RELS,
+          IS_TRAIL,
+          IS_ACYCLIC,
+          PROPERTIES ->
+          throw new IllegalArgumentException(comparison + " is not a comparison");
+    };
+  }
+
   /** The definition method name of a comparison over one physical type. */
   private static KernelMethod comparisonDefinition(
       ScalarImplementation comparison, PhysicalTypeId type) {
-    String op =
-        switch (comparison) {
-          case EQUALS -> "equals";
-          case NOT_EQUALS -> "notEquals";
-          case LESS_THAN -> "lessThan";
-          case LESS_THAN_EQUALS -> "lessThanEquals";
-          case GREATER_THAN -> "greaterThan";
-          case GREATER_THAN_EQUALS -> "greaterThanEquals";
-          case UNIMPLEMENTED,
-              AND,
-              NOT,
-              IS_NOT_NULL,
-              OR,
-              IS_NULL,
-              ADD,
-              SUBTRACT,
-              MULTIPLY,
-              DIVIDE,
-              MODULO,
-              NEGATE,
-              CAST_TO_INT64,
-              CAST_TO_INT32,
-              CAST_TO_INT16,
-              CAST_TO_INT8,
-              CAST_TO_UINT64,
-              CAST_TO_UINT32,
-              CAST_TO_UINT16,
-              CAST_TO_UINT8,
-              POWER,
-              CAST_TO_DOUBLE,
-              CAST_TO_FLOAT,
-              CAST_TO_INT128,
-              CAST_TO_UINT128,
-              DECIMAL_ADD,
-              DECIMAL_SUBTRACT,
-              DECIMAL_MULTIPLY,
-              CAST_TO_DECIMAL,
-              DECIMAL_UPSCALE,
-              DECIMAL_DOWNSCALE,
-              CAST_FROM_DECIMAL,
-              CAST_TO_DATE,
-              CAST_TO_TIMESTAMP,
-              CAST_TO_TIMESTAMP_SEC,
-              CAST_TO_TIMESTAMP_MS,
-              CAST_TO_TIMESTAMP_NS,
-              CAST_TO_TIMESTAMP_TZ,
-              CONTAINS,
-              TO_DATE,
-              COUNT,
-              SUM,
-              AVG,
-              MIN,
-              MAX,
-              LIST_CREATION,
-              ARRAY_VALUE,
-              LIST_SIZE,
-              LIST_EXTRACT,
-              LIST_SLICE,
-              LIST_CONTAINS,
-              LIST_POSITION,
-              LIST_CONCAT,
-              LIST_APPEND,
-              LIST_PREPEND,
-              LIST_REVERSE,
-              RANGE,
-              LIST_TRANSFORM,
-              LIST_FILTER,
-              STRUCT_PACK,
-              STRUCT_EXTRACT,
-              MAP_CREATION,
-              MAP_EXTRACT,
-              MAP_KEYS,
-              MAP_VALUES,
-              UNION_VALUE,
-              UNION_TAG,
-              UNION_EXTRACT,
-              LABEL,
-              PATTERN_PACK,
-              QUANTIFIER_ALL,
-              QUANTIFIER_ANY,
-              QUANTIFIER_NONE,
-              QUANTIFIER_SINGLE,
-              PATH_PACK,
-              PATH_NODES,
-              PATH_RELS,
-              IS_TRAIL,
-              IS_ACYCLIC,
-              PROPERTIES ->
-              throw new IllegalArgumentException(comparison + " is not a comparison");
-        };
+    String op = comparisonName(comparison);
     String suffix =
         switch (type) {
           case BOOL -> "Bool";

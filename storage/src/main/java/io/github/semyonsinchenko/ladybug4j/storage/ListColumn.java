@@ -50,9 +50,10 @@ final class ListColumn {
 
   /**
    * The most elements one preflight or decode call covers, so a range of any length observes
-   * cancellation at bounded intervals, constant-codec fills included.
+   * cancellation at bounded intervals, constant-codec fills included. A decode window of the
+   * element column, independent of the vector capacity of the list's own batch.
    */
-  static final int CHILD_BATCH = Limits.DEFAULT_VECTOR_CAPACITY;
+  static final int CHILD_BATCH = 2048;
 
   /** One segment: its rows, size and end-offset chunks, and element column. */
   private record Part(

@@ -159,8 +159,8 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.22.1-change124",
-            "f733143df2bb279227c144a1d042b8c381683eafff869624df89d5238e7d56c7"),
+            "ladybug4j-functions-v0.22.1-change135.17",
+            "70a59108fbcc1535851961c87137ba75d3ce8c100c308a9de706236a8aed2733"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }
@@ -407,7 +407,9 @@ class FunctionRegistryTest {
   @Test
   void comparisonsImplementOnlyTheBenchmarkTypes() {
     FunctionDescriptor equals = registry.lookup("EQUALS").orElseThrow();
-    assertEquals(LogicalTypeUtils.ALL_VALID.size() + 1, equals.overloads().size());
+    // One overload per type, the decimal overload, and the six exact comparisons between
+    // mismatched exact types (change 135.17, D5).
+    assertEquals(LogicalTypeUtils.ALL_VALID.size() + 7, equals.overloads().size());
     for (int i = 0; i < LogicalTypeUtils.ALL_VALID.size(); i++) {
       LogicalTypeId type = LogicalTypeUtils.ALL_VALID.get(i);
       FunctionOverload overload = equals.overloads().get(i);
@@ -446,6 +448,31 @@ class FunctionRegistryTest {
     }
     FunctionOverload decimal = equals.overloads().get(LogicalTypeUtils.ALL_VALID.size());
     assertEquals(List.of(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL), decimal.parameterTypes());
+    List<List<LogicalTypeId>> exact = new ArrayList<>();
+    for (FunctionOverload overload :
+        equals
+            .overloads()
+            .subList(LogicalTypeUtils.ALL_VALID.size() + 1, equals.overloads().size())) {
+      assertEquals(ScalarImplementation.EQUALS, overload.scalarImplementation());
+      exact.add(overload.parameterTypes());
+    }
+    assertEquals(
+        List.of(
+            List.of(LogicalTypeId.INT128, LogicalTypeId.UINT128),
+            List.of(LogicalTypeId.UINT128, LogicalTypeId.INT128),
+            List.of(LogicalTypeId.DECIMAL, LogicalTypeId.INT128),
+            List.of(LogicalTypeId.INT128, LogicalTypeId.DECIMAL),
+            List.of(LogicalTypeId.DECIMAL, LogicalTypeId.UINT128),
+            List.of(LogicalTypeId.UINT128, LogicalTypeId.DECIMAL)),
+        exact);
+    assertEquals(
+        List.of(LogicalTypeId.INT128, LogicalTypeId.UINT128),
+        registry
+            .exactComparison("EQUALS", LogicalTypeId.INT128, LogicalTypeId.UINT128)
+            .orElseThrow()
+            .parameterTypes());
+    assertTrue(
+        registry.exactComparison("EQUALS", LogicalTypeId.INT64, LogicalTypeId.UINT128).isEmpty());
     assertTrue(decimal.isImplemented());
     FunctionOverload and = registry.lookup("AND").orElseThrow().overloads().get(0);
     assertEquals(NullRule.THREE_VALUED_AND, and.nullRule());

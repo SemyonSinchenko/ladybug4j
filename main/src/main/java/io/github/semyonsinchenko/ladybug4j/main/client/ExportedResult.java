@@ -25,9 +25,10 @@ import org.apache.arrow.memory.BufferAllocator;
  * and one held by the exporting thread until {@link #commit} or {@link #abandon}. A batch is one
  * exported Arrow array: it holds the publication retains of its result batch and the buffers the
  * export allocated for it, such as a packed Boolean bitmap, and one token per live view; its last
- * view's release closes them, so a released array returns its bytes at once, whatever the stream
- * does. Releasing the stream lets go of the source: a running query is cancelled without waiting,
- * and its untaken batches are released.
+ * view's release closes them, whatever the stream does. Under a result-stream region that marks the
+ * array's slices closed; their bytes return when their region epoch closes (at the retention cap,
+ * or when the holder's last token goes). Releasing the stream lets go of the source: a running
+ * query is cancelled without waiting, and its untaken batches are released.
  *
  * <p>The thread that drops a last token may be an Arrow release callback on any thread, so closing
  * never waits on a lock held across execution or I/O, never calls back into the consumer, and never

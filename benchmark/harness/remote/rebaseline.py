@@ -57,6 +57,10 @@ PROFILED_WINDOWS = [
     "--measure-min", kit.harness_config.time_text("checkpoint.steady.measureMinMillis"),
     "--measure-max", "15s", "--fork-timeout", "600s"]
 
+# Change 135.18: the cells its first gate flagged (grouped SUM, extend predicates) and controls.
+RECHECK_QUERIES = ("i32-group", "i64-group", "u8-group", "d-group", "ew-extend", "ex-extend",
+                   "es-extend", "i64-agg", "i64-filter-10", "d-expr")
+
 PROFILES = {
     "rebaseline-a": {
         "phases": [("build", 40, True), ("datasets", 30, True), ("calibration-1", 25, True),
@@ -77,6 +81,19 @@ PROFILES = {
         "tags": [], "drops": [("string-kernels", 15), ("temporal-r", 50), ("profiles-r", 45)],
         "trees": {},
     },
+    # Change 135.18: the typed `medium` subset in the interpreted and eager modes against native,
+    # one session per tree.
+    "rebaseline-e": {
+        "phases": [("build", 40, True), ("datasets", 60, True), ("calibration-1", 25, True),
+                   ("typed-modes-r", 200, True), ("calibration-closing", 15, True)],
+        "tags": [], "drops": [], "trees": {},
+    },
+    # Change 135.18: the queries its first gate flagged plus controls, interpreted and eager.
+    "rebaseline-f": {
+        "phases": [("build", 40, True), ("datasets", 60, True), ("calibration-1", 25, True),
+                   ("typed-recheck-r", 150, True), ("calibration-closing", 15, True)],
+        "tags": [], "drops": [], "trees": {},
+    },
     # Change 135.13: the blocking operators on typed `large`, run as a second session on a host.
     "rebaseline-d": {
         "phases": [("build", 40, True), ("datasets", 60, True), ("calibration-1", 25, True),
@@ -94,14 +111,20 @@ EXPECTED = {
                      "calibration-closing": 3},
     "rebaseline-d": {"build": 5, "datasets": 1, "calibration-1": 3, "typed-large-r": 60,
                      "calibration-closing": 3},
+    "rebaseline-e": {"build": 5, "datasets": 1, "calibration-1": 3, "typed-modes-r": 135,
+                     "calibration-closing": 3},
+    "rebaseline-f": {"build": 5, "datasets": 1, "calibration-1": 3, "typed-recheck-r": 100,
+                     "calibration-closing": 3},
 }
 FAMILIES = {"ldbc-sf01": ["TH1"], "ldbc-sf1": ["TH1"], "fork-states": ["FC1"],
             "string-kernels": ["CG3"], "fanout-r": ["PR5", "TH1"], "typed-r": ["TH1", "TH2"],
-            "profiles-r": ["DG1"], "temporal-r": ["TH1", "TH2"], "typed-large-r": ["TH1"]}
+            "profiles-r": ["DG1"], "temporal-r": ["TH1", "TH2"], "typed-large-r": ["TH1"],
+            "typed-modes-r": ["TH1", "TH2"], "typed-recheck-r": ["TH1", "TH2"]}
 PHASE_DATASETS = {"ldbc-sf01": ["ldbc-sf0.1"], "fork-states": ["ldbc-sf0.1"],
                   "string-kernels": [], "ldbc-sf1": ["ldbc-sf1"], "fanout-r": ["fanout"],
                   "typed-r": ["types-medium"], "profiles-r": ["types-medium"],
-                  "temporal-r": ["temporal-medium"], "typed-large-r": ["types-large"]}
+                  "temporal-r": ["temporal-medium"], "typed-large-r": ["types-large"],
+                  "typed-modes-r": ["types-medium"], "typed-recheck-r": ["types-medium"]}
 
 
 def register() -> None:
@@ -197,6 +220,24 @@ class Rebaseline(c4.Checkpoint4):
         """TH1, TH2: the typed `medium` subset, native and interpreted, one worker."""
         self.engines("typed-medium", self.typed_db(), self.typed_queries(), 1, self.steady(1),
                      self.results / "typed" / "medium" / "rebaseline", ("interpreted",), True, 0)
+
+    def phase_typed_modes_r(self) -> None:
+        """TH1, TH2 (change 135.18): the typed `medium` subset, native, interpreted and eager, one
+        worker."""
+        self.engines("typed-medium", self.typed_db(), self.typed_queries(), 1, self.steady(1),
+                     self.results / "typed" / "medium" / "modes", ("interpreted", "eager"), True,
+                     0)
+
+    def phase_typed_recheck_r(self) -> None:
+        """TH1, TH2 (change 135.18): the typed `medium` queries its first gate flagged and
+        controls, native, interpreted and eager, one worker."""
+        scale = "tiny" if self.dry else "medium"
+        source = c2.TYPES_QUERIES / f"types-{scale}.queries.json"
+        names = [name for name in c4.query_names(source) if name in RECHECK_QUERIES]
+        queries = self.subset(f"typed-{scale}-recheck", source, names[:2] if self.dry else names)
+        self.engines("typed-medium", self.typed_db(), queries, 1, self.steady(1),
+                     self.results / "typed" / "medium" / "recheck", ("interpreted", "eager"),
+                     True, 0)
 
     def phase_typed_large_r(self) -> None:
         """TH1 (change 135.13): the grouping, aggregation, distinct and top-k queries of the typed

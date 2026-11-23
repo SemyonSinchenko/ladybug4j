@@ -116,10 +116,17 @@ public final class IntegerScalars {
           DECIMAL_ADD,
           DECIMAL_SUBTRACT,
           DECIMAL_MULTIPLY,
+          DECIMAL_MULTIPLY_CAPPED,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
           CAST_FROM_DECIMAL,
+          DECIMAL_EQUALS,
+          DECIMAL_NOT_EQUALS,
+          DECIMAL_LESS_THAN,
+          DECIMAL_LESS_THAN_EQUALS,
+          DECIMAL_GREATER_THAN,
+          DECIMAL_GREATER_THAN_EQUALS,
           CAST_TO_DATE,
           CAST_TO_TIMESTAMP,
           CAST_TO_TIMESTAMP_SEC,
@@ -208,10 +215,17 @@ public final class IntegerScalars {
           DECIMAL_ADD,
           DECIMAL_SUBTRACT,
           DECIMAL_MULTIPLY,
+          DECIMAL_MULTIPLY_CAPPED,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
           CAST_FROM_DECIMAL,
+          DECIMAL_EQUALS,
+          DECIMAL_NOT_EQUALS,
+          DECIMAL_LESS_THAN,
+          DECIMAL_LESS_THAN_EQUALS,
+          DECIMAL_GREATER_THAN,
+          DECIMAL_GREATER_THAN_EQUALS,
           CAST_TO_DATE,
           CAST_TO_TIMESTAMP,
           CAST_TO_TIMESTAMP_SEC,
@@ -442,8 +456,8 @@ public final class IntegerScalars {
   }
 
   /**
-   * The negation of a widened value of the integer type: checked for signed types, wrapping for
-   * unsigned ones.
+   * The negation of a widened value of the integer type, checked: a signed minimum and a non-zero
+   * unsigned value fail (change 135.17, D10).
    *
    * @throws FunctionValueException with native's message on overflow
    */
@@ -455,10 +469,13 @@ public final class IntegerScalars {
           case INT32 -> (long) ArithmeticDefinitions.negateInt32((int) operand, errors);
           case INT16 -> (long) ArithmeticDefinitions.negateInt16((short) operand, errors);
           case INT8 -> (long) ArithmeticDefinitions.negateInt8((byte) operand, errors);
-          case UINT64 -> ArithmeticDefinitions.negateUInt64(operand);
-          case UINT32 -> Integer.toUnsignedLong(ArithmeticDefinitions.negateUInt32((int) operand));
-          case UINT16 -> Short.toUnsignedLong(ArithmeticDefinitions.negateUInt16((short) operand));
-          case UINT8 -> Byte.toUnsignedLong(ArithmeticDefinitions.negateUInt8((byte) operand));
+          case UINT64 -> ArithmeticDefinitions.negateUInt64(operand, errors);
+          case UINT32 ->
+              Integer.toUnsignedLong(ArithmeticDefinitions.negateUInt32((int) operand, errors));
+          case UINT16 ->
+              Short.toUnsignedLong(ArithmeticDefinitions.negateUInt16((short) operand, errors));
+          case UINT8 ->
+              Byte.toUnsignedLong(ArithmeticDefinitions.negateUInt8((byte) operand, errors));
           case ANY,
               BOOL,
               INT128,
@@ -483,11 +500,11 @@ public final class IntegerScalars {
         case INT32 -> ArithmeticDefinitions.negateInt32Failure((int) operand);
         case INT16 -> ArithmeticDefinitions.negateInt16Failure((short) operand);
         case INT8 -> ArithmeticDefinitions.negateInt8Failure((byte) operand);
-        case UINT64,
-            UINT32,
-            UINT16,
-            UINT8,
-            ANY,
+        case UINT64 -> ArithmeticDefinitions.negateUInt64Failure(operand);
+        case UINT32 -> ArithmeticDefinitions.negateUInt32Failure((int) operand);
+        case UINT16 -> ArithmeticDefinitions.negateUInt16Failure((short) operand);
+        case UINT8 -> ArithmeticDefinitions.negateUInt8Failure((byte) operand);
+        case ANY,
             BOOL,
             INT128,
             DOUBLE,

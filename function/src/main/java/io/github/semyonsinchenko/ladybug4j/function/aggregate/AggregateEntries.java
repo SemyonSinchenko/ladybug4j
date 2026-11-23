@@ -134,6 +134,18 @@ public final class AggregateEntries {
       byArea = new int[HeapScratch.lengthFor(count, maxCapacity)];
     }
     int[] ends = areaEnds;
+    if (areas == 1) {
+      // One state area, the common case of a batch whose groups live in one chunk: the grouping is
+      // the identity, filled without the counting passes, whose increments of one counter form a
+      // store-to-load chain per entry (change 135.18).
+      for (int i = 0; i < count; i++) {
+        byArea[i] = i;
+      }
+      ends[0] = count;
+      groupedCount = count;
+      groupedAreas = 1;
+      return 1;
+    }
     Arrays.fill(ends, 0, areas + 1, 0);
     for (int i = 0; i < count; i++) {
       ends[slots[i] + 1]++;

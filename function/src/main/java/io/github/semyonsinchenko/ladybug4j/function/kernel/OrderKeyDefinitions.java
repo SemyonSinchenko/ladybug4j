@@ -61,26 +61,32 @@ public final class OrderKeyDefinitions {
   }
 
   /**
-   * The bits of a {@code DOUBLE} order key (order_by_key_encoder.cpp): all inverted when the value
-   * is {@code < 0}, otherwise the sign bit flipped, then inverted by {@code mask}. So {@code -0.0}
-   * sorts first, a NaN with the sign bit clear after {@code +inf}, and one with the sign bit set
-   * among the negative values, as native's.
+   * The bits of a {@code DOUBLE} order key in the total order of {@link Double#compare} (change
+   * 135.17 D3, {@code beyond-native}): every NaN, of any sign and payload, is first replaced by the
+   * canonical NaN; then all bits are inverted when the sign bit is set, otherwise only the sign bit
+   * is flipped; then all are inverted by {@code mask}. So the keys order numerically, -0.0 before
+   * 0.0, and every NaN after {@code +inf} and equal to every other NaN. Native's encoder inverts by
+   * {@code value < 0} instead, which puts -0.0 first and a NaN with the sign bit set among the
+   * negative values.
    */
   public static long normalizeDouble(double value, long mask) {
     long bits = Double.doubleToRawLongBits(value);
     // Branch-free (change 135.13: random signs mispredicted the branch on every other row).
-    // value < 0 exactly when the sign bit is set and 0 < magnitude <= +inf: not -0.0, not a NaN.
-    long magnitude = bits & Long.MAX_VALUE;
-    long negative = (bits >> 63) & (-magnitude >> 63) & ((magnitude - 0x7FF0000000000001L) >> 63);
-    return (bits ^ (negative | Long.MIN_VALUE)) ^ mask;
+    // nan is all ones exactly when the magnitude exceeds +inf.
+    long nan = (0x7FF0000000000000L - (bits & Long.MAX_VALUE)) >> 63;
+    long canonical = (bits & ~nan) | (0x7FF8000000000000L & nan);
+    return (canonical ^ ((canonical >> 63) | Long.MIN_VALUE)) ^ mask;
   }
 
-  /** The bits of a {@code FLOAT} order key; see {@link #normalizeDouble}. */
+  /**
+   * The bits of a {@code FLOAT} order key, in the order of {@link Float#compare}; see {@link
+   * #normalizeDouble}.
+   */
   public static int normalizeFloat(float value, int mask) {
     int bits = Float.floatToRawIntBits(value);
-    int magnitude = bits & Integer.MAX_VALUE;
-    int negative = (bits >> 31) & (-magnitude >> 31) & ((magnitude - 0x7F800001) >> 31);
-    return (bits ^ (negative | Integer.MIN_VALUE)) ^ mask;
+    int nan = (0x7F800000 - (bits & Integer.MAX_VALUE)) >> 31;
+    int canonical = (bits & ~nan) | (0x7FC00000 & nan);
+    return (canonical ^ ((canonical >> 31) | Integer.MIN_VALUE)) ^ mask;
   }
 
   /**

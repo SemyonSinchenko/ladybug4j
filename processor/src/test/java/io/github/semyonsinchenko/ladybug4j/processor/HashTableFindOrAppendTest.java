@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -30,13 +31,7 @@ class HashTableFindOrAppendTest {
 
   private HashTableFixture fixture(ExecutionOptions options, PhysicalTypeId... types) {
     return new HashTableFixture(
-        governor,
-        options,
-        List.of(types),
-        HashTable.NullKeys.EQUAL,
-        8,
-        HashTable.NO_ROW_LIMIT,
-        false);
+        governor, options, List.of(types), KeyEquality.GROUPING, 8, HashTable.NO_ROW_LIMIT, false);
   }
 
   /** A comparable rendering of a key row, so equal keys map to equal strings. */

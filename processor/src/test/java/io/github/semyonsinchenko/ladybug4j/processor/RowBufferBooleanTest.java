@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -45,7 +46,7 @@ class RowBufferBooleanTest {
       RowBuffer buffer =
           packed
               ? RowBuffer.forHashTable(List.of(BOOLS), governor, scope, 16)
-              : new RowBuffer(List.of(BOOLS), governor, scope);
+              : new RowBuffer(List.of(BOOLS), governor, scope, Limits.DEFAULT_VECTOR_CAPACITY);
       try {
         input.setBaseAndCount(0, ROWS);
         VectorView write = input.openWriteView(0, ROWS);

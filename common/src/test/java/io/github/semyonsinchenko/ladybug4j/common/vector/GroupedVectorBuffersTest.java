@@ -244,16 +244,16 @@ class GroupedVectorBuffersTest {
       ValueVector vector = ValueVector.allocate(VectorLayout.utf8(true), 4, state, region, scope);
       vector.appendUtf8(0, "ok".getBytes(StandardCharsets.UTF_8));
       assertTrue(vector.valueBufferForPublication().owner().isRegionMember());
-      assertEquals(0, metrics.regionSnapshot().fallbacks(RegionFallback.GROWTH));
-      long threshold = region.region().growthThresholdBytes();
-      vector.appendUtf8(1, new byte[(int) threshold]);
-      assertFalse(vector.valueBufferForPublication().owner().isRegionMember());
-      assertEquals(1, metrics.regionSnapshot().fallbacks(RegionFallback.GROWTH));
+      long halfChunk = region.region().settings().chunkBytes() / 2;
+      vector.appendUtf8(1, new byte[(int) halfChunk]);
+      // Change 135.20: growth stays in the region below its cap.
+      assertTrue(vector.valueBufferForPublication().owner().isRegionMember());
+      assertEquals(0, metrics.regionSnapshot().fallbacks(RegionFallback.CAP));
       vector.close();
     }
     ExecutionEnd.release(region);
     assertEquals(0L, metrics.snapshot().currentBytes());
-    assertEquals(2, metrics.snapshot().arenasClosed(), "the region's and the grown buffer's");
+    assertEquals(1, metrics.snapshot().arenasClosed(), "only the region's");
   }
 
   @Test
@@ -273,12 +273,12 @@ class GroupedVectorBuffersTest {
       MemoryOwner rest =
           MemoryOwner.allocate(
               VectorAllocators.allocator(), chunk / 4, MemoryPurpose.DATA, region, scope);
-      // Below the growth threshold after rounding, so the growth asks the region, which needs a
-      // chunk over the limit; the limit fallback is then denied as well.
-      long grownTo = region.region().growthThresholdBytes() / 2 - 64;
+      // The growth asks the region, which needs a chunk over the limit; the limit fallback is
+      // then denied as well.
+      long grownTo = chunk / 4 - 64;
       assertThrows(
           IllegalStateException.class, () -> vector.appendUtf8(1, new byte[(int) grownTo]));
-      assertEquals(0, metrics.regionSnapshot().fallbacks(RegionFallback.GROWTH));
+      assertEquals(0, metrics.regionSnapshot().fallbacks(RegionFallback.CAP));
       assertEquals(1, metrics.regionSnapshot().fallbacks(RegionFallback.LIMIT));
       assertEquals(2, vector.utf8Length(0));
       assertEquals('o', vector.utf8Bytes(0).get(ValueLayout.JAVA_BYTE, 0));

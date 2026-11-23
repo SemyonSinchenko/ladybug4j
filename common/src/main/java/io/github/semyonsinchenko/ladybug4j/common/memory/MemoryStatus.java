@@ -5,6 +5,7 @@ import java.lang.management.MemoryMXBean;
 import java.lang.management.MemoryPoolMXBean;
 import java.lang.management.MemoryType;
 import java.lang.management.MemoryUsage;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -19,6 +20,8 @@ import java.util.List;
  * @param exportCopiedBytes the bytes copied by those exports over every copy reason
  * @param pools one entry per {@link MemoryPool}, in declaration order
  * @param holders the holders that are open or still hold bytes
+ * @param arenas the shared FFM arenas opened and closed since the budget was created, by holder
+ *     kind, reason, and owner purpose; only non-zero entries
  * @param jvm the JVM's own memory regions; never part of the budget, the pools, or {@link
  *     #totalBytes()}
  */
@@ -29,11 +32,13 @@ public record MemoryStatus(
     long exportCopiedBytes,
     List<PoolStatus> pools,
     List<HolderStatus> holders,
+    List<ArenaCount> arenas,
     JvmMemory jvm) {
 
   public MemoryStatus {
     pools = List.copyOf(pools);
     holders = List.copyOf(holders);
+    arenas = List.copyOf(arenas);
     if (jvm == null) {
       throw new IllegalArgumentException("jvm");
     }
@@ -80,6 +85,41 @@ public record MemoryStatus(
 
   /** One holder of budget bytes: its name, pool, and current bytes. */
   public record HolderStatus(String name, MemoryPool pool, long bytes) {}
+
+  /** The sum of {@link ArenaCount#closed()} over {@link #arenas()}. */
+  public long arenasClosed() {
+    long closed = 0;
+    for (ArenaCount count : arenas) {
+      closed += count.closed();
+    }
+    return closed;
+  }
+
+  /**
+   * The shared FFM arenas of one census key, counted since the budget was created. A shared-arena
+   * close is a handshake with every JVM thread, so the closes say which lifetime pays them.
+   *
+   * @param pool the pool of the governor whose owner or region opened the arena
+   * @param holderKind the governor's holder name without its trailing identifier, such as {@code
+   *     query}, {@code result}, or {@code retained chunks}
+   * @param reason why the arena was opened
+   * @param purpose the owner's purpose; {@code null} for an execution region's arena
+   */
+  public record ArenaCount(
+      MemoryPool pool,
+      String holderKind,
+      ArenaReason reason,
+      MemoryPurpose purpose,
+      long opened,
+      long closed) {
+
+    /** Pool, holder kind, reason, then purpose with the region's {@code null} first. */
+    static final Comparator<ArenaCount> ORDER =
+        Comparator.comparing(ArenaCount::pool)
+            .thenComparing(ArenaCount::holderKind)
+            .thenComparing(ArenaCount::reason)
+            .thenComparing(ArenaCount::purpose, Comparator.nullsFirst(Comparator.naturalOrder()));
+  }
 
   /**
    * The JVM's heap, metaspace, and code cache as reported by its management interface, in bytes. A

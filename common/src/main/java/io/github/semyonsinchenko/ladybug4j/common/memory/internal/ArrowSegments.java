@@ -24,6 +24,23 @@ public final class ArrowSegments {
   }
 
   /**
+   * Takes one additional Arrow reference on {@code buffer} and returns it as the derived buffer of
+   * exactly {@code [offset, offset + length)}; closing the returned buffer drops that reference.
+   * The caller has checked the range. One derived buffer per call: the reference is taken on the
+   * buffer's own reference manager and the slice shares it, so a result batch that publishes
+   * several buffers per batch creates one wrapper per buffer, as an owner's retain does.
+   */
+  public static ArrowBuf retainSlice(ArrowBuf buffer, long offset, long length) {
+    buffer.getReferenceManager().retain();
+    try {
+      return buffer.slice(offset, length);
+    } catch (RuntimeException | Error failure) {
+      buffer.getReferenceManager().release();
+      throw failure;
+    }
+  }
+
+  /**
    * Forms one bounded native segment over {@code buffer}'s live allocation for {@code arena}. The
    * extracted address is never persisted. A zero-length allocation produces the native zero-length
    * {@link MemorySegment#NULL} and never touches an address.

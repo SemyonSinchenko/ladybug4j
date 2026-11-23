@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLeakException;
@@ -286,7 +287,12 @@ class OrderByMemoryTest {
       try (DataChunk chunk = DataChunk.create(batch, governor, scope);
           SortRun run =
               new SortRun(
-                  keys, layouts, List.of(), governor, scope.createChild("run", ScopeRole.SINK))) {
+                  keys,
+                  layouts,
+                  List.of(),
+                  governor,
+                  scope.createChild("run", ScopeRole.SINK),
+                  Limits.DEFAULT_VECTOR_CAPACITY)) {
         ValueVector numbers =
             ValueVector.allocate(layouts.get(0), batch, chunk.state(), governor, scope);
         chunk.setVector(0, numbers);

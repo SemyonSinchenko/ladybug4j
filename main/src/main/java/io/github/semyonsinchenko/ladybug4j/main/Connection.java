@@ -380,7 +380,7 @@ public final class Connection implements AutoCloseable {
 
   /**
    * The result's {@code CLIENT_RESULTS} holder {@code result <executionId>}, limited by the
-   * per-query limit, with no floor.
+   * per-query limit, with no floor; its batches are slices of one result-stream region.
    */
   private ResultHolder openResults(long executionId) {
     MemoryGovernor resultGovernor;
@@ -392,7 +392,9 @@ public final class Connection implements AutoCloseable {
               "result " + executionId,
               database.memory().queryLimitBytes(),
               0,
-              new MemoryMetrics());
+              new MemoryMetrics(),
+              SegmentLifetimeMode.RESULT_STREAM_REGION,
+              null);
     } catch (RuntimeException admissionFailure) {
       throw QueryExecutionException.failed(
           admissionFailure, QueryExecutionException.NO_OPERATOR, -1);

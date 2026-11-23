@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackend;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.codegen.StatementStages;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
@@ -406,7 +407,11 @@ public final class PipelineFixture implements AutoCloseable {
   public record Measured(long workerBytes, long ownersAllocated, Run run) {}
 
   public Measured measure(PhysicalPlan plan, int warmups) {
-    return measure(plan, warmups, ExecutionOptions.withThreads(1));
+    // Pins the default capacity: callers difference per-batch costs over batches of the default.
+    return measure(
+        plan,
+        warmups,
+        ExecutionOptions.withThreads(1).withVectorCapacity(Limits.DEFAULT_VECTOR_CAPACITY));
   }
 
   /** {@link #measure(PhysicalPlan, int)} with single-worker {@code options}. */
@@ -420,6 +425,17 @@ public final class PipelineFixture implements AutoCloseable {
       Run run = execute(plan, options, governor, scheduler);
       long bytes = scheduler.workerAllocatedBytes() - before;
       return new Measured(bytes, governor.metrics().snapshot().ownersAllocated() - owners, run);
+    }
+  }
+
+  /**
+   * Stops a test-owned backend's adaptive compile threads; call it once the plans it prepared are
+   * drained. A backend that is never closed keeps its compile threads alive for the rest of the
+   * test JVM, and {@code CompileThreadLeakExtension} fails the class that leaked them.
+   */
+  public static void closeBackend(CodegenBackend backend) {
+    if (!backend.close(Duration.ofSeconds(10))) {
+      throw new AssertionError("the compile threads did not stop within 10 s");
     }
   }
 

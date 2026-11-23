@@ -26,9 +26,11 @@ import java.util.Objects;
  * 0} and intermediate nodes from the parents at positions {@code depth-2 … 0}. The element lists'
  * child domains grow geometrically under the governor and are reused across batches.
  *
- * <p>The ACYCLIC rule keeps {@code v0 … v(L-2)} pairwise distinct. Native applies the immediate
- * predecessor comparison only on replace; this enumerator applies the same rule on append and
- * replace, so a self-loop is rejected deterministically instead of following parent-list order.
+ * <p>The ACYCLIC rule is GQL's: every node of {@code v0 … vL} is distinct, the source and the
+ * destination included, so a path that returns to its source or ends at an earlier node, and a
+ * self-loop, are rejected. Native {@code v0.22.1} keeps only {@code v0 … v(L-2)} distinct (change
+ * 135.17, D12). Each candidate parent is compared with the destination and the parents already on
+ * the stack, on append, on replace and when a destination's first record is taken.
  */
 public final class PathEnumerator {
   private final FrontierRuntime runtime;
@@ -364,19 +366,19 @@ public final class PathEnumerator {
       if (!destinationAllowed(table, offset)) continue;
       long record = runtime.nodeHead(table, offset);
       if (record == -1) continue;
+      destinationTable = table;
+      destinationOffset = offset;
       while (record != -1) {
         int level = runtime.recordLevel(record);
         if (level < lowerBound) {
           record = -1;
           break;
         }
-        if (pathNodePasses(record)) break;
+        if (pathNodePasses(record) && appendSemanticPasses(record)) break;
         rejected++;
         record = runtime.recordNext(record);
       }
       if (record == -1) continue;
-      destinationTable = table;
-      destinationOffset = offset;
       depth = 1;
       store(0, record);
       backtracking = false;
@@ -419,17 +421,7 @@ public final class PathEnumerator {
           }
         yield free;
       }
-      case ACYCLIC -> {
-        int table = runtime.recordParentTable(record);
-        long node = runtime.recordParentOffset(record);
-        boolean free = true;
-        for (int i = 1; i < depth; i++)
-          if (stackParentTable[i] == table && stackParentOffset[i] == node) {
-            free = false;
-            break;
-          }
-        yield free;
-      }
+      case ACYCLIC -> acyclicPasses(record, depth);
     };
   }
 
@@ -447,18 +439,21 @@ public final class PathEnumerator {
           }
         yield free;
       }
-      case ACYCLIC -> {
-        int table = runtime.recordParentTable(record);
-        long node = runtime.recordParentOffset(record);
-        boolean free = true;
-        for (int i = 1; i < depth - 1; i++)
-          if (stackParentTable[i] == table && stackParentOffset[i] == node) {
-            free = false;
-            break;
-          }
-        yield free;
-      }
+      case ACYCLIC -> acyclicPasses(record, depth - 1);
     };
+  }
+
+  /**
+   * Whether the record's parent differs from the destination and from the parents at stack
+   * positions {@code 0 … kept-1}, the nodes of the path the record would extend.
+   */
+  private boolean acyclicPasses(long record, int kept) {
+    int table = runtime.recordParentTable(record);
+    long node = runtime.recordParentOffset(record);
+    if (destinationTable == table && destinationOffset == node) return false;
+    for (int i = 0; i < kept; i++)
+      if (stackParentTable[i] == table && stackParentOffset[i] == node) return false;
+    return true;
   }
 
   private boolean nextViable(long record) {

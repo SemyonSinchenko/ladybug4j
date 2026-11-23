@@ -171,6 +171,22 @@ public enum ScalarImplementation implements StableCode {
   DECIMAL_DOWNSCALE(134),
   /** A cast from a decimal to an integer, 128-bit or floating type. */
   CAST_FROM_DECIMAL(135),
+  /**
+   * The comparisons of two {@code INT128}-backed exact values at different scales (a decimal with a
+   * decimal or an {@code INT128}), exact over the scaled integers where native compares {@code
+   * DOUBLE} casts (change 135.17, D5). Each takes both operands' rescaling factors as constants.
+   */
+  DECIMAL_EQUALS(142),
+  DECIMAL_NOT_EQUALS(143),
+  DECIMAL_LESS_THAN(144),
+  DECIMAL_LESS_THAN_EQUALS(145),
+  DECIMAL_GREATER_THAN(146),
+  DECIMAL_GREATER_THAN_EQUALS(147),
+  /**
+   * Decimal {@code *} whose result precision is capped at 38 below {@code p1 + p2 + 1} (an integer
+   * operand's {@code DECIMAL(d, 0)}, change 135.17, D13): checked against the result bound.
+   */
+  DECIMAL_MULTIPLY_CAPPED(148),
 
   // Temporal casts (change 124), one per target among DATE and the timestamp types. The kernel is
   // chosen by the source and target logical types, since every timestamp is physical INT64.
@@ -180,6 +196,20 @@ public enum ScalarImplementation implements StableCode {
   CAST_TO_TIMESTAMP_MS(139),
   CAST_TO_TIMESTAMP_NS(140),
   CAST_TO_TIMESTAMP_TZ(141);
+
+  /** The six comparisons, in the order of {@link #SCALED_COMPARISONS}. */
+  private static final ScalarImplementation[] COMPARISONS = {
+    EQUALS, NOT_EQUALS, LESS_THAN, LESS_THAN_EQUALS, GREATER_THAN, GREATER_THAN_EQUALS
+  };
+
+  private static final ScalarImplementation[] SCALED_COMPARISONS = {
+    DECIMAL_EQUALS,
+    DECIMAL_NOT_EQUALS,
+    DECIMAL_LESS_THAN,
+    DECIMAL_LESS_THAN_EQUALS,
+    DECIMAL_GREATER_THAN,
+    DECIMAL_GREATER_THAN_EQUALS
+  };
 
   private final int stableCode;
 
@@ -225,10 +255,17 @@ public enum ScalarImplementation implements StableCode {
           DECIMAL_ADD,
           DECIMAL_SUBTRACT,
           DECIMAL_MULTIPLY,
+          DECIMAL_MULTIPLY_CAPPED,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
           CAST_FROM_DECIMAL,
+          DECIMAL_EQUALS,
+          DECIMAL_NOT_EQUALS,
+          DECIMAL_LESS_THAN,
+          DECIMAL_LESS_THAN_EQUALS,
+          DECIMAL_GREATER_THAN,
+          DECIMAL_GREATER_THAN_EQUALS,
           CAST_TO_DATE,
           CAST_TO_TIMESTAMP,
           CAST_TO_TIMESTAMP_SEC,
@@ -332,10 +369,17 @@ public enum ScalarImplementation implements StableCode {
           DECIMAL_ADD,
           DECIMAL_SUBTRACT,
           DECIMAL_MULTIPLY,
+          DECIMAL_MULTIPLY_CAPPED,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
           CAST_FROM_DECIMAL,
+          DECIMAL_EQUALS,
+          DECIMAL_NOT_EQUALS,
+          DECIMAL_LESS_THAN,
+          DECIMAL_LESS_THAN_EQUALS,
+          DECIMAL_GREATER_THAN,
+          DECIMAL_GREATER_THAN_EQUALS,
           CAST_TO_DATE,
           CAST_TO_TIMESTAMP,
           CAST_TO_TIMESTAMP_SEC,
@@ -425,10 +469,17 @@ public enum ScalarImplementation implements StableCode {
           DECIMAL_ADD,
           DECIMAL_SUBTRACT,
           DECIMAL_MULTIPLY,
+          DECIMAL_MULTIPLY_CAPPED,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
           CAST_FROM_DECIMAL,
+          DECIMAL_EQUALS,
+          DECIMAL_NOT_EQUALS,
+          DECIMAL_LESS_THAN,
+          DECIMAL_LESS_THAN_EQUALS,
+          DECIMAL_GREATER_THAN,
+          DECIMAL_GREATER_THAN_EQUALS,
           CAST_TO_DATE,
           CAST_TO_TIMESTAMP,
           CAST_TO_TIMESTAMP_SEC,
@@ -488,17 +539,69 @@ public enum ScalarImplementation implements StableCode {
     if (this == DECIMAL_SUBTRACT) {
       return registered == SUBTRACT;
     }
-    if (this == DECIMAL_MULTIPLY) {
+    if (this == DECIMAL_MULTIPLY || this == DECIMAL_MULTIPLY_CAPPED) {
       return registered == MULTIPLY;
     }
     if (this == DECIMAL_UPSCALE || this == DECIMAL_DOWNSCALE) {
       return registered == CAST_TO_DECIMAL;
+    }
+    if (isScaledComparison()) {
+      return registered == comparisonOfScaled();
     }
     // Every cast to a non-decimal numeric type reads a decimal through CAST_FROM_DECIMAL.
     return this == CAST_FROM_DECIMAL
         && registered.name().startsWith("CAST_TO_")
         && registered != CAST_TO_DECIMAL
         && !registered.isTemporalCast();
+  }
+
+  /** Whether this is one of the six comparisons {@code EQUALS} to {@code GREATER_THAN_EQUALS}. */
+  public boolean isComparison() {
+    for (ScalarImplementation comparison : COMPARISONS) {
+      if (comparison == this) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Whether this is one of the {@code DECIMAL_*} comparisons of values at different scales. */
+  public boolean isScaledComparison() {
+    for (ScalarImplementation scaled : SCALED_COMPARISONS) {
+      if (scaled == this) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * The comparison a {@code DECIMAL_*} comparison refines.
+   *
+   * @throws IllegalStateException for any other implementation
+   */
+  public ScalarImplementation comparisonOfScaled() {
+    ScalarImplementation[] scaled = SCALED_COMPARISONS;
+    for (int i = 0; i < scaled.length; i++) {
+      if (scaled[i] == this) {
+        return COMPARISONS[i];
+      }
+    }
+    throw new IllegalStateException(this + " is no scaled comparison");
+  }
+
+  /**
+   * The {@code DECIMAL_*} refinement of a comparison.
+   *
+   * @throws IllegalStateException for any other implementation
+   */
+  public ScalarImplementation scaledComparison() {
+    for (int i = 0; i < COMPARISONS.length; i++) {
+      if (COMPARISONS[i] == this) {
+        return SCALED_COMPARISONS[i];
+      }
+    }
+    throw new IllegalStateException(this + " is no comparison");
   }
 
   /**

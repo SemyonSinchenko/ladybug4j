@@ -48,6 +48,20 @@ final class Shapes {
         SPAN);
   }
 
+  /** A {@code DOUBLE} or {@code FLOAT} constant of {@code type}, {@code value} narrowed. */
+  static LiteralExpression floating(LogicalTypeId type, double value) {
+    BoundValue bound =
+        type == LogicalTypeId.FLOAT
+            ? new BoundValue.FloatValue((float) value)
+            : new BoundValue.DoubleValue(value);
+    return new LiteralExpression(
+        "_" + type + "_" + Double.doubleToRawLongBits(value),
+        bound,
+        LogicalType.of(type),
+        null,
+        SPAN);
+  }
+
   static LiteralExpression literalBool(boolean value) {
     return new LiteralExpression(
         "_lit_" + value, new BoundValue.BooleanValue(value), LogicalType.BOOL, null, SPAN);

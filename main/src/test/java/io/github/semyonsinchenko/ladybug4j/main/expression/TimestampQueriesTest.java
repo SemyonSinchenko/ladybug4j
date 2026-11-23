@@ -222,13 +222,26 @@ class TimestampQueriesTest {
         CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1));
   }
 
+  /**
+   * Rows of {@code query} on a fresh backend for {@code mode}, closed once the rows are drained.
+   */
+  private static List<List<Object>> run(
+      String query, ParameterValues parameters, CodegenOptions.Mode mode, int threads) {
+    CodegenBackend backend = backend(mode);
+    try {
+      return run(query, parameters, backend, mode, threads);
+    } finally {
+      PipelineFixture.closeBackend(backend);
+    }
+  }
+
   private static void assertRows(String query, ParameterValues parameters, List<String> expected) {
     List<String> sortedExpected = new ArrayList<>(expected);
     sortedExpected.sort(null);
     for (CodegenOptions.Mode mode : MODES) {
       for (int threads : new int[] {1, 3}) {
         List<String> actual = new ArrayList<>();
-        for (List<Object> row : run(query, parameters, backend(mode), mode, threads)) {
+        for (List<Object> row : run(query, parameters, mode, threads)) {
           actual.add(row.toString());
         }
         actual.sort(null);
@@ -298,31 +311,35 @@ class TimestampQueriesTest {
   @Test
   void oneBackendKeepsTheUnitsApart() {
     CodegenBackend shared = backend(CodegenOptions.Mode.EAGER);
-    for (String column : List.of("ms", "sec", "ms")) {
-      List<String> expected = new ArrayList<>();
-      for (int i = 0; i < N; i++) {
-        Long ts = ts(i);
-        Long value = column.equals("ms") ? ms(i) : sec(i);
-        long micros = value == null ? 0 : column.equals("ms") ? value * 1000 : value * 1_000_000;
-        if (ts != null && value != null && micros > ts) {
-          expected.add(row((long) i, micros));
+    try {
+      for (String column : List.of("ms", "sec", "ms")) {
+        List<String> expected = new ArrayList<>();
+        for (int i = 0; i < N; i++) {
+          Long ts = ts(i);
+          Long value = column.equals("ms") ? ms(i) : sec(i);
+          long micros = value == null ? 0 : column.equals("ms") ? value * 1000 : value * 1_000_000;
+          if (ts != null && value != null && micros > ts) {
+            expected.add(row((long) i, micros));
+          }
         }
+        String query =
+            "MATCH (n:T) WHERE CAST(n."
+                + column
+                + " AS TIMESTAMP) > n.ts RETURN n.id, CAST(n."
+                + column
+                + " AS TIMESTAMP)";
+        List<String> actual = new ArrayList<>();
+        for (List<Object> row :
+            run(query, ParameterValues.empty(), shared, CodegenOptions.Mode.EAGER, 1)) {
+          actual.add(row.toString());
+        }
+        actual.sort(null);
+        expected.sort(null);
+        assertTrue(expected.size() > 10, column + " rows " + expected.size());
+        assertEquals(expected, actual, query);
       }
-      String query =
-          "MATCH (n:T) WHERE CAST(n."
-              + column
-              + " AS TIMESTAMP) > n.ts RETURN n.id, CAST(n."
-              + column
-              + " AS TIMESTAMP)";
-      List<String> actual = new ArrayList<>();
-      for (List<Object> row :
-          run(query, ParameterValues.empty(), shared, CodegenOptions.Mode.EAGER, 1)) {
-        actual.add(row.toString());
-      }
-      actual.sort(null);
-      expected.sort(null);
-      assertTrue(expected.size() > 10, column + " rows " + expected.size());
-      assertEquals(expected, actual, query);
+    } finally {
+      PipelineFixture.closeBackend(shared);
     }
   }
 
@@ -338,7 +355,6 @@ class TimestampQueriesTest {
                     run(
                         "MATCH (o:O) RETURN CAST(o.sec AS TIMESTAMP)",
                         ParameterValues.empty(),
-                        backend(mode),
                         mode,
                         threads));
         assertTrue(

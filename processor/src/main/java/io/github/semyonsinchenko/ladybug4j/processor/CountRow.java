@@ -31,7 +31,8 @@ final class CountRow implements OperatorSharedState, RowBufferSource {
     this.producer = producer;
     this.layouts = layouts;
     this.names = names;
-    this.rows = new RowBuffer(layouts, context.governor(), context.queryScope());
+    this.rows =
+        new RowBuffer(layouts, context.governor(), context.queryScope(), context.vectorCapacity());
   }
 
   /** Appends the count as the table's only row, through a one-row chunk under {@code scope}. */

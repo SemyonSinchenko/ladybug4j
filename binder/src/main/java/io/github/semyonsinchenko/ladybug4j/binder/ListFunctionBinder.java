@@ -52,7 +52,8 @@ final class ListFunctionBinder {
       case LIST_SLICE -> slice(children);
       case LIST_CONTAINS -> contains(children, span);
       case LIST_CONCAT -> concat(children, span);
-      case LIST_APPEND, LIST_PREPEND -> append(children, span);
+      case LIST_APPEND -> append("LIST_APPEND", children, span);
+      case LIST_PREPEND -> append("LIST_PREPEND", children, span);
       case RANGE -> {
         List<LogicalType> parameters = new ArrayList<>();
         LogicalType type = LogicalType.of(overload.parameterTypes().get(0));
@@ -99,10 +100,17 @@ final class ListFunctionBinder {
           DECIMAL_ADD,
           DECIMAL_SUBTRACT,
           DECIMAL_MULTIPLY,
+          DECIMAL_MULTIPLY_CAPPED,
           CAST_TO_DECIMAL,
           DECIMAL_UPSCALE,
           DECIMAL_DOWNSCALE,
           CAST_FROM_DECIMAL,
+          DECIMAL_EQUALS,
+          DECIMAL_NOT_EQUALS,
+          DECIMAL_LESS_THAN,
+          DECIMAL_LESS_THAN_EQUALS,
+          DECIMAL_GREATER_THAN,
+          DECIMAL_GREATER_THAN_EQUALS,
           CAST_TO_DATE,
           CAST_TO_TIMESTAMP,
           CAST_TO_TIMESTAMP_SEC,
@@ -271,15 +279,27 @@ final class ListFunctionBinder {
     if (!left.equals(right)) {
       throw new BinderException(incompatible("LIST_CONCAT", left, right), span);
     }
-    return new Binding(List.of(left, right), left);
+    return new Binding(List.of(left, right), lengthChangingResult(left));
+  }
+
+  /**
+   * The result type of a function whose result length differs from its first argument's: the
+   * argument's type, or {@code LIST(child)} for an {@code ARRAY}. Native {@code v0.22.1} returns
+   * the {@code ARRAY} type with the argument's fixed length; beyond native (change 135.17, D8), as
+   * upstream {@code 52e341de1} and {@code 0a65a7c7c} fixed.
+   */
+  private static LogicalType lengthChangingResult(LogicalType argument) {
+    return argument.id() == LogicalTypeId.ARRAY
+        ? LogicalType.list(CastRules.elementType(argument))
+        : argument;
   }
 
   /**
    * Native {@code list_append_function.cpp} and {@code list_prepend_function.cpp bindFunc} with the
-   * append type resolver; both report a mismatch under the name {@code LIST_APPEND}, as native
-   * does.
+   * append type resolver. A mismatch names the bound function {@code name}; native {@code v0.22.1}
+   * names {@code LIST_APPEND} for both (change 135.17, D8, as upstream {@code 0a65a7c7c} fixed).
    */
-  private static Binding append(List<BoundExpression> children, SourceSpan span) {
+  private static Binding append(String name, List<BoundExpression> children, SourceSpan span) {
     LogicalType list = children.get(0).type();
     LogicalType element = children.get(1).type();
     if (isEmptyList(children.get(0)) || isEmptyList(children.get(1))) {
@@ -298,9 +318,9 @@ final class ListFunctionBinder {
       element = target;
     }
     if (list.id() != LogicalTypeId.ANY && !element.equals(CastRules.elementType(list))) {
-      throw new BinderException(incompatible("LIST_APPEND", list, element), span);
+      throw new BinderException(incompatible(name, list, element), span);
     }
-    return new Binding(List.of(list, element), list);
+    return new Binding(List.of(list, element), lengthChangingResult(list));
   }
 
   /**

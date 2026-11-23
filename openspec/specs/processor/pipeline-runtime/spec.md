@@ -243,10 +243,10 @@ The first failure of any worker SHALL be the execution's error. It SHALL cancel 
 
 #### Scenario: Failure discards untaken batches
 - **WHEN** a worker fails while published batches are still untaken in the hand-off
-- **THEN** none of those batches is delivered, and their bytes are released
+- **THEN** none of those batches is delivered, each is released at once and exactly once, the result's region keeps at most the batch window (the hand-off capacity, a full and a filling batch per worker, and the taken batch) plus, per open epoch, the retention cap and one batch, and every result byte returns once the stream and the last taken batch close
 
 ### Requirement: Cleanup on every path
-After success, failure, cancellation, or timeout, every worker-local state, sink state, page pin, and non-result lease SHALL be released exactly once. The snapshot SHALL be released, and governor and scope balances SHALL return to their pre-execution baselines, except for result batches that were taken by the consumer.
+After success, failure, cancellation, or timeout, every worker-local state, sink state, page pin, and non-result lease SHALL be released exactly once. The snapshot SHALL be released, and governor and scope balances SHALL return to their pre-execution baselines, except for the result's holder: its taken batches stay valid until closed, and the bytes of released or discarded result batches return when their result-stream region epoch closes, at the latest when the stream and its last batch close.
 
 #### Scenario: Balances after failure
 - **WHEN** an execution fails midway with several workers
@@ -354,7 +354,7 @@ The hand-off SHALL hold at most a fixed number of published, untaken batches. A 
 
 #### Scenario: Slow consumer bounds memory
 - **WHEN** a query whose result is many times larger than the hand-off capacity streams to a consumer that takes one batch and then pauses
-- **THEN** the result bytes held under the result's holder stay below the hand-off capacity plus one batch per worker, until the consumer resumes
+- **THEN** the open result batches stay at most the hand-off capacity plus one batch per worker plus the taken one, the region's member bytes stay at most those plus, per open epoch, the retention cap and one batch, the holder reserves at most twice the member bytes plus one chunk per open epoch, nothing more is reserved until the consumer resumes, and every result byte returns once the stream and its last batch close
 
 #### Scenario: Parked workers free scheduler threads
 - **WHEN** a streaming query's workers are parked on a full hand-off, and a second query runs on the same database
@@ -369,7 +369,7 @@ Every wait of a streaming execution SHALL be bounded. A consumer waiting for a b
 
 #### Scenario: Consumer pause past the deadline
 - **WHEN** a consumer takes one batch and then waits longer than the query timeout before requesting the next one, while production is unfinished
-- **THEN** the next request fails with `LBJ-processor-execution-timeout`, and every untaken batch is released
+- **THEN** the next request fails with `LBJ-processor-execution-timeout`, every untaken batch is released at once and exactly once, and every result byte returns once the stream and the taken batch close
 
 #### Scenario: Finished production has no deadline
 - **WHEN** production finished and every remaining batch is in the hand-off, and the consumer waits longer than the query timeout before taking them
@@ -391,11 +391,11 @@ A failure, cancellation, or timeout that happens after batches were taken SHALL 
 - **THEN** the stream is not failed by the change: it delivers its remaining batches and ends, page pins and leases return to their baselines, and the next query fails with `LBJ-storage-database-changed` at snapshot acquisition
 
 ### Requirement: Closing a stream early
-Closing a stream before its end SHALL cancel the execution, release every untaken batch, and wait for production to stop within the join timeout. A close that times out SHALL fail the close call with the stable execution-timeout diagnostic, while the execution's own error stays the cancellation, and production SHALL then release its state itself when it stops. Batches already taken SHALL stay valid until closed.
+Closing a stream before its end SHALL cancel the execution, release every untaken batch at once, and wait for production to stop within the join timeout; the released batches' bytes return when their result-stream region epoch closes. A close that times out SHALL fail the close call with the stable execution-timeout diagnostic, while the execution's own error stays the cancellation, and production SHALL then release its state itself when it stops. Batches already taken SHALL stay valid until closed.
 
 #### Scenario: Close after one batch
 - **WHEN** a consumer takes one batch of a multi-batch stream and closes the stream
-- **THEN** the close returns after every worker stopped, native bytes, page pins, and leases other than the taken batch return to their baselines, and the taken batch stays readable
+- **THEN** the close returns after every worker stopped, the query's native bytes, page pins, and leases return to their baselines, only the taken batch's slices stay open in the result's region, the taken batch stays readable, and every result byte returns once it closes
 
 #### Scenario: Close with parked workers
 - **WHEN** a stream whose workers are all parked is closed
@@ -814,11 +814,11 @@ The execution profile SHALL report, per recursive extend, the parent records wri
 - **THEN** the profile reports one source run, its levels, its parent records, and more enumerated paths than emitted ones when the semantic rejected some
 
 ### Requirement: Recursive extend native oracle
-A committed compatibility subset SHALL compare recursive queries against native `v0.22.1` on the fixture database: walk, trail and acyclic counts; bounds including 0 and an omitted upper bound; backward and undirected patterns; relationship and node predicates; two relationship tables; endpoint properties with `length`; and a limit.
+A committed compatibility subset SHALL compare recursive queries against native `v0.22.1` on the fixture database: walk, trail and acyclic counts; bounds including 0 and an omitted upper bound; backward and undirected patterns; relationship and node predicates; two relationship tables; endpoint properties with `length`; and a limit. The acyclic entry SHALL stay native's capture; because the acyclic rule is GQL's (graph/recursive-runtime requirement "GQL path semantics at enumeration"), its count SHALL equal the count of the same walks whose `is_acyclic` is true.
 
 #### Scenario: Oracle subset
 - **WHEN** the native oracle test runs the recursive entries of the pipeline fixture manifest
-- **THEN** every result equals the captured native rows as a multiset
+- **THEN** every result except the acyclic entry equals the captured native rows as a multiset, and the acyclic count equals the count of the walks whose `is_acyclic(p)` is true, in every execution mode with 1 and 4 workers, below native's count, which equals the walk count
 
 ### Requirement: Path-property probe results
 The path-property probe SHALL write, for each row, a RECURSIVE_REL value whose `_NODES` are the intermediate nodes and whose `_RELS` are the relationships, in pattern order. Element `_ID`s come from the recursive extend, `_LABEL`s from table IDs, properties from the build sides by `_ID`, and `_SRC`/`_DST` in stored direction. A missing build-side entry SHALL fail with a runtime invariant diagnostic, as native does.
@@ -833,7 +833,7 @@ The path-property probe SHALL write, for each row, a RECURSIVE_REL value whose `
 
 #### Scenario: Values with trail and acyclic
 - **WHEN** `TRAIL` and `ACYCLIC` patterns of length 1..3 return their path values over a graph with cycles
-- **THEN** the returned paths equal the enumerated paths of that semantic, `is_trail` is true on every `TRAIL` row, and `is_acyclic` is false exactly on the `ACYCLIC` rows whose last node repeats an earlier node, because the acyclic rule never compares the last two nodes
+- **THEN** the returned paths equal the enumerated paths of that semantic, `is_trail` is true on every `TRAIL` row, `is_acyclic` is true on every `ACYCLIC` row, and the `ACYCLIC` rows are exactly the walks whose `is_acyclic` is true
 
 ### Requirement: Path filters after enumeration
 Predicates over path values, path functions and quantifiers in `WHERE` SHALL be evaluated after the path-property probe, over the enumerated paths, as native evaluates them. Recursive comprehension predicates SHALL keep their step and node-mask placement.
@@ -865,7 +865,7 @@ A committed compatibility subset SHALL compare path-value queries against native
 
 #### Scenario: Path oracle subset
 - **WHEN** the path-value compatibility test runs the captured queries
-- **THEN** every rendered result equals the committed native capture, as a multiset where the capture's order is not total
+- **THEN** every rendered result equals the committed native capture, as a multiset where the capture's order is not total, except `path-likes-acyclic`, which returns exactly the captured rows whose `is_acyclic(p)` is true, because the acyclic rule is GQL's
 
 ### Requirement: Accumulate with unflat payloads
 A regular accumulate SHALL map and execute when its payloads lie in unflat groups, as native `mapAccumulate` does. Its scan SHALL return every accumulated tuple, multiplicity included, exactly once: payloads in one group as dense batches into that group, payloads in several groups one tuple per batch with each payload in its own group. An optional accumulate SHALL map the same way. A logical accumulate carries no mark, so no marked accumulate reaches mapping. A payload whose type has no supported vector layout SHALL fail at mapping with the stable `LBJ-processor-accumulate-factorized` diagnostic.
@@ -1203,3 +1203,10 @@ A secondary index scan SHALL evaluate its key once per execution, look up every 
 #### Scenario: Several rows of one key
 - **WHEN** a secondary index scan's key matches several visible rows, or none
 - **THEN** it emits exactly those rows, in ascending offset order, with the same values as the scan and filter it replaces
+
+### Requirement: Projection items sharing a unique name are computed once
+A projection SHALL compute each unique name of its items once, and every item with that unique name SHALL read the one result vector, without a copy. This holds for repeated nodes, relationships, computed values, grouping keys and `DISTINCT` items.
+
+#### Scenario: Repeated items
+- **WHEN** `MATCH (a:Organisation) RETURN a AS x, a AS y`, `MATCH (p:Person) RETURN p.ID + 1 AS x, p.ID + 1 AS y`, `MATCH (p:Person) RETURN count(p.ID), count(p.ID)` and `MATCH (p:Person) RETURN p.gender AS a, p.gender AS b, count(*)` are executed in every execution mode with 1 and 4 workers
+- **THEN** each returns its columns with equal values in the repeated columns, the values of the query with each item once

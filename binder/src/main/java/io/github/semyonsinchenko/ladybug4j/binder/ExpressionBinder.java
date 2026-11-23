@@ -14,7 +14,9 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.SubqueryExpres
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.VariableExpression;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
+import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.TypeAdmission;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
@@ -45,8 +47,10 @@ import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedSubqueryExpre
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedVariableExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.SubqueryType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.PatternElement;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -404,6 +408,11 @@ final class ExpressionBinder {
     if (combined == LogicalTypeId.ANY) {
       combined = LogicalTypeId.INT8;
     }
+    if (combined == LogicalTypeId.DOUBLE
+        && isExactNumeric(children.get(0).type())
+        && isExactNumeric(children.get(1).type())) {
+      return bindExactComparison(type, children, span);
+    }
     FunctionOverload overload =
         state.registry.lookup(type.name()).orElseThrow().matchScalar(List.of(combined, combined));
     boolean allNull = children.stream().allMatch(ExpressionBinder::isNullLiteral);
@@ -423,6 +432,68 @@ final class ExpressionBinder {
     }
     return new ScalarFunctionExpression(
         type, overload, casted, LogicalType.BOOL, nullable, null, span);
+  }
+
+  /**
+   * A comparison of two exact numeric operands whose native common type is {@code DOUBLE}, which
+   * Ladybug4j compares exactly instead (change 135.17, D5, beyond native): an {@code INT128} or
+   * {@code UINT128} with the other, either with a signed integer of at most 64 bits, or a decimal
+   * with a decimal, an integer or a 128-bit operand whose digits exceed precision 38. An integer of
+   * at most 64 bits is cast to {@code INT128} and a decimal of precision at most 18 to {@code
+   * DECIMAL(38, s)}, both exact, and the exact comparison overload compares the scaled integers
+   * without rounding. Each operand consumes the expression ID native's {@code DOUBLE} cast takes,
+   * so later unique names do not change; the column name shows the exact casts.
+   */
+  private BoundExpression bindExactComparison(
+      ExpressionType type, List<BoundExpression> children, SourceSpan span) {
+    List<BoundExpression> casted = new ArrayList<>(2);
+    boolean nullable = false;
+    for (BoundExpression child : children) {
+      LogicalType target = exactComparisonType(child.type());
+      // Native's forceCast to DOUBLE creates a type-name literal, which takes an ID.
+      state.uniqueName(LogicalType.of(LogicalTypeId.DOUBLE).toString());
+      BoundExpression cast = castTo(child, target, child.span());
+      casted.add(cast);
+      nullable |= cast.nullable();
+    }
+    FunctionOverload overload =
+        state
+            .registry
+            .exactComparison(type.name(), casted.get(0).type().id(), casted.get(1).type().id())
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        "no exact comparison over "
+                            + casted.get(0).type()
+                            + " and "
+                            + casted.get(1).type()));
+    return new ScalarFunctionExpression(
+        type, overload, casted, LogicalType.BOOL, nullable, null, span);
+  }
+
+  /**
+   * The type an operand of an exact comparison is compared as: {@code INT128} for an integer of at
+   * most 64 bits or {@code SERIAL}, {@code DECIMAL(38, s)} for a decimal of precision at most 18,
+   * and its own type for {@code INT128}, {@code UINT128} and a wider decimal.
+   */
+  private static LogicalType exactComparisonType(LogicalType type) {
+    if (type.extraTypeInfo() instanceof LogicalType.DecimalTypeInfo decimal) {
+      return type.physicalType() == PhysicalTypeId.INT128
+          ? type
+          : LogicalType.decimal(LogicalType.MAX_DECIMAL_PRECISION, decimal.scale());
+    }
+    LogicalTypeId id = type.id();
+    return id == LogicalTypeId.INT128 || id == LogicalTypeId.UINT128
+        ? type
+        : LogicalType.of(LogicalTypeId.INT128);
+  }
+
+  /**
+   * Whether {@code type} is an integer of any width, {@code SERIAL}, {@code INT128}, {@code
+   * UINT128} or a decimal.
+   */
+  private static boolean isExactNumeric(LogicalType type) {
+    return isPlainInteger(type) || type.extraTypeInfo() instanceof LogicalType.DecimalTypeInfo;
   }
 
   /**
@@ -875,9 +946,9 @@ final class ExpressionBinder {
 
   /**
    * Native's cast function {@code TIMESTAMP(STRING)}: a STRING constant folds at bind time through
-   * native's parser, which ignores a UTC offset for {@code TIMESTAMP}, into a literal named by the
-   * call; a null constant folds to a null {@code TIMESTAMP}. Any other argument is a run-time
-   * string cast, which change 145 owns.
+   * native's parser, with a UTC offset applied (native ignores it for {@code TIMESTAMP}; change
+   * 135.17, D14), into a literal named by the call; a null constant folds to a null {@code
+   * TIMESTAMP}. Any other argument is a run-time string cast, which change 145 owns.
    */
   private BoundExpression bindTimestampFunction(
       FunctionOverload overload, List<BoundExpression> children, ParsedFunctionExpression parsed) {
@@ -904,10 +975,18 @@ final class ExpressionBinder {
 
   /**
    * Native {@code genericBinaryArithmeticFunc} and {@code genericUnaryArithmeticFunc} over the
-   * decimal overloads: a non-decimal operand takes the other operand's decimal type, the result is
-   * the operator's {@code resultingParams}, and {@code +}, {@code -}, {@code %} and {@code NEGATE}
-   * cast their operands to the result type while {@code *} keeps them. Fills {@code parameterTypes}
-   * and returns the result type.
+   * decimal overloads, with divergences (change 135.17, D13, decided by the maintainer and the
+   * coordinator). An integer operand takes {@code DECIMAL(d, 0)}, {@code d} its type's digit count,
+   * or a constant's own value's digit count ({@link #integerDecimal}), where native gives it the
+   * other operand's decimal type; any other non-decimal operand (an untyped null) still takes it. A
+   * product with an integer operand whose precision passes 38 is capped at 38 (checked at run time)
+   * when native binds it. {@code +} and {@code -} give {@code DECIMAL(min(cap, i + s + 1), s)} with
+   * {@code i = max(p1 - s1, p2 - s2)} and {@code s = max(s1, s2)}: the added digit is an integer
+   * digit, where native adds it to the scale, and {@code cap} is 18 when both operands have
+   * precision at most 18, so the result stays {@code INT64}-backed and overflow at the cap is a
+   * checked error, else 38. {@code *} and {@code %} keep native's result types. {@code +}, {@code
+   * -}, {@code %} and {@code NEGATE} cast their operands to the result type while {@code *} keeps
+   * them. Fills {@code parameterTypes} and returns the result type.
    */
   private static LogicalType decimalArithmetic(
       FunctionOverload overload,
@@ -920,11 +999,14 @@ final class ExpressionBinder {
       return left;
     }
     LogicalType right = children.get(1).type();
+    boolean integerOperand = false;
     if (left.id() != LogicalTypeId.DECIMAL) {
-      left = right;
+      integerOperand = INTEGER_DIGITS.containsKey(left.id());
+      left = integerDecimal(children.get(0), right);
     }
     if (right.id() != LogicalTypeId.DECIMAL) {
-      right = left;
+      integerOperand |= INTEGER_DIGITS.containsKey(right.id());
+      right = integerDecimal(children.get(1), left);
     }
     LogicalType.DecimalTypeInfo l = (LogicalType.DecimalTypeInfo) left.extraTypeInfo();
     LogicalType.DecimalTypeInfo r = (LogicalType.DecimalTypeInfo) right.extraTypeInfo();
@@ -936,21 +1018,28 @@ final class ExpressionBinder {
     LogicalType result;
     if (overload.scalarImplementation() == ScalarImplementation.ADD
         || overload.scalarImplementation() == ScalarImplementation.SUBTRACT) {
-      int precision = Math.min(limit, Math.max(s1, s2) + Math.max(p1 - s1, p2 - s2) + 1);
-      int scale = Math.min(precision, Math.max(s1, s2));
-      if (Math.max(p1 - s1, p2 - s2) < Math.min(limit, precision) - scale) {
-        scale = Math.min(precision, limit) - Math.max(p1 - s1, p2 - s2);
-      }
-      result = LogicalType.decimal(precision, scale);
+      int cap =
+          p1 <= INT64_DECIMAL_PRECISION && p2 <= INT64_DECIMAL_PRECISION
+              ? INT64_DECIMAL_PRECISION
+              : limit;
+      int precision = Math.min(cap, Math.max(s1, s2) + Math.max(p1 - s1, p2 - s2) + 1);
+      result = LogicalType.decimal(precision, Math.min(precision, Math.max(s1, s2)));
     } else if (overload.scalarImplementation() == ScalarImplementation.MULTIPLY) {
-      if (p1 + p2 + 1 > limit) {
+      // Native casts an integer operand to the decimal's type, so it binds when twice the
+      // decimal's precision plus one fits; such a product is capped at 38 and checked at run time
+      // instead of failing at binding (change 135.17, D13).
+      int decimalPrecision = children.get(0).type().id() == LogicalTypeId.DECIMAL ? p1 : p2;
+      if (p1 + p2 + 1 > limit && integerOperand && 2 * decimalPrecision + 1 <= limit) {
+        result = LogicalType.decimal(limit, s1 + s2);
+      } else if (p1 + p2 + 1 > limit) {
         throw new BinderException(
             FunctionValueException.overflow(
                     "Resulting precision of decimal multiplication greater than 38")
                 .nativeMessage(),
             parsed.span());
+      } else {
+        result = LogicalType.decimal(p1 + p2 + 1, s1 + s2);
       }
-      result = LogicalType.decimal(p1 + p2 + 1, s1 + s2);
     } else if (overload.scalarImplementation() == ScalarImplementation.MODULO) {
       int precision = Math.min(limit, Math.min(p1 - s1, p2 - s2) + Math.max(s1, s2));
       result = LogicalType.decimal(precision, Math.min(precision, Math.max(s1, s2)));
@@ -962,6 +1051,63 @@ final class ExpressionBinder {
     parameterTypes.add(matchToOutput ? result : right);
     return result;
   }
+
+  /** The largest precision of an {@code INT64}-backed decimal. */
+  private static final int INT64_DECIMAL_PRECISION = 18;
+
+  /**
+   * The decimal type of a non-decimal operand of decimal arithmetic: {@code DECIMAL(d, 0)} for an
+   * integer, {@code d} the type's digit count as native's {@code NumericLimits::maxNumDigits}
+   * counts it (3, 5, 10 and 19 for the signed widths and {@code SERIAL}, 3, 5, 10 and 20 for the
+   * unsigned ones), capped at precision 38 for {@code INT128} and {@code UINT128} (39 digits),
+   * whose values beyond it fail the cast (change 135.17, D13); the other operand's type for
+   * anything else.
+   */
+  private static LogicalType integerDecimal(BoundExpression operand, LogicalType decimal) {
+    Integer digits = INTEGER_DIGITS.get(operand.type().id());
+    if (digits == null) {
+      return decimal;
+    }
+    if (operand instanceof LiteralExpression literal) {
+      BigInteger value = integerValue(literal.value());
+      if (value != null) {
+        // A constant takes its own value's digits, at least one, so `n.dec + 1` stays as narrow
+        // as the decimal (change 135.17, D13).
+        digits = Math.min(LogicalType.MAX_DECIMAL_PRECISION, value.abs().toString().length());
+      }
+    }
+    return LogicalType.decimal(digits, 0);
+  }
+
+  /** The value of an integer constant of any width, or null for a null or another constant. */
+  private static BigInteger integerValue(BoundValue value) {
+    if (value instanceof BoundValue.IntegerValue integer) {
+      return integer.type().name().startsWith("UINT")
+          ? new BigInteger(Long.toUnsignedString(integer.value()))
+          : BigInteger.valueOf(integer.value());
+    }
+    if (value instanceof BoundValue.Int128Value wide) {
+      return new BigInteger(Int128Math.toString(wide.low(), wide.high()));
+    }
+    if (value instanceof BoundValue.Uint128Value wide) {
+      return new BigInteger(Int128Math.toUnsignedString(wide.low(), wide.high()));
+    }
+    return null;
+  }
+
+  private static final Map<LogicalTypeId, Integer> INTEGER_DIGITS =
+      Map.ofEntries(
+          Map.entry(LogicalTypeId.INT8, 3),
+          Map.entry(LogicalTypeId.UINT8, 3),
+          Map.entry(LogicalTypeId.INT16, 5),
+          Map.entry(LogicalTypeId.UINT16, 5),
+          Map.entry(LogicalTypeId.INT32, 10),
+          Map.entry(LogicalTypeId.UINT32, 10),
+          Map.entry(LogicalTypeId.INT64, 19),
+          Map.entry(LogicalTypeId.SERIAL, 19),
+          Map.entry(LogicalTypeId.UINT64, 20),
+          Map.entry(LogicalTypeId.INT128, LogicalType.MAX_DECIMAL_PRECISION),
+          Map.entry(LogicalTypeId.UINT128, LogicalType.MAX_DECIMAL_PRECISION));
 
   /** The native arithmetic operator function names. */
   private static final Set<String> ARITHMETIC = Set.of("+", "-", "*", "/", "%", "^", "NEGATE");
@@ -1870,9 +2016,54 @@ final class ExpressionBinder {
       return simplifyBoolean(function);
     }
     if (type == ExpressionType.FUNCTION) {
+      if (function.overload().scalarImplementation() == ScalarImplementation.CONTAINS) {
+        return simplifyEmptyNeedle(function);
+      }
       return simplifyArithmetic(function);
     }
     return expression;
+  }
+
+  /**
+   * {@code x CONTAINS ''}: every value contains the empty needle, beyond native (change 135.17,
+   * D4), so a constant empty needle is decided here, once, as {@code IS_NOT_NULL(x) OR NULL}: true
+   * for a non-null {@code x} and null for a null one, as the call is. The haystack is still
+   * evaluated, so its errors stay. The rewrite keeps the call's unique name, nullability, alias and
+   * rendering (as a fixed rendering, not an alias, so an unaliased {@code WITH} item still fails
+   * the alias check), so column names and expression identity do not change, and its null literal
+   * reuses the needle's unique name, so no unique-name ID is consumed. A constant haystack folds
+   * instead, and a parameter needle is never read (its empty value is tested per row).
+   */
+  private BoundExpression simplifyEmptyNeedle(ScalarFunctionExpression function) {
+    BoundExpression haystack = function.children().get(0);
+    if (!(function.children().get(1) instanceof LiteralExpression needle)
+        || !(needle.value() instanceof BoundValue.StringValue text)
+        || text.value().length() != 0
+        || isConstant(haystack)) {
+      return function;
+    }
+    BoundExpression notNull =
+        new ScalarFunctionExpression(
+            ExpressionType.IS_NOT_NULL,
+            operatorOverload(ExpressionType.IS_NOT_NULL.name()),
+            List.of(haystack),
+            LogicalType.BOOL,
+            false,
+            null,
+            function.span());
+    BoundExpression unknown =
+        new LiteralExpression(
+            needle.uniqueName(), new BoundValue.NullValue(), LogicalType.BOOL, null, needle.span());
+    return new ScalarFunctionExpression(
+        ExpressionType.OR,
+        operatorOverload(ExpressionType.OR.name()),
+        List.of(notNull, unknown),
+        LogicalType.BOOL,
+        function.nullable(),
+        function.alias(),
+        function.span(),
+        function.uniqueName(),
+        function.renderInternal());
   }
 
   /**
@@ -1896,7 +2087,7 @@ final class ExpressionBinder {
       boolean same = when == alternative.when() && then == alternative.then();
       if (isBoolLiteral(when, true)) {
         if (kept.isEmpty()) {
-          return then;
+          return keepingAggregates(caseExpression, then);
         }
         // Later alternatives are unreachable; report a change only when some are dropped, so
         // simplifying an already simplified CASE returns the same object.
@@ -1908,17 +2099,45 @@ final class ExpressionBinder {
       kept.add(new CaseExpression.Alternative(when, then));
     }
     if (kept.isEmpty()) {
-      return elseExpression;
+      return keepingAggregates(caseExpression, elseExpression);
     }
     return changed
-        ? new CaseExpression(
-            caseExpression.uniqueName(),
-            kept,
-            elseExpression,
-            caseExpression.type(),
-            caseExpression.alias(),
-            caseExpression.span())
+        ? keepingAggregates(
+            caseExpression,
+            new CaseExpression(
+                caseExpression.uniqueName(),
+                kept,
+                elseExpression,
+                caseExpression.type(),
+                caseExpression.alias(),
+                caseExpression.span()))
         : caseExpression;
+  }
+
+  /**
+   * {@code simplified}, unless simplifying {@code original} to it would drop an aggregate: then
+   * {@code original}, so {@code CASE WHEN true THEN 0 ELSE count(*) END} or {@code false AND
+   * count(*) > 0} still aggregates its input to one row. Native {@code v0.22.1} drops it and
+   * returns a row per input; beyond native (change 135.17, D7), as upstream {@code 7896b8c5d}
+   * fixed. Scope expressions are not aggregates of this clause, as for {@code aggregatesOf}.
+   */
+  private BoundExpression keepingAggregates(BoundExpression original, BoundExpression simplified) {
+    return containsAggregate(original) && !containsAggregate(simplified) ? original : simplified;
+  }
+
+  private boolean containsAggregate(BoundExpression expression) {
+    if (inScope(expression)) {
+      return false;
+    }
+    if (expression instanceof AggregateFunctionExpression) {
+      return true;
+    }
+    for (BoundExpression child : expression.children()) {
+      if (containsAggregate(child)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Native {@code BinderScope::contains(const Expression&)}: identity, not equality. */
@@ -1961,10 +2180,10 @@ final class ExpressionBinder {
     // AND: false dominates and true is neutral; OR the reverse.
     boolean dominant = !conjunction;
     if (isBoolLiteral(left, dominant)) {
-      return left;
+      return keepingAggregates(function, left);
     }
     if (isBoolLiteral(right, dominant)) {
-      return right;
+      return keepingAggregates(function, right);
     }
     if (isBoolLiteral(left, !dominant)) {
       return right;
@@ -2113,8 +2332,8 @@ final class ExpressionBinder {
   }
 
   /**
-   * A STRING constant converted to the timestamp {@code type} by native's parser: the UTC offset is
-   * ignored for {@code TIMESTAMP} and applied for the other types.
+   * A STRING constant converted to the timestamp {@code type} by native's parser, with the UTC
+   * offset applied for every type ({@code TIMESTAMP} beyond native, change 135.17 D14).
    */
   static BoundValue.TimestampValue parseTimestamp(
       LogicalTypeId type, BoundValue.StringValue value, SourceSpan span) {

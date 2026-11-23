@@ -47,7 +47,10 @@ import java.util.concurrent.CancellationException;
  */
 public final class ListLambdaEvaluator implements ExpressionEvaluator {
 
-  /** Child batch size: the standard vector capacity. */
+  /**
+   * Child batch size: the native default vector capacity. The child domain is the evaluator's own
+   * chunk, independent of the execution vector capacity of the parent batch.
+   */
   static final int CHILD_BATCH = 2048;
 
   private static final int EVENT_CAPACITY = CHILD_BATCH + 64;

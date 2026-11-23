@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -15,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.ScriptedCapacity;
 import io.github.semyonsinchenko.ladybug4j.transaction.Snapshot;
 import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
 import java.lang.foreign.MemorySegment;
@@ -140,7 +140,8 @@ public final class RegionHarness {
               noStorage(),
               governor,
               scope,
-              new ExecutionOptions(threads, Duration.ofMinutes(2), Duration.ofSeconds(10)),
+              new ExecutionOptions(threads, Duration.ofMinutes(2), Duration.ofSeconds(10))
+                  .withVectorCapacity(capacity()),
               bindings,
               0,
               values);
@@ -256,7 +257,7 @@ public final class RegionHarness {
               noStorage(),
               governor,
               queryScope,
-              ExecutionOptions.withThreads(1),
+              ExecutionOptions.withThreads(1).withVectorCapacity(capacity()),
               StageBindings.NONE);
       context.start(plan);
       context.installSharedState(0, sourceOperator.createSharedState(context));
@@ -412,7 +413,7 @@ public final class RegionHarness {
             noStorage(),
             governor,
             scope,
-            ExecutionOptions.withThreads(1),
+            ExecutionOptions.withThreads(1).withVectorCapacity(capacity()),
             StageBindings.NONE,
             0,
             values);
@@ -826,8 +827,8 @@ public final class RegionHarness {
     }
   }
 
-  /** The batch capacity of harness chunks. */
+  /** The batch capacity of harness chunks and executions: {@link ScriptedCapacity#rows()}. */
   public static int capacity() {
-    return Limits.DEFAULT_VECTOR_CAPACITY;
+    return ScriptedCapacity.rows();
   }
 }

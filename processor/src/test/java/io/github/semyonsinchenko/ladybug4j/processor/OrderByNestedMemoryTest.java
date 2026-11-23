@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLeakException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
@@ -136,7 +137,8 @@ class OrderByNestedMemoryTest {
           OrderByNestedPlans.run(
               OrderByNestedPlans.topK(
                   new Source(WIDE_CHUNKS, batches.subList(0, totals[i])), 0, 10, Key.asc(0, 0)),
-              ExecutionOptions.withThreads(1),
+              // Pins the default capacity: the reductions follow its five-vector threshold.
+              ExecutionOptions.withThreads(1).withVectorCapacity(Limits.DEFAULT_VECTOR_CAPACITY),
               governor);
       peak[i] = outcome.profile().get(QueryProfile.Metric.ORDER_BY_STATE_BYTES, 1);
       reductions[i] = outcome.profile().get(QueryProfile.Metric.TOP_K_REDUCTIONS, 1);
@@ -208,7 +210,12 @@ class OrderByNestedMemoryTest {
         long base = governor.outstandingBytes();
         SortRun run =
             new SortRun(
-                keys, layouts, List.of(), governor, scope.createChild("old", ScopeRole.SINK));
+                keys,
+                layouts,
+                List.of(),
+                governor,
+                scope.createChild("old", ScopeRole.SINK),
+                Limits.DEFAULT_VECTOR_CAPACITY);
         SortRun fresh = null;
         try {
           for (int b = 0; b < 8; b++) {
@@ -265,7 +272,12 @@ class OrderByNestedMemoryTest {
         MemoryLimitExceededException denied;
         try (SortRun run =
             new SortRun(
-                keys, layouts, List.of(), governor, scope.createChild("run", ScopeRole.SINK))) {
+                keys,
+                layouts,
+                List.of(),
+                governor,
+                scope.createChild("run", ScopeRole.SINK),
+                Limits.DEFAULT_VECTOR_CAPACITY)) {
           denied =
               assertThrows(
                   MemoryLimitExceededException.class,
@@ -368,7 +380,11 @@ class OrderByNestedMemoryTest {
   private QueryProfile runAll(PhysicalPlan plan, TaskScheduler scheduler, MemoryGovernor governor) {
     try (MemoryScope scope = MemoryScope.create("nested-budget", ScopeRole.QUERY)) {
       ExecutionContext context =
-          TestPlans.context(governor, scope, ExecutionOptions.withThreads(1));
+          // Pins the default capacity: the counted batches are vectors of the native default.
+          TestPlans.context(
+              governor,
+              scope,
+              ExecutionOptions.withThreads(1).withVectorCapacity(Limits.DEFAULT_VECTOR_CAPACITY));
       context.start(plan);
       try {
         for (Pipeline pipeline : plan.pipelines()) {

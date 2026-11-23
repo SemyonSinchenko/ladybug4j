@@ -7,15 +7,14 @@ import java.lang.foreign.ValueLayout;
 
 /**
  * Precompiled helpers generated stages call for little-endian value and bit access and for checked
- * UTF-8 start and length reads. Every method is a small static method the JIT inlines; none
- * allocates.
+ * UTF-8 range reads. Every method is a small static method the JIT inlines; none allocates.
  *
  * <p>Lifetime: stateless.
  */
 public final class VectorOps {
 
   /** The helper ABI version. */
-  public static final int VERSION = 5;
+  public static final int VERSION = 7;
 
   private VectorOps() {}
 
@@ -145,32 +144,57 @@ public final class VectorOps {
   }
 
   /**
-   * The start of the UTF-8 value at buffer row {@code base + row}, checked against its end, the
-   * data region, and the {@code int} length range, as the scalar operand checks it.
+   * The UTF-8 range of buffer row {@code base + row}, packed as its start in the low 32 bits and
+   * its length in the high 32 bits, so a stage reads both offsets once per value (change 135.18).
+   * The range is checked against the data region and the {@code int} length range per value, as the
+   * interpreter's operands check it: interior offsets are monotonic only as long as no producer
+   * writes the offsets segment directly.
    */
-  public static long utf8Start(MemorySegment data, MemorySegment offsets, int base, int row) {
+  public static long utf8Range(MemorySegment data, MemorySegment offsets, int base, int row) {
     long index = (long) base + row;
     long start = offsets.get(NativeLayouts.LE_INT, index << 2) & 0xFFFFFFFFL;
     long end = offsets.get(NativeLayouts.LE_INT, (index + 1) << 2) & 0xFFFFFFFFL;
     if (start > end || end > data.byteSize() || end - start > Integer.MAX_VALUE) {
-      throw new IllegalStateException(
-          "UTF-8 offsets ["
-              + start
-              + ", "
-              + end
-              + ") of row "
-              + row
-              + " leave the "
-              + data.byteSize()
-              + "-byte data region");
+      throw outsideData(start, end, row, data.byteSize());
     }
-    return start;
+    return start | ((end - start) << 32);
   }
 
-  /** The length of a UTF-8 value whose start {@link #utf8Start} has checked. */
-  public static int utf8Length(MemorySegment offsets, int base, int row, long start) {
-    long end = offsets.get(NativeLayouts.LE_INT, ((long) base + row + 1) << 2) & 0xFFFFFFFFL;
-    return (int) (end - start);
+  /** The start of a range {@link #utf8Range} returned. */
+  public static long utf8Start(long range) {
+    return range & 0xFFFFFFFFL;
+  }
+
+  /** The length of a range {@link #utf8Range} returned. */
+  public static int utf8Length(long range) {
+    return (int) (range >>> 32);
+  }
+
+  private static IllegalStateException outsideData(long start, long end, int row, long bytes) {
+    return new IllegalStateException(
+        "UTF-8 offsets ["
+            + start
+            + ", "
+            + end
+            + ") of row "
+            + row
+            + " leave the "
+            + bytes
+            + "-byte data region");
+  }
+
+  /**
+   * The bits of mask word {@code word} that an {@code ALL} selection of rows {@code [start, end)}
+   * sets, so a stage derives the word instead of reading a mask its frame never filled.
+   */
+  public static long rangeWord(int start, int end, int word) {
+    long from = Math.max(start, (long) word << 6);
+    long to = Math.min(end, ((long) word << 6) + 64);
+    if (from >= to) {
+      return 0L;
+    }
+    int bits = (int) (to - from);
+    return (bits == 64 ? -1L : (1L << bits) - 1) << (from & 63);
   }
 
   /** The low {@code bits} bits set, for {@code bits} in {@code [0, 64]}. */

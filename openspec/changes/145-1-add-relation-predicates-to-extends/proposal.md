@@ -29,7 +29,11 @@ the timestamp and interval arithmetic that change 145 adds, so they cannot run b
 ## Non-goals
 
 Predicates over the neighbour node's properties (they need the neighbour's scan); fusion across a
-hash join; generated kernels (change 135.2 D5: no win on today's predicates).
+hash join.
+
+Generated kernels are no longer a non-goal: change 135.16 measured the binding cost that change 135.2
+D5 blamed at most 1.7 % of the extend and kept the generated extend predicate kernel, and the
+maintainer decided in change 135.25 (design D2) that relation predicates may use that generated path.
 
 ## Capabilities
 

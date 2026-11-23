@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -111,7 +112,12 @@ class PathAllocationTest {
       for (int run = 0; run < runs; run++) {
         MemoryScope scope = MemoryScope.create("path allocation", ScopeRole.QUERY);
         ExecutionContext context =
-            ExecutionContext.create(transaction, governor, scope, ExecutionOptions.withThreads(1));
+            // Pins the default capacity: the counted probe batches are vectors of the default.
+            ExecutionContext.create(
+                transaction,
+                governor,
+                scope,
+                ExecutionOptions.withThreads(1).withVectorCapacity(Limits.DEFAULT_VECTOR_CAPACITY));
         long before = scheduler.workerAllocatedBytes();
         try {
           ResultBatches.execute(scheduler, plan, context).close();

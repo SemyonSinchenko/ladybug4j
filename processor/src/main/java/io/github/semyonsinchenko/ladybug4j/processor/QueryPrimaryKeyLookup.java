@@ -1,6 +1,5 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
@@ -169,7 +168,7 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
                 worker.governor(),
                 worker.scope());
         List<VectorLayout> layouts = rows.vectorLayouts();
-        window = worker.ownedChunk(id, 0, Limits.DEFAULT_VECTOR_CAPACITY);
+        window = worker.ownedChunk(id, 0, worker.execution().vectorCapacity());
         windowVectors = VectorLayouts.install(window, layouts, worker);
         // One allocation call, so the output vectors' validity bitmaps can share one owner. The
         // key chunk, and so the worker's result set, closes the accepted vectors.

@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.ScriptedCapacity;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -150,7 +151,7 @@ class RegionStageTest {
 
   private static Outcome run(PhysicalPlan plan, int threads, StageBindings bindings) {
     MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
-    ExecutionOptions options = ExecutionOptions.withThreads(threads);
+    ExecutionOptions options = ScriptedCapacity.fit(ExecutionOptions.withThreads(threads));
     List<List<Object>> rows = new ArrayList<>();
     ExecutionContext context;
     try (TaskScheduler scheduler = TaskScheduler.create(threads)) {

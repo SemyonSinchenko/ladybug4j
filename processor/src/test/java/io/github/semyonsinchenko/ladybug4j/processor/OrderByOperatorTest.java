@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.ChunkSpe
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Source;
 import io.github.semyonsinchenko.ladybug4j.processor.OrderByTestPlans.Key;
 import io.github.semyonsinchenko.ladybug4j.processor.OrderByTestPlans.Outcome;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.ScriptedCapacity;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -64,7 +65,10 @@ class OrderByOperatorTest {
   // ---------------------------------------------------------------------------------------------
   // Reference ordering and the tie contract.
 
-  /** Native value order of one test value: null after every value, strings as UTF-8 bytes. */
+  /**
+   * The reference value order of one test value: null after every value, strings as UTF-8 bytes,
+   * floating values by {@link Double#compare} and {@link Float#compare}.
+   */
   static int compareValues(Object a, Object b) {
     if (a == null || b == null) {
       return a == null ? (b == null ? 0 : 1) : -1;
@@ -73,6 +77,9 @@ class OrderByOperatorTest {
       case Long l -> Long.compare(l, (Long) b);
       case Integer i -> Integer.compare(i, (Integer) b);
       case Boolean bool -> Boolean.compare(bool, (Boolean) b);
+      // The total order of change 135.17 D3: -0.0 before 0.0, every NaN after +inf, one value.
+      case Double d -> Double.compare(d, (Double) b);
+      case Float f -> Float.compare(f, (Float) b);
       case String s ->
           Arrays.compareUnsigned(
               s.getBytes(StandardCharsets.UTF_8), ((String) b).getBytes(StandardCharsets.UTF_8));
@@ -500,30 +507,144 @@ class OrderByOperatorTest {
   }
 
   @Test
-  void topKKeepsANegativeZeroArrivingAfterTheFirstReduction() {
-    // Native's key encoding orders -0.0 before every negative value, but its top-k boundary filter
-    // compares with IEEE <, where -0.0 is not below a negative boundary, so native may drop it.
-    // The window must be the full sort's: -0.0 first.
-    int negatives = (int) OrderBySink.MIN_REDUCE_ROWS + 4096;
+  void topKKeepsANegativeZeroBelowAZeroBoundary() {
+    // The total order puts -0.0 before 0.0, which IEEE comparison calls equal. Five zeros arrive
+    // first, so the first reduction sets a 0.0 boundary; a -0.0 in the last batch must still be
+    // kept by the boundary pre-filter and lead the window.
+    int positives = (int) OrderBySink.minReduceRows(ScriptedCapacity.rows()) + 4096;
     for (LogicalTypeId type : new LogicalTypeId[] {LogicalTypeId.FLOAT, LogicalTypeId.DOUBLE}) {
-      // Distinct keys, exact in FLOAT, in a seeded order, so the window has no ties.
+      boolean isFloat = type == LogicalTypeId.FLOAT;
       List<Object[]> rows = new ArrayList<>();
-      for (int i = 0; i < negatives; i++) {
-        double value = -1.0 - i / 8.0;
-        rows.add(row(type == LogicalTypeId.FLOAT ? (Object) (float) value : value, (long) i));
+      for (int i = 0; i < positives; i++) {
+        double value = 1.0 + i / 8.0;
+        rows.add(row(isFloat ? (Object) (float) value : value, (long) i));
       }
       Collections.shuffle(rows, new Random(11));
-      // In the last batch, after the first reduction has set a negative boundary.
-      rows.add(row(type == LogicalTypeId.FLOAT ? (Object) (-0.0f) : -0.0, (long) negatives));
+      for (int i = 0; i < 5; i++) {
+        rows.add(i, row(isFloat ? (Object) 0.0f : 0.0, (long) (positives + 1 + i)));
+      }
+      rows.add(row(isFloat ? (Object) (-0.0f) : -0.0, (long) positives));
       Source source = batched(List.of(type, INT64), rows, 2048);
-      Outcome top = run(OrderByTestPlans.topK(source, 0, 10, Key.asc(0, 0)), 1);
-      Outcome full = run(sort(source, Key.asc(0, 0)), 1);
-      assertEquals(full.rows().subList(0, 10), top.rows(), type.name());
-      assertEquals("-0.0|" + negatives, top.rows().getFirst(), type.name());
+      Outcome top = run(OrderByTestPlans.topK(source, 0, 5, Key.asc(0, 0)), 1);
+      assertEquals("-0.0|" + positives, top.rows().getFirst(), type.name());
+      assertTieEquivalent(reference(rows, Key.asc(0, 0)), 0, 5, top.rows(), 0);
       assertTrue(top.profile().get(QueryProfile.Metric.TOP_K_REDUCTIONS, 1) > 0, type.name());
       assertTrue(
           top.profile().get(QueryProfile.Metric.TOP_K_BOUNDARY_REJECTED, 1) > 0, type.name());
     }
+  }
+
+  /**
+   * Change 135.17 D3 ({@code beyond-native}): full sort and top-k over {@code FLOAT} and {@code
+   * DOUBLE} keys holding NaNs of both signs and several payloads, signed zeros, infinities,
+   * subnormals, extremes and nulls follow {@link Double#compare} and {@link Float#compare}, nulls
+   * last ascending and first descending, with 1 and 4 workers, for windows before, inside, across
+   * and beyond the NaN run. Every NaN renders as {@code NaN}, so the NaNs form one tied run.
+   */
+  @Test
+  void floatingKeysSortAndTopKInTheTotalOrder() {
+    double[] doubles = {
+      Double.NEGATIVE_INFINITY,
+      -Double.MAX_VALUE,
+      -1.5,
+      -Double.MIN_VALUE,
+      -0.0,
+      0.0,
+      Double.MIN_VALUE,
+      1.5,
+      Double.MAX_VALUE,
+      Double.POSITIVE_INFINITY,
+      Double.NaN,
+      Double.longBitsToDouble(0xfff8000000000000L),
+      Double.longBitsToDouble(0x7ff0000000000001L),
+      Double.longBitsToDouble(0xffffffffffffffffL)
+    };
+    for (LogicalTypeId type : new LogicalTypeId[] {LogicalTypeId.DOUBLE, LogicalTypeId.FLOAT}) {
+      boolean isFloat = type == LogicalTypeId.FLOAT;
+      Random random = new Random(135_17_3);
+      List<Object[]> rows = new ArrayList<>();
+      int nulls = 0;
+      int nans = 0;
+      for (int i = 0; i < 30_000; i++) {
+        Object value;
+        int pick = random.nextInt(40);
+        if (pick == 0) {
+          value = null;
+          nulls++;
+        } else if (pick <= doubles.length) {
+          double d = doubles[pick - 1];
+          value = isFloat ? (Object) floatOf(d) : d;
+        } else {
+          double d = random.nextGaussian() * 100;
+          value = isFloat ? (Object) (float) d : d;
+        }
+        if (value != null
+            && (isFloat ? Float.isNaN((Float) value) : Double.isNaN((Double) value))) {
+          nans++;
+        }
+        rows.add(row(value, (long) i));
+      }
+      assertTrue(nans > 1000 && nulls > 100, nans + " NaNs, " + nulls + " nulls");
+      Source source = batched(List.of(type, INT64), rows, 2048);
+      int values = rows.size() - nulls - nans;
+      for (boolean descending : new boolean[] {false, true}) {
+        Key key = descending ? Key.desc(0, 0) : Key.asc(0, 0);
+        // The output widens a FLOAT to DOUBLE; so does the reference's rendering.
+        List<Object[]> sorted = new ArrayList<>(rows);
+        sorted.sort(order(key));
+        List<String> full = new ArrayList<>();
+        for (Object[] row : sorted) {
+          Object value = row[0] instanceof Float single ? (Object) (double) single : row[0];
+          full.add(render(new Object[] {value, row[1]}));
+        }
+        // Where the NaN run starts: after the other values ascending, after the nulls descending.
+        int nanStart = descending ? nulls : values;
+        long[][] windows = {
+          {0, 10},
+          {nanStart - 5, 10},
+          {nanStart + nans / 2, 7},
+          {nanStart + nans - 3, 10},
+          {0, nanStart + nans + 5},
+          {nanStart + nans + 100, 50}
+        };
+        for (int threads : new int[] {1, 4}) {
+          assertTieEquivalent(
+              full, 0, Long.MAX_VALUE, withoutNaNPayloads(rows(sort(source, key), threads)), 0);
+          for (long[] window : windows) {
+            assertTieEquivalent(
+                full,
+                window[0],
+                window[1],
+                withoutNaNPayloads(
+                    rows(OrderByTestPlans.topK(source, window[0], window[1], key), threads)),
+                0);
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Rendered rows with every NaN as {@code NaN}: the output renders a non-canonical NaN with its
+   * bits, the reference by {@code toString}, and all NaNs are one tied key.
+   */
+  private static List<String> withoutNaNPayloads(List<String> rows) {
+    List<String> out = new ArrayList<>();
+    for (String row : rows) {
+      out.add(row.replaceAll("NaN\\([0-9a-f]+\\)", "NaN"));
+    }
+    return out;
+  }
+
+  /** The {@code FLOAT} of a pool value, keeping a NaN's sign and payload class. */
+  private static float floatOf(double value) {
+    if (!Double.isNaN(value)) {
+      return (float) value;
+    }
+    long bits = Double.doubleToRawLongBits(value);
+    int sign = bits < 0 ? Integer.MIN_VALUE : 0;
+    int payload = (bits & 0x0008000000000000L) != 0 ? 0x00400000 : 0x00000001;
+    return Float.intBitsToFloat(sign | 0x7f800000 | payload | (int) (bits & 1));
   }
 
   @Test
@@ -557,11 +678,15 @@ class OrderByOperatorTest {
     long topBytes = top.profile().get(QueryProfile.Metric.ORDER_BY_STATE_BYTES, 1);
     long fullBytes = full.profile().get(QueryProfile.Metric.ORDER_BY_STATE_BYTES, 1);
     assertTrue(topBytes < fullBytes, topBytes + " >= " + fullBytes);
-    // Peak state: at most 10 240 rows plus one batch, in columns that double.
+    // Peak state: at most five vectors of rows plus one batch, in columns that double.
     OrderKeys keys = new OrderKeys(List.of(ValueForm.FIXED_8), List.of(false), new int[] {0});
     long perRow = keys.recordBytes() + 8 + 8 + 8 + 2;
     assertTrue(
-        topBytes <= 2 * (OrderBySink.MIN_REDUCE_ROWS + 2048) * perRow * 2,
+        topBytes
+            <= 2
+                * (OrderBySink.minReduceRows(ScriptedCapacity.rows()) + ScriptedCapacity.rows())
+                * perRow
+                * 2,
         "top-k state bytes " + topBytes);
   }
 
@@ -582,9 +707,11 @@ class OrderByOperatorTest {
 
   @Test
   void topKCounters() {
-    Outcome outcome = run(OrderByTestPlans.topK(counted(50_000, 13), 0, 5, Key.asc(0, 0)), 1);
+    // Past three reduction thresholds of the execution's capacity, so the sink reduces.
+    int rows = (int) Math.max(50_000, 3 * OrderBySink.minReduceRows(ScriptedCapacity.rows()));
+    Outcome outcome = run(OrderByTestPlans.topK(counted(rows, 13), 0, 5, Key.asc(0, 0)), 1);
     QueryProfile profile = outcome.profile();
-    assertEquals(50_000, profile.get(QueryProfile.Metric.ORDER_BY_INPUT_ROWS, 1));
+    assertEquals(rows, profile.get(QueryProfile.Metric.ORDER_BY_INPUT_ROWS, 1));
     assertTrue(profile.get(QueryProfile.Metric.TOP_K_REDUCTIONS, 1) >= 1);
     assertTrue(profile.get(QueryProfile.Metric.TOP_K_BOUNDARY_REJECTED, 1) > 0);
     assertEquals(5, profile.get(QueryProfile.Metric.OUTPUT_ROWS, 2));

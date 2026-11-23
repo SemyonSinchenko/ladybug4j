@@ -143,12 +143,12 @@ class PathElementsTest {
   }
 
   /**
-   * The acyclic rule never compares the last two nodes: on the two-cycle 0 -> 1 -> 0, ACYCLIC keeps
-   * 0 -> 1 -> 0 and 0 -> 1 -> 0 -> 1, as native's {@code path-likes-acyclic} capture does, while
-   * TRAIL drops the length-3 walk that repeats relationship 0.
+   * GQL ACYCLIC (change 135.17, D12): on the two-cycle 0 -> 1 -> 0, ACYCLIC keeps only 0 -> 1,
+   * while native's {@code path-likes-acyclic} capture also keeps 0 -> 1 -> 0 and 0 -> 1 -> 0 -> 1.
+   * TRAIL keeps 0 -> 1 -> 0 and drops the length-3 walk that repeats relationship 0.
    */
   @Test
-  void acyclicPathsMayRepeatTheirLastNode() throws Exception {
+  void acyclicPathsNeverRepeatANode() throws Exception {
     try (InMemoryTables tables = graph(2).edge("E", 0, 1, 1L).edge("E", 1, 0, 1L).build();
         RecursiveTestSupport.Env env = new RecursiveTestSupport.Env(directory);
         DataChunk source = env.sources(false, 0, 0);
@@ -158,7 +158,7 @@ class PathElementsTest {
                 topology(tables, 2), policy(Activation.WALK, false, true, 3, 1000), 1, null)) {
       runtime.run(source, executor, () -> false, (level, view) -> true);
       assertEquals(
-          List.of("(0, 2, [1], [0, 1])", "(1, 1, [], [0])", "(1, 3, [1, 0], [0, 1, 0])"),
+          List.of("(1, 1, [], [0])"),
           elements(env, runtime, 1, PathSemantic.ACYCLIC, null, null, 16).stream()
               .map(Path::toString)
               .sorted()
@@ -293,12 +293,11 @@ class PathElementsTest {
             if (semantic == PathSemantic.TRAIL) {
               assertEquals(path.rels().size(), new HashSet<>(path.rels()).size(), path.toString());
             } else {
-              // The acyclic rule: no two of v0 ... v(L-2) are equal; v(L-1) is never compared.
+              // GQL ACYCLIC: v0 ... vL are pairwise distinct, the end nodes included.
               Set<Long> seen = new HashSet<>();
               seen.add(0L);
-              for (int k = 0; k < path.nodes().size() - 1; k++) {
-                assertTrue(seen.add(path.nodes().get(k)), path.toString());
-              }
+              for (long node : path.nodes()) assertTrue(seen.add(node), path.toString());
+              assertTrue(seen.add(path.destination()), path.toString());
             }
             if (masks[0] != null) {
               assertTrue(!path.nodes().contains(3L), path.toString());

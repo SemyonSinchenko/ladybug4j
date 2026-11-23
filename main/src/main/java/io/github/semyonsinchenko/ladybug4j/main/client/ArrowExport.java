@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
+import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.TypeAdmission;
@@ -828,7 +829,8 @@ public final class ArrowExport {
 
   /**
    * A new {@code CLIENT_RESULTS} holder {@code name} with the database's per-query limit, for an
-   * export of a session table; the caller holds its first token.
+   * export of a session table, whose buffers are slices of one result-stream region; the caller
+   * holds its first token.
    */
   static ResultHolder openHolder(MemoryManager memory, String name) {
     MemoryGovernor governor;
@@ -840,7 +842,9 @@ public final class ArrowExport {
               name,
               memory.queryLimitBytes(),
               0,
-              new MemoryMetrics());
+              new MemoryMetrics(),
+              SegmentLifetimeMode.RESULT_STREAM_REGION,
+              null);
     } catch (RuntimeException failure) {
       throw managed(failure);
     }

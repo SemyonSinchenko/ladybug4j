@@ -3,7 +3,6 @@ package io.github.semyonsinchenko.ladybug4j.common;
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.implemented;
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.partial;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import java.util.List;
@@ -181,7 +180,8 @@ public final class CommonContracts {
           "Int128Math",
           "LBJ-common-int128-math",
           Set.of(),
-          "allocation-free signed and unsigned 128-bit comparison, checked addition,"
+          "allocation-free signed and unsigned 128-bit comparison, exact comparison of"
+              + " scaled signed and unsigned values, checked addition,"
               + " subtraction and multiplication, division and remainder over two 64-bit words,"
               + " powers of ten up to 10^38, and native integer and decimal text");
 
@@ -443,9 +443,8 @@ public final class CommonContracts {
           "DataChunk",
           "LBJ-common-data-chunk",
           Set.of(StateOwnership.BATCH_LOCAL),
-          "one-batch container over shared DataChunkState with ordered ValueVectors; capacities "
-              + "default "
-              + Limits.DEFAULT_VECTOR_CAPACITY);
+          "one-batch container over shared DataChunkState with ordered ValueVectors; positive "
+              + "checked capacities, the execution vector capacity for execution chunks");
 
   /** Shared per-chunk factorization-domain state. */
   public static final SupportEntry DATA_CHUNK_STATE =
@@ -695,8 +694,9 @@ public final class CommonContracts {
           "SegmentLifetimeMode",
           "LBJ-common-segment-lifetime-mode",
           Set.of(),
-          "per-governor OWNER (shared arena per owner), CHECKED_LEASE (arena per lease), or"
-              + " EXECUTION_REGION (one shared arena per execution) segment scoping");
+          "per-governor OWNER (shared arena per owner), CHECKED_LEASE (arena per lease),"
+              + " EXECUTION_REGION (one shared arena per execution), or RESULT_STREAM_REGION (one"
+              + " shared arena per client-result stream epoch) segment scoping");
 
   /** The memory of one execution in the execution-region lifetime mode. */
   public static final SupportEntry EXECUTION_REGION =
@@ -709,15 +709,40 @@ public final class CommonContracts {
               + " per-thread region chunks; closed members stay reserved until the execution ends,"
               + " then the arena closes before the chunks are freed");
 
-  /** Why an execution-region allocation used an owner arena instead. */
+  /** The memory of one client-result stream in the result-stream region lifetime mode. */
+  public static final SupportEntry RESULT_STREAM_REGION =
+      implemented(
+          "common",
+          "ResultStreamRegion",
+          "LBJ-common-result-stream-region",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "one shared arena per epoch of a client-result stream; zeroed 64-byte-aligned slices that"
+              + " can be published to Arrow exports; a released batch marks its slices closed, an"
+              + " epoch retires at its closed-but-unreleased retention cap and closes with its last"
+              + " member, and the current epoch closes with the result's holder, each arena before"
+              + " its chunks are freed");
+
+  /** Why an execution-region or result-stream allocation used an owner arena instead. */
   public static final SupportEntry REGION_FALLBACK =
       implemented(
           "common",
           "RegionFallback",
           "LBJ-common-region-fallback",
           Set.of(),
-          "size threshold, growth replacement, closed-but-unreleased cap, or a chunk over the"
-              + " query's limit; counted per reason");
+          "size threshold, closed-but-unreleased cap (a grown replacement once it would pass the"
+              + " cap), or a chunk over the query's or the result's limit; counted per reason");
+
+  /** Why a shared FFM arena was opened; the key of the database-wide arena census. */
+  public static final SupportEntry ARENA_REASON =
+      implemented(
+          "common",
+          "ArenaReason",
+          "LBJ-common-arena-reason",
+          Set.of(),
+          "execution region, region exclusion by size, cap, or limit, adopted buffer,"
+              + " owner-mode first or grown allocation, checked lease, or a result-stream epoch"
+              + " (the first, or one opened at the retention cap); counted opened and closed per"
+              + " holder kind and owner purpose in the memory status");
 
   /** Per-worker allocation credit. */
   public static final SupportEntry WORKER_MEMORY_CREDIT =
@@ -848,7 +873,9 @@ public final class CommonContracts {
         PUBLICATION_RETAIN,
         SEGMENT_LIFETIME_MODE,
         EXECUTION_REGION,
+        RESULT_STREAM_REGION,
         REGION_FALLBACK,
+        ARENA_REASON,
         WORKER_MEMORY_CREDIT,
         VECTOR_VIEW,
         SELECTION_WRITER,

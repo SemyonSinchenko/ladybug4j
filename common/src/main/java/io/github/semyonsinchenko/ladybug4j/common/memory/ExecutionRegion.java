@@ -35,8 +35,9 @@ public final class ExecutionRegion {
 
   /**
    * The region's sizes: {@code chunkBytes} per region chunk (a power of two in [64 KiB, 1 MiB]),
-   * allocations of at least {@code sizeThresholdBytes} use an owner arena, and so does every
-   * allocation once the execution's closed-but-unreleased bytes reach {@code capBytes}.
+   * first allocations of at least {@code sizeThresholdBytes} use an owner arena, and so does every
+   * allocation once the execution's closed-but-unreleased bytes reach {@code capBytes} (a grown
+   * replacement once they would pass it).
    */
   public record Settings(long chunkBytes, long sizeThresholdBytes, long capBytes) {
 
@@ -117,27 +118,25 @@ public final class ExecutionRegion {
     return settings;
   }
 
-  /** Grown buffers of at least this many bytes use an owner arena: half a region chunk. */
-  public long growthThresholdBytes() {
-    return settings.chunkBytes() / 2;
-  }
-
   /**
    * Why an allocation of {@code target} bytes must use an owner arena, or {@code null} when it
-   * becomes a region slice. {@code grown} marks an allocation that replaces a buffer that grew; it
-   * uses an owner arena only from {@link #growthThresholdBytes()} on. A smaller grown buffer pins
-   * less than the threshold per growing buffer until the execution ends, bounded by the cap, while
-   * an owner arena of its own costs a handshake with every JVM thread when it closes (change
-   * 135.4).
+   * becomes a region slice. {@code grown} marks an allocation that replaces a buffer that grew: it
+   * stays a region member at any size while the closed-but-unreleased bytes plus {@code target}
+   * stay within the cap, because the replaced buffer, at most {@code target} bytes, joins the
+   * closed bytes when it closes. Geometric growth then pins at most its final size again until the
+   * execution ends, while an owner arena per growth step costs a handshake with every JVM thread
+   * when it closes (change 135.20: LDBC q30 closed 20 per execution at SF0.1, growing with scale).
+   * Past the cap a grown buffer takes an owner arena ({@link RegionFallback#CAP}).
    */
   RegionFallback fallbackFor(long target, boolean grown) {
-    if (grown && target >= growthThresholdBytes()) {
-      return RegionFallback.GROWTH;
+    long closed = closedUnreleasedBytes.get();
+    if (grown) {
+      return closed > settings.capBytes() - target ? RegionFallback.CAP : null;
     }
     if (target >= settings.sizeThresholdBytes()) {
       return RegionFallback.SIZE;
     }
-    if (closedUnreleasedBytes.get() >= settings.capBytes()) {
+    if (closed >= settings.capBytes()) {
       return RegionFallback.CAP;
     }
     return null;
@@ -224,21 +223,11 @@ public final class ExecutionRegion {
       arena.close();
       arena = null;
       metrics.recordArenaClosed();
+      governor.arenaCensus().closed(ArenaReason.EXECUTION_REGION, null);
     }
     long released = chunkBytesReserved;
     chunkBytesReserved = 0;
-    RuntimeException failure = null;
-    for (ArrowBuf chunk : chunks) {
-      try {
-        chunk.close();
-      } catch (RuntimeException closeFailure) {
-        if (failure == null) {
-          failure = closeFailure;
-        } else {
-          failure.addSuppressed(closeFailure);
-        }
-      }
-    }
+    RuntimeException failure = RegionChunks.closeAll(chunks);
     chunks.clear();
     allCursors.clear();
     metrics.addClosedUnreleased(-closedUnreleasedBytes.getAndSet(0));
@@ -257,36 +246,8 @@ public final class ExecutionRegion {
   /** Reserves, allocates, and records one chunk of {@code bytes}; returns its segment. */
   private MemorySegment drawChunk(
       BufferAllocator allocator, long bytes, WorkerMemoryCredit credit) {
-    long target = allocator.getRoundingPolicy().getRoundedSize(bytes);
-    try {
-      if (credit != null) {
-        credit.reserve(target);
-      } else {
-        governor.reserve(target);
-      }
-    } catch (MemoryLimitExceededException denied) {
-      // A request smaller than a chunk may still fit the limit as an owner allocation of its own;
-      // the caller falls back, and an owner allocation that does not fit is denied as before.
-      throw new RegionChunkDenied(denied);
-    }
-    ArrowBuf chunk;
-    try {
-      chunk = allocator.buffer(target);
-    } catch (RuntimeException | Error failure) {
-      governor.abandonReservation(target);
-      throw failure;
-    }
-    if (chunk.capacity() != target) {
-      chunk.close();
-      governor.abandonReservation(target);
-      throw new IllegalStateException(
-          "allocator handed out "
-              + chunk.capacity()
-              + " bytes for a region chunk of "
-              + target
-              + " bytes");
-    }
-    governor.commitReservation(target);
+    ArrowBuf chunk = RegionChunks.draw(governor, allocator, bytes, credit);
+    long target = chunk.capacity();
     MemorySegment segment;
     synchronized (this) {
       if (closed) {
@@ -297,6 +258,7 @@ public final class ExecutionRegion {
       if (arena == null) {
         arena = Arena.ofShared();
         metrics.recordArenaCreated();
+        governor.arenaCensus().opened(ArenaReason.EXECUTION_REGION, null);
       }
       segment = ArrowSegments.boundedSegment(chunk, arena);
       chunks.add(chunk);

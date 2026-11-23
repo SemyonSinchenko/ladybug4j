@@ -101,7 +101,7 @@ Packed-CSR gaps and missing checkpointed data MUST be accepted as empty adjacenc
 - **THEN** the header and data geometry govern the read, and no row is invented or dropped to match the statistic
 
 ### Requirement: Packed one-hop expansion
-The system SHALL expand one selected bound internal-ID batch by direct CSR node-group arithmetic and contiguous adjacency ranges, visiting served parents in ascending node-offset order within each node group and preserving duplicate parents. An expansion batch MUST contain at most 2,048 children; when a list exceeds the remaining batch capacity, the cursor MUST resume at the next unserved relationship row on the following call.
+The system SHALL expand one selected bound internal-ID batch by direct CSR node-group arithmetic and contiguous adjacency ranges, visiting served parents in ascending node-offset order within each node group and preserving duplicate parents. An expansion batch MUST contain at most the execution vector capacity (2,048 by default) of children; when a list exceeds the remaining batch capacity, the cursor MUST resume at the next unserved relationship row on the following call.
 
 #### Scenario: High-degree list spans batches
 - **WHEN** a bound parent has a list longer than one output batch

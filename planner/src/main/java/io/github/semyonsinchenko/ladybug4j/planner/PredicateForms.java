@@ -3,6 +3,8 @@ package io.github.semyonsinchenko.ladybug4j.planner;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import java.util.EnumSet;
@@ -24,6 +26,22 @@ public final class PredicateForms {
           ExpressionType.GREATER_THAN_EQUALS,
           ExpressionType.LESS_THAN,
           ExpressionType.LESS_THAN_EQUALS);
+
+  /** The integer types of every width, {@code SERIAL}, the 128-bit types and {@code DECIMAL}. */
+  private static final Set<LogicalTypeId> EXACT_NUMERICS =
+      EnumSet.of(
+          LogicalTypeId.INT64,
+          LogicalTypeId.INT32,
+          LogicalTypeId.INT16,
+          LogicalTypeId.INT8,
+          LogicalTypeId.UINT64,
+          LogicalTypeId.UINT32,
+          LogicalTypeId.UINT16,
+          LogicalTypeId.UINT8,
+          LogicalTypeId.SERIAL,
+          LogicalTypeId.INT128,
+          LogicalTypeId.UINT128,
+          LogicalTypeId.DECIMAL);
 
   private PredicateForms() {}
 
@@ -115,12 +133,41 @@ public final class PredicateForms {
   }
 
   /**
+   * Whether the equality may key an index lookup or a hash join: an {@code EQUALS} that is no
+   * comparison of mismatched exact types. Those (change 135.17, D5) compare operands of different
+   * types, such as an {@code INT128} with a {@code UINT128} or decimals at different scales, whose
+   * equal values differ in their stored integers; native compares them over {@code DOUBLE} casts,
+   * so it never keys a lookup or join by them either.
+   */
+  public static boolean isKeyEquality(BoundExpression predicate) {
+    return isEquality(predicate) && !isMixedExactComparison(predicate);
+  }
+
+  /**
+   * Whether {@code comparison}'s two operands are exact numerics of different types, which only the
+   * exact comparisons of change 135.17 (D5) bind; every other numeric comparison casts both
+   * operands to one type.
+   */
+  private static boolean isMixedExactComparison(BoundExpression comparison) {
+    LogicalType left = comparison.children().get(0).type();
+    LogicalType right = comparison.children().get(1).type();
+    return !left.equals(right) && isExactNumeric(left) && isExactNumeric(right);
+  }
+
+  private static boolean isExactNumeric(LogicalType type) {
+    return EXACT_NUMERICS.contains(type.id());
+  }
+
+  /**
    * Whether {@code conjunct} converts to a storage column predicate on {@code property}: a
-   * comparison of the property with a literal, in either operand order, or a null check of it.
+   * comparison of the property with a literal, in either operand order, or a null check of it. A
+   * comparison of mismatched exact types ({@link #isKeyEquality}) is none.
    */
   public static boolean isColumnPredicate(PropertyExpression property, BoundExpression conjunct) {
     List<BoundExpression> children = conjunct.children();
-    if (COMPARISONS.contains(conjunct.expressionType()) && children.size() == 2) {
+    if (COMPARISONS.contains(conjunct.expressionType())
+        && children.size() == 2
+        && !isMixedExactComparison(conjunct)) {
       return (property.equals(children.get(0)) && children.get(1) instanceof LiteralExpression)
           || (property.equals(children.get(1)) && children.get(0) instanceof LiteralExpression);
     }

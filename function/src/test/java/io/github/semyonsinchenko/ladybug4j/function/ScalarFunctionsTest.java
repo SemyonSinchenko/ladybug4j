@@ -5,6 +5,7 @@ import static io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunction
 import static io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions.TRUE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
@@ -106,20 +107,22 @@ class ScalarFunctionsTest {
   }
 
   /**
-   * Native {@code ==} and {@code >} are IEEE; {@code <>}, {@code <}, and {@code <=} negate them, so
-   * a NaN operand is unequal to and less than everything, and less than or equal to nothing.
+   * IEEE comparisons: a NaN operand makes {@code <>} true and the other five false. Native's
+   * negated {@code <} and {@code <=} would be true (change 135.17, D1, {@code beyond-native}).
    */
   @Test
-  void floatingPointComparesAsTheNativeOperatorsOverIeee() {
+  void floatingPointComparesAsIeee() {
     double nan = Double.NaN;
     // Rows: (left, right), then the expected result per operator in OPERATORS order.
     Object[][] rows = {
       {1.0, 2.0, false, true, true, true, false, false},
       {2.0, 2.0, true, false, false, true, false, true},
       {-0.0, 0.0, true, false, false, true, false, true},
-      {nan, nan, false, true, true, true, false, false},
-      {nan, 1.0, false, true, true, true, false, false},
-      {1.0, nan, false, true, true, true, false, false}
+      {nan, nan, false, true, false, false, false, false},
+      {nan, 1.0, false, true, false, false, false, false},
+      {1.0, nan, false, true, false, false, false, false},
+      {nan, Double.NEGATIVE_INFINITY, false, true, false, false, false, false},
+      {Double.POSITIVE_INFINITY, nan, false, true, false, false, false, false}
     };
     for (Object[] row : rows) {
       double left = (double) row[0];
@@ -175,10 +178,9 @@ class ScalarFunctionsTest {
             equals.get(id).contains("\"eq\":true"),
             ScalarFunctions.compareStrings(ScalarImplementation.EQUALS, value, ascii),
             "equals row " + id);
-        assertEquals(
-            contains.get(id).contains("\"empty\":true"),
-            ScalarFunctions.contains(value, empty),
-            "empty-needle row " + id);
+        // Native's empty-needle result is false; every value contains it here (135.17, D4).
+        assertTrue(contains.get(id).contains("\"empty\":false"), "native row " + id);
+        assertTrue(ScalarFunctions.contains(value, empty), "empty-needle row " + id);
       }
     }
   }
@@ -206,12 +208,22 @@ class ScalarFunctionsTest {
           render(ScalarFunctions.and(inputs[i][0], inputs[i][1])), andRow.get(i), "AND " + i);
     }
     try (Utf8ConstantPool pool = new Utf8ConstantPool()) {
-      List<String> containsRow = BinderOracleRecords.entry("fold-contains-empty").rows().get(0);
+      // Native folds the empty needle to False (a beyond-native entry, change 135.17 D4);
+      // Ladybug4j to True.
+      BinderOracleRecords.Entry empty = BinderOracleRecords.entry("fold-contains-empty");
+      assertEquals("beyond-native", empty.intent());
+      List<String> containsRow = empty.rows().get(0);
+      assertEquals(List.of("False", "False", "True"), containsRow);
       assertEquals(
-          containsRow.get(0),
+          "True",
           render(
               ScalarFunctions.result(
                   false, ScalarFunctions.contains(pool.encode("abc"), pool.encode("")))));
+      assertEquals(
+          "True",
+          render(
+              ScalarFunctions.result(
+                  false, ScalarFunctions.contains(pool.encode(""), pool.encode("")))));
       assertEquals(
           containsRow.get(2),
           render(

@@ -689,6 +689,153 @@ class AggregateFunctionTest {
   }
 
   /**
+   * Change 135.18: grouped COUNT, COUNT_STAR, SUM and AVG over every numeric type, and MIN and MAX
+   * over BOOL, INT128, UINT128 and STRING, update per state area (or, for strings, through local
+   * argument segments) and leave the state of single-row updates, with nulls, a base offset into
+   * the argument and multiplicities 1 and 3.
+   */
+  @Test
+  void groupedUpdatesOverSeveralStateAreasLeaveTheStateOfRowByRowUpdates() {
+    SplittableRandom random = new SplittableRandom(13518);
+    int rows = CAPACITY;
+    record Case(AggregateKind kind, PhysicalTypeId type, ValueVector argument, VectorLayout out) {}
+    List<Case> cases = new ArrayList<>();
+    PhysicalTypeId[][] integers = {
+      {PhysicalTypeId.INT8, PhysicalTypeId.UINT8},
+      {PhysicalTypeId.INT16, PhysicalTypeId.UINT16},
+      {PhysicalTypeId.INT32, PhysicalTypeId.UINT32},
+      {PhysicalTypeId.INT64, PhysicalTypeId.UINT64}
+    };
+    int[] widths = {1, 2, 4, 8};
+    for (int w = 0; w < widths.length; w++) {
+      Long[] values = new Long[rows];
+      for (int i = 0; i < rows; i++) {
+        values[i] = i % 9 == 4 ? null : random.nextLong();
+      }
+      ValueVector argument = keep(TestVectors.integers(state, governor, scope, widths[w], values));
+      for (PhysicalTypeId type : integers[w]) {
+        cases.add(new Case(AggregateKind.SUM, type, argument, INT128));
+        cases.add(new Case(AggregateKind.AVG, type, argument, INT64));
+      }
+      cases.add(new Case(AggregateKind.COUNT, integers[w][0], argument, INT64));
+    }
+    Long[] doubles = new Long[rows];
+    Long[] floats = new Long[rows];
+    Boolean[] bools = new Boolean[rows];
+    String[] strings = new String[rows];
+    ValueVector wide =
+        keep(
+            ValueVector.allocate(
+                VectorLayout.fixedWidth(16, true), CAPACITY, state, governor, scope));
+    for (int i = 0; i < rows; i++) {
+      double value = random.nextInt(-20, 20) / 4.0;
+      doubles[i] = i % 7 == 3 ? null : Double.doubleToRawLongBits(value);
+      floats[i] = i % 7 == 3 ? null : (long) Float.floatToRawIntBits((float) value);
+      bools[i] = i % 5 == 2 ? null : random.nextBoolean();
+      strings[i] =
+          i % 6 == 1
+              ? null
+              : "s" + random.nextInt(50) + (random.nextBoolean() ? " past twelve" : "");
+      if (i % 8 == 5) {
+        wide.setNull(i);
+      } else {
+        wide.setInt128(i, random.nextLong(), random.nextInt(-3, 3));
+      }
+    }
+    wide.setBaseAndCount(0, rows);
+    ValueVector doubleVector = keep(TestVectors.integers(state, governor, scope, 8, doubles));
+    ValueVector floatVector = keep(TestVectors.integers(state, governor, scope, 4, floats));
+    for (AggregateKind kind : List.of(AggregateKind.SUM, AggregateKind.AVG)) {
+      cases.add(new Case(kind, PhysicalTypeId.DOUBLE, doubleVector, INT64));
+      cases.add(new Case(kind, PhysicalTypeId.FLOAT, floatVector, INT64));
+      cases.add(
+          new Case(kind, PhysicalTypeId.INT128, wide, kind == AggregateKind.SUM ? INT128 : INT64));
+    }
+    cases.add(new Case(AggregateKind.COUNT_STAR, null, null, INT64));
+    ValueVector boolVector = keep(TestVectors.bools(state, governor, scope, bools));
+    ValueVector stringVector = keep(TestVectors.strings(state, governor, scope, strings));
+    for (AggregateKind kind : List.of(AggregateKind.MIN, AggregateKind.MAX)) {
+      cases.add(new Case(kind, PhysicalTypeId.BOOL, boolVector, VectorLayout.booleanLayout(true)));
+      cases.add(new Case(kind, PhysicalTypeId.INT128, wide, INT128));
+      cases.add(new Case(kind, PhysicalTypeId.UINT128, wide, INT128));
+      cases.add(new Case(kind, PhysicalTypeId.STRING, stringVector, null));
+    }
+    int areas = 3;
+    int groups = 4;
+    int tuples = 48;
+    int[][] batchAreas = new int[3][tuples];
+    int[][] batchGroups = new int[3][tuples];
+    int[][] batchPositions = new int[3][tuples];
+    for (int b = 0; b < 3; b++) {
+      for (int t = 0; t < tuples; t++) {
+        batchAreas[b][t] = random.nextInt(areas);
+        batchGroups[b][t] = random.nextInt(groups);
+        // Rows from 1, so the argument's view is read at a nonzero base below.
+        batchPositions[b][t] = random.nextInt(rows - 1);
+      }
+    }
+    for (Case c : cases) {
+      // A one-row offset window: view row r is buffer row r + 1.
+      if (c.argument() != null) {
+        c.argument().setBaseAndCount(1, rows - 1);
+      }
+      // Also every tuple in area 0, the one-area grouping of a batch whose groups share a chunk.
+      for (int spread = 0; spread < 2; spread++) {
+        for (long multiplicity : new long[] {1, 3}) {
+          Area[] batched = new Area[areas];
+          Area[] perRow = new Area[areas];
+          for (int a = 0; a < areas; a++) {
+            batched[a] = new Area(c.kind(), c.type(), groups);
+            perRow[a] = new Area(c.kind(), c.type(), groups);
+          }
+          AggregateFunction function = batched[0].function;
+          AggregateEntries entries = new AggregateEntries(CAPACITY);
+          int[] one = new int[1];
+          for (int a = 0; a < areas; a++) {
+            entries.defineSlot(a, batched[a].region, 8, groups, batched[a].store);
+          }
+          String name = c.kind() + " " + c.type() + " x" + multiplicity + " spread " + spread;
+          for (int b = 0; b < 3; b++) {
+            for (int t = 0; t < tuples; t++) {
+              entries.point(t, spread == 0 ? batchAreas[b][t] : 0, batchGroups[b][t]);
+            }
+            function.updateEach(
+                entries,
+                tuples,
+                c.argument() == null ? null : c.argument().view(),
+                batchPositions[b],
+                multiplicity);
+            for (int t = 0; t < tuples; t++) {
+              Area reference = perRow[spread == 0 ? batchAreas[b][t] : 0].at(0, batchGroups[b][t]);
+              one[0] = batchPositions[b][t];
+              reference.function.updateAll(
+                  reference.entries,
+                  0,
+                  c.argument(),
+                  // COUNT counts the selection, so the reference selects the one row.
+                  SelectionVector.all(one[0], 1),
+                  one,
+                  1,
+                  multiplicity);
+            }
+            for (int a = 0; a < areas; a++) {
+              for (int g = 0; g < groups; g++) {
+                assertEquals(
+                    result(perRow[a].at(0, g), 0, c.out()),
+                    result(batched[a].at(0, g), 0, c.out()),
+                    name + " batch " + b + " area " + a + " group " + g);
+              }
+            }
+          }
+        }
+      }
+      if (c.argument() != null) {
+        c.argument().setBaseAndCount(0, rows);
+      }
+    }
+  }
+
+  /**
    * Null-free one-entry batches of every integer width, signed and unsigned, with each width's
    * extremes, over contiguous and gapped positions, leave the state of single-row offers (change
    * 135.14's batch extreme).
@@ -739,6 +886,35 @@ class AggregateFunctionTest {
             assertBatchesMatchRows(
                 kind, type, argument, VectorLayout.fixedWidth(widths[w], true), batches, 1);
           }
+        }
+      }
+    }
+  }
+
+  /**
+   * Change 135.19: the one-entry integer path seeds an unseen entry from its first valid row and
+   * then runs the extreme loop. An all-null batch leaves the entry unseen, leading nulls are
+   * skipped, and a seen entry changes only when a row beats it, for every width and signedness.
+   */
+  @Test
+  void oneEntryIntegerOffersSeedFromTheFirstValidRow() {
+    PhysicalTypeId[][] types = {
+      {PhysicalTypeId.INT8, PhysicalTypeId.UINT8},
+      {PhysicalTypeId.INT16, PhysicalTypeId.UINT16},
+      {PhysicalTypeId.INT32, PhysicalTypeId.UINT32},
+      {PhysicalTypeId.INT64, PhysicalTypeId.UINT64}
+    };
+    int[] widths = {1, 2, 4, 8};
+    Long[] values = {null, null, null, null, 3L, null, -1L, 5L, 0L, null, 7L, -2L, 3L};
+    // All null, leading nulls then values, one null row, values worse and better than the state.
+    int[][] batches = {{0, 1, 2}, {3, 4, 5, 6}, {9}, {8, 12}, {7, 10, 11}};
+    for (int w = 0; w < widths.length; w++) {
+      ValueVector argument = keep(TestVectors.integers(state, governor, scope, widths[w], values));
+      assertTrue(argument.view().mayHaveNulls());
+      for (PhysicalTypeId type : types[w]) {
+        for (AggregateKind kind : List.of(AggregateKind.MIN, AggregateKind.MAX)) {
+          assertBatchesMatchRows(
+              kind, type, argument, VectorLayout.fixedWidth(widths[w], true), batches, 1);
         }
       }
     }

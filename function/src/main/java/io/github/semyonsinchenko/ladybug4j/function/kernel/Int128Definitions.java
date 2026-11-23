@@ -13,12 +13,16 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueExceptio
  * failing row's words are unspecified, and a zero divisor is replaced before dividing, so no
  * definition traps.
  *
- * <p>Native semantics kept here: {@code INT128} {@code *}, {@code /} and {@code %} negate negative
- * operands first, so an {@code INT128_MIN} operand fails with the negation message; {@code INT128}
- * subtraction fails whenever its exact result is {@code INT128_MIN}; {@code UINT128} negation
- * wraps. {@code UINT128} addition fails on every overflow, where native misses one carry (change
- * 123, design P5). A floating source rounds half to even and fails outside the target range or on
- * NaN, where native ignores its own range check.
+ * <p>Results are exact where native fails or wraps (change 135.17, D10 and D11): native's {@code
+ * INT128} {@code *}, {@code /} and {@code %} negate negative operands first, so an {@code
+ * INT128_MIN} operand always fails there, and its subtraction fails whenever the exact result is
+ * {@code INT128_MIN}; here an {@code INT128_MIN} operand or result fails only when the exact result
+ * is outside the range, keeping native's message for that operation. {@code UINT128} negation of a
+ * non-zero value fails with the subtraction message, where native wraps. {@code UINT128} addition
+ * fails on every overflow, where native misses one carry (change 123, design P5). A floating source
+ * rounds half to even and fails when the rounded value is outside the target range or on NaN, where
+ * native ignores its own range check; for {@code UINT128} a value from -0.5 to 0 gives 0 (change
+ * 135.17, D11).
  *
  * <p>Shape rule: see {@link ComparisonDefinitions}.
  */
@@ -77,6 +81,263 @@ public final class Int128Definitions {
     return Int128Math.compareUnsigned(leftLow, leftHigh, rightLow, rightHigh) >= 0;
   }
 
+  // Exact comparisons between INT128 and UINT128 operands (change 135.17, D5), where native
+  // compares DOUBLE casts. The signed operand may be a decimal's scaled integer: the unsigned
+  // operand is then scaled by 10^s, the decimal's scale, through the factor constant (1 for an
+  // INT128). See Int128Math.compareScaled.
+
+  public static boolean equalsInt128UInt128(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long rightFactorLow,
+      long rightFactorHigh) {
+    return Int128Math.compareScaled(
+            leftLow,
+            leftHigh,
+            true,
+            1L,
+            0L,
+            rightLow,
+            rightHigh,
+            false,
+            rightFactorLow,
+            rightFactorHigh)
+        == 0;
+  }
+
+  public static boolean notEqualsInt128UInt128(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long rightFactorLow,
+      long rightFactorHigh) {
+    return Int128Math.compareScaled(
+            leftLow,
+            leftHigh,
+            true,
+            1L,
+            0L,
+            rightLow,
+            rightHigh,
+            false,
+            rightFactorLow,
+            rightFactorHigh)
+        != 0;
+  }
+
+  public static boolean lessThanInt128UInt128(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long rightFactorLow,
+      long rightFactorHigh) {
+    return Int128Math.compareScaled(
+            leftLow,
+            leftHigh,
+            true,
+            1L,
+            0L,
+            rightLow,
+            rightHigh,
+            false,
+            rightFactorLow,
+            rightFactorHigh)
+        < 0;
+  }
+
+  public static boolean lessThanEqualsInt128UInt128(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long rightFactorLow,
+      long rightFactorHigh) {
+    return Int128Math.compareScaled(
+            leftLow,
+            leftHigh,
+            true,
+            1L,
+            0L,
+            rightLow,
+            rightHigh,
+            false,
+            rightFactorLow,
+            rightFactorHigh)
+        <= 0;
+  }
+
+  public static boolean greaterThanInt128UInt128(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long rightFactorLow,
+      long rightFactorHigh) {
+    return Int128Math.compareScaled(
+            leftLow,
+            leftHigh,
+            true,
+            1L,
+            0L,
+            rightLow,
+            rightHigh,
+            false,
+            rightFactorLow,
+            rightFactorHigh)
+        > 0;
+  }
+
+  public static boolean greaterThanEqualsInt128UInt128(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long rightFactorLow,
+      long rightFactorHigh) {
+    return Int128Math.compareScaled(
+            leftLow,
+            leftHigh,
+            true,
+            1L,
+            0L,
+            rightLow,
+            rightHigh,
+            false,
+            rightFactorLow,
+            rightFactorHigh)
+        >= 0;
+  }
+
+  public static boolean equalsUInt128Int128(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long leftFactorLow,
+      long leftFactorHigh) {
+    return Int128Math.compareScaled(
+            leftLow,
+            leftHigh,
+            false,
+            leftFactorLow,
+            leftFactorHigh,
+            rightLow,
+            rightHigh,
+            true,
+            1L,
+            0L)
+        == 0;
+  }
+
+  public static boolean notEqualsUInt128Int128(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long leftFactorLow,
+      long leftFactorHigh) {
+    return Int128Math.compareScaled(
+            leftLow,
+            leftHigh,
+            false,
+            leftFactorLow,
+            leftFactorHigh,
+            rightLow,
+            rightHigh,
+            true,
+            1L,
+            0L)
+        != 0;
+  }
+
+  public static boolean lessThanUInt128Int128(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long leftFactorLow,
+      long leftFactorHigh) {
+    return Int128Math.compareScaled(
+            leftLow,
+            leftHigh,
+            false,
+            leftFactorLow,
+            leftFactorHigh,
+            rightLow,
+            rightHigh,
+            true,
+            1L,
+            0L)
+        < 0;
+  }
+
+  public static boolean lessThanEqualsUInt128Int128(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long leftFactorLow,
+      long leftFactorHigh) {
+    return Int128Math.compareScaled(
+            leftLow,
+            leftHigh,
+            false,
+            leftFactorLow,
+            leftFactorHigh,
+            rightLow,
+            rightHigh,
+            true,
+            1L,
+            0L)
+        <= 0;
+  }
+
+  public static boolean greaterThanUInt128Int128(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long leftFactorLow,
+      long leftFactorHigh) {
+    return Int128Math.compareScaled(
+            leftLow,
+            leftHigh,
+            false,
+            leftFactorLow,
+            leftFactorHigh,
+            rightLow,
+            rightHigh,
+            true,
+            1L,
+            0L)
+        > 0;
+  }
+
+  public static boolean greaterThanEqualsUInt128Int128(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long leftFactorLow,
+      long leftFactorHigh) {
+    return Int128Math.compareScaled(
+            leftLow,
+            leftHigh,
+            false,
+            leftFactorLow,
+            leftFactorHigh,
+            rightLow,
+            rightHigh,
+            true,
+            1L,
+            0L)
+        >= 0;
+  }
+
   // INT128 arithmetic.
 
   public static long addInt128Low(long leftLow, long leftHigh, long rightLow, long rightHigh) {
@@ -102,13 +363,10 @@ public final class Int128Definitions {
 
   public static long subtractInt128High(
       long leftLow, long leftHigh, long rightLow, long rightHigh, ErrorSink errors) {
-    long low = Int128Math.subtractLow(leftLow, rightLow);
-    long high = Int128Math.subtractHigh(leftLow, leftHigh, rightLow, rightHigh);
-    if (Int128Math.subtractOverflows(leftLow, leftHigh, rightLow, rightHigh)
-        || (high == Long.MIN_VALUE && low == 0)) {
+    if (Int128Math.subtractOverflows(leftLow, leftHigh, rightLow, rightHigh)) {
       errors.fail();
     }
-    return high;
+    return Int128Math.subtractHigh(leftLow, leftHigh, rightLow, rightHigh);
   }
 
   public static FunctionValueException subtractInt128HighFailure(
@@ -122,10 +380,7 @@ public final class Int128Definitions {
 
   public static long multiplyInt128High(
       long leftLow, long leftHigh, long rightLow, long rightHigh, ErrorSink errors) {
-    boolean minimum =
-        (leftHigh == Long.MIN_VALUE && leftLow == 0)
-            || (rightHigh == Long.MIN_VALUE && rightLow == 0);
-    if (minimum || Int128Math.multiplyOverflows(leftLow, leftHigh, rightLow, rightHigh)) {
+    if (Int128Math.multiplyOverflows(leftLow, leftHigh, rightLow, rightHigh)) {
       errors.fail();
     }
     return Int128Math.multiplyHigh(leftLow, leftHigh, rightLow, rightHigh);
@@ -143,23 +398,19 @@ public final class Int128Definitions {
   }
 
   public static long divideInt128Low(long leftLow, long leftHigh, long rightLow, long rightHigh) {
-    boolean undefined =
-        (rightLow | rightHigh) == 0
-            || (leftHigh == Long.MIN_VALUE && leftLow == 0)
-            || (rightHigh == Long.MIN_VALUE && rightLow == 0);
-    return undefined ? 0L : Int128Math.divideLow(leftLow, leftHigh, rightLow, rightHigh);
+    boolean zero = (rightLow | rightHigh) == 0;
+    return zero ? 0L : Int128Math.divideLow(leftLow, leftHigh, rightLow, rightHigh);
   }
 
   public static long divideInt128High(
       long leftLow, long leftHigh, long rightLow, long rightHigh, ErrorSink errors) {
-    boolean undefined =
-        (rightLow | rightHigh) == 0
-            || (leftHigh == Long.MIN_VALUE && leftLow == 0)
-            || (rightHigh == Long.MIN_VALUE && rightLow == 0);
-    if (undefined) {
+    boolean zero = (rightLow | rightHigh) == 0;
+    // INT128_MIN / -1 is the only quotient outside the range; it wraps to INT128_MIN.
+    boolean overflow = leftHigh == Long.MIN_VALUE && leftLow == 0 && (rightLow & rightHigh) == -1L;
+    if (zero || overflow) {
       errors.fail();
     }
-    return undefined ? 0L : Int128Math.divideHigh(leftLow, leftHigh, rightLow, rightHigh);
+    return zero ? 0L : Int128Math.divideHigh(leftLow, leftHigh, rightLow, rightHigh);
   }
 
   public static FunctionValueException divideInt128HighFailure(
@@ -170,30 +421,23 @@ public final class Int128Definitions {
   }
 
   public static long moduloInt128Low(long leftLow, long leftHigh, long rightLow, long rightHigh) {
-    boolean undefined =
-        (rightLow | rightHigh) == 0
-            || (leftHigh == Long.MIN_VALUE && leftLow == 0)
-            || (rightHigh == Long.MIN_VALUE && rightLow == 0);
-    return undefined ? 0L : Int128Math.remainderLow(leftLow, leftHigh, rightLow, rightHigh);
+    boolean zero = (rightLow | rightHigh) == 0;
+    return zero ? 0L : Int128Math.remainderLow(leftLow, leftHigh, rightLow, rightHigh);
   }
 
   public static long moduloInt128High(
       long leftLow, long leftHigh, long rightLow, long rightHigh, ErrorSink errors) {
-    boolean undefined =
-        (rightLow | rightHigh) == 0
-            || (leftHigh == Long.MIN_VALUE && leftLow == 0)
-            || (rightHigh == Long.MIN_VALUE && rightLow == 0);
-    if (undefined) {
+    boolean zero = (rightLow | rightHigh) == 0;
+    if (zero) {
       errors.fail();
     }
-    return undefined ? 0L : Int128Math.remainderHigh(leftLow, leftHigh, rightLow, rightHigh);
+    return zero ? 0L : Int128Math.remainderHigh(leftLow, leftHigh, rightLow, rightHigh);
   }
 
+  /** Every remainder is in range, so only a zero divisor fails. */
   public static FunctionValueException moduloInt128HighFailure(
       long leftLow, long leftHigh, long rightLow, long rightHigh) {
-    return (rightLow | rightHigh) == 0
-        ? FunctionValueException.runtime("Modulo by zero.")
-        : FunctionValueException.overflow("INT128 is out of range: cannot negate INT128_MIN");
+    return FunctionValueException.runtime("Modulo by zero.");
   }
 
   public static long negateInt128Low(long operandLow, long operandHigh) {
@@ -211,7 +455,7 @@ public final class Int128Definitions {
     return FunctionValueException.overflow("INT128 is out of range: cannot negate INT128_MIN");
   }
 
-  // UINT128 arithmetic. Negation wraps, as native's does.
+  // UINT128 arithmetic.
 
   public static long addUInt128Low(long leftLow, long leftHigh, long rightLow, long rightHigh) {
     return Int128Math.addLow(leftLow, rightLow);
@@ -308,8 +552,16 @@ public final class Int128Definitions {
     return Int128Math.negateLow(operandLow);
   }
 
-  public static long negateUInt128High(long operandLow, long operandHigh) {
+  public static long negateUInt128High(long operandLow, long operandHigh, ErrorSink errors) {
+    if ((operandLow | operandHigh) != 0) {
+      errors.fail();
+    }
     return Int128Math.negateHigh(operandLow, operandHigh);
+  }
+
+  /** The message of {@code 0 - operand}, which negation equals (change 135.17, D10). */
+  public static FunctionValueException negateUInt128HighFailure(long operandLow, long operandHigh) {
+    return FunctionValueException.overflow("UINT128 is out of range: cannot subtract.");
   }
 
   // Casts from the integer widths.
@@ -761,16 +1013,18 @@ public final class Int128Definitions {
   }
 
   public static long castDoubleToUInt128Low(double value) {
-    boolean inRange = value >= 0.0 && value < 0x1p128;
-    return inRange ? Int128Math.fromUnsignedDoubleLow(Math.rint(value)) : 0L;
+    double rounded = Math.rint(value);
+    boolean inRange = rounded >= 0.0 && rounded < 0x1p128;
+    return inRange ? Int128Math.fromUnsignedDoubleLow(rounded) : 0L;
   }
 
   public static long castDoubleToUInt128High(double value, ErrorSink errors) {
-    boolean inRange = value >= 0.0 && value < 0x1p128;
+    double rounded = Math.rint(value);
+    boolean inRange = rounded >= 0.0 && rounded < 0x1p128;
     if (!inRange) {
       errors.fail();
     }
-    return inRange ? Int128Math.fromUnsignedDoubleHigh(Math.rint(value)) : 0L;
+    return inRange ? Int128Math.fromUnsignedDoubleHigh(rounded) : 0L;
   }
 
   public static FunctionValueException castDoubleToUInt128HighFailure(double value) {
@@ -797,16 +1051,18 @@ public final class Int128Definitions {
   }
 
   public static long castFloatToUInt128Low(float value) {
-    boolean inRange = value >= 0.0 && value < 0x1p128;
-    return inRange ? Int128Math.fromUnsignedDoubleLow(Math.rint(value)) : 0L;
+    double rounded = Math.rint(value);
+    boolean inRange = rounded >= 0.0 && rounded < 0x1p128;
+    return inRange ? Int128Math.fromUnsignedDoubleLow(rounded) : 0L;
   }
 
   public static long castFloatToUInt128High(float value, ErrorSink errors) {
-    boolean inRange = value >= 0.0 && value < 0x1p128;
+    double rounded = Math.rint(value);
+    boolean inRange = rounded >= 0.0 && rounded < 0x1p128;
     if (!inRange) {
       errors.fail();
     }
-    return inRange ? Int128Math.fromUnsignedDoubleHigh(Math.rint(value)) : 0L;
+    return inRange ? Int128Math.fromUnsignedDoubleHigh(rounded) : 0L;
   }
 
   public static FunctionValueException castFloatToUInt128HighFailure(float value) {

@@ -16,11 +16,15 @@ import java.util.Map;
  * @param byFirstOperatorId the stage of each bound region
  * @param reports the code generation status of every region, bound or not, by its first operator
  * @param live the live status sources of adaptive regions, empty outside adaptive mode
+ * @param predicateKernels the generated kernels of extends' owned predicate stages (change 135.16):
+ *     by the extend's operator ID, then by predicate stage; a stage without a kernel runs its
+ *     interpreted evaluator. Fixed for the execution in every mode.
  */
 public record StageBindings(
     Map<Integer, RegionStage> byFirstOperatorId,
     Map<Integer, RegionReport> reports,
-    Map<Integer, RegionStatusSource> live) {
+    Map<Integer, RegionStatusSource> live,
+    Map<Integer, Map<Integer, ScanPredicateStage.Factory>> predicateKernels) {
 
   /**
    * How one region was compiled for an execution: its status ({@code GENERATED}, {@code
@@ -30,17 +34,37 @@ public record StageBindings(
   public record RegionReport(String status, long compileNanos) {}
 
   /** No bound region: every region runs on its operators. */
-  public static final StageBindings NONE = new StageBindings(Map.of(), Map.of(), Map.of());
+  public static final StageBindings NONE =
+      new StageBindings(Map.of(), Map.of(), Map.of(), Map.of());
 
   public StageBindings {
     byFirstOperatorId = Map.copyOf(byFirstOperatorId);
     reports = Map.copyOf(reports);
     live = Map.copyOf(live);
+    Map<Integer, Map<Integer, ScanPredicateStage.Factory>> kernels = new java.util.HashMap<>();
+    for (Map.Entry<Integer, Map<Integer, ScanPredicateStage.Factory>> extend :
+        predicateKernels.entrySet()) {
+      kernels.put(extend.getKey(), Map.copyOf(extend.getValue()));
+    }
+    predicateKernels = Map.copyOf(kernels);
+  }
+
+  /** Bindings of regions, reports and live sources without predicate kernels. */
+  public StageBindings(
+      Map<Integer, RegionStage> byFirstOperatorId,
+      Map<Integer, RegionReport> reports,
+      Map<Integer, RegionStatusSource> live) {
+    this(byFirstOperatorId, reports, live, Map.of());
   }
 
   /** Bindings of {@code byFirstOperatorId} without region reports or live sources. */
   public StageBindings(Map<Integer, RegionStage> byFirstOperatorId) {
-    this(byFirstOperatorId, Map.of(), Map.of());
+    this(byFirstOperatorId, Map.of(), Map.of(), Map.of());
+  }
+
+  /** The predicate kernels of the extend {@code operatorId} by stage; empty when none is bound. */
+  public Map<Integer, ScanPredicateStage.Factory> predicateKernelsAt(int operatorId) {
+    return predicateKernels.getOrDefault(operatorId, Map.of());
   }
 
   /** The stage bound to the region starting at {@code operatorId}, or {@code null}. */

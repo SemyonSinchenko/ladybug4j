@@ -9,7 +9,6 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.RecursiveInfo;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
-import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
@@ -564,7 +563,7 @@ final class PlanBuilder {
       return result;
     }
     for (BoundExpression conjunct : conjuncts) {
-      if (conjunct.expressionType() != ExpressionType.EQUALS) {
+      if (!PredicateForms.isKeyEquality(conjunct)) {
         continue;
       }
       BoundExpression left = conjunct.children().get(0);

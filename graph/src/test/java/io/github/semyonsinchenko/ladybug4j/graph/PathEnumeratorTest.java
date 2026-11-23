@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
+import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
 import io.github.semyonsinchenko.ladybug4j.storage.TestSemiMasks;
 import java.util.ArrayList;
@@ -39,14 +40,34 @@ class PathEnumeratorTest {
       SemiMask[] pathNodeMask,
       SemiMask[] outputNodeMask)
       throws Exception {
+    return paths(
+        env,
+        topology(tables, nodes),
+        source,
+        maxLevel,
+        lowerBound,
+        semantic,
+        workers,
+        pathNodeMask,
+        outputNodeMask);
+  }
+
+  private static List<long[]> paths(
+      RecursiveTestSupport.Env env,
+      RecursiveGraph topology,
+      long source,
+      int maxLevel,
+      int lowerBound,
+      PathSemantic semantic,
+      int workers,
+      SemiMask[] pathNodeMask,
+      SemiMask[] outputNodeMask)
+      throws Exception {
     try (DataChunk sourceChunk = env.sources(false, 0, source);
         RecursiveTestSupport.Executor executor = new RecursiveTestSupport.Executor(workers);
         FrontierRuntime runtime =
             env.runtime(
-                topology(tables, nodes),
-                policy(Activation.WALK, false, true, maxLevel, 1000),
-                workers,
-                null)) {
+                topology, policy(Activation.WALK, false, true, maxLevel, 1000), workers, null)) {
       runtime.run(sourceChunk, executor, () -> false, (level, view) -> true);
       List<long[]> all = new ArrayList<>();
       for (long[] path :
@@ -109,8 +130,9 @@ class PathEnumeratorTest {
         for (int j = i + 1; j < length; j++) if (edges[i] == edges[j]) return false;
       return true;
     }
-    for (int i = 0; i <= length - 2; i++)
-      for (int j = i + 1; j <= length - 2; j++) if (nodes[i] == nodes[j]) return false;
+    // GQL ACYCLIC: v0 ... vL pairwise distinct, the source and the destination included.
+    for (int i = 0; i <= length; i++)
+      for (int j = i + 1; j <= length; j++) if (nodes[i] == nodes[j]) return false;
     return true;
   }
 
@@ -197,23 +219,122 @@ class PathEnumeratorTest {
     }
   }
 
+  /**
+   * Native's test graphs. Native's own tests expect 2 and 24 for the trail runs, and 1 and 54 for
+   * the acyclic runs, which keep paths that return to the source; GQL ACYCLIC (change 135.17, D12)
+   * keeps none of them, as the plain-Java reference computes.
+   */
   @Test
-  void nativeTrailAndAcyclicCounts() throws Exception {
+  void trailCountsAsNativeAndGqlAcyclicCounts() throws Exception {
     try (RecursiveTestSupport.Env env = new RecursiveTestSupport.Env(directory)) {
       try (InMemoryTables twoCycle = graph(2).edge("E", 0, 1, 1L).edge("E", 1, 0, 1L).build()) {
         assertEquals(2, paths(env, twoCycle, 2, 0, 3, 1, PathSemantic.TRAIL, 1, null, null).size());
       }
-      try (InMemoryTables threeCycle =
-          graph(3).edge("E", 0, 1, 1L).edge("E", 1, 2, 1L).edge("E", 2, 0, 1L).build()) {
+      List<int[]> threeEdges = List.of(new int[] {0, 1}, new int[] {1, 2}, new int[] {2, 0});
+      var threeBuilder = graph(3);
+      for (int[] edge : threeEdges) threeBuilder.edge("E", edge[0], edge[1], 1L);
+      try (InMemoryTables threeCycle = threeBuilder.build()) {
+        assertEquals(0, reference(3, threeEdges, 0, 3, 3, PathSemantic.ACYCLIC).size());
         assertEquals(
-            1, paths(env, threeCycle, 3, 0, 3, 3, PathSemantic.ACYCLIC, 1, null, null).size());
+            0, paths(env, threeCycle, 3, 0, 3, 3, PathSemantic.ACYCLIC, 1, null, null).size());
+        assertEquals(
+            List.of("[1, 1]", "[2, 2]"),
+            paths(env, threeCycle, 3, 0, 3, 1, PathSemantic.ACYCLIC, 1, null, null).stream()
+                .map(Arrays::toString)
+                .toList());
       }
       var complete = graph(4);
+      List<int[]> completeEdges = new ArrayList<>();
       for (int from = 0; from < 4; from++)
-        for (int to = 0; to < 4; to++) if (from != to) complete.edge("E", from, to, 1L);
+        for (int to = 0; to < 4; to++)
+          if (from != to) {
+            complete.edge("E", from, to, 1L);
+            completeEdges.add(new int[] {from, to});
+          }
       try (InMemoryTables knows = complete.build()) {
         assertEquals(24, paths(env, knows, 4, 0, 3, 3, PathSemantic.TRAIL, 1, null, null).size());
-        assertEquals(54, paths(env, knows, 4, 0, 4, 4, PathSemantic.ACYCLIC, 1, null, null).size());
+        assertEquals(0, reference(4, completeEdges, 0, 4, 4, PathSemantic.ACYCLIC).size());
+        assertEquals(0, paths(env, knows, 4, 0, 4, 4, PathSemantic.ACYCLIC, 1, null, null).size());
+        assertEquals(6, reference(4, completeEdges, 0, 3, 3, PathSemantic.ACYCLIC).size());
+        assertEquals(6, paths(env, knows, 4, 0, 3, 3, PathSemantic.ACYCLIC, 1, null, null).size());
+      }
+    }
+  }
+
+  /**
+   * Seeded small multigraphs with cycles, self-loops and parallel edges, forward, backward and both
+   * directions, bounds 1..4 and 0..4, one and four workers: every ACYCLIC path equals the
+   * reference, which enumerates every walk and keeps those whose nodes are pairwise distinct.
+   */
+  @Test
+  void acyclicSweepMatchesTheReference() throws Exception {
+    List<List<RelDirection>> directionSets =
+        List.of(
+            List.of(RelDirection.FWD),
+            List.of(RelDirection.BWD),
+            List.of(RelDirection.FWD, RelDirection.BWD));
+    try (RecursiveTestSupport.Env env = new RecursiveTestSupport.Env(directory)) {
+      for (int seed = 0; seed < 6; seed++) {
+        Random random = new Random(1351712L + seed);
+        int n = 4 + random.nextInt(3);
+        var builder = graph(n);
+        List<int[]> stored = new ArrayList<>();
+        for (int e = 0; e < 3 * n; e++) {
+          int from = random.nextInt(n);
+          int to = random.nextInt(4) == 0 ? from : random.nextInt(n);
+          stored.add(new int[] {from, to});
+          if (random.nextInt(4) == 0) stored.add(new int[] {from, to});
+        }
+        for (int[] edge : stored) builder.edge("E", edge[0], edge[1], 1L);
+        try (InMemoryTables tables = builder.build()) {
+          for (List<RelDirection> directions : directionSets) {
+            List<int[]> traversed = new ArrayList<>();
+            for (RelDirection direction : directions)
+              for (int[] edge : stored)
+                traversed.add(direction == RelDirection.FWD ? edge : new int[] {edge[1], edge[0]});
+            RecursiveGraph topology =
+                new RecursiveGraph(
+                    List.of(new RecursiveGraph.NodeExtent(0, n - 1)),
+                    List.of(
+                        new RecursiveGraph.RelStep(
+                            tables.relTable("E"), directions, 0, 0, List.of(0, 1))));
+            for (int lowerBound = 0; lowerBound <= 1; lowerBound++)
+              for (int upper = 1; upper <= 4; upper++) {
+                long source = random.nextInt(n);
+                List<long[]> expected =
+                    reference(n, traversed, source, lowerBound, upper, PathSemantic.ACYCLIC);
+                if (lowerBound == 0) expected.add(new long[] {source, 0});
+                expected.sort(RecursiveTestSupport.RECORD_ORDER);
+                List<String> expectedText = expected.stream().map(Arrays::toString).toList();
+                for (int workers : new int[] {1, 4}) {
+                  List<long[]> actual =
+                      paths(
+                          env,
+                          topology,
+                          source,
+                          upper,
+                          lowerBound,
+                          PathSemantic.ACYCLIC,
+                          workers,
+                          null,
+                          null);
+                  assertEquals(
+                      expectedText,
+                      actual.stream().map(Arrays::toString).toList(),
+                      "seed "
+                          + seed
+                          + " "
+                          + directions
+                          + " "
+                          + lowerBound
+                          + ".."
+                          + upper
+                          + " workers "
+                          + workers);
+                }
+              }
+          }
+        }
       }
     }
   }
@@ -343,6 +464,8 @@ class PathEnumeratorTest {
       List<long[]> expected = reference(3, edges, 0, 1, 4, PathSemantic.ACYCLIC);
       expected.sort(RecursiveTestSupport.RECORD_ORDER);
       List<String> expectedText = expected.stream().map(Arrays::toString).toList();
+      // GQL ACYCLIC: a path through the self-loop repeats node 1, so it is never kept.
+      assertEquals(List.of("[1, 1]", "[2, 2]"), expectedText);
       for (int workers : new int[] {1, 2, 8})
         for (int repeat = 0; repeat < 5; repeat++) {
           List<long[]> actual =

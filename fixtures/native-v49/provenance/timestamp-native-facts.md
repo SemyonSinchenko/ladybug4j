@@ -83,6 +83,18 @@ result that native wraps as `beyond-native`, with the message Ladybug4j fails wi
   compared with a timestamp stays a runtime cast named `CAST(<text>, <type>)` (binder entries
   `temporal-common-string-folded`, `temporal-common-string`).
 
+Ladybug4j diverges here (change 135.17, D14, `beyond-native`): it applies the UTC offset for
+every timestamp type, `TIMESTAMP` included, so `timestamp('1970-01-01 00:00:00-10')` is
+36000000000 where native gives 0. The other difference between the two native parsers stays:
+only `TIMESTAMP` accepts a date followed by a lone `T` or space. An offset that moves a
+`TIMESTAMP` value out of the `INT64` range fails with the parse message, as for the other types
+(`'294247-01-10 04:00:54.775807-01'`). The captures stay native evidence: the expression fixture
+records a `TIMESTAMP` constant whose offset changes its value as
+`temporal-parse-offset-beyond-native` (native's value next to Ladybug4j's, the `TIMESTAMP_TZ`
+value of the same text) and the overflowing one as `temporal-parse-beyond-native`, and the
+binder entries `temporal-literal-offsets` and `temporal-literal-offset-forms` are
+`beyond-native` with `native-failure: defect`.
+
 ## 4. Common types and comparisons
 
 - Implicit casts: DATE and SEC/MS/NS/TZ → TIMESTAMP at cost 120; no implicit cast out of

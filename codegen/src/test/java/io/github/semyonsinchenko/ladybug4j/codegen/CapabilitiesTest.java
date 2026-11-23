@@ -106,7 +106,12 @@ class CapabilitiesTest {
    */
   private static LogicalType inputType(KernelDescriptor kernel, PhysicalTypeId physical) {
     return switch (kernel.implementation()) {
-      case DECIMAL_ADD, DECIMAL_SUBTRACT, DECIMAL_MULTIPLY, DECIMAL_UPSCALE, CAST_FROM_DECIMAL ->
+      case DECIMAL_ADD,
+          DECIMAL_SUBTRACT,
+          DECIMAL_MULTIPLY,
+          DECIMAL_MULTIPLY_CAPPED,
+          DECIMAL_UPSCALE,
+          CAST_FROM_DECIMAL ->
           widestDecimal(physical, 0);
       case DECIMAL_DOWNSCALE -> widestDecimal(physical, 1);
       default -> LogicalType.of(LogicalTypeId.ANY);
@@ -116,7 +121,12 @@ class CapabilitiesTest {
   /** The logical result type of {@code kernel}: a decimal when it returns one, else {@code ANY}. */
   private static LogicalType outputType(KernelDescriptor kernel) {
     return switch (kernel.implementation()) {
-      case DECIMAL_ADD, DECIMAL_SUBTRACT, DECIMAL_MULTIPLY, DECIMAL_DOWNSCALE, CAST_TO_DECIMAL ->
+      case DECIMAL_ADD,
+          DECIMAL_SUBTRACT,
+          DECIMAL_MULTIPLY,
+          DECIMAL_MULTIPLY_CAPPED,
+          DECIMAL_DOWNSCALE,
+          CAST_TO_DECIMAL ->
           widestDecimal(kernel.outputType(), 0);
       case DECIMAL_UPSCALE -> widestDecimal(kernel.outputType(), 1);
       default -> LogicalType.of(LogicalTypeId.ANY);
@@ -206,8 +216,10 @@ class CapabilitiesTest {
     }
     // Change 121 adds the comparison, arithmetic and cast kernels of every integer width; change
     // 122 the 61 floating comparison, arithmetic and cast kernels (^ is a scalar-only kernel);
-    // change 123 the 227 INT128, UINT128 and decimal kernels; change 124 the 26 temporal casts.
-    assertEquals(499, checked);
+    // change 123 the 227 INT128, UINT128 and decimal kernels; change 124 the 26 temporal casts;
+    // change 135.17 (D5) the 18 exact comparisons between mismatched exact types.
+    // Change 135.17 (D13) adds the six capped decimal products.
+    assertEquals(523, checked);
   }
 
   @Test

@@ -2,7 +2,6 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import static io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts.LE_LONG;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
@@ -26,7 +25,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * <p>{@link #suffixCounts} propagates backward over a chain of hops: {@code B_N[w] = 1} over the
  * last hop's to-table, and {@code B_k[v]} is the sum of {@code B_{k+1}[w]} over the visible rows
  * {@code (v, w)} of hop {@code k}, read keyed by the from-node {@code v} as native reads it. Each
- * hop is one {@link LevelRunner} level whose morsels are {@value Limits#DEFAULT_VECTOR_CAPACITY}
+ * hop is one {@link LevelRunner} level whose morsels are the execution's vector capacity of
  * from-table offsets taken from a per-hop cursor, so a worker writes only the offsets of its own
  * morsels: no per-edge atomic and no private vector per worker. A one-morsel level runs inline on
  * the coordinator; larger levels are dispatched, and the run join orders the hops. Stop checks run
@@ -42,7 +41,8 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 final class CountChainRuntime {
 
-  private static final int CAPACITY = Limits.DEFAULT_VECTOR_CAPACITY;
+  // The offsets of one morsel and the rows of every batch: the execution's vector capacity.
+  private final int capacity;
 
   /** One physical hop: native {@code CountExtendChain::Hop} with one relationship table. */
   record Hop(
@@ -63,6 +63,12 @@ final class CountChainRuntime {
     this.scope = runner.execution().queryScope();
     this.snapshot = coordinator.snapshot();
     this.slots = new SlotScans[runner.slots()];
+    this.capacity = runner.execution().vectorCapacity();
+  }
+
+  /** The from-table offsets of one morsel. */
+  int morselRows() {
+    return capacity;
   }
 
   /**
@@ -112,7 +118,7 @@ final class CountChainRuntime {
    * ones; with {@code out == null}, the total over all rows instead.
    */
   private long level(Hop hop, MemorySegment in, ScratchBuffers.Allocation out, long fromSize) {
-    long morsels = (fromSize + CAPACITY - 1) / CAPACITY;
+    long morsels = (fromSize + capacity - 1) / capacity;
     if (morsels == 0) {
       return 0;
     }
@@ -165,8 +171,8 @@ final class CountChainRuntime {
       if (runner.control(slot).stopRequested()) {
         return 0;
       }
-      long start = morsel * CAPACITY;
-      int count = (int) Math.min(CAPACITY, fromSize - start);
+      long start = morsel * capacity;
+      int count = (int) Math.min(capacity, fromSize - start);
       for (int i = 0; i < count; i++) {
         boundOffsets.setAtIndex(LE_LONG, i, start + i);
       }
@@ -236,9 +242,9 @@ final class CountChainRuntime {
       MemorySegment targets = neighbours.segment();
       SlotScan scan = slotScan(0, hop);
       long written = 0;
-      for (long start = 0; start < size; start += CAPACITY) {
+      for (long start = 0; start < size; start += capacity) {
         checkStop();
-        int count = (int) Math.min(CAPACITY, size - start);
+        int count = (int) Math.min(capacity, size - start);
         for (int i = 0; i < count; i++) {
           scan.boundOffsets.setAtIndex(LE_LONG, i, start + i);
         }
@@ -371,7 +377,7 @@ final class CountChainRuntime {
       }
     }
     WorkerContext worker = runner.worker(slot);
-    SlotScan opened = new SlotScan(hop, snapshot, worker.governor(), worker.scope());
+    SlotScan opened = new SlotScan(hop, snapshot, worker.governor(), worker.scope(), capacity);
     runner.own(slot, opened);
     scans.open.add(opened);
     return opened;
@@ -389,21 +395,22 @@ final class CountChainRuntime {
     RelTableScan scan;
     final MemorySegment boundOffsets;
 
-    SlotScan(Hop hop, ReadSnapshot snapshot, MemoryGovernor governor, MemoryScope scope) {
+    SlotScan(
+        Hop hop, ReadSnapshot snapshot, MemoryGovernor governor, MemoryScope scope, int capacity) {
       this.hop = hop;
       try {
-        bound = DataChunk.create(CAPACITY, governor, scope);
+        bound = DataChunk.create(capacity, governor, scope);
         bound.setVector(
             0,
             ValueVector.allocate(
-                VectorLayout.internalId(false), CAPACITY, bound.state(), governor, scope));
+                VectorLayout.internalId(false), capacity, bound.state(), governor, scope));
         scan = hop.table().scan(snapshot, hop.direction(), List.of(0), null, null, governor, scope);
-        neighbours = DataChunk.create(CAPACITY, governor, scope);
+        neighbours = DataChunk.create(capacity, governor, scope);
         neighbours.setVector(
             0,
             ValueVector.allocate(
-                scan.vectorLayouts().getFirst(), CAPACITY, neighbours.state(), governor, scope));
-        neighbours.packedSliceWriter().begin(CAPACITY, CAPACITY);
+                scan.vectorLayouts().getFirst(), capacity, neighbours.state(), governor, scope));
+        neighbours.packedSliceWriter().begin(capacity, capacity);
         neighbours.reset(0);
       } catch (RuntimeException | Error failure) {
         close();
@@ -412,7 +419,7 @@ final class CountChainRuntime {
       boundOffsets = bound.vector(0).idOffsetData();
       MemorySegment boundTables = bound.vector(0).tableIdData();
       long tableId = hop.from().tableId();
-      for (int i = 0; i < CAPACITY; i++) {
+      for (int i = 0; i < capacity; i++) {
         boundTables.setAtIndex(LE_LONG, i, tableId);
       }
     }

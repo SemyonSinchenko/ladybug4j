@@ -222,11 +222,11 @@ public final class InterpreterKernelGenerator {
     out.append("      StructuralContext context,\n");
     out.append("      SourceRef source,\n");
     out.append("      ErrorSink errors$) {\n");
+    List<OperandLocal> locals = operandLocals(descriptor, false);
     if (writer != null) {
-      writerLoops(out, constants, constantArguments);
+      writerLoops(out, constants, locals, writerBody(descriptor, writer));
       out.append("    return 0;\n");
-      out.append("  }\n\n");
-      writerEval(out, descriptor, constantParameters, writer);
+      out.append("  }\n");
       out.append("}\n");
       return out.toString();
     }
@@ -241,15 +241,11 @@ public final class InterpreterKernelGenerator {
       denseDispatch(out, descriptor, constantArguments);
     }
     out.append("    rows.begin(mode, out, survivors, ").append(booleanResult).append(");\n");
-    String call =
-        "eval(operands, position, out, context, source, errors$" + constantArguments + ")";
-    // A fixed-width result is written by eval and starts all valid, so only a null row reaches
-    // the word output; a Boolean result reports every row's value bit.
-    perRowLoops(
-        out,
-        booleanResult
-            ? "rows.add(position, " + call + ");"
-            : "if (" + call + " == 0) {\n            rows.addNull(position);\n          }");
+    if (!booleanResult) {
+      locals = operandLocals(descriptor, true);
+    }
+    hoist(out, locals);
+    perRowLoops(out, valueBody(descriptor, booleanResult));
     out.append("    return rows.finish();\n");
     out.append("  }\n\n");
     if (dense) {
@@ -257,7 +253,6 @@ public final class InterpreterKernelGenerator {
         denseLoop(out, descriptor, flatness, constantParameters);
       }
     }
-    valueEval(out, descriptor, constantParameters, booleanResult);
     out.append("}\n");
     return out.toString();
   }
@@ -650,13 +645,18 @@ public final class InterpreterKernelGenerator {
     out.append("  }\n\n");
   }
 
-  /** The per-row loops over each selection form; {@code statement} handles one position. */
+  /**
+   * The per-row loops over each selection form; {@code statement}, a block, handles one position.
+   * The block is emitted into each loop rather than called, so the loop's operand locals reach it
+   * without a call: a per-row method taking them as parameters is too large to inline once C2 has
+   * compiled it on its own (change 135.18; measured 1.3x slower on an INDEXED Kleene AND).
+   */
   private static void perRowLoops(StringBuilder out, String statement) {
     out.append("    switch (selection.form()) {\n");
     out.append("      case ALL -> {\n");
     out.append("        final int end = selection.start() + selection.count();\n");
     out.append("        for (int position = selection.start(); position < end; position++) {\n");
-    out.append("          ").append(statement).append('\n');
+    out.append("          ").append(indented(statement, "        ")).append('\n');
     out.append("        }\n");
     out.append("      }\n");
     out.append("      case INDEXED -> {\n");
@@ -665,7 +665,7 @@ public final class InterpreterKernelGenerator {
     out.append("        for (int i = 0; i < count; i++) {\n");
     out.append(
         "          final int position = positions.get(NativeLayouts.LE_INT, (long) i << 2);\n");
-    out.append("          ").append(statement).append('\n');
+    out.append("          ").append(indented(statement, "        ")).append('\n');
     out.append("        }\n");
     out.append("      }\n");
     out.append("      case BITMASK -> {\n");
@@ -676,15 +676,23 @@ public final class InterpreterKernelGenerator {
     out.append("          while (word != 0) {\n");
     out.append("            final int position = (w << 6) + Long.numberOfTrailingZeros(word);\n");
     out.append("            word &= word - 1;\n");
-    out.append("            ").append(statement).append('\n');
+    out.append("            ").append(indented(statement, "          ")).append('\n');
     out.append("          }\n");
     out.append("        }\n");
     out.append("      }\n");
     out.append("    }\n");
   }
 
+  /**
+   * {@code block}, whose inner lines are indented by four and whose closing brace by two, with
+   * {@code extra} prepended to every line after the first.
+   */
+  private static String indented(String block, String extra) {
+    return block.replace("\n", "\n" + extra);
+  }
+
   private static void writerLoops(
-      StringBuilder out, int constants, StringBuilder constantArguments) {
+      StringBuilder out, int constants, List<OperandLocal> locals, String statement) {
     for (int i = 0; i < constants; i++) {
       out.append("    final long constant")
           .append(i)
@@ -692,8 +700,79 @@ public final class InterpreterKernelGenerator {
           .append(i)
           .append(";\n");
     }
-    perRowLoops(
-        out, "eval(operands, position, out, context, source, errors$" + constantArguments + ");");
+    hoist(out, locals);
+    perRowLoops(out, statement);
+  }
+
+  /**
+   * One final local of the per-row loops, read from the operands or the output once per batch
+   * before the loops (change 135.18): the per-row blocks never reload an operand's or the view's
+   * mutable fields per value.
+   */
+  private record OperandLocal(String type, String name, String value) {}
+
+  /**
+   * The per-batch locals the per-row blocks read: per operand its flatness and flat row, its
+   * validity segment, base, and may-have-nulls flag, and the components its type reads (values,
+   * UTF-8 offsets, internal-ID components); the output's values segment and base when the block
+   * writes a fixed-width result. The run method's own parameters (the operands for a structural
+   * kernel's accesses, the context, source, and error sink) are listed but need no local.
+   */
+  private static List<OperandLocal> operandLocals(KernelDescriptor descriptor, boolean writes) {
+    List<OperandLocal> locals = new ArrayList<>();
+    boolean structural = descriptor.capability() == VectorCapability.STRUCTURAL;
+    if (!descriptor.implementation().isVarLength()) {
+      for (int i = 0; i < descriptor.inputTypes().size(); i++) {
+        String operand = "operands[" + i + "]";
+        PhysicalTypeId type = descriptor.inputTypes().get(i);
+        locals.add(new OperandLocal("boolean", "flat" + i, operand + ".flat"));
+        locals.add(new OperandLocal("int", "fixed" + i, operand + ".fixedRow"));
+        locals.add(new OperandLocal("MemorySegment", "nulls" + i, operand + ".validity"));
+        locals.add(new OperandLocal("long", "base" + i, operand + ".base"));
+        locals.add(new OperandLocal("boolean", "mayNull" + i, operand + ".mayHaveNulls"));
+        if (structural && structuralOperand(type)) {
+          continue;
+        }
+        switch (type) {
+          case INTERNAL_ID -> {
+            locals.add(new OperandLocal("MemorySegment", "tableIds" + i, operand + ".tableIds"));
+            locals.add(new OperandLocal("MemorySegment", "idOffsets" + i, operand + ".idOffsets"));
+          }
+          case STRING -> {
+            locals.add(new OperandLocal("MemorySegment", "data" + i, operand + ".data"));
+            locals.add(new OperandLocal("MemorySegment", "offsets" + i, operand + ".offsets"));
+          }
+          case ANY -> {}
+          default -> locals.add(new OperandLocal("MemorySegment", "data" + i, operand + ".data"));
+        }
+      }
+    }
+    if (structural) {
+      locals.add(new OperandLocal("Operand[]", "operands", "operands"));
+    }
+    if (writes) {
+      locals.add(new OperandLocal("MemorySegment", "values$", "out.data()"));
+      locals.add(new OperandLocal("long", "outBase$", "out.base()"));
+    }
+    locals.add(new OperandLocal("StructuralContext", "context", "context"));
+    locals.add(new OperandLocal("SourceRef", "source", "source"));
+    locals.add(new OperandLocal("ErrorSink", "errors$", "errors$"));
+    return locals;
+  }
+
+  /** Declares the per-batch locals that are not already the run method's parameters. */
+  private static void hoist(StringBuilder out, List<OperandLocal> locals) {
+    for (OperandLocal local : locals) {
+      if (!local.name().equals(local.value())) {
+        out.append("    final ")
+            .append(local.type())
+            .append(' ')
+            .append(local.name())
+            .append(" = ")
+            .append(local.value())
+            .append(";\n");
+      }
+    }
   }
 
   /**
@@ -723,20 +802,49 @@ public final class InterpreterKernelGenerator {
     boolean structural = descriptor.capability() == VectorCapability.STRUCTURAL;
     boolean varLength = descriptor.implementation().isVarLength();
     int operands = descriptor.inputTypes().size();
+    // The input-sensitive rule passes only validities, so it reads no value.
+    boolean readsValues = descriptor.nullRule() != NullRule.NEVER_NULL_INPUT_SENSITIVE;
     for (int i = 0; i < operands && !varLength; i++) {
       out.append("    final int row")
           .append(i)
-          .append(" = operands[")
+          .append(" = flat")
           .append(i)
-          .append("].row(position);\n");
+          .append(" ? fixed")
+          .append(i)
+          .append(" : position;\n");
+      String validity =
+          "(!mayNull" + i + " || Validity.isValid(nulls" + i + ", base" + i + " + row" + i + "))";
       PhysicalTypeId type = descriptor.inputTypes().get(i);
       if (structural && structuralOperand(type)) {
         arguments.add("operands[" + i + "].access");
         arguments.add("row" + i);
+      } else if (type == PhysicalTypeId.STRING && readsValues) {
+        // One read of both offsets per value; under the propagating rule only a valid row's.
+        if (descriptor.nullRule() == NullRule.PROPAGATE) {
+          out.append("    final boolean valid").append(i).append(" = ").append(validity);
+          out.append(";\n");
+          validity = "valid" + i;
+        }
+        out.append("    final long range")
+            .append(i)
+            .append(" = ")
+            .append(descriptor.nullRule() == NullRule.PROPAGATE ? validity + "\n        ? " : "")
+            .append("Operand.utf8Range(data")
+            .append(i)
+            .append(", offsets")
+            .append(i)
+            .append(", base")
+            .append(i)
+            .append(", row")
+            .append(i)
+            .append(")")
+            .append(descriptor.nullRule() == NullRule.PROPAGATE ? "\n        : 0L" : "")
+            .append(";\n");
+        valueArguments(type, i, arguments);
       } else {
-        valueArguments(out, type, i, arguments);
+        valueArguments(type, i, arguments);
       }
-      validities.add("!operands[" + i + "].isNull(row" + i + ")");
+      validities.add(validity);
     }
     if (varLength) {
       // A variable-arity kernel reads every argument, nulls included, through its arguments.
@@ -760,19 +868,10 @@ public final class InterpreterKernelGenerator {
     }
   }
 
-  /** The per-row evaluation of a structural kernel that writes through an output writer. */
-  private static void writerEval(
-      StringBuilder out,
-      KernelDescriptor descriptor,
-      StringBuilder constantParameters,
-      String writer) {
-    out.append("  private static void eval(\n");
-    out.append("      Operand[] operands,\n");
-    out.append("      int position,\n");
-    out.append("      VectorView out,\n");
-    out.append("      StructuralContext context,\n");
-    out.append("      SourceRef source,\n");
-    out.append("      ErrorSink errors$").append(constantParameters).append(") {\n");
+  /** The per-row block of a structural kernel that writes through an output writer. */
+  private static String writerBody(KernelDescriptor descriptor, String writer) {
+    StringBuilder out = new StringBuilder();
+    out.append("{\n");
     List<String> arguments = new ArrayList<>();
     List<String> validities = new ArrayList<>();
     rowArguments(out, descriptor, arguments, validities);
@@ -793,25 +892,18 @@ public final class InterpreterKernelGenerator {
     out.append("    if (!(valid && result)) {\n");
     out.append("      ").append(writer).append(".setNull(position);\n");
     out.append("    }\n");
-    out.append("  }\n");
+    out.append("  }");
+    return out.toString();
   }
 
   /**
-   * The per-row evaluation of a value kernel: writes a fixed-width value itself and returns the
-   * row's code for {@link RowOutput}, bit 0 valid and bit 1 the Boolean result.
+   * The per-row block of a value kernel: writes a valid fixed-width value itself, and reports the
+   * row to {@link RowOutput}: a Boolean result's valid and value bits, or a fixed-width result's
+   * null, since the output starts all valid.
    */
-  private static void valueEval(
-      StringBuilder out,
-      KernelDescriptor descriptor,
-      StringBuilder constantParameters,
-      boolean booleanResult) {
-    out.append("  private static int eval(\n");
-    out.append("      Operand[] operands,\n");
-    out.append("      int position,\n");
-    out.append("      VectorView out,\n");
-    out.append("      StructuralContext context,\n");
-    out.append("      SourceRef source,\n");
-    out.append("      ErrorSink errors$").append(constantParameters).append(") {\n");
+  private static String valueBody(KernelDescriptor descriptor, boolean booleanResult) {
+    StringBuilder out = new StringBuilder();
+    out.append("{\n");
     List<String> arguments = new ArrayList<>();
     List<String> validities = new ArrayList<>();
     rowArguments(out, descriptor, arguments, validities);
@@ -839,14 +931,16 @@ public final class InterpreterKernelGenerator {
             "    ",
             failureHandler()));
     if (booleanResult) {
-      out.append("    return (valid ? 1 : 0) | (result ? 2 : 0);\n");
+      out.append("    rows.add(position, (valid ? 1 : 0) | (result ? 2 : 0));\n");
     } else {
       out.append("    if (valid) {\n");
       out.append("      ").append(write(descriptor.outputType())).append('\n');
+      out.append("    } else {\n");
+      out.append("      rows.addNull(position);\n");
       out.append("    }\n");
-      out.append("    return valid ? 1 : 0;\n");
     }
-    out.append("  }\n");
+    out.append("  }");
+    return out.toString();
   }
 
   /** The borrowed structural types a structural definition takes, imported by its kernel. */
@@ -895,10 +989,13 @@ public final class InterpreterKernelGenerator {
         "throw new ExpressionEvaluationException(source, position, " + failureCall + ");";
   }
 
-  private static void valueArguments(
-      StringBuilder out, PhysicalTypeId type, int operand, List<String> arguments) {
-    String at = "operands[" + operand + "].data";
-    String row = "((long) operands[" + operand + "].base + row" + operand + ")";
+  /**
+   * The definition arguments of value operand {@code operand} at {@code row<operand>}, read from
+   * the per-batch locals; a string's range local holds its start and length.
+   */
+  private static void valueArguments(PhysicalTypeId type, int operand, List<String> arguments) {
+    String at = "data" + operand;
+    String row = "(base" + operand + " + row" + operand + ")";
     switch (type) {
       case BOOL -> arguments.add("Validity.isValid(" + at + ", " + row + ")");
       // Unsigned widths load their bit pattern into the same-width primitive.
@@ -911,21 +1008,12 @@ public final class InterpreterKernelGenerator {
       case FLOAT -> arguments.add(at + ".get(NativeLayouts.LE_FLOAT, " + row + " << 2)");
       case STRING -> {
         arguments.add(at);
-        arguments.add("operands[" + operand + "].utf8Start(row" + operand + ")");
-        arguments.add(
-            "operands["
-                + operand
-                + "].utf8Length(row"
-                + operand
-                + ", operands["
-                + operand
-                + "].utf8Start(row"
-                + operand
-                + "))");
+        arguments.add("range" + operand + " & 0xFFFFFFFFL");
+        arguments.add("(int) (range" + operand + " >>> 32)");
       }
       case INTERNAL_ID -> {
-        arguments.add("operands[" + operand + "].view.tableIdAt(row" + operand + ")");
-        arguments.add("operands[" + operand + "].view.offsetAt(row" + operand + ")");
+        arguments.add("tableIds" + operand + ".get(NativeLayouts.LE_LONG, " + row + " << 3)");
+        arguments.add("idOffsets" + operand + ".get(NativeLayouts.LE_LONG, " + row + " << 3)");
       }
       case INT128, UINT128 -> {
         // Two little-endian words, low first.
@@ -1113,17 +1201,25 @@ public final class InterpreterKernelGenerator {
     };
   }
 
+  /** The store of a valid fixed-width result through the per-batch output locals. */
   private static String write(PhysicalTypeId type) {
+    String row = "(outBase$ + position)";
     return switch (type) {
-      case BOOL -> "out.setBoolean(position, result);";
-      case INT32, UINT32 -> "out.setInt(position, result);";
-      case INT64, UINT64 -> "out.setLong(position, result);";
-      case INT16, UINT16 -> "out.setShort(position, result);";
-      case INT8, UINT8 -> "out.setByte(position, result);";
-      case DOUBLE -> "out.setDouble(position, result);";
-      case FLOAT -> "out.setFloat(position, result);";
-      case INT128, UINT128 -> "out.setInt128(position, resultLow, resultHigh);";
-      case ANY,
+      case INT32, UINT32, INT64, UINT64, INT16, UINT16, INT8, UINT8, DOUBLE, FLOAT ->
+          "values$.set("
+              + layout(type)
+              + ", "
+              + row
+              + (shift(type) == 0 ? "" : " << " + shift(type))
+              + ", result);";
+      case INT128, UINT128 ->
+          "values$.set(NativeLayouts.LE_LONG, "
+              + row
+              + " << 4, resultLow);\n      values$.set(NativeLayouts.LE_LONG, ("
+              + row
+              + " << 4) + 8, resultHigh);";
+      case BOOL,
+          ANY,
           INTERVAL,
           INTERNAL_ID,
           STRING,

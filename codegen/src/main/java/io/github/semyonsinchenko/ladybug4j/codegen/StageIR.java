@@ -813,16 +813,20 @@ public final class StageIR {
 
   /**
    * The values of a call node's kernel constants, in argument order: a decimal kernel's precision
-   * bound and rescaling factor, from its first input's and its own logical type (change 123). Empty
-   * for every other kernel.
+   * bound and rescaling factor, from its first input's and its own logical type (change 123), and
+   * an exact comparison's operand factors, from both inputs' types (change 135.17, D5). Empty for
+   * every other kernel.
    */
   public long[] constants(Node node) {
     KernelDescriptor kernel = node.kernel();
     if (kernel == null || kernel.constants().isEmpty()) {
       return new long[0];
     }
-    return KernelDescriptors.constants(
-        kernel, nodes.get(node.inputs().getFirst()).logicalType(), node.logicalType());
+    List<LogicalType> inputs = new ArrayList<>(node.inputs().size());
+    for (int input : node.inputs()) {
+      inputs.add(nodes.get(input).logicalType());
+    }
+    return KernelDescriptors.constants(kernel, inputs, node.logicalType());
   }
 
   /**

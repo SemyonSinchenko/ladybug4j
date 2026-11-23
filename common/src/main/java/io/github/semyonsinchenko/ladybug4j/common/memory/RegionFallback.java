@@ -1,19 +1,21 @@
 package io.github.semyonsinchenko.ladybug4j.common.memory;
 
 /**
- * Why an allocation under an {@link SegmentLifetimeMode#EXECUTION_REGION} governor used an owner
- * arena of its own instead of a slice of the execution region.
+ * Why an allocation under an {@link SegmentLifetimeMode#EXECUTION_REGION} or {@link
+ * SegmentLifetimeMode#RESULT_STREAM_REGION} governor used an owner arena of its own instead of a
+ * region slice.
  */
 public enum RegionFallback {
-  /** The allocation is at or above the region's size threshold. */
+  /**
+   * A first allocation at or above the execution region's size threshold, or a request at or above
+   * a result-stream region's retention cap.
+   */
   SIZE,
   /**
-   * The allocation replaces a buffer that grew and is at least the region's growth threshold;
-   * geometric growth would pin up to twice the bytes.
+   * The execution's closed-but-unreleased bytes reached the region's cap; for the replacement of a
+   * grown buffer, they would pass it once the replaced buffer closes.
    */
-  GROWTH,
-  /** The execution's closed-but-unreleased bytes reached the region's cap. */
   CAP,
-  /** A new region chunk does not fit the query's remaining limit; the request alone may. */
+  /** A new region chunk does not fit the query's or the result's remaining limit. */
   LIMIT
 }

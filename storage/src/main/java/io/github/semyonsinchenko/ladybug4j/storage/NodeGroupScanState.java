@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
-import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.ColumnChunk;
 import java.util.List;
@@ -79,15 +78,21 @@ public final class NodeGroupScanState {
    */
   long scanEndRow = Long.MAX_VALUE;
 
+  /**
+   * The rows of one batch: the capacity of the caller's output chunk, the execution's vector
+   * capacity (native {@code DEFAULT_VECTOR_CAPACITY}); set by the table scan per batch.
+   */
+  int batchCapacity;
+
   /** The position scratch, grown once per morsel to hold {@code rows} positions. */
   int[] positionScratch(int rows) {
-    positionScratch = HeapScratch.ensure(positionScratch, rows, Limits.DEFAULT_VECTOR_CAPACITY);
+    positionScratch = HeapScratch.ensure(positionScratch, rows, batchCapacity);
     return positionScratch;
   }
 
   /** The kept-row scratch of the scan predicates, grown once per morsel to {@code rows}. */
   int[] keptScratch(int rows) {
-    keptScratch = HeapScratch.ensure(keptScratch, rows, Limits.DEFAULT_VECTOR_CAPACITY);
+    keptScratch = HeapScratch.ensure(keptScratch, rows, batchCapacity);
     return keptScratch;
   }
 

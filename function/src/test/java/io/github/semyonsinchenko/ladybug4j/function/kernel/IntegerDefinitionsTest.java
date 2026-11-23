@@ -201,7 +201,7 @@ class IntegerDefinitionsTest {
         checked++;
       }
     }
-    for (String kind : List.of("int-negate", "int-negate-error")) {
+    for (String kind : List.of("int-negate", "int-negate-error", "int-negate-beyond-native")) {
       for (String[] record : ExpressionCases.records(kind)) {
         if (record[1].equals(ExpressionCases.NULL)) {
           continue;
@@ -217,7 +217,11 @@ class IntegerDefinitionsTest {
         if (kind.equals("int-negate")) {
           assertEquals(operand(record[2]), outcome.value(), String.join(" ", record));
         } else {
-          assertEquals(record[2], outcome.failure().nativeMessage(), String.join(" ", record));
+          // A beyond-native record: native wraps (record[2]), Ladybug4j fails (change 135.17,
+          // D10).
+          String message = kind.equals("int-negate-error") ? record[2] : record[3];
+          assertNotNull(outcome.failure(), String.join(" ", record));
+          assertEquals(message, outcome.failure().nativeMessage(), String.join(" ", record));
         }
         checked++;
       }
@@ -352,12 +356,17 @@ class IntegerDefinitionsTest {
                 width,
                 width.box(left));
         BigInteger expected = left.negate();
-        if (!width.signed()) {
-          // Unsigned negation wraps modulo 2^bits.
-          expected = expected.mod(BigInteger.ONE.shiftLeft(width.bits()));
-        }
         if (width.contains(expected)) {
           assertEquals(expected, negated.value(), width.name() + " -" + left);
+        } else if (!width.signed()) {
+          // Unsigned negation fails as 0 - x does (change 135.17, D10).
+          assertEquals(
+              "Overflow exception: Value 0 - "
+                  + width.text(left)
+                  + " is not within "
+                  + width.name()
+                  + " range.",
+              negated.failure().nativeMessage());
         } else {
           assertEquals(
               "Overflow exception: Value "
@@ -473,7 +482,24 @@ class IntegerDefinitionsTest {
     assertEquals(
         "Overflow exception: Value 18446744073709551615 + 1 is not within UINT64 range.",
         ArithmeticDefinitions.addUInt64Failure(-1L, 1L).nativeMessage());
-    assertEquals((byte) 232, ArithmeticDefinitions.negateUInt8((byte) 24));
+    assertEquals((byte) 0, ArithmeticDefinitions.negateUInt8((byte) 0, sink));
+    assertFalse(sink.takeFailure());
+    ArithmeticDefinitions.negateUInt8((byte) 24, sink);
+    assertTrue(sink.takeFailure());
+    assertEquals(
+        "Overflow exception: Value 0 - 24 is not within UINT8 range.",
+        ArithmeticDefinitions.negateUInt8Failure((byte) 24).nativeMessage());
+    ArithmeticDefinitions.negateUInt64(twoTo63, sink);
+    assertTrue(sink.takeFailure());
+    assertEquals(
+        "Overflow exception: Value 0 - 9223372036854775808 is not within UINT64 range.",
+        ArithmeticDefinitions.negateUInt64Failure(twoTo63).nativeMessage());
+    assertEquals(
+        ArithmeticDefinitions.subtractUInt32Failure(0, -1).nativeMessage(),
+        ArithmeticDefinitions.negateUInt32Failure(-1).nativeMessage());
+    assertEquals(
+        ArithmeticDefinitions.subtractUInt16Failure((short) 0, (short) -1).nativeMessage(),
+        ArithmeticDefinitions.negateUInt16Failure((short) -1).nativeMessage());
   }
 
   @Test
@@ -502,9 +528,8 @@ class IntegerDefinitionsTest {
         assertEquals(List.of(primitive, primitive, "ErrorSink"), body.parameterTypes());
         assertEquals(primitive, body.returnType());
       }
-      // Unsigned negation wraps, so only the signed negations are fallible.
-      assertEquals(
-          width.signed(),
+      // Every negation is fallible; unsigned negation is checked (change 135.17, D10).
+      assertTrue(
           KernelBodies.body("ArithmeticDefinitions", arithmeticName("negate", width)).fallible());
       assertEquals(
           List.of(primitive, primitive),

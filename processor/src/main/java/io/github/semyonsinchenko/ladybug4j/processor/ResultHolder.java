@@ -11,7 +11,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * tokens. Production holds one token while it runs, every result batch one until it closes, and
  * each consumer, such as a Java result or an Arrow export, one until it lets go. The thread that
  * releases the last token closes the scope and then the governor, so the holder disappears only
- * after every byte it reserved was released.
+ * after every byte it reserved was released. A production holder's governor is in the result-stream
+ * region mode: closing it closes the stream region's remaining epoch arenas, the one shared-arena
+ * close of the result.
  *
  * <p>Threading: tokens are taken and released from any thread without a lock; release may run on an
  * Arrow release callback thread, so it never waits.

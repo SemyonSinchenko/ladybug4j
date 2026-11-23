@@ -42,13 +42,23 @@ import java.util.Optional;
  */
 public final class FunctionRegistry {
 
+  /** The parameter pairs of the exact comparisons between mismatched exact types. */
+  private static final List<List<LogicalTypeId>> EXACT_COMPARISON_PAIRS =
+      List.of(
+          List.of(LogicalTypeId.INT128, LogicalTypeId.UINT128),
+          List.of(LogicalTypeId.UINT128, LogicalTypeId.INT128),
+          List.of(LogicalTypeId.DECIMAL, LogicalTypeId.INT128),
+          List.of(LogicalTypeId.INT128, LogicalTypeId.DECIMAL),
+          List.of(LogicalTypeId.DECIMAL, LogicalTypeId.UINT128),
+          List.of(LogicalTypeId.UINT128, LogicalTypeId.DECIMAL));
+
   /**
    * Bumped by any change to registered descriptors, overloads, rewrite function sets, metadata, or
    * the native name list; {@code FunctionRegistryTest} pins it next to a fingerprint of that
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change124";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change135.17";
 
   /**
    * The internal {@code LABEL} rewrite overload over {@code (_ID, labels)}. It is not in the
@@ -569,17 +579,14 @@ public final class FunctionRegistry {
     for (LogicalTypeId type : NUMERICAL) {
       List<LogicalTypeId> parameters = java.util.Collections.nCopies(arity, type);
       if (KERNEL_INTEGERS.contains(type) || WIDE_INTEGERS.contains(type)) {
-        // Unsigned negation wraps, so it cannot fail.
-        boolean wraps = implementation == ScalarImplementation.NEGATE && UNSIGNED.contains(type);
+        // Unsigned negation is checked as well (change 135.17, D10).
         overloads.add(
             scalar(
                 name,
                 parameters,
                 type,
                 NullRule.PROPAGATE,
-                divides
-                    ? ErrorBehavior.RUNTIME
-                    : wraps ? ErrorBehavior.NEVER : ErrorBehavior.OVERFLOW,
+                divides ? ErrorBehavior.RUNTIME : ErrorBehavior.OVERFLOW,
                 implementation,
                 VectorCapability.PRIMITIVE_LANES));
       } else if (type == LogicalTypeId.DOUBLE || type == LogicalTypeId.FLOAT) {
@@ -671,7 +678,42 @@ public final class FunctionRegistry {
             ErrorBehavior.NEVER,
             operator,
             VectorCapability.PRIMITIVE_LANES));
+    // Beyond native (change 135.17, D5): the exact comparisons between mismatched exact types,
+    // whose native common type is DOUBLE. The binder chooses them directly, after casting a
+    // narrower integer to INT128 and a narrower decimal to precision 38; native matching never
+    // reaches them, since it matches a comparison over two operands of one combined type.
+    for (List<LogicalTypeId> pair : EXACT_COMPARISON_PAIRS) {
+      overloads.add(
+          scalar(
+              name,
+              pair,
+              LogicalTypeId.BOOL,
+              NullRule.PROPAGATE,
+              ErrorBehavior.NEVER,
+              operator,
+              VectorCapability.PRIMITIVE_LANES));
+    }
     register(descriptors, new FunctionDescriptor(name, FunctionKind.SCALAR, overloads));
+  }
+
+  /**
+   * The exact comparison overload of the comparison {@code name} over two mismatched exact operand
+   * types, each {@code INT128}, {@code UINT128} or {@code DECIMAL} (change 135.17, D5); empty for
+   * any other pair.
+   */
+  public Optional<FunctionOverload> exactComparison(
+      String name, LogicalTypeId left, LogicalTypeId right) {
+    List<LogicalTypeId> pair = List.of(left, right);
+    if (!EXACT_COMPARISON_PAIRS.contains(pair)
+        && !(left == LogicalTypeId.DECIMAL && right == LogicalTypeId.DECIMAL)) {
+      return Optional.empty();
+    }
+    return lookup(name)
+        .flatMap(
+            descriptor ->
+                descriptor.overloads().stream()
+                    .filter(overload -> overload.parameterTypes().equals(pair))
+                    .findFirst());
   }
 
   /**

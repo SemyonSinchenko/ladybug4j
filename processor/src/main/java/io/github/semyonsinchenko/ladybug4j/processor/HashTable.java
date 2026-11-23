@@ -20,6 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions
 import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;
 import io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.InternalIdValues;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
@@ -84,12 +85,6 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  */
 public final class HashTable implements OperatorSharedState {
 
-  /** Whether a null key is never stored and matches nothing, or equals another null. */
-  enum NullKeys {
-    SKIP,
-    EQUAL
-  }
-
   /** The probe structure a finalized table chose. */
   enum Variant {
     EMPTY,
@@ -145,7 +140,12 @@ public final class HashTable implements OperatorSharedState {
   private final List<List<VectorLayout>> listLayouts;
   private final int stateBytes;
   private final boolean stringState;
-  private final NullKeys nullKeys;
+  private final KeyEquality equality;
+  // Whether FLOAT and DOUBLE keys use grouping equality (every NaN equal), decided once here.
+  private final boolean groupingFloats;
+  // The FLOAT and DOUBLE key columns whose stored NaNs are rewritten as the canonical NaN on
+  // append, so an emitted group key does not depend on which NaN arrived first; empty for joins.
+  private final int[] canonicalNaNKeys;
   private final boolean uniqueKeys;
   private final boolean chained;
   // nextChunkCapacity's remembered steps: from a previous capacity to the next one.
@@ -202,7 +202,7 @@ public final class HashTable implements OperatorSharedState {
       List<List<VectorLayout>> listLayouts,
       int stateBytes,
       boolean stringState,
-      NullKeys nullKeys,
+      KeyEquality equality,
       boolean uniqueKeys,
       boolean chained,
       long rowLimit) {
@@ -240,7 +240,21 @@ public final class HashTable implements OperatorSharedState {
     this.listLayouts = List.copyOf(listLayouts);
     this.stateBytes = stateBytes;
     this.stringState = stringState;
-    this.nullKeys = nullKeys;
+    this.equality = equality;
+    this.groupingFloats = equality == KeyEquality.GROUPING;
+    int floating = 0;
+    for (KeyType scalar : scalars) {
+      if (groupingFloats && (scalar == KeyType.FLOAT || scalar == KeyType.DOUBLE)) {
+        floating++;
+      }
+    }
+    this.canonicalNaNKeys = new int[floating];
+    floating = 0;
+    for (int k = 0; k < scalars.length; k++) {
+      if (groupingFloats && (scalars[k] == KeyType.FLOAT || scalars[k] == KeyType.DOUBLE)) {
+        canonicalNaNKeys[floating++] = k;
+      }
+    }
     this.uniqueKeys = uniqueKeys;
     this.chained = chained;
     this.rowLimit = rowLimit;
@@ -347,8 +361,8 @@ public final class HashTable implements OperatorSharedState {
     return listLayouts;
   }
 
-  NullKeys nullKeys() {
-    return nullKeys;
+  KeyEquality equality() {
+    return equality;
   }
 
   /**
@@ -437,7 +451,7 @@ public final class HashTable implements OperatorSharedState {
       variant = Variant.EMPTY;
     } else if (keyTypes.length == 1
         && keyTypes[0] == KeyType.INTERNAL_ID
-        && nullKeys == NullKeys.SKIP
+        && equality == KeyEquality.JOIN
         && context.options().directJoinEnabled()
         && !mixedTables
         && maxOffset - minOffset + 1 <= (long) context.options().directJoinDensity() * rows
@@ -1073,7 +1087,7 @@ public final class HashTable implements OperatorSharedState {
 
   /**
    * Whether key {@code key} of {@code entry} equals {@code probe} at {@code position} under native
-   * {@code Equals}; nulls follow the table's {@link NullKeys}. {@code nested} is the calling
+   * {@code Equals}; nulls follow the table's {@link KeyEquality}. {@code nested} is the calling
    * thread's {@link #newNestedKeys}; {@code probeShape} is the probe key's declared shape, and a
    * nested probe of another schema fails instead of comparing raw bytes.
    */
@@ -1130,11 +1144,11 @@ public final class HashTable implements OperatorSharedState {
               probe.int128Low(position),
               probe.int128High(position));
       case FLOAT ->
-          ComparisonDefinitions.equalsFloat(
+          floatEquals(
               Float.intBitsToFloat((int) FixedWidthValues.intAt(values, local)),
               probe.getFloat(position));
       case DOUBLE ->
-          ComparisonDefinitions.equalsDouble(
+          doubleEquals(
               Double.longBitsToDouble(FixedWidthValues.longValueAt(values, local)),
               probe.getDouble(position));
       case STRING -> {
@@ -1152,7 +1166,7 @@ public final class HashTable implements OperatorSharedState {
 
   /**
    * Whether key {@code key}'s values at probe rows {@code left} and {@code right} are equal under
-   * native {@code Equals}; nulls follow the table's {@link NullKeys}.
+   * native {@code Equals}; nulls follow the table's {@link KeyEquality}.
    */
   boolean probeKeyEquals(
       int key, KeyShape probeShape, VectorView probe, int left, int right, NestedValues[] nested) {
@@ -1183,9 +1197,8 @@ public final class HashTable implements OperatorSharedState {
               probe.int128High(left),
               probe.int128Low(right),
               probe.int128High(right));
-      case FLOAT -> ComparisonDefinitions.equalsFloat(probe.getFloat(left), probe.getFloat(right));
-      case DOUBLE ->
-          ComparisonDefinitions.equalsDouble(probe.getDouble(left), probe.getDouble(right));
+      case FLOAT -> floatEquals(probe.getFloat(left), probe.getFloat(right));
+      case DOUBLE -> doubleEquals(probe.getDouble(left), probe.getDouble(right));
       case STRING -> {
         long leftStart = probe.utf8Start(left);
         long rightStart = probe.utf8Start(right);
@@ -1215,7 +1228,7 @@ public final class HashTable implements OperatorSharedState {
   /**
    * Whether the first {@code count} keys of {@code entry} equal the first {@code count} keys of
    * {@code otherEntry} of {@code other}, whose key types must start with this table's first {@code
-   * count} key shapes; nulls follow this table's {@link NullKeys}, and {@code nested} is this
+   * count} key shapes; nulls follow this table's {@link KeyEquality}, and {@code nested} is this
    * table's {@link #newNestedKeys} of the calling thread.
    */
   boolean prefixKeysEqual(
@@ -1279,11 +1292,11 @@ public final class HashTable implements OperatorSharedState {
                     FixedWidthValues.int128LowAt(rightValues, r),
                     FixedWidthValues.int128HighAt(rightValues, r));
             case FLOAT ->
-                ComparisonDefinitions.equalsFloat(
+                floatEquals(
                     Float.intBitsToFloat((int) FixedWidthValues.intAt(leftValues, l)),
                     Float.intBitsToFloat((int) FixedWidthValues.intAt(rightValues, r)));
             case DOUBLE ->
-                ComparisonDefinitions.equalsDouble(
+                doubleEquals(
                     Double.longBitsToDouble(FixedWidthValues.longValueAt(leftValues, l)),
                     Double.longBitsToDouble(FixedWidthValues.longValueAt(rightValues, r)));
             case STRING -> {
@@ -1313,6 +1326,47 @@ public final class HashTable implements OperatorSharedState {
     return true;
   }
 
+  /** {@code FLOAT} key equality under this table's {@link KeyEquality}. */
+  private boolean floatEquals(float left, float right) {
+    return groupingFloats
+        ? ComparisonDefinitions.groupingEqualsFloat(left, right)
+        : ComparisonDefinitions.equalsFloat(left, right);
+  }
+
+  /** {@code DOUBLE} key equality under this table's {@link KeyEquality}. */
+  private boolean doubleEquals(double left, double right) {
+    return groupingFloats
+        ? ComparisonDefinitions.groupingEqualsDouble(left, right)
+        : ComparisonDefinitions.equalsDouble(left, right);
+  }
+
+  /**
+   * Rewrites every NaN among rows {@code [from, from + count)} of the {@link #canonicalNaNKeys}
+   * columns of {@code keys} as the canonical NaN ({@code 0x7fc00000}, {@code 0x7ff8000000000000});
+   * a null row's value bytes are rewritten alike and stay unread.
+   */
+  private void canonicalizeNaNKeys(RowBuffer keys, long from, int count) {
+    for (int key : canonicalNaNKeys) {
+      MemorySegment values = keys.values(key);
+      long end = from + count;
+      if (keyTypes[key] == KeyType.FLOAT) {
+        for (long row = from; row < end; row++) {
+          int bits = values.get(NativeLayouts.LE_INT, row << 2);
+          if (Float.isNaN(Float.intBitsToFloat(bits))) {
+            values.set(NativeLayouts.LE_INT, row << 2, Float.floatToIntBits(Float.NaN));
+          }
+        }
+      } else {
+        for (long row = from; row < end; row++) {
+          long bits = values.get(NativeLayouts.LE_LONG, row << 3);
+          if (Double.isNaN(Double.longBitsToDouble(bits))) {
+            values.set(NativeLayouts.LE_LONG, row << 3, Double.doubleToLongBits(Double.NaN));
+          }
+        }
+      }
+    }
+  }
+
   private static boolean stringEquals(
       RowBuffer keys, int key, long local, MemorySegment other, long otherStart, long otherLength) {
     MemorySegment ends = keys.offsets(key);
@@ -1334,7 +1388,7 @@ public final class HashTable implements OperatorSharedState {
     if (!leftNull && !rightNull) {
       return -1;
     }
-    return leftNull && rightNull && nullKeys == NullKeys.EQUAL ? 1 : 0;
+    return leftNull && rightNull && equality.nullsEqual() ? 1 : 0;
   }
 
   /**
@@ -1874,9 +1928,9 @@ public final class HashTable implements OperatorSharedState {
      * since its directory's last reset, appending a new entry with zeroed state on a miss, and
      * writes the worker handle of tuple {@code t}'s entry to {@code entriesOut[t]}. Tuples are read
      * as by {@link #append}; their payloads are stored only when they create an entry. Equal keys
-     * of one call, null keys included under {@link NullKeys#EQUAL}, share one entry until the
-     * directory resets. A miss that finds half the directory used first grows it to twice the
-     * slots, keeping its entries, while it is below the maximum, and otherwise resets it, also
+     * of one call, null keys and NaNs included under {@link KeyEquality#GROUPING}, share one entry
+     * until the directory resets. A miss that finds half the directory used first grows it to twice
+     * the slots, keeping its entries, while it is below the maximum, and otherwise resets it, also
      * within a call: the reset clears the directory (see the class description), so that tuple and
      * later new keys open new entries even when an earlier run stored their keys.
      */
@@ -2233,8 +2287,8 @@ public final class HashTable implements OperatorSharedState {
      * Appends {@code count} tuples, at most the batch capacity, and returns how many were stored.
      * Tuple {@code t} reads key {@code k} at {@code keyFlat[k]} when that is non-negative and at
      * {@code tuples[t]} otherwise, and its combined key hash at {@code hashes} row {@code
-     * tuples[t]}; payloads read like keys through {@code payloadFlat}. With {@link NullKeys#SKIP} a
-     * tuple with a null key is not stored. List group {@code g}'s rows {@code
+     * tuples[t]}; payloads read like keys through {@code payloadFlat}. With {@link
+     * KeyEquality#JOIN} a tuple with a null key is not stored. List group {@code g}'s rows {@code
      * listPositions[g][0..listCounts[g])} are stored once per receiving partition and referenced by
      * each of its tuples. Each stored tuple becomes {@code copies} equal entries.
      */
@@ -2315,7 +2369,7 @@ public final class HashTable implements OperatorSharedState {
 
     /** Copies the tuples to store into {@link #kept}: every tuple, or those without a null key. */
     private int keepTuples(VectorView[] keys, int[] keyFlat, int[] tuples, int count) {
-      boolean skip = table.nullKeys == NullKeys.SKIP;
+      boolean skip = !table.equality.nullsEqual();
       boolean unflatNulls = false;
       for (int k = 0; k < keys.length; k++) {
         if (!skip || !keys[k].mayHaveNulls()) {
@@ -2429,6 +2483,9 @@ public final class HashTable implements OperatorSharedState {
           fillPositions(payloadPositions[c], payloadFlat[c], source, first, segment);
         }
         chunk.keys.append(keys, keyIdentity, keyPositions, segment);
+        if (table.canonicalNaNKeys.length > 0) {
+          table.canonicalizeNaNKeys(chunk.keys, base, segment);
+        }
         chunk.payloads.append(payloads, payloadIdentity, payloadPositions, segment);
         writeHashes(chunk.hashes, base, hashes, source, first, segment);
         if (listStarts.length > 0) {

@@ -2,9 +2,11 @@
 #   python3 tools/generate-parser-fixtures.py
 # Format: a restricted YAML subset read by that tool. Each entry is a map of
 # `key: value` lines; values are bare tokens or JSON strings (exact text, JSON escapes).
-# intent: parsed | unsupported | parser-error | conversion-error | native-assertion. `unsupported` entries
+# intent: parsed | unsupported | parser-error | conversion-error | native-assertion | beyond-native. `unsupported` entries
 # parse natively and name the UnsupportedSyntax feature and the exact rejected span text;
 # `native-assertion` entries name the feature and span Ladybug4j reports instead of the native assertion.
+# `beyond-native` entries parse natively with a defective result (`native-failure: defect`) that
+# Ladybug4j departs from on purpose; unit tests pin Ladybug4j's outcome.
 
 
 # The 30 committed benchmark queries (benchmark/harness/workload/queries).
@@ -183,9 +185,10 @@
   intent: parsed
   query: "MATCH (a:Person) RETURN a.ID SKIP 2 LIMIT 3"
 - id: variant-property-on-number-literal
-  intent: parsed
+  intent: beyond-native
+  native-failure: defect
   query: "RETURN 5.x"
-  note: "native folds the number literal and ignores the lookup"
+  note: "native folds the number literal and ignores the lookup, returning 5; Ladybug4j keeps the lookup, which the binder rejects as on the other literal types (change 135.17, D9)"
 - id: variant-negative-number-literals
   intent: parsed
   query: "RETURN -1, --2, - 3.5, -9223372036854775808"

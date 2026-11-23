@@ -88,7 +88,10 @@ class ScalarKernelsTest {
     for (String[] row : ExpressionCases.records("row")) {
       strings.put(row[0], row[3]);
     }
-    List<String[]> cases = ExpressionCases.records("contains");
+    // A beyond-native record holds native's false and Ladybug4j's true for an empty needle
+    // (change 135.17, D4); the expected value is the last field of both kinds.
+    List<String[]> cases = new ArrayList<>(ExpressionCases.records("contains"));
+    cases.addAll(ExpressionCases.records("contains-beyond-native"));
     try (Batch batch = new Batch()) {
       int chunk = batch.addChunk(cases.size());
       FixtureVectors.add(
@@ -105,15 +108,17 @@ class ScalarKernelsTest {
       contains.evaluate();
       boolean sawEmptyNeedle = false;
       for (int i = 0; i < cases.size(); i++) {
+        String[] record = cases.get(i);
         assertEquals(
-            ExpressionCases.truth(cases.get(i)[2]),
+            ExpressionCases.truth(record[record.length - 1]),
             FixtureVectors.truth(contains.resultVector(), i),
             String.join(" ", cases.get(i)));
         sawEmptyNeedle |= "".equals(ExpressionCases.text(strings.get(cases.get(i)[1])));
       }
       assertTrue(sawEmptyNeedle);
     }
-    // The stage-08 byte-string edge cases: an empty needle and a needle longer than the value.
+    // The stage-08 byte-string edge cases: an empty needle, contained in every value beyond
+    // native (change 135.17, D4), and a needle longer than the value.
     try (Batch batch = new Batch()) {
       int chunk = batch.addChunk(3);
       batch.add(
@@ -128,7 +133,7 @@ class ScalarKernelsTest {
       empty.evaluate();
       longer.evaluate();
       for (int row = 0; row < 3; row++) {
-        assertFalse(empty.resultVector().getBoolean(row));
+        assertTrue(empty.resultVector().getBoolean(row));
         assertFalse(longer.resultVector().getBoolean(row));
       }
     }

@@ -67,12 +67,54 @@ class TimestampTextTest {
       assertFailure(record[0], ExpressionCases.bytes(record[1]), record[4]);
       checked++;
     }
+    int shifted = 0;
+    for (String[] record : ExpressionCases.records("temporal-parse-offset-beyond-native")) {
+      // Native's TIMESTAMP parser ignores the offset; Ladybug4j applies it (change 135.17, D14).
+      LogicalTypeId type = form(record[0]);
+      assertEquals(LogicalTypeId.TIMESTAMP, type, record[1]);
+      byte[] text = ExpressionCases.bytes(record[1]);
+      assertEquals(record[3], TimestampText.format(type, Long.parseLong(record[2])));
+      assertEquals(Long.parseLong(record[4]), TimestampText.parse(type, text), record[1]);
+      assertEquals(record[5], TimestampText.format(type, Long.parseLong(record[4])));
+      assertEquals(
+          TimestampText.parse(LogicalTypeId.TIMESTAMP_TZ, text),
+          TimestampText.parse(type, text),
+          record[1]);
+      checked++;
+      shifted++;
+    }
+    assertEquals(2 * 8, shifted);
     assertEquals(49 * 6, checked);
+  }
+
+  /**
+   * A UTC offset moves the value of every timestamp type, {@code TIMESTAMP} included, while
+   * native's {@code TIMESTAMP} parser ignores it (change 135.17, D14).
+   */
+  @Test
+  void everyTimestampTypeAppliesTheOffset() {
+    byte[] text = "1970-01-01 00:00:00-10".getBytes(StandardCharsets.UTF_8);
+    assertEquals(36_000_000_000L, TimestampText.parse(LogicalTypeId.TIMESTAMP, text));
+    assertEquals(36_000_000_000L, TimestampText.parse(LogicalTypeId.TIMESTAMP_TZ, text));
+    assertEquals(36_000L, TimestampText.parse(LogicalTypeId.TIMESTAMP_SEC, text));
+    assertEquals(36_000_000L, TimestampText.parse(LogicalTypeId.TIMESTAMP_MS, text));
+    assertEquals(36_000_000_000_000L, TimestampText.parse(LogicalTypeId.TIMESTAMP_NS, text));
+    byte[] plus = "2020-01-02 03:04:05+05".getBytes(StandardCharsets.UTF_8);
+    byte[] utc = "2020-01-01 22:04:05".getBytes(StandardCharsets.UTF_8);
+    for (LogicalTypeId type : TIMESTAMP_TYPES) {
+      assertEquals(TimestampText.parse(type, utc), TimestampText.parse(type, plus), type.name());
+    }
+    // The grammar difference stays: only TIMESTAMP accepts a date with a lone separator.
+    byte[] loneT = "2020-01-02T".getBytes(StandardCharsets.UTF_8);
+    assertEquals(1_577_923_200_000_000L, TimestampText.parse(LogicalTypeId.TIMESTAMP, loneT));
+    assertThrows(
+        FunctionValueException.class, () -> TimestampText.parse(LogicalTypeId.TIMESTAMP_TZ, loneT));
   }
 
   @Test
   void everyBinderLiteralCaptureParsesOrFailsAsNative() {
     int checked = 0;
+    int beyond = 0;
     for (BinderOracleRecords.Entry entry : BinderOracleRecords.entries()) {
       if (!entry.id().startsWith("temporal-literal-")) {
         continue;
@@ -87,7 +129,22 @@ class TimestampTextTest {
           type = LogicalTypeId.valueOf(call.group(4));
         }
         byte[] input = quoted.replace("\\\\", "\\").getBytes(StandardCharsets.UTF_8);
-        if (entry.outcome().equals("bound")) {
+        if (entry.intent().equals("beyond-native")) {
+          // Native's TIMESTAMP parser ignores the offset; Ladybug4j applies it, as the
+          // TIMESTAMP_TZ parser does (change 135.17, D14).
+          String nativeText = entry.rows().get(0).get(item);
+          String text = TimestampText.format(type, TimestampText.parse(type, input));
+          if (type == LogicalTypeId.TIMESTAMP) {
+            assertTrue(!text.equals(nativeText), entry.id() + " " + quoted);
+            assertEquals(
+                TimestampText.parse(LogicalTypeId.TIMESTAMP_TZ, input),
+                TimestampText.parse(type, input),
+                entry.id());
+            beyond++;
+          } else {
+            assertEquals(nativeText, text, entry.id());
+          }
+        } else if (entry.outcome().equals("bound")) {
           String expected = entry.rows().get(0).get(item);
           assertEquals(expected, TimestampText.format(type, TimestampText.parse(type, input)));
         } else {
@@ -105,6 +162,7 @@ class TimestampTextTest {
       assertTrue(item > 0, entry.id());
     }
     assertEquals(39, checked);
+    assertEquals(5, beyond);
   }
 
   @Test

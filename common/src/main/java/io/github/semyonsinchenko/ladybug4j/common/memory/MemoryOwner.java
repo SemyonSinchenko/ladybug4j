@@ -33,9 +33,15 @@ import org.apache.arrow.memory.BufferAllocator;
  * arena, and its leases take no Arrow reference, because the region's chunk keeps the bytes alive
  * until the execution ends. The owner's state machine, lease counts, leak reports and counters are
  * unchanged; "physical release" of a member only marks its bytes closed-but-unreleased, and the
- * region releases them after its arena closes. A region member cannot be published or transferred
- * to a result. Allocations the region excludes ({@link RegionFallback}) are ordinary owners with an
- * arena of their own.
+ * region releases them after its arena closes. An execution-region member cannot be published or
+ * transferred to a result. Allocations the region excludes ({@link RegionFallback}) are ordinary
+ * owners with an arena of their own.
+ *
+ * <p>In {@code RESULT_STREAM_REGION} mode members are slices of a {@link ResultStreamRegion} epoch
+ * in the same way, and they can be published: a publication retain takes an Arrow reference on the
+ * member's chunk restricted to the member's range, so Arrow reference counts stay authoritative and
+ * the export views exactly the member's bytes. Their physical release marks the slice closed in its
+ * epoch, which returns the bytes when it closes.
  *
  * <p>Lifetime: owners live inside exactly one {@link MemoryScope}, for query, worker, batch, pool,
  * sink, page-pin, or result lifetimes.
@@ -119,11 +125,25 @@ public final class MemoryOwner implements AutoCloseable {
   /** The root Arrow reference; {@code null} for an execution-region member. */
   private final ArrowBuf buffer;
 
-  /** The execution region this owner is a member of; {@code null} for an ordinary owner. */
+  /** The execution region this owner is a member of; {@code null} otherwise. */
   private final ExecutionRegion region;
+
+  /** The result-stream epoch this owner is a member of; {@code null} otherwise. */
+  private final ResultStreamRegion.Epoch streamEpoch;
+
+  /**
+   * The chunk backing a result-stream member, kept alive by its epoch, and the member's offset in
+   * it; {@code null} and 0 otherwise.
+   */
+  private final ArrowBuf streamChunk;
+
+  private final long streamChunkOffset;
 
   /** The shared arena of {@code OWNER} mode; {@code null} when closed, empty, or checked mode. */
   private Arena ownerArena;
+
+  /** Why {@link #ownerArena} was opened, for the arena census; {@code null} without one. */
+  private final ArenaReason arenaReason;
 
   /**
    * The shared segment of {@code OWNER} mode, of region members, and of empty allocations; else
@@ -144,19 +164,25 @@ public final class MemoryOwner implements AutoCloseable {
   private MemoryOwner(
       ArrowBuf buffer,
       ExecutionRegion region,
+      ResultStreamRegion.Slice streamSlice,
       long size,
       MemoryPurpose purpose,
       MemoryGovernor governor,
       MemoryScope scope,
       Arena ownerArena,
+      ArenaReason arenaReason,
       MemorySegment sharedSegment) {
     this.buffer = buffer;
     this.region = region;
+    this.streamEpoch = streamSlice == null ? null : streamSlice.epoch();
+    this.streamChunk = streamSlice == null ? null : streamSlice.chunk();
+    this.streamChunkOffset = streamSlice == null ? 0 : streamSlice.offset();
     this.purpose = purpose;
     this.size = size;
     this.governor = governor;
     this.scope = scope;
     this.ownerArena = ownerArena;
+    this.arenaReason = arenaReason;
     this.sharedSegment = sharedSegment;
   }
 
@@ -172,7 +198,8 @@ public final class MemoryOwner implements AutoCloseable {
       MemoryPurpose purpose,
       MemoryGovernor governor,
       MemoryScope scope,
-      long accountedBytes) {
+      long accountedBytes,
+      ArenaReason reason) {
     Arena arena = null;
     try {
       MemorySegment sharedSegment = null;
@@ -181,11 +208,21 @@ public final class MemoryOwner implements AutoCloseable {
       } else if (governor.segmentLifetimeMode() != SegmentLifetimeMode.CHECKED_LEASE) {
         arena = Arena.ofShared();
         governor.metrics().recordArenaCreated();
+        governor.arenaCensus().opened(reason, purpose);
         sharedSegment = ArrowSegments.boundedSegment(buffer, arena);
       }
       MemoryOwner owner =
           new MemoryOwner(
-              buffer, null, buffer.capacity(), purpose, governor, scope, arena, sharedSegment);
+              buffer,
+              null,
+              null,
+              buffer.capacity(),
+              purpose,
+              governor,
+              scope,
+              arena,
+              arena == null ? null : reason,
+              sharedSegment);
       scope.register(owner);
       return owner;
     } catch (RuntimeException | Error failure) {
@@ -193,6 +230,7 @@ public final class MemoryOwner implements AutoCloseable {
         try {
           arena.close();
           governor.metrics().recordArenaClosed();
+          governor.arenaCensus().closed(reason, purpose);
         } catch (RuntimeException | Error arenaFailure) {
           failure.addSuppressed(arenaFailure);
           throw failure;
@@ -244,9 +282,11 @@ public final class MemoryOwner implements AutoCloseable {
   /**
    * Allocates like {@link #allocate(BufferAllocator, long, MemoryPurpose, MemoryGovernor,
    * MemoryScope)} the replacement of a buffer that grew. Under an {@code EXECUTION_REGION} governor
-   * a replacement of at least {@link ExecutionRegion#growthThresholdBytes()} gets an owner arena of
-   * its own ({@link RegionFallback#GROWTH}), so geometric growth of a large buffer never pins its
-   * replaced buffers until the execution ends; a smaller replacement is a region member.
+   * a replacement is a region member at any size while the execution's closed-but-unreleased bytes
+   * plus the replacement stay within the region's cap, and an owner arena of its own ({@link
+   * RegionFallback#CAP}) past it, so growth closes no arena per step below the cap. Under a {@code
+   * RESULT_STREAM_REGION} governor a replacement is a member like any other allocation: the
+   * replaced bytes count toward the stream's retention cap.
    */
   public static MemoryOwner allocateGrown(
       BufferAllocator allocator,
@@ -273,7 +313,20 @@ public final class MemoryOwner implements AutoCloseable {
     }
     long target = size == 0 ? 0 : allocator.getRoundingPolicy().getRoundedSize(size);
     ExecutionRegion region = governor.region();
-    if (region != null && target > 0) {
+    ResultStreamRegion stream = governor.resultRegion();
+    ArenaReason reason = grown ? ArenaReason.OWNER_GROWN : ArenaReason.OWNER;
+    if (stream != null && target > 0) {
+      RegionFallback fallback = stream.fallbackFor(target);
+      if (fallback == null) {
+        try {
+          return streamMember(allocator, target, purpose, governor, credit, scope, stream);
+        } catch (RegionChunkDenied denied) {
+          fallback = RegionFallback.LIMIT;
+        }
+      }
+      governor.metrics().recordRegionFallback(fallback);
+      reason = ArenaReason.of(fallback);
+    } else if (region != null && target > 0) {
       RegionFallback fallback = region.fallbackFor(target, grown);
       if (fallback == null) {
         try {
@@ -283,6 +336,7 @@ public final class MemoryOwner implements AutoCloseable {
         }
       }
       governor.metrics().recordRegionFallback(fallback);
+      reason = ArenaReason.of(fallback);
     }
     if (credit != null) {
       credit.reserve(target);
@@ -308,7 +362,7 @@ public final class MemoryOwner implements AutoCloseable {
               + target);
     }
     governor.commitReservation(target);
-    MemoryOwner owner = open(buffer, purpose, governor, scope, target);
+    MemoryOwner owner = open(buffer, purpose, governor, scope, target, reason);
     governor.metrics().recordOwnerAllocated();
     return owner;
   }
@@ -327,11 +381,38 @@ public final class MemoryOwner implements AutoCloseable {
       ExecutionRegion region) {
     MemorySegment slice = region.allocate(allocator, target, credit);
     MemoryOwner owner =
-        new MemoryOwner(null, region, target, purpose, governor, scope, null, slice);
+        new MemoryOwner(null, region, null, target, purpose, governor, scope, null, null, slice);
     try {
       scope.register(owner);
     } catch (RuntimeException | Error failure) {
       region.memberReleased(target);
+      throw failure;
+    }
+    governor.metrics().recordOwnerAllocated();
+    return owner;
+  }
+
+  /**
+   * A new member of {@code stream}'s current epoch: a zeroed slice of {@code target} bytes whose
+   * bytes the epoch's chunk already reserved. A scope registration failure marks the slice closed
+   * and rethrows.
+   */
+  private static MemoryOwner streamMember(
+      BufferAllocator allocator,
+      long target,
+      MemoryPurpose purpose,
+      MemoryGovernor governor,
+      WorkerMemoryCredit credit,
+      MemoryScope scope,
+      ResultStreamRegion stream) {
+    ResultStreamRegion.Slice slice = stream.allocate(allocator, target, credit);
+    MemoryOwner owner =
+        new MemoryOwner(
+            null, null, slice, target, purpose, governor, scope, null, null, slice.segment());
+    try {
+      scope.register(owner);
+    } catch (RuntimeException | Error failure) {
+      slice.epoch().memberReleased(target);
       throw failure;
     }
     governor.metrics().recordOwnerAllocated();
@@ -353,7 +434,7 @@ public final class MemoryOwner implements AutoCloseable {
     long capacity = buffer.capacity();
     governor.reserve(capacity);
     governor.commitReservation(capacity);
-    MemoryOwner owner = open(buffer, purpose, governor, scope, capacity);
+    MemoryOwner owner = open(buffer, purpose, governor, scope, capacity, ArenaReason.ADOPTED);
     governor.metrics().recordOwnerAllocated();
     return owner;
   }
@@ -383,9 +464,12 @@ public final class MemoryOwner implements AutoCloseable {
     return scope;
   }
 
-  /** Whether this owner is a member of an execution region. */
+  /**
+   * Whether this owner is a member of an execution region or a result-stream region: a slice the
+   * region zeroed when it handed it out.
+   */
   public boolean isRegionMember() {
-    return region != null;
+    return region != null || streamEpoch != null;
   }
 
   /** Whether {@link #close()} has won; closed owners reject new leases. */
@@ -443,8 +527,8 @@ public final class MemoryOwner implements AutoCloseable {
         throw new IllegalStateException(
             "buffer lease for allocation " + allocationId + " is closed");
       }
-      // A region member's chunk keeps its bytes alive until the execution ends.
-      ArrowBuf retained = region == null ? ArrowSegments.retain(buffer) : null;
+      // A region member's chunk keeps its bytes alive until its region or epoch closes.
+      ArrowBuf retained = buffer != null ? ArrowSegments.retain(buffer) : null;
       Arena leaseArena = null;
       MemorySegment segment = sharedSegment;
       if (segment == null) {
@@ -457,6 +541,7 @@ public final class MemoryOwner implements AutoCloseable {
           throw failure;
         }
         governor.metrics().recordArenaCreated();
+        governor.arenaCensus().opened(ArenaReason.CHECKED_LEASE, purpose);
       }
       activeLeases++;
       governor.metrics().recordLeaseRetained();
@@ -493,6 +578,9 @@ public final class MemoryOwner implements AutoCloseable {
    * never drop while Arrow still holds a live reference. It is not an allocation, so no new bytes
    * are reserved.
    *
+   * <p>For a result-stream member the retained reference is on the member's chunk, restricted to
+   * the member's range; the member, and so its epoch, stays open until the retain closes.
+   *
    * @throws IllegalStateException if the owner has closed, or is an execution-region member: a
    *     region member's bytes are released when its execution ends, so a result must copy it or be
    *     allocated outside the region
@@ -500,8 +588,13 @@ public final class MemoryOwner implements AutoCloseable {
   public PublicationRetain retainForPublication() {
     synchronized (this) {
       ensureOpen();
-      ensureNotRegionMember("published");
-      ArrowBuf retained = ArrowSegments.retain(buffer);
+      if (region != null) {
+        ensureNotRegionMember("published");
+      }
+      ArrowBuf retained =
+          streamChunk != null
+              ? ArrowSegments.retainSlice(streamChunk, streamChunkOffset, size)
+              : ArrowSegments.retain(buffer);
       activeLeases++;
       return new PublicationRetain(this, allocationId, retained);
     }
@@ -584,6 +677,8 @@ public final class MemoryOwner implements AutoCloseable {
     released = true;
     if (region != null) {
       region.memberReleased(size);
+    } else if (streamEpoch != null) {
+      streamEpoch.memberReleased(size);
     } else {
       governor.releaseAllocation(size);
     }
@@ -600,18 +695,21 @@ public final class MemoryOwner implements AutoCloseable {
       ownerArena.close();
       ownerArena = null;
       governor.metrics().recordArenaClosed();
+      governor.arenaCensus().closed(arenaReason, purpose);
     }
   }
 
   /** Callers hold the owner monitor. */
   void ensureNotRegionMember(String action) {
-    if (region != null) {
+    if (region != null || streamEpoch != null) {
       throw new IllegalStateException(
           "memory owner "
               + allocationId
               + " ("
               + purpose
-              + ") is an execution-region member and cannot be "
+              + ") is "
+              + (region != null ? "an execution-region" : "a result-stream region")
+              + " member and cannot be "
               + action
               + "; copy it or allocate it outside the region");
     }

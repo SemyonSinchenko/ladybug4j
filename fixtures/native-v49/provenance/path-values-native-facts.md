@@ -55,6 +55,14 @@ stay identical after normalization; the database bytes change on every build (se
   `is_acyclic(p)`, which compares every node, is false on the `path-likes-acyclic` rows whose last
   node repeats an earlier one: `0,0,2` (`P0 -> Q0 -> P0`) and `0,1000,3`
   (`P0 -> Q0 -> P0 -> Q0`, which also repeats relationship `6:0`, so `is_trail(p)` is false).
+- Ladybug4j diverges here (change 135.17, D12, beyond native): its ACYCLIC is GQL's, so no node
+  appears twice in the path, the source and the destination included, and a self-loop is never
+  an ACYCLIC path. It returns exactly the `path-likes-acyclic` rows whose `is_acyclic(p)` is
+  true, which drops `0,0,2` and `0,1000,3`. The capture stays native evidence;
+  `GraphValueCompatibilityTest` derives the expected rows from it. Likewise the pipeline oracle
+  entry `rec-acyclic-1-3` stays native's count, which equals the walk count `rec-walk-1-3`, and
+  `NativeOracleTest` compares the ACYCLIC count with the count of the walks whose `is_acyclic(p)`
+  is true.
 
 ## Functions and quantifiers
 

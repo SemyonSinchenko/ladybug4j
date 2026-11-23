@@ -181,6 +181,14 @@ class WithBindingTest {
     String message = "Binder exception: Expression in WITH must be aliased (use AS).";
     fails("MATCH (a:Person) WITH a.ID RETURN 1", message, "a.ID");
     fails("MATCH (a:Person) WITH a, COUNT(*) RETURN a", message, "COUNT(*)");
+    // The bind-time empty-needle rewrite (change 135.17, D4) keeps the call's rendering without
+    // an alias, so the item stays unaliased.
+    fails(
+        "MATCH (a:Person) WITH a.firstName CONTAINS '' RETURN 1",
+        message,
+        "a.firstName CONTAINS ''");
+    assertEquals(
+        List.of("c:BOOL"), columns("MATCH (a:Person) WITH a.firstName CONTAINS '' AS c RETURN c"));
   }
 
   @Test
@@ -532,23 +540,46 @@ class WithBindingTest {
         "a");
   }
 
+  /**
+   * Beyond native (change 135.17, D6): native mutates the alias of the one shared node object, so
+   * both carried names render {@code j}; Ladybug4j keeps each item's alias on its own copy.
+   */
   @Test
-  void itemsProjectingOneObjectShareTheLastAlias() {
-    // Native mutates the alias of the one shared node object, so both carried names render j.
+  void itemsProjectingOneObjectKeepTheirOwnAliases() {
     assertEquals(
-        List.of("j", "j"),
+        List.of("k", "j"),
         bind("MATCH (a:Organisation) WITH a AS k, a AS j RETURN k, j")
             .statementResult()
             .columns()
             .stream()
             .map(BoundStatementResult.Column::name)
             .toList());
-    // RETURN computes its column names before the mutation.
     assertEquals(
         List.of("x", "y"),
         bind("MATCH (a:Organisation) RETURN a AS x, a AS y").statementResult().columns().stream()
             .map(BoundStatementResult.Column::name)
             .toList());
+    // Both names still refer to the one node: same unique name, properties through either.
+    NormalizedQueryPart last =
+        parts("MATCH (a:Organisation) WITH a AS k, a AS j RETURN k, j").get(1);
+    List<BoundExpression> nodes = last.projectionBody().projectionExpressions();
+    assertTrue(nodes.stream().allMatch(e -> e instanceof NodeExpression));
+    assertEquals(2, nodes.size());
+    assertEquals(nodes.get(0).uniqueName(), nodes.get(1).uniqueName());
+    assertEquals(List.of("k", "j"), nodes.stream().map(BoundExpression::alias).toList());
+    // A property column renders the pattern variable, as native does for one alias.
+    assertEquals(
+        List.of("a.name:STRING", "a.name:STRING"),
+        columns("MATCH (a:Organisation) WITH a AS k, a AS j RETURN k.name, j.name"));
+    assertEquals(
+        List.of("a.name:STRING"),
+        columns(
+            "MATCH (a:Organisation) WITH a AS k, a AS j WHERE k = j RETURN k.name ORDER BY"
+                + " j.name"));
+    assertEquals(
+        List.of("n:STRING", "COUNT_STAR():INT64"),
+        columns(
+            "MATCH (a:Organisation) WITH a AS k, a AS j RETURN j.name AS n, count(*) ORDER BY n"));
   }
 
   @Test

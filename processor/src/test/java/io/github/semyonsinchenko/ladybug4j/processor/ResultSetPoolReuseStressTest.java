@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -31,6 +32,9 @@ class ResultSetPoolReuseStressTest {
   @EnumSource(SegmentLifetimeMode.class)
   @Timeout(120)
   void alternatingResultShapesReuseBoundedShellsWithReconcilingCounters(SegmentLifetimeMode mode) {
+    // Operator result-set pools live under execution governors; the result-stream region mode is
+    // for client results only, where reserved bytes grow in chunks with released transients.
+    assumeFalse(mode == SegmentLifetimeMode.RESULT_STREAM_REGION, "client results only");
     try (MemoryScope scope = MemoryScope.create("stress", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       int capacity = 64;

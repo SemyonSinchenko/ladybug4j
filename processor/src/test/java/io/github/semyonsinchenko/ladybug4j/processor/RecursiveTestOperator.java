@@ -109,6 +109,7 @@ final class RecursiveTestOperator implements IterativeSink {
             coordinator.governor(),
             runner.execution().queryScope(),
             runner.slots(),
+            runner.execution().vectorCapacity(),
             (slot, stepIndex, chunk) -> {
               EdgeStep actual = null;
               if (predicate != null) {
@@ -131,7 +132,7 @@ final class RecursiveTestOperator implements IterativeSink {
       long nodeCount = 0;
       for (var node : graph.nodes())
         nodeCount = Math.addExact(nodeCount, Math.addExact(node.maxOffset(), 1));
-      long[] multiplicities = new long[(int) Math.min(2048, nodeCount)];
+      long[] multiplicities = new long[(int) Math.min(output.capacity(), nodeCount)];
       for (int sourceIndex = 0; sourceIndex < sources.length; sourceIndex++) {
         if (runner.control().stopRequested()) break;
         long sourceId = sources[sourceIndex];
@@ -172,11 +173,13 @@ final class RecursiveTestOperator implements IterativeSink {
   }
 
   private static DataChunk chunk(WorkerContext worker, VectorLayout... layouts) {
-    DataChunk chunk = DataChunk.create(2048, worker.governor(), worker.scope());
+    int capacity = worker.execution().vectorCapacity();
+    DataChunk chunk = DataChunk.create(capacity, worker.governor(), worker.scope());
     for (int i = 0; i < layouts.length; i++)
       chunk.setVector(
           i,
-          ValueVector.allocate(layouts[i], 2048, chunk.state(), worker.governor(), worker.scope()));
+          ValueVector.allocate(
+              layouts[i], capacity, chunk.state(), worker.governor(), worker.scope()));
     return chunk;
   }
 
@@ -280,7 +283,7 @@ final class RecursiveTestOperator implements IterativeSink {
             i,
             ValueVector.allocate(
                 VectorLayout.fixedWidth(8, false),
-                2048,
+                out.capacity(),
                 out.state(),
                 worker.governor(),
                 worker.scope()));
@@ -291,7 +294,7 @@ final class RecursiveTestOperator implements IterativeSink {
         public boolean getNextTuple() {
           worker.checkCancelled(id());
           if (offset == rows.size) return false;
-          int count = Math.min(2048, rows.size - offset);
+          int count = Math.min(out.capacity(), rows.size - offset);
           out.reset(count);
           for (int c = 0; c < 4; c++) {
             var data = out.vector(c).dataSnapshot();

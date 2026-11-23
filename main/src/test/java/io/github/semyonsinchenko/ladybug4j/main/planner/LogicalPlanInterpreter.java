@@ -721,16 +721,6 @@ final class LogicalPlanInterpreter {
     if (depth >= info.upperBound()) {
       return;
     }
-    // Native's acyclic rule compares the node one position before the current one with the path
-    // before that position, so a node may repeat only at distance one until the path grows.
-    if (info.semantic() == PathSemantic.ACYCLIC && depth >= 3) {
-      InternalId checked = nodes.get(depth - 1);
-      for (int p = 0; p <= depth - 3; p++) {
-        if (nodes.get(p).equals(checked)) {
-          return;
-        }
-      }
-    }
     InternalId current = nodes.get(depth);
     for (Edge edge : edges) {
       if (forward && edge.src().equals(current)) {
@@ -787,6 +777,10 @@ final class LogicalPlanInterpreter {
       InternalId next) {
     RecursiveInfo info = extend.recursive();
     if (info.semantic() == PathSemantic.TRAIL && pathEdges.contains(edge.id())) {
+      return;
+    }
+    // GQL ACYCLIC (change 135.17, D12): no node repeats, the source and the destination included.
+    if (info.semantic() == PathSemantic.ACYCLIC && nodes.contains(next)) {
       return;
     }
     if (info.relPredicate().isPresent()

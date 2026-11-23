@@ -338,7 +338,10 @@ public record StorageMetadata(
       long[] deletedVersions,
       String sourceLocation) {
 
-    /** The fixed per-slot deletion array length ({@code DEFAULT_VECTOR_CAPACITY} words). */
+    /**
+     * The fixed per-slot deletion array length: native {@code DEFAULT_VECTOR_CAPACITY} words of the
+     * pinned build, a format fact independent of the execution vector capacity.
+     */
     public static final int DELETED_VERSIONS_SLOTS = 2048;
 
     /** Whether any deletion versions are tracked for this vector. */

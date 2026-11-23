@@ -4,7 +4,7 @@
   (`settings=default,<this file>`), so the effective configuration is the JDK default plus every
   ladybug4j.* event enabled. The events are disabled unless a recording names this file.
 -->
-<configuration version="2.0" label="Ladybug4j" description="Ladybug4j query, prepare, codegen, pipeline, worker, and morsel events" provider="Ladybug4j">
+<configuration version="2.0" label="Ladybug4j" description="Ladybug4j query, prepare, codegen, pipeline, worker, morsel, and scan predicate window events" provider="Ladybug4j">
 
   <event name="ladybug4j.PreparePhase">
     <setting name="enabled">true</setting>
@@ -37,6 +37,12 @@
   </event>
 
   <event name="ladybug4j.Morsel">
+    <setting name="enabled">true</setting>
+    <setting name="threshold">0 ms</setting>
+    <setting name="stackTrace">false</setting>
+  </event>
+
+  <event name="ladybug4j.ScanPredicateWindows">
     <setting name="enabled">true</setting>
     <setting name="threshold">0 ms</setting>
     <setting name="stackTrace">false</setting>

@@ -73,6 +73,12 @@ public final class StringKernels {
         haystack.bytes(), 0, haystack.length(), needle.bytes(), 0, needle.length(), null);
   }
 
+  /**
+   * Whether {@code needle} occurs in {@code haystack}. Every haystack contains the empty needle, a
+   * recorded divergence from native {@code v0.22.1}, whose {@code Find::operation} overwrites its
+   * empty-needle result with false (fixed upstream in {@code b786c7ea4}; change 135.17, D4). The
+   * length test runs once per value, before the candidate loop.
+   */
   public static boolean contains(
       MemorySegment haystack,
       long haystackOffset,
@@ -83,7 +89,7 @@ public final class StringKernels {
       StringKernelMetrics metrics) {
     checkRange(haystack, haystackOffset, haystackLength);
     checkRange(needle, needleOffset, needleLength);
-    if (needleLength == 0) return false;
+    if (needleLength == 0) return true;
     if (needleLength > haystackLength) return false;
     byte first = needle.get(ValueLayout.JAVA_BYTE, needleOffset);
     long examined = 0;

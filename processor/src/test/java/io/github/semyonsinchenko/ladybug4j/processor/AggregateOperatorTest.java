@@ -16,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Outcome;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Source;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -814,6 +815,108 @@ class AggregateOperatorTest {
             }
           }
           assertEquals(expected, outcome.rows(), label);
+        }
+      }
+    }
+  }
+
+  /**
+   * Change 135.17, D2: under grouping equality every NaN, of any sign and payload, is one {@code
+   * DOUBLE} or {@code FLOAT} group key, distinct value and {@code COUNT(DISTINCT)} value, emitted
+   * as the canonical NaN, and signed zeros are one value, with 1 and 4 workers, 1 and 16
+   * partitions, and with directory resets. Keys hold no -0.0, whose emitted sign depends on the
+   * arrival order.
+   */
+  @Test
+  void everyNaNIsOneGroupKeyAndDistinctValueAcrossWorkersAndPartitions() {
+    double[] nans = {
+      Double.NaN,
+      Double.longBitsToDouble(0xfff8_0000_0000_0000L),
+      Double.longBitsToDouble(0x7ff0_0000_dead_beefL),
+      Double.longBitsToDouble(0xffff_ffff_ffff_ffffL)
+    };
+    double[] keyValues = {0.0, 1.5, -1.5, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
+    double[] argumentValues = {0.0, -0.0, 2.5};
+    List<Batch> batches = new ArrayList<>();
+    java.util.SplittableRandom random = new java.util.SplittableRandom(13517);
+    java.util.Map<String, java.util.Set<Long>> doubleGroups = new java.util.TreeMap<>();
+    java.util.Map<String, Long> doubleCounts = new java.util.TreeMap<>();
+    java.util.Set<Long> distinctArguments = new java.util.HashSet<>();
+    for (int b = 0; b < 10; b++) {
+      Object[][] rows = new Object[300][];
+      for (int i = 0; i < rows.length; i++) {
+        int pick = random.nextInt(10);
+        Double key =
+            pick == 0
+                ? null
+                : pick < 5 ? nans[random.nextInt(nans.length)] : keyValues[random.nextInt(5)];
+        double argument =
+            random.nextBoolean()
+                ? nans[random.nextInt(nans.length)]
+                : argumentValues[random.nextInt(argumentValues.length)];
+        Float floatKey = key == null ? null : Float.valueOf((float) (double) key);
+        rows[i] = row(key, floatKey, argument);
+        String rendered = key == null ? "null" : Double.toString(key);
+        long canonical = argument == 0 ? 0 : Double.doubleToLongBits(argument);
+        doubleGroups.computeIfAbsent(rendered, k -> new java.util.HashSet<>()).add(canonical);
+        doubleCounts.merge(rendered, 1L, Long::sum);
+        distinctArguments.add(canonical);
+      }
+      batches.add(Batch.of(rows));
+    }
+    List<String> grouped = new ArrayList<>();
+    for (String key : doubleGroups.keySet()) {
+      grouped.add(key + "|" + doubleCounts.get(key) + "|" + doubleGroups.get(key).size());
+    }
+    grouped.sort(null);
+    List<String> keys = new ArrayList<>(doubleGroups.keySet());
+    keys.sort(null);
+    Source source =
+        new Source(
+            0,
+            List.of(
+                ChunkSpec.unflat(LogicalTypeId.DOUBLE, LogicalTypeId.FLOAT, LogicalTypeId.DOUBLE)),
+            batches);
+    List<Agg> aggregates =
+        List.of(Agg.countStar(), Agg.distinct(AggregateKind.COUNT, 0, 2, LogicalTypeId.DOUBLE));
+    for (int threads : new int[] {1, 4}) {
+      for (int bits : new int[] {0, 4}) {
+        for (int slots : new int[] {ExecutionOptions.DEFAULT_AGGREGATE_DIRECTORY_SLOTS, 16}) {
+          ExecutionOptions options =
+              options(threads).withHashPartitionBits(bits).withAggregateDirectorySlots(slots);
+          String label = threads + " workers, " + (1 << bits) + " partitions, " + slots + " slots";
+          for (int key = 0; key < 2; key++) {
+            // The FLOAT key widens exactly, so it renders like the DOUBLE key it came from.
+            Outcome outcome =
+                AggregateTestPlans.run(
+                    AggregateTestPlans.plan(source, List.of(at(0, key)), aggregates),
+                    options,
+                    governor);
+            assertEquals(grouped, outcome.rows(), label + ", key " + key);
+            Outcome distinct =
+                AggregateTestPlans.run(
+                    AggregateTestPlans.distinct(source, List.of(at(0, key)), OptionalLong.empty()),
+                    options,
+                    governor);
+            assertEquals(keys, distinct.rows(), label + ", DISTINCT key " + key);
+          }
+          Outcome ungrouped =
+              AggregateTestPlans.run(
+                  AggregateTestPlans.plan(
+                      source,
+                      List.of(),
+                      List.of(
+                          Agg.distinct(AggregateKind.COUNT, 0, 0, LogicalTypeId.DOUBLE),
+                          Agg.distinct(AggregateKind.COUNT, 0, 1, LogicalTypeId.FLOAT),
+                          Agg.distinct(AggregateKind.COUNT, 0, 2, LogicalTypeId.DOUBLE))),
+                  options,
+                  governor);
+          long keyCount = keys.size() - 1;
+          assertEquals(
+              List.of(keyCount + "|" + keyCount + "|" + distinctArguments.size()),
+              ungrouped.rows(),
+              label + ", ungrouped COUNT(DISTINCT)");
+          assertTrue(keys.contains("NaN") && distinctArguments.size() == 3, label);
         }
       }
     }
