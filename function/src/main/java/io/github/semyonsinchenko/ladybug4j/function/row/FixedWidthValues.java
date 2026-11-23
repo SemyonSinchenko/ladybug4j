@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.IntervalDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.OrderKeyDefinitions;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
@@ -494,6 +495,37 @@ public final class FixedWidthValues {
             unsigned
                 ? OrderKeyDefinitions.normalizeUInt128Low(low, mask)
                 : OrderKeyDefinitions.normalizeInt128Low(low, mask));
+      }
+    }
+  }
+
+  /**
+   * Encodes {@code INTERVAL} order keys: the null byte, then {@code keyDays} with its sign flipped
+   * and {@code keyMicro}, both big-endian, all inverted when {@code desc}. Equal values of
+   * different spelling encode to the same bytes.
+   */
+  public static void encodeIntervalOrderKeys(
+      VectorView view,
+      int[] positions,
+      int count,
+      MemorySegment records,
+      long at,
+      long stride,
+      boolean desc) {
+    byte flag = desc ? (byte) 0xFF : 0;
+    long mask = desc ? -1L : 0L;
+    for (int i = 0; i < count; i++, at += stride) {
+      int position = positions[i];
+      if (view.mayHaveNulls() && !view.isValid(position)) {
+        records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
+        records.set(BE_LONG, at + 1, ~mask);
+        records.set(BE_LONG, at + 9, ~mask);
+      } else {
+        long word0 = view.int128Low(position);
+        long micros = view.int128High(position);
+        records.set(ValueLayout.JAVA_BYTE, at, flag);
+        records.set(BE_LONG, at + 1, IntervalDefinitions.orderKeyDays(word0, micros, mask));
+        records.set(BE_LONG, at + 9, IntervalDefinitions.orderKeyMicro(micros, mask));
       }
     }
   }

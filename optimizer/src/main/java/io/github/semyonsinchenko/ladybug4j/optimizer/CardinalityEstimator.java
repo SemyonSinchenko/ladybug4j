@@ -346,8 +346,12 @@ public final class CardinalityEstimator {
     if (bound == null) {
       return Double.NaN;
     }
+    // A literal without a physical value, such as an INTERVAL, reads no persisted range.
+    if (Double.isNaN(bound.constant())) {
+      return Double.NaN;
+    }
     ValueRange range = range(bound.property(), withRelationships);
-    if (Double.isNaN(bound.constant()) || range == null) {
+    if (range == null) {
       return Double.NaN;
     }
     double min = range.min();
@@ -466,6 +470,8 @@ public final class CardinalityEstimator {
           BoundValue.Int128Value _,
           BoundValue.Uint128Value _,
           BoundValue.DecimalValue _,
+          // Native stores placeholder statistics for INTERVAL: no range estimate.
+          BoundValue.IntervalValue _,
           BoundValue.StringValue _,
           BoundValue.StringListValue _ ->
           Double.NaN;

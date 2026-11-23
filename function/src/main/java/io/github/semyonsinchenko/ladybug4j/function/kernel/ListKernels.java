@@ -111,6 +111,22 @@ public final class ListKernels {
     return 0;
   }
 
+  /** The first element equal to the interval under the normalized rule, as scalar {@code =}. */
+  public static long positionInterval(ValueAccess list, int row, long word0, long micros) {
+    VectorView elements = list.elements();
+    int start = list.start(row);
+    int size = list.size(row);
+    for (int i = 0; i < size; i++) {
+      int element = start + i;
+      if (elements.isValid(element)
+          && IntervalDefinitions.equalsInterval(
+              elements.int128Low(element), elements.int128High(element), word0, micros)) {
+        return i + 1;
+      }
+    }
+    return 0;
+  }
+
   public static long positionNested(
       ValueAccess list, int row, ValueAccess value, int valueRow, NestedComparator comparator) {
     int start = list.start(row);

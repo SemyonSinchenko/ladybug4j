@@ -290,6 +290,11 @@ public final class QueryParameters {
     return with(name, new BoundValue.TimestampValue(type, value));
   }
 
+  /** Sets {@code name} to an {@code INTERVAL} of the given months, days and microseconds. */
+  public QueryParameters withInterval(String name, int months, int days, long micros) {
+    return with(name, new BoundValue.IntervalValue(months, days, micros));
+  }
+
   private QueryParameters withTimestamp(String name, LogicalTypeId type, LocalDateTime value) {
     Objects.requireNonNull(value, "value");
     return withTimestamp(name, type, value.toEpochSecond(ZoneOffset.UTC), value.getNano(), value);
@@ -396,6 +401,7 @@ public final class QueryParameters {
               case BoundValue.FloatValue floating -> floating;
               case LocalDate date -> new BoundValue.DateValue((int) date.toEpochDay());
               case BoundValue.TimestampValue timestamp -> timestamp;
+              case BoundValue.IntervalValue interval -> interval;
               case String text -> new BoundValue.StringValue(strings.encode(text));
               default -> throw new IllegalStateException("parameter value " + entry.getValue());
             });

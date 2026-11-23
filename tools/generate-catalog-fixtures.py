@@ -34,6 +34,8 @@ Usage:
         # (re)generate only exact-types-schema-only-db and its manifest section, likewise
     python3 tools/generate-catalog-fixtures.py --temporal-types-only
         # (re)generate only temporal-types-schema-only-db and its manifest section, likewise
+    python3 tools/generate-catalog-fixtures.py --interval-types-only
+        # (re)generate only interval-types-schema-only-db and its manifest section, likewise
 """
 
 from __future__ import annotations
@@ -56,6 +58,7 @@ from lbug_oracle import (  # noqa: E402
     FLOAT_TYPES_SCHEMA,
     INT_WIDTHS_SCHEMA,
     TEMPORAL_TYPES_SCHEMA,
+    INTERVAL_TYPES_SCHEMA,
 )
 ORACLE_DIR = REPO / ".build-cache/oracle-v0.22.1"
 IDENTITY = ORACLE_DIR / "oracle-identity.json"
@@ -174,6 +177,7 @@ def value(r):
     elif ph == "FLOAT": payload = struct.unpack("<f", r.raw(4))[0]
     elif ph in ("INT128", "UINT128"):
         payload = int.from_bytes(r.raw(16), "little", signed=ph == "INT128")
+    elif ph == "INTERVAL": payload = struct.unpack("<iiq", r.raw(16))
     elif ph in ("STRING", "JSON"): payload = r.s()
     elif ph in ("LIST", "ARRAY", "STRUCT"): payload = [value(r) for _ in range(nchild)]
     elif ph == "ANY":
@@ -968,6 +972,7 @@ INT_WIDTHS_DB = "int-widths-schema-only-db"
 FLOAT_TYPES_DB = "float-types-schema-only-db"
 EXACT_TYPES_DB = "exact-types-schema-only-db"
 TEMPORAL_TYPES_DB = "temporal-types-schema-only-db"
+INTERVAL_TYPES_DB = "interval-types-schema-only-db"
 BINDER_SCHEMA_TABLE = "T"
 BINDER_SCHEMA_DBS = {
     "integerWidths": (INT_WIDTHS_DB, INT_WIDTHS_SCHEMA,
@@ -984,6 +989,10 @@ BINDER_SCHEMA_DBS = {
                       "the temporal binder schema: one node table T with a SERIAL primary key, "
                       "a DATE property, a property of every timestamp type (one declared as "
                       "TIMESTAMP_S), and INT64 and STRING properties, with no rows"),
+    "intervalTypes": (INTERVAL_TYPES_DB, INTERVAL_TYPES_SCHEMA,
+                      "the interval binder schema: one node table T with a SERIAL primary key, "
+                      "INTERVAL properties at the top level and in every nested shape, DATE, "
+                      "every timestamp type, and INT64 and STRING properties, with no rows"),
 }
 
 
@@ -2617,6 +2626,8 @@ def main() -> int:
                         help="regenerate only the exact-numeric schema-only database")
     parser.add_argument("--temporal-types-only", action="store_true",
                         help="regenerate only the temporal schema-only database")
+    parser.add_argument("--interval-types-only", action="store_true",
+                        help="regenerate only the interval schema-only database")
     args = parser.parse_args()
     if args.check:
         return check()
@@ -2630,6 +2641,8 @@ def main() -> int:
         return generate_binder_schema_only("exactTypes")
     if args.temporal_types_only:
         return generate_binder_schema_only("temporalTypes")
+    if args.interval_types_only:
+        return generate_binder_schema_only("intervalTypes")
     return generate()
 
 

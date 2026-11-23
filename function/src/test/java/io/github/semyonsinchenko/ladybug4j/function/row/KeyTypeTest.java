@@ -25,6 +25,8 @@ class KeyTypeTest {
     assertEquals(ValueForm.FIXED_2, KeyType.of(PhysicalTypeId.UINT16).form());
     assertEquals(ValueForm.FIXED_4, KeyType.of(PhysicalTypeId.UINT32).form());
     assertEquals(ValueForm.FIXED_8, KeyType.of(PhysicalTypeId.UINT64).form());
+    assertEquals(ValueForm.FIXED_16, KeyType.of(PhysicalTypeId.INTERVAL).form());
+    assertEquals(KeyType.INTERVAL, KeyType.of(PhysicalTypeId.INTERVAL));
     assertEquals(ValueForm.FIXED_4, KeyType.of(PhysicalTypeId.FLOAT).form());
     assertEquals(ValueForm.FIXED_8, KeyType.of(PhysicalTypeId.DOUBLE).form());
     assertEquals(ValueForm.UTF8, KeyType.of(PhysicalTypeId.STRING).form());
@@ -36,7 +38,6 @@ class KeyTypeTest {
     for (PhysicalTypeId type :
         new PhysicalTypeId[] {
           PhysicalTypeId.ANY,
-          PhysicalTypeId.INTERVAL,
           PhysicalTypeId.ALP_EXCEPTION_FLOAT,
           PhysicalTypeId.ALP_EXCEPTION_DOUBLE,
           PhysicalTypeId.JSON,
@@ -65,9 +66,9 @@ class KeyTypeTest {
         assertEquals(type, key.physicalType());
       }
     }
-    // Change 123 admits INT128 and UINT128.
-    assertEquals(15, admitted);
-    assertEquals(9, rejected);
+    // Change 123 admits INT128 and UINT128, change 144 INTERVAL.
+    assertEquals(16, admitted);
+    assertEquals(8, rejected);
     assertEquals(PhysicalTypeId.values().length, admitted + rejected);
     assertEquals(EnumSet.allOf(PhysicalTypeId.class).size(), admitted + rejected);
   }

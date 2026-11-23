@@ -420,3 +420,10 @@ When the lists of consecutive served parents of a batch are adjacent (each start
 #### Scenario: Short adjacent lists across batches
 - **WHEN** about 2,000 bound parents with lists of zero to four rows, two of them duplicated, are served over several batches
 - **THEN** the packed output equals the authored lists in bound order, every served parent has rows, and the scan takes fewer page pins than a quarter of the served lists
+
+### Requirement: Interval relationship properties
+A projected `INTERVAL` relationship property SHALL decode under the node-scan requirements "Interval columns are uncompressed" and "Interval statistics are never read", in both stored directions, preserving nulls and every stored spelling.
+
+#### Scenario: Both directions
+- **WHEN** the interval fixture's relationship property is scanned forward and backward
+- **THEN** each relationship has the months, days and micros captured from native, and null properties stay null

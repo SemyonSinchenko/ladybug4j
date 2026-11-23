@@ -92,6 +92,11 @@ public final class BinderFixtures {
             case "TIMESTAMP", "TIMESTAMP_SEC", "TIMESTAMP_MS", "TIMESTAMP_NS", "TIMESTAMP_TZ" ->
                 new BoundValue.TimestampValue(
                     LogicalTypeId.valueOf(typed.getKey()), ((Number) value).longValue());
+            case "INTERVAL" -> {
+              List<Number> fields = (List<Number>) value;
+              yield new BoundValue.IntervalValue(
+                  fields.get(0).intValue(), fields.get(1).intValue(), fields.get(2).longValue());
+            }
             case "INT128" -> {
               java.math.BigInteger wide =
                   value instanceof java.math.BigInteger big
@@ -126,6 +131,7 @@ public final class BinderFixtures {
   private static CatalogSnapshot floatTypesSnapshot;
   private static CatalogSnapshot exactTypesSnapshot;
   private static CatalogSnapshot temporalTypesSnapshot;
+  private static CatalogSnapshot intervalTypesSnapshot;
   private static List<Entry> entries;
 
   /** The schema of each entry that names one; the others bind against the benchmark schema. */
@@ -159,7 +165,8 @@ public final class BinderFixtures {
    * The catalog an entry binds against: {@code int-widths-schema-only-db} for entries with {@code
    * schema: int-widths}, {@code float-types-schema-only-db} for {@code schema: float-types}, {@code
    * exact-types-schema-only-db} for {@code schema: exact-types}, {@code
-   * temporal-types-schema-only-db} for {@code schema: temporal-types}, else the benchmark schema.
+   * temporal-types-schema-only-db} for {@code schema: temporal-types}, {@code
+   * interval-types-schema-only-db} for {@code schema: interval-types}, else the benchmark schema.
    */
   public static synchronized CatalogSnapshot snapshotFor(Entry entry) {
     entries();
@@ -169,6 +176,7 @@ public final class BinderFixtures {
       case "float-types" -> floatTypesSnapshot();
       case "exact-types" -> exactTypesSnapshot();
       case "temporal-types" -> temporalTypesSnapshot();
+      case "interval-types" -> intervalTypesSnapshot();
       default -> benchmarkSnapshot();
     };
   }
@@ -218,6 +226,22 @@ public final class BinderFixtures {
       exactTypesSnapshot = snapshot(String.valueOf(record.get("database")), header);
     }
     return exactTypesSnapshot;
+  }
+
+  /**
+   * The decoded catalog of {@code interval-types-schema-only-db}: node table {@code T} with a
+   * SERIAL primary key {@code id}, {@code INTERVAL} properties at the top level and in nested
+   * shapes, {@code DATE}, every timestamp type, {@code INT64} and {@code STRING} (change 144).
+   */
+  public static synchronized CatalogSnapshot intervalTypesSnapshot() {
+    if (intervalTypesSnapshot == null) {
+      @SuppressWarnings("unchecked")
+      Map<String, Object> record = (Map<String, Object>) catalogManifest().get("intervalTypes");
+      @SuppressWarnings("unchecked")
+      Map<String, Object> header = (Map<String, Object>) record.get("header");
+      intervalTypesSnapshot = snapshot(String.valueOf(record.get("database")), header);
+    }
+    return intervalTypesSnapshot;
   }
 
   /**

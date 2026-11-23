@@ -1,0 +1,75 @@
+{
+ "oracle": {
+  "asset": "liblbug-linux-x86_64.tar.gz",
+  "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.22.1/liblbug-linux-x86_64.tar.gz",
+  "assetSha256": "b8e793e85562e1078b4f61a50fec5e920869683368ebd47adfac389bbb1061f8",
+  "reportedVersion": "0.22.1"
+ },
+ "entryPoint": "lbug_connection_query on the shipped database opened read-only; an INTERVAL cell is [months, days, micros, native text], a nested cell is native text",
+ "queries": {
+  "full-projection-N": "MATCH (n:N) RETURN n.id, n.i, n.li, n.ai, n.mi ORDER BY n.id"
+ },
+ "results": {
+  "full-projection-N": {
+   "columns": [
+    "n.id",
+    "n.i",
+    "n.li",
+    "n.ai",
+    "n.mi"
+   ],
+   "types": [
+    "INT64",
+    "INTERVAL",
+    "LIST",
+    "ARRAY",
+    "MAP"
+   ],
+   "rows": [
+    [
+     "0",
+     [
+      1,
+      0,
+      0,
+      "1 month"
+     ],
+     null,
+     null,
+     null
+    ],
+    [
+     "1",
+     [
+      0,
+      30,
+      0,
+      "30 days"
+     ],
+     "[]",
+     null,
+     "{}"
+    ],
+    [
+     "2",
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     "3",
+     [
+      0,
+      3,
+      14400000000,
+      "3 days 04:00:00"
+     ],
+     "[]",
+     null,
+     null
+    ]
+   ]
+  }
+ }
+}

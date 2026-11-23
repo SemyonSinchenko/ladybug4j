@@ -66,7 +66,11 @@ class OrderKeysGoldenTest {
     assertEquals(ValueForm.FIXED_2, OrderKeys.formOf(LogicalType.decimal(4, 2)));
     assertEquals(ValueForm.FIXED_16, OrderKeys.formOf(LogicalType.decimal(38, 10)));
     assertEquals(17, OrderKeys.orderKeyBytes(ValueForm.FIXED_16));
-    assertEquals(null, OrderKeys.formOf(LogicalTypeId.INTERVAL));
+    // Change 144: INTERVAL is a FIXED_16 key that encodes its normalized key.
+    assertEquals(ValueForm.FIXED_16, OrderKeys.formOf(LogicalTypeId.INTERVAL));
+    assertEquals(true, OrderKeys.intervalKey(LogicalTypeId.INTERVAL));
+    assertEquals(false, OrderKeys.intervalKey(LogicalTypeId.INT128));
+    assertEquals(false, OrderKeys.unsignedKey(LogicalTypeId.INTERVAL));
     // Change 122: the floating types are FIXED_8 and FIXED_4 keys with their own normalization.
     assertEquals(ValueForm.FIXED_8, OrderKeys.formOf(LogicalTypeId.DOUBLE));
     assertEquals(ValueForm.FIXED_4, OrderKeys.formOf(LogicalTypeId.FLOAT));

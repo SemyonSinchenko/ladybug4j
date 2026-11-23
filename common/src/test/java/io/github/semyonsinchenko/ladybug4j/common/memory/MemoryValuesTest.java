@@ -53,6 +53,8 @@ class MemoryValuesTest {
     assertEquals(4, CopyReason.SPILL.stableCode());
     assertEquals(5, CopyReason.GROW.stableCode());
     assertEquals(6, CopyReason.RESULT.stableCode());
+    assertEquals(7, CopyReason.DECIMAL_WIDENING.stableCode());
+    assertEquals(8, CopyReason.INTERVAL_NANOS.stableCode());
     assertEquals(CopyReason.INTEROP, StableCodes.byCode(CopyReason.class, 3));
     assertEquals(CopyReason.SPILL, StableCodes.byName(CopyReason.class, "SPILL"));
     assertCodesAreUniqueAndMatchNames(CopyReason.values());

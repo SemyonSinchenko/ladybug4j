@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor.testing;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -245,6 +246,8 @@ final class ListReference {
                 }
                 case InternalId id ->
                     ListDefinitions.positionInternalId(a.get(0), 0, id.tableId(), id.offset());
+                case RowReferenceEvaluator.Interval interval ->
+                    IntervalReference.position((List<?>) arguments.get(0), interval);
                 case List<?> ignored -> {
                   NestedComparator comparator =
                       new NestedComparator(KeyShape.of(elementType), governor);
@@ -372,8 +375,11 @@ final class ListReference {
         return OUTPUT;
       }
       case MAP_EXTRACT -> {
-        ListWriter writer = writer(out, governor, owned);
         Object key = arguments.get(1);
+        if (key instanceof RowReferenceEvaluator.Interval interval) {
+          return IntervalReference.mapExtract((List<?>) arguments.get(0), interval);
+        }
+        ListWriter writer = writer(out, governor, owned);
         switch (key) {
           case Boolean b -> NestedDefinitions.mapExtractBool(a.get(0), 0, b, writer, 0);
           case Long l -> NestedDefinitions.mapExtractInt64(a.get(0), 0, l, writer, 0);
@@ -451,6 +457,8 @@ final class ListReference {
       case null -> null;
       case RowReferenceEvaluator.Str s -> new String(s.bytes(), StandardCharsets.UTF_8);
       case RowReferenceEvaluator.Date d -> d.days();
+      case RowReferenceEvaluator.Interval i ->
+          new Int128((i.months() & 0xFFFFFFFFL) | ((long) i.days() << 32), i.micros());
       case List<?> list -> {
         List<Object> out = new ArrayList<>(list.size());
         for (Object element : list) {
@@ -479,6 +487,11 @@ final class ListReference {
     return switch (type.id()) {
       case STRING -> RowReferenceEvaluator.of(value);
       case DATE -> new RowReferenceEvaluator.Date((Integer) value);
+      case INTERVAL -> {
+        Int128 words = (Int128) value;
+        yield new RowReferenceEvaluator.Interval(
+            (int) words.low(), (int) (words.low() >> 32), words.high());
+      }
       case LIST, ARRAY, MAP -> {
         LogicalType child = CastRules.elementType(type);
         List<Object> out = new ArrayList<>();

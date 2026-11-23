@@ -16717,6 +16717,285 @@
    },
    "valuesFile": "temporal-db/expected-values.json",
    "capturesFile": "temporal-db/api-captures.json"
+  },
+  "interval-db": {
+   "description": "N node table (640 rows, one node group) with INTERVAL at the top level and in LIST, ARRAY, STRUCT, MAP and UNION columns; R is a relationship table with an INTERVAL property; S holds the zero the build adds to",
+   "generatedAt": "2026-11-23",
+   "recipe": {
+    "builder": "the released lbug_cli, one thread and one transaction: each value is an expression over the seed row's zero, because the parser rejects negative text and native cannot fold a constant at the micros minimum",
+    "statements": [
+     "CREATE NODE TABLE S(id INT64, z INTERVAL, PRIMARY KEY(id));",
+     "CREATE NODE TABLE N(id INT64, i INTERVAL, li INTERVAL[], ai INTERVAL[2], si STRUCT(a INTERVAL, b INT64), mi MAP(STRING, INTERVAL), ui UNION(x INT64, y INTERVAL), PRIMARY KEY(id));",
+     "CREATE REL TABLE R(FROM N TO N, i INTERVAL);",
+     "CREATE (:S {id: 0, z: interval('0 us')});",
+     "interval_create(row) for each row",
+     "interval_rel_create for interval_rel_rows()",
+     "CHECKPOINT;"
+    ],
+    "rows": 640,
+    "valueRule": "interval_row and interval_rel_rows in tools/generate-node-scan-fixtures.py"
+   },
+   "codecChoice": "INTERVAL is stored uncompressed with width 16 (column_chunk_metadata.cpp:60 and :92 at v0.22.1)",
+   "header": {
+    "storageVersion": 49,
+    "catalogStart": 550,
+    "catalogNumPages": 1,
+    "metadataStart": 551,
+    "metadataNumPages": 3,
+    "databaseId": "5d3ff077988e6a9fd84c4fe80cddc987",
+    "headerFormatVersion": 2,
+    "dataFileNumPages": 554,
+    "fileSize": 2269184,
+    "filePages": 554,
+    "dataFileNumPagesField": "u32 at offset 45; page-zero bytes 49+ are stale uninitialized bytes and must not be decoded"
+   },
+   "dbFile": {
+    "path": "interval-db/interval-db",
+    "size": 2269184,
+    "sha256": "1b9a29849d2c11317d890871a1f42b59c2f1d93620dec4693535a422ee4a863d"
+   },
+   "walOrShadowFiles": [],
+   "reproducibility": {
+    "excludedByteRanges": [
+     {
+      "range": [
+       28,
+       44
+      ],
+      "reason": "header databaseID UUID"
+     },
+     {
+      "range": [
+       49,
+       4096
+      ],
+      "reason": "stale uninitialized bytes of header page zero"
+     },
+     {
+      "range": [
+       2252800,
+       2256896
+      ],
+      "reason": "catalog pages: uninitialized compression-metadata padding for 16-bit fields"
+     },
+     {
+      "range": [
+       2256896,
+       2269184
+      ],
+      "reason": "metadata pages: the same compression-metadata padding"
+     }
+    ],
+    "verifiedAtGeneration": "a second build from the same recipe matched every byte outside the excluded ranges"
+   },
+   "tables": {},
+   "chunkFacts": {
+    "N": {
+     "i": [
+      {
+       "codec": "UNCOMPRESSED",
+       "width": 16,
+       "numValues": 640,
+       "numPages": 3,
+       "startPageIdx": 10,
+       "hasNullChunk": true
+      }
+     ],
+     "li[]": [
+      {
+       "codec": "UNCOMPRESSED",
+       "width": 16,
+       "numValues": 1164,
+       "numPages": 5,
+       "startPageIdx": 17,
+       "hasNullChunk": true
+      }
+     ],
+     "ai[]": [
+      {
+       "codec": "UNCOMPRESSED",
+       "width": 16,
+       "numValues": 1164,
+       "numPages": 5,
+       "startPageIdx": 26,
+       "hasNullChunk": true
+      }
+     ],
+     "si.a": [
+      {
+       "codec": "UNCOMPRESSED",
+       "width": 16,
+       "numValues": 640,
+       "numPages": 3,
+       "startPageIdx": 32,
+       "hasNullChunk": true
+      }
+     ],
+     "mi[].VALUE": [
+      {
+       "codec": "UNCOMPRESSED",
+       "width": 16,
+       "numValues": 1164,
+       "numPages": 5,
+       "startPageIdx": 44,
+       "hasNullChunk": true
+      }
+     ],
+     "ui.y": [
+      {
+       "codec": "UNCOMPRESSED",
+       "width": 16,
+       "numValues": 640,
+       "numPages": 3,
+       "startPageIdx": 52,
+       "hasNullChunk": true
+      }
+     ]
+    },
+    "R": {
+     "i": {
+      "forward": [
+       {
+        "codec": "UNCOMPRESSED",
+        "width": 16,
+        "numValues": 800,
+        "numPages": 4,
+        "startPageIdx": 534,
+        "hasNullChunk": true
+       }
+      ],
+      "backward": [
+       {
+        "codec": "UNCOMPRESSED",
+        "width": 16,
+        "numValues": 800,
+        "numPages": 4,
+        "startPageIdx": 543,
+        "hasNullChunk": true
+       }
+      ]
+     }
+    }
+   },
+   "valuesFile": "interval-db/expected-values.json",
+   "capturesFile": "interval-db/api-captures.json"
+  },
+  "interval-empty-db": {
+   "description": "N node table of 4 rows whose INTERVAL[], INTERVAL[2] and MAP(STRING, INTERVAL) values are all null or empty, so each INTERVAL child is a CONSTANT segment with zero values and zero pages; the top-level INTERVAL column holds values",
+   "generatedAt": "2026-11-23",
+   "recipe": {
+    "builder": "the released lbug_cli, one thread",
+    "statements": [
+     "CREATE NODE TABLE N(id INT64, i INTERVAL, li INTERVAL[], ai INTERVAL[2], mi MAP(STRING, INTERVAL), PRIMARY KEY(id));",
+     "CREATE (:N {id: 0, i: interval('1 month')});",
+     "CREATE (:N {id: 1, i: interval('30 days'), li: CAST([] AS INTERVAL[]), mi: map(CAST([] AS STRING[]), CAST([] AS INTERVAL[]))});",
+     "CREATE (:N {id: 2});",
+     "CREATE (:N {id: 3, i: interval('3 days 4 hours'), li: CAST([] AS INTERVAL[])});",
+     "CHECKPOINT;"
+    ]
+   },
+   "codecChoice": "an empty child chunk is CONSTANT with zero values and zero pages (column_chunk_data.cpp:360 and column_chunk_metadata.cpp:62 at v0.22.1)",
+   "header": {
+    "storageVersion": 49,
+    "catalogStart": 19,
+    "catalogNumPages": 1,
+    "metadataStart": 20,
+    "metadataNumPages": 2,
+    "databaseId": "a36384e0514cc6a0ea4ff4a04c932b8f",
+    "headerFormatVersion": 2,
+    "dataFileNumPages": 22,
+    "fileSize": 90112,
+    "filePages": 22,
+    "dataFileNumPagesField": "u32 at offset 45; page-zero bytes 49+ are stale uninitialized bytes and must not be decoded"
+   },
+   "dbFile": {
+    "path": "interval-empty-db/interval-empty-db",
+    "size": 90112,
+    "sha256": "6f671d731092773aaf5250d85f0969fb67e2df4c8ab85d92fd8c56444b26bd8a"
+   },
+   "walOrShadowFiles": [],
+   "reproducibility": {
+    "excludedByteRanges": [
+     {
+      "range": [
+       28,
+       44
+      ],
+      "reason": "header databaseID UUID"
+     },
+     {
+      "range": [
+       49,
+       4096
+      ],
+      "reason": "stale uninitialized bytes of header page zero"
+     },
+     {
+      "range": [
+       77824,
+       81920
+      ],
+      "reason": "catalog pages: uninitialized compression-metadata padding for 16-bit fields"
+     },
+     {
+      "range": [
+       81920,
+       90112
+      ],
+      "reason": "metadata pages: the same compression-metadata padding"
+     }
+    ],
+    "verifiedAtGeneration": "a second build from the same recipe matched every byte outside the excluded ranges"
+   },
+   "tables": {},
+   "chunkFacts": {
+    "i": [
+     {
+      "codec": "UNCOMPRESSED",
+      "width": 16,
+      "numValues": 4,
+      "numPages": 1,
+      "startPageIdx": 2,
+      "hasNullChunk": true,
+      "algorithmOffset": 82135
+     }
+    ],
+    "li[]": [
+     {
+      "codec": "CONSTANT",
+      "width": 16,
+      "numValues": 0,
+      "numPages": 0,
+      "startPageIdx": 4294967295,
+      "hasNullChunk": true,
+      "algorithmOffset": 82407
+     }
+    ],
+    "ai[]": [
+     {
+      "codec": "CONSTANT",
+      "width": 16,
+      "numValues": 0,
+      "numPages": 0,
+      "startPageIdx": 4294967295,
+      "hasNullChunk": true,
+      "algorithmOffset": 82741
+     }
+    ],
+    "mi[].VALUE": [
+     {
+      "codec": "CONSTANT",
+      "width": 16,
+      "numValues": 0,
+      "numPages": 0,
+      "startPageIdx": 4294967295,
+      "hasNullChunk": true,
+      "algorithmOffset": 83519
+     }
+    ]
+   },
+   "valuesFile": "interval-empty-db/expected-values.json",
+   "capturesFile": "interval-empty-db/api-captures.json"
   }
  },
  "negatives": [
@@ -17794,6 +18073,30 @@
   "temporal-db/temporal-db": {
    "sha256": "7b77752a6b34ece3d151f16a9bc2c70f532b1508ff7469214367888f9f93b966",
    "size": 2809856
+  },
+  "interval-db/api-captures.json": {
+   "sha256": "289ce63b8b084583e30aed038c241a21c68725781e76de6202703cb7ab750da6",
+   "size": 715397
+  },
+  "interval-db/expected-values.json": {
+   "sha256": "5aadb50bf707d6f5a279b71b8bcdcb9fc3c5d80a0f75fe717158abb166f6ed19",
+   "size": 142417
+  },
+  "interval-db/interval-db": {
+   "sha256": "1b9a29849d2c11317d890871a1f42b59c2f1d93620dec4693535a422ee4a863d",
+   "size": 2269184
+  },
+  "interval-empty-db/api-captures.json": {
+   "sha256": "6ed97e7a7acb44999d8c4e45f7076bc4a675238e81334949624637e080dea073",
+   "size": 1209
+  },
+  "interval-empty-db/expected-values.json": {
+   "sha256": "f000055d1af2e27de6895921143566a8459a7a85ad0713c142d32c83f3f57185",
+   "size": 283
+  },
+  "interval-empty-db/interval-empty-db": {
+   "sha256": "6f671d731092773aaf5250d85f0969fb67e2df4c8ab85d92fd8c56444b26bd8a",
+   "size": 90112
   }
  },
  "notes": [

@@ -161,13 +161,15 @@ public final class PredicateForms {
   /**
    * Whether {@code conjunct} converts to a storage column predicate on {@code property}: a
    * comparison of the property with a literal, in either operand order, or a null check of it. A
-   * comparison of mismatched exact types ({@link #isKeyEquality}) is none.
+   * comparison of mismatched exact types ({@link #isKeyEquality}) is none, and so is a comparison
+   * of an {@code INTERVAL} property, whose persisted statistics are native placeholders.
    */
   public static boolean isColumnPredicate(PropertyExpression property, BoundExpression conjunct) {
     List<BoundExpression> children = conjunct.children();
     if (COMPARISONS.contains(conjunct.expressionType())
         && children.size() == 2
-        && !isMixedExactComparison(conjunct)) {
+        && !isMixedExactComparison(conjunct)
+        && property.type().id() != LogicalTypeId.INTERVAL) {
       return (property.equals(children.get(0)) && children.get(1) instanceof LiteralExpression)
           || (property.equals(children.get(1)) && children.get(0) instanceof LiteralExpression);
     }

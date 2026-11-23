@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
@@ -75,7 +76,8 @@ class KernelCoverageTest {
                   LogicalTypeId.TIMESTAMP_SEC,
                   LogicalTypeId.TIMESTAMP_MS,
                   LogicalTypeId.TIMESTAMP_NS,
-                  LogicalTypeId.TIMESTAMP_TZ),
+                  LogicalTypeId.TIMESTAMP_TZ,
+                  LogicalTypeId.INTERVAL),
               List.of(),
               false),
           new RegionHarness.ChunkSpec(
@@ -101,7 +103,8 @@ class KernelCoverageTest {
                   LogicalTypeId.TIMESTAMP_SEC,
                   LogicalTypeId.TIMESTAMP_MS,
                   LogicalTypeId.TIMESTAMP_NS,
-                  LogicalTypeId.TIMESTAMP_TZ),
+                  LogicalTypeId.TIMESTAMP_TZ,
+                  LogicalTypeId.INTERVAL),
               List.of(),
               false));
 
@@ -171,11 +174,11 @@ class KernelCoverageTest {
       if (inputs.size() < 2) {
         continue;
       }
-      PhysicalTypeId last =
-          inputs.getLast() == PhysicalTypeId.ANY ? PhysicalTypeId.INT64 : inputs.getLast();
+      LogicalTypeId last = inputLogicals(descriptor).getLast();
       Object value =
-          switch (logical(last)) {
-            case INT64 -> 3L;
+          switch (last) {
+            case INT64, TIMESTAMP -> 3L;
+            case INTERVAL -> new Int128(IntervalMath.word0(1, 2), 3L);
             case DATE, INT32 -> 5;
             case INT16 -> (short) 3;
             case INT8 -> (byte) 3;
@@ -195,7 +198,7 @@ class KernelCoverageTest {
       }
       ExecutionParameters parameters = ExecutionParameters.of(new Object[] {value});
       for (boolean flat : new boolean[] {false, true}) {
-        ExpressionStageRegion region = filterRegion(descriptor, flat, logical(last));
+        ExpressionStageRegion region = filterRegion(descriptor, flat, last);
         RegionCompilation compiled = TestStages.compile(region);
         RegionHarness.Spec spec =
             new RegionHarness.Spec(region, CHUNKS, List.of(batch(descriptor, flat)), List.of());
@@ -340,9 +343,9 @@ class KernelCoverageTest {
    * The fusable scalar descriptors outside the decimal kernels: change 122's 246, change 123's 68
    * INT128 and UINT128 comparison, arithmetic, negation and cast kernels, change 124's 26 casts
    * among {@code DATE} and the timestamp types, and change 135.17's 12 exact comparisons between
-   * {@code INT128} and {@code UINT128} (D5).
+   * {@code INT128} and {@code UINT128} (D5), and change 144's 19 interval kernels.
    */
-  private static final int NON_DECIMAL_FUSABLE = 352;
+  private static final int NON_DECIMAL_FUSABLE = 371;
 
   /** {@code DATE} and the timestamp types, the sources and targets of the temporal casts. */
   private static final List<LogicalTypeId> TEMPORAL =
@@ -662,11 +665,9 @@ class KernelCoverageTest {
       return region(Set.of(1), filter(1, predicate, flat ? -1 : 0));
     }
     List<ExpressionDescription> children = new ArrayList<>();
-    List<PhysicalTypeId> inputs = descriptor.inputTypes();
+    List<LogicalTypeId> inputs = inputLogicals(descriptor);
     for (int i = 0; i < inputs.size(); i++) {
-      PhysicalTypeId type =
-          inputs.get(i) == PhysicalTypeId.ANY ? PhysicalTypeId.INT64 : inputs.get(i);
-      LogicalTypeId logical = logical(type);
+      LogicalTypeId logical = inputs.get(i);
       if (parameter != null && i == inputs.size() - 1) {
         children.add(
             new ExpressionDescription.Parameter(
@@ -692,12 +693,49 @@ class KernelCoverageTest {
                 TestRegions.literal(
                     descriptor.implementation() == ScalarImplementation.TO_DATE
                         ? LogicalTypeId.DATE
-                        : logical(descriptor.outputType()),
+                        : outputLogical(descriptor),
                     zero(descriptor.outputType())));
     if (flat) {
       return region(Set.of(1), filter(1, predicate, -1));
     }
     return region(Set.of(1), filter(1, predicate, 0));
+  }
+
+  /**
+   * The logical input types of a descriptor. An interval kernel's physical {@code INT32} is a
+   * {@code DATE}, and its physical {@code INT64} a {@code TIMESTAMP} except for the factor and
+   * divisor of {@code *} and {@code /}.
+   */
+  private static List<LogicalTypeId> inputLogicals(KernelDescriptor descriptor) {
+    List<LogicalTypeId> logicals = new ArrayList<>();
+    boolean interval = IntervalStageTest.covers(descriptor);
+    boolean factor =
+        descriptor.implementation() == ScalarImplementation.MULTIPLY
+            || descriptor.implementation() == ScalarImplementation.DIVIDE;
+    for (PhysicalTypeId input : descriptor.inputTypes()) {
+      PhysicalTypeId type = input == PhysicalTypeId.ANY ? PhysicalTypeId.INT64 : input;
+      if (interval && type == PhysicalTypeId.INT32) {
+        logicals.add(LogicalTypeId.DATE);
+      } else if (interval && type == PhysicalTypeId.INT64 && !factor) {
+        logicals.add(LogicalTypeId.TIMESTAMP);
+      } else {
+        logicals.add(logical(type));
+      }
+    }
+    return logicals;
+  }
+
+  /** The logical output type a non-Boolean descriptor's result is compared at. */
+  private static LogicalTypeId outputLogical(KernelDescriptor descriptor) {
+    if (IntervalStageTest.covers(descriptor)
+        && descriptor.implementation() != ScalarImplementation.DATE_DIFF) {
+      return switch (descriptor.outputType()) {
+        case INT32 -> LogicalTypeId.DATE;
+        case INT64 -> LogicalTypeId.TIMESTAMP;
+        default -> logical(descriptor.outputType());
+      };
+    }
+    return logical(descriptor.outputType());
   }
 
   /** Zero in the runtime constant form of an integer width. */
@@ -740,6 +778,35 @@ class KernelCoverageTest {
     };
   }
 
+  /**
+   * Small operands of mixed fields for the interval kernels, so this coverage run never overflows
+   * or divides by zero; {@code IntervalStageTest} and the tier differential cover the failures.
+   */
+  private static RegionHarness.Batch withSafeIntervalOperands(RegionHarness.Batch batch) {
+    for (RegionHarness.ChunkBatch chunk : batch.chunks()) {
+      Object[] intervals = chunk.values()[slot(LogicalTypeId.INTERVAL)];
+      Object[] dates = chunk.values()[slot(LogicalTypeId.DATE)];
+      Object[] timestamps = chunk.values()[slot(LogicalTypeId.TIMESTAMP)];
+      Object[] factors = chunk.values()[slot(LogicalTypeId.INT64)];
+      for (int row = 0; row < intervals.length; row++) {
+        if (intervals[row] != null) {
+          long word0 = IntervalMath.word0(row % 5 - 2, row % 7 - 3);
+          intervals[row] = new Int128(word0, (row % 11 - 5) * 3_600_000_000L);
+        }
+        if (dates[row] != null) {
+          dates[row] = 18_000 + row % 31;
+        }
+        if (timestamps[row] != null) {
+          timestamps[row] = 1_600_000_000_000_000L + row * 1_000_003L;
+        }
+        if (factors[row] != null) {
+          factors[row] = (long) (row % 9 + 1);
+        }
+      }
+    }
+    return batch;
+  }
+
   private static RegionHarness.Batch batch(KernelDescriptor descriptor, boolean flat) {
     RegionHarness.Batch batch =
         TestStages.batch(
@@ -750,6 +817,9 @@ class KernelCoverageTest {
             SelectionForm.ALL,
             100,
             15);
+    if (IntervalStageTest.covers(descriptor)) {
+      return withSafeIntervalOperands(batch);
+    }
     // Arithmetic over one column computes x op x: keep the values non-zero and small, so this
     // coverage run never overflows or divides by zero; the failure paths have their own tests.
     if (descriptor.outputType() == PhysicalTypeId.INT64) {
@@ -854,6 +924,7 @@ class KernelCoverageTest {
           DECIMAL_GREATER_THAN_EQUALS ->
           throw new AssertionError(
               "decimal kernels are covered by the decimal cases: " + implementation);
+      case DATE_DIFF, TIMESTAMP_DIFF -> "-";
       case CAST_TO_DATE,
           CAST_TO_TIMESTAMP,
           CAST_TO_TIMESTAMP_SEC,
@@ -938,6 +1009,7 @@ class KernelCoverageTest {
       case FLOAT -> LogicalTypeId.FLOAT;
       case INT128 -> LogicalTypeId.INT128;
       case UINT128 -> LogicalTypeId.UINT128;
+      case INTERVAL -> LogicalTypeId.INTERVAL;
       case STRING -> LogicalTypeId.STRING;
       case INTERNAL_ID -> LogicalTypeId.INTERNAL_ID;
       default -> throw new IllegalArgumentException("no logical type for " + type);
@@ -967,6 +1039,7 @@ class KernelCoverageTest {
       case TIMESTAMP_MS -> 18;
       case TIMESTAMP_NS -> 19;
       case TIMESTAMP_TZ -> 20;
+      case INTERVAL -> 21;
       default -> throw new IllegalArgumentException("no slot for " + type);
     };
   }

@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Batch;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.ChunkSpec;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Source;
@@ -134,6 +135,19 @@ class OrderByAllocationTest {
         Key.desc(0, 1),
         Key.asc(0, 2),
         Key.desc(0, 3));
+    // Change 144: the normalized interval key, with equal values of different spelling.
+    assertSinkBudget(
+        "INTERVAL key",
+        List.of(ChunkSpec.unflat(LogicalTypeId.INTERVAL, INT64)),
+        Batch.of(
+            rows(
+                i ->
+                    row(
+                        new long[] {IntervalMath.word0(i % 3, 30 - i % 30), i % 5},
+                        (long) (i * 7919 % 2048)))),
+        6 * 12L + 2,
+        Key.desc(0, 0),
+        Key.asc(0, 1));
     // One row per batch: 4 and 204 rows inside the first allocation of the flat columns, while
     // the unflat group's 8 192 to 417 792 tuples double its three string buffers 6 times.
     assertSinkBudget(

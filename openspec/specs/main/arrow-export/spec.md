@@ -18,7 +18,7 @@ Exporting SHALL fill an `ArrowArrayStream` base struct that the consumer allocat
 - **THEN** the call fails with the invalid-argument client error and nothing is allocated
 
 ### Requirement: Logical type mapping
-Each exported column SHALL use one fixed Arrow type per logical type: `INT64` and `SERIAL` as `int64`, `INT32` as `int32`, `INT16` as `int16`, `INT8` as `int8`, `UINT64` as `uint64`, `UINT32` as `uint32`, `UINT16` as `uint16`, `UINT8` as `uint8`, `INT128` as `decimal128(38, 0)`, `DECIMAL(p, s)` as `decimal128(p, s)` for every precision, `DOUBLE` as `float64`, `FLOAT` as `float32`, `DATE` as `date32` (days), `TIMESTAMP` as `timestamp(us)`, `TIMESTAMP_SEC` as `timestamp(s)`, `TIMESTAMP_MS` as `timestamp(ms)`, `TIMESTAMP_NS` as `timestamp(ns)`, `TIMESTAMP_TZ` as `timestamp(us, UTC)`, `BOOL` as `bool`, `STRING` as `large_utf8`, and `INTERNAL_ID` as a non-nullable-children `struct<offset: int64, table: int64>`. Column names SHALL be the result's column names, in result order. Query-admitted LIST SHALL export as `list` (`+l`), ARRAY as `fixed_size_list` (`+w:<size>`), STRUCT as `struct` (`+s`) with its field names, MAP as `map` (`+m`) of a non-nullable `entries` struct with a non-nullable `KEY` and a nullable `VALUE`, and UNION as a dense union (`+ud:0,...,n-1`) of its members without the tag, all with recursive complete child schemas; nested STRING children SHALL retain the existing structural `utf8` mapping. Query-admitted NODE and REL values SHALL export as `struct` (`+s`) with their fields in type order, `_ID`, `_SRC` and `_DST` as the INTERNAL_ID struct and `_LABEL` as `utf8`, and the field of each value SHALL carry the metadata entry `ladybug4j.graph_value` with value `node` or `rel`. Query-admitted graph lists SHALL export as `list` (`+l`) of such a value field. Query-admitted RECURSIVE_REL values SHALL export as `struct` (`+s`) with the children `_NODES` and `_RELS`, each a graph list, and the top-level field SHALL carry `ladybug4j.graph_value` with value `path`. A column of any other logical type, `UINT128` included as in native `v0.22.1`, SHALL fail with a stable unsupported-feature diagnostic at prepare, before anything is executed or handed out.
+Each exported column SHALL use one fixed Arrow type per logical type: `INT64` and `SERIAL` as `int64`, `INT32` as `int32`, `INT16` as `int16`, `INT8` as `int8`, `UINT64` as `uint64`, `UINT32` as `uint32`, `UINT16` as `uint16`, `UINT8` as `uint8`, `INT128` as `decimal128(38, 0)`, `DECIMAL(p, s)` as `decimal128(p, s)` for every precision, `DOUBLE` as `float64`, `FLOAT` as `float32`, `DATE` as `date32` (days), `TIMESTAMP` as `timestamp(us)`, `TIMESTAMP_SEC` as `timestamp(s)`, `TIMESTAMP_MS` as `timestamp(ms)`, `TIMESTAMP_NS` as `timestamp(ns)`, `TIMESTAMP_TZ` as `timestamp(us, UTC)`, `INTERVAL` as `month_day_nano` (format `tin`, a divergence from native's `tDu`, which cannot hold months and days), `BOOL` as `bool`, `STRING` as `large_utf8`, and `INTERNAL_ID` as a non-nullable-children `struct<offset: int64, table: int64>`. Column names SHALL be the result's column names, in result order. Query-admitted LIST SHALL export as `list` (`+l`), ARRAY as `fixed_size_list` (`+w:<size>`), STRUCT as `struct` (`+s`) with its field names, MAP as `map` (`+m`) of a non-nullable `entries` struct with a non-nullable `KEY` and a nullable `VALUE`, and UNION as a dense union (`+ud:0,...,n-1`) of its members without the tag, all with recursive complete child schemas; nested STRING children SHALL retain the existing structural `utf8` mapping. Query-admitted NODE and REL values SHALL export as `struct` (`+s`) with their fields in type order, `_ID`, `_SRC` and `_DST` as the INTERNAL_ID struct and `_LABEL` as `utf8`, and the field of each value SHALL carry the metadata entry `ladybug4j.graph_value` with value `node` or `rel`. Query-admitted graph lists SHALL export as `list` (`+l`) of such a value field. Query-admitted RECURSIVE_REL values SHALL export as `struct` (`+s`) with the children `_NODES` and `_RELS`, each a graph list, and the top-level field SHALL carry `ladybug4j.graph_value` with value `path`. A column of any other logical type, `UINT128` included as in native `v0.22.1`, SHALL fail with a stable unsupported-feature diagnostic at prepare, before anything is executed or handed out.
 
 #### Scenario: Schema of a mixed result
 - **WHEN** a result with columns of types `INT64`, `INT32`, `DATE`, `BOOL`, `STRING`, and `INTERNAL_ID` is exported
@@ -76,6 +76,10 @@ Each exported column SHALL use one fixed Arrow type per logical type: `INT64` an
 - **WHEN** `MATCH p = (a:P)-[:KNOWS*1..2]->(b:P) RETURN p, nodes(p) AS ns` is exported
 - **THEN** `p` is `+s` with metadata `ladybug4j.graph_value=path` and children `_NODES` (`+l` of a node `+s` with metadata `node`) and `_RELS` (`+l` of a relationship `+s` with metadata `rel`); `ns` is `+l` of a node `+s` with metadata `node`; and the child names, order and formats other than STRING width equal the schema native `v0.22.1` exports for the same query, captured through `liblbug`
 
+#### Scenario: Interval schema and values
+- **WHEN** a result with an `INTERVAL` column holding `1 year 2 months 3 days 04:05:06.5`, a negative value and a null is exported and imported with pyarrow
+- **THEN** the format is `tin`, the type is `month_day_nano_interval`, each imported value has the stored months and days and nanoseconds equal to its microseconds times 1000, and the null stays in place
+
 ### Requirement: Values round-trip exactly
 Every exported value SHALL equal the value the Java batch accessors return for the same query, batch, row, and column, including nulls. With one worker, batches SHALL concatenate to the result's rows in order.
 
@@ -92,7 +96,7 @@ Every exported value SHALL equal the value the Java batch accessors return for t
 - **THEN** every imported value of that column is null and the column's null count equals the batch length
 
 ### Requirement: Zero-copy and counted copies
-Fixed-width value buffers, string offsets and string bytes, internal-ID children, and validity bitmaps SHALL be exported zero-copy as views of the result batch's own buffers, and each exported buffer SHALL cover only its batch's rows. Packing one-byte `BOOL` values into Arrow bits and widening the 2-, 4- and 8-byte values of a `DECIMAL` of precision 18 or less into 16-byte `decimal128` values SHALL be the only copies of query-result data at export, each counted once per exported batch: the packing as an interop copy and the widening under the decimal-widening copy reason. A `DECIMAL` of precision above 18 and an `INT128` SHALL be exported zero-copy. Only result-batch buffers and buffers the export itself allocates SHALL be exported, never mapped pages or spill files.
+Fixed-width value buffers, string offsets and string bytes, internal-ID children, and validity bitmaps SHALL be exported zero-copy as views of the result batch's own buffers, and each exported buffer SHALL cover only its batch's rows. Packing one-byte `BOOL` values into Arrow bits , widening the 2-, 4- and 8-byte values of a `DECIMAL` of precision 18 or less into 16-byte `decimal128` values, and converting `INTERVAL` values to `month_day_nano` SHALL be the only copies of query-result data at export, each counted once per exported batch: the packing as an interop copy, the widening under the decimal-widening copy reason, and the conversion under the interval copy reason. A `DECIMAL` of precision above 18 and an `INT128` SHALL be exported zero-copy. Only result-batch buffers and buffers the export itself allocates SHALL be exported, never mapped pages or spill files.
 
 #### Scenario: Zero-copy buffers
 - **WHEN** a result with `INT64`, `STRING`, and `INTERNAL_ID` columns is exported
@@ -113,6 +117,10 @@ Fixed-width value buffers, string offsets and string bytes, internal-ID children
 #### Scenario: Decimal widening is counted
 - **WHEN** a result with one `DECIMAL(9, 2)` column of `n` rows is exported and read to its end
 - **THEN** the decimal-widening copy counter and the memory status's export copied bytes grow by 16 bytes per row of every batch, once per batch, the export interop copy bytes are unchanged, and the column's validity bitmap is the batch's own
+
+#### Scenario: Interval conversion is counted
+- **WHEN** a result with one `INTERVAL` column of `n` rows is exported and read to its end
+- **THEN** the interval copy counter and the memory status's export copied bytes grow by 16 bytes per row of every batch, once per batch, the interop and decimal-widening copy bytes are unchanged, and the column's validity bitmap is the batch's own
 
 ### Requirement: Export copies are reported
 The copies of an export SHALL be added to the database memory status's export copy bytes as each batch is handed to the consumer. An export that fails before the consumer receives the stream, and a batch that is never handed out, SHALL report no copy.
@@ -188,18 +196,22 @@ Closing the database while exports are live SHALL complete every other close ste
 - **THEN** the next `get_next` fails with an error whose `get_last_error` starts with `LBJ-processor-execution-cancelled`
 
 ### Requirement: Batch production allocates bounded memory
-Producing each exported batch SHALL allocate no native memory other than the packed bitmap of each `BOOL` column, and a bounded number of Java objects that depends on the column count and not on the batch's row count.
+Producing each exported batch SHALL allocate no native memory other than the packed bitmap of each `BOOL` column, the widened values of each narrow `DECIMAL` column, the converted values of each `INTERVAL` column or nested leaf, and a bounded number of Java objects that depends on the column count and not on the batch's row count.
 
 #### Scenario: Allocation per batch
 - **WHEN** fixed-width batches of 1,024 and of 16,384 rows of the same columns are exported
 - **THEN** the per-thread allocated heap bytes per batch, under the steady-state allocation measurement, are equal within a documented constant and under the documented per-column budget, and no native allocation is made
+
+#### Scenario: Allocation with an interval column
+- **WHEN** batches of 1,024 and of 16,384 rows with an `INTERVAL` column are exported
+- **THEN** the heap allocated per batch stays within the same per-column budget, and the only native allocation is one conversion buffer per interval column
 
 ### Requirement: A0 is claimed in the support matrix
 The support matrix SHALL claim compatibility level A0 for exactly the exported logical types, with the zero-copy and copy cases of each type stated.
 
 #### Scenario: Matrix lists A0 types
 - **WHEN** the support matrix is regenerated
-- **THEN** it lists A0 for `INT64`, `SERIAL`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `DOUBLE`, `FLOAT`, `DATE`, `TIMESTAMP`, `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS`, `TIMESTAMP_TZ`, `BOOL`, `STRING`, `INT128`, `DECIMAL`, `INTERNAL_ID`, query-admitted `LIST`, `ARRAY`, `STRUCT`, `MAP` and `UNION` shapes, and admitted `NODE` and `REL` values, marks `SERIAL` as `int64`, marks `BOOL` as copied and `STRING` as `large_utf8`, marks INT128 as decimal128(38,0), marks DECIMAL as decimal128(p,s), zero-copy for precisions above 18 and widened with a counted copy otherwise, marks the timestamp types as Arrow timestamps of their unit, zero-copy, with `TIMESTAMP_TZ` in the `UTC` time zone, lists recursive list, fixed-size-list, struct, map and dense-union child mappings and their zero-copy buffers, states that NODE and REL export as structs, and lists no other query type as exportable
+- **THEN** it lists A0 for `INT64`, `SERIAL`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `DOUBLE`, `FLOAT`, `DATE`, `TIMESTAMP`, `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS`, `TIMESTAMP_TZ`, `INTERVAL`, `BOOL`, `STRING`, `INT128`, `DECIMAL`, `INTERNAL_ID`, query-admitted `LIST`, `ARRAY`, `STRUCT`, `MAP` and `UNION` shapes, and admitted `NODE` and `REL` values, marks `SERIAL` as `int64`, marks `BOOL` as copied and `STRING` as `large_utf8`, marks INT128 as decimal128(38,0), marks DECIMAL as decimal128(p,s), zero-copy for precisions above 18 and widened with a counted copy otherwise, marks the timestamp types as Arrow timestamps of their unit, zero-copy, with `TIMESTAMP_TZ` in the `UTC` time zone, marks `INTERVAL` as `month_day_nano` with a counted conversion, also for nested leaves, lists recursive list, fixed-size-list, struct, map and dense-union child mappings and their zero-copy buffers, states that NODE and REL export as structs, and lists no other query type as exportable
 
 ### Requirement: The stream pulls from the running query
 Exporting a result SHALL hand the consumer a stream over the running query: each `get_next` SHALL take the next result batch from the query's hand-off, waiting as specified for streamed results, and SHALL export exactly that batch as one Arrow array. The end of the query's stream SHALL be the end of the Arrow stream.
@@ -287,7 +299,7 @@ Internally constructed results SHALL support recursive Arrow list, fixed-size-li
 - **THEN** it claims the admitted nested shapes, NODE and REL values, graph lists and RECURSIVE_REL values for Q1 and A0
 
 ### Requirement: Nested buffers publish without conversion
-A canonical nested result batch SHALL publish its parent and child value, offset, type-ID and validity buffers by retained views, with no nested-specific copy or native allocation during batch production. Existing scalar-leaf export rules SHALL continue to apply. Any selection gathering or slice normalization SHALL occur in result materialization, be counted, and never be repeated by export.
+A canonical nested result batch SHALL publish its parent and child value, offset, type-ID and validity buffers by retained views, with no nested-specific copy or native allocation during batch production, except that the value buffer of an `INTERVAL` leaf SHALL be replaced by its counted `month_day_nano` conversion. Existing scalar-leaf export rules SHALL continue to apply. Any selection gathering or slice normalization SHALL occur in result materialization, be counted, and never be repeated by export.
 
 #### Scenario: Recursive address identity
 - **WHEN** a canonical list-of-struct or dense-union result is exported
@@ -296,6 +308,10 @@ A canonical nested result batch SHALL publish its parent and child value, offset
 #### Scenario: Selected slice reaches a result
 - **WHEN** selected nonzero-base nested input rows are collected into a result and exported
 - **THEN** collection preserves row order and values, reports the result-copy bytes, and export adds no nested normalization copy
+
+#### Scenario: Only interval leaves are converted
+- **WHEN** a `STRUCT(a INT64, b INTERVAL, c STRING)` result is exported
+- **THEN** the `a` and `c` buffers, the struct validity and the `b` validity address result-batch storage, and only the `b` value buffer is an export-owned conversion
 
 ### Requirement: Recursive nested export ownership
 Publication SHALL retain every referenced descendant until the owning array is released. Parent release SHALL release its child structures exactly once; a child already released by a conforming consumer SHALL not be released twice. Failure before handoff SHALL roll back every acquired retain. All existing cross-thread, cancellation, database-close and consumer-memory ownership rules SHALL apply recursively.
@@ -313,14 +329,18 @@ Publication SHALL retain every referenced descendant until the owning array is r
 - **THEN** the existing bridge lifetime rules hold with no leak, double release, stale memory access or JVM shutdown while exports remain live
 
 ### Requirement: Nested export allocation bound
-After schema setup and warmup, nested batch export SHALL allocate only a documented constant number of metadata shells per schema node and existing scalar-leaf copy buffers. Allocation SHALL not scale with parent rows or child values, and repeated child traversal SHALL allocate no heap arrays.
+After schema setup and warmup, nested batch export SHALL allocate only a documented constant number of metadata shells per schema node and scalar-leaf copy buffers, including one conversion buffer per `INTERVAL` leaf. Allocation SHALL not scale with parent rows or child values, and repeated child traversal SHALL allocate no heap arrays.
 
 #### Scenario: Parent and child size scaling
 - **WHEN** the same nested schema exports batches with 1024 and 16384 parents and independently varied child lengths
 - **THEN** heap allocations under the steady-state allocation measurement stay within the documented schema-node allowance, and native allocation counters show no nested-specific batch allocation
 
+#### Scenario: Interval leaf scaling
+- **WHEN** the same schema with an `INTERVAL` leaf exports batches of 1024 and 16384 parents with varied child lengths
+- **THEN** heap allocation stays within the schema-node allowance, and native allocation is one conversion buffer per interval leaf
+
 ### Requirement: Query list exports retain descendants
-Query-produced LIST/ARRAY arrays SHALL inherit the existing recursive retain/release, copy and client-memory rules. After materialization, export SHALL borrow canonical result-owned child buffers without a list conversion copy. Public Python imports SHALL preserve parent and child nulls and fixed sizes after stream and database closure until consumer release.
+Query-produced LIST/ARRAY arrays SHALL inherit the existing recursive retain/release, copy and client-memory rules. After materialization, export SHALL borrow canonical result-owned child buffers without a list conversion copy, apart from the counted conversion of `INTERVAL` leaves. Public Python imports SHALL preserve parent and child nulls and fixed sizes after stream and database closure until consumer release.
 
 #### Scenario: Release stress for actual list queries
 - **WHEN** arrays from native-scanned and expression-produced lists are released in reverse order, on foreign threads, by GC, during cancellation or on subprocess exit
@@ -338,14 +358,14 @@ A union SHALL export each row's own tag as its Arrow type ID, a null union as ty
 - **THEN** `get_next` fails, `get_last_error` reports `Cannot convert map with null key to Arrow: {1=2, =3}`, batches handed out before stay valid, and no retains leak
 
 ### Requirement: Query struct, map and union exports retain descendants
-Query-produced STRUCT, MAP and UNION arrays SHALL inherit the recursive retain/release, copy and client-memory rules of nested exports. After materialization, export SHALL borrow canonical result-owned child buffers without a nested conversion copy.
+Query-produced STRUCT, MAP and UNION arrays SHALL inherit the recursive retain/release, copy and client-memory rules of nested exports. After materialization, export SHALL borrow canonical result-owned child buffers without a nested conversion copy, apart from the counted conversion of `INTERVAL` leaves.
 
 #### Scenario: Release stress for actual nested queries
 - **WHEN** arrays from native-scanned and expression-produced structs, maps and unions are released in reverse order, on foreign threads, by GC, during cancellation or on subprocess exit
 - **THEN** no child is released twice or prematurely, client bytes remain accounted until final release, and all counters return to baseline
 
 ### Requirement: Graph value exports follow nested ownership
-Exported NODE, REL, graph list and RECURSIVE_REL arrays SHALL borrow the result-owned struct and child buffers without a conversion copy and SHALL follow the recursive retain/release, copy-accounting and client-memory rules of struct exports. Every exported value SHALL equal the value the Java batch accessors return, including null fields.
+Exported NODE, REL, graph list and RECURSIVE_REL arrays SHALL borrow the result-owned struct and child buffers without a conversion copy, apart from the counted conversion of `INTERVAL` property fields, and SHALL follow the recursive retain/release, copy-accounting and client-memory rules of struct exports. Every exported value SHALL equal the value the Java batch accessors return, including null fields.
 
 #### Scenario: Value round trip
 - **WHEN** node values of a multi-label variable with missing and null properties and relationship values of two groups are exported and imported with pyarrow
@@ -359,6 +379,10 @@ Exported NODE, REL, graph list and RECURSIVE_REL arrays SHALL borrow the result-
 - **WHEN** path values of lengths 0 to 3 over two relationship groups, with null properties, are exported and imported with pyarrow
 - **THEN** each imported row equals the Java batch value, list offsets and element structs address the result's own buffers, and the export records no nested conversion copy
 
+#### Scenario: Interval property in a graph value
+- **WHEN** `MATCH (a:T)-[r:R]->(b:T) RETURN a, r` and a path over them are exported, with `INTERVAL` properties on the node and the relationship
+- **THEN** those fields are `tin`, their values equal the stored ones, the copied bytes are counted, and every other field is borrowed
+
 ### Requirement: Floating values export bit-exactly
 `DOUBLE` and `FLOAT` columns produced by queries, whether decoded from storage, computed, folded from constants or supplied as parameters, SHALL export without a copy as `g` and `f`, and every exported value SHALL keep its bit pattern, NaN payloads and signed zeros included.
 
@@ -369,3 +393,33 @@ Exported NODE, REL, graph list and RECURSIVE_REL arrays SHALL borrow the result-
 #### Scenario: Aggregate DOUBLE results
 - **WHEN** `MATCH (n:T) RETURN AVG(n.i64), SUM(n.f)` is exported and imported with pyarrow
 - **THEN** both columns have format `g`, and the imported values equal the Java batch accessor values bit for bit
+
+### Requirement: Interval export range
+Conversion SHALL compute nanoseconds as `micros * 1000`, checked only on values a consumer can see. A visible value that overflows SHALL fail the export of that batch with the stable error `LBJ-main-arrow-export-interval-range`, whose message names the limit of about 292 years in the time part. A null row or a slot below a null parent SHALL never fail.
+
+#### Scenario: Overflow at the top level
+- **WHEN** a result holds `interval('3000000 hours')` and is exported
+- **THEN** reading its batch fails with the stable error, the message names the limit, the conversion buffer is freed, and memory counters return to baseline
+
+#### Scenario: Overflow in a nested leaf
+- **WHEN** a `LIST(INTERVAL)` holds the same value
+- **THEN** the export fails with the same error, and nothing leaks
+
+#### Scenario: Largest values that fit
+- **WHEN** `micros` is `Long.MAX_VALUE / 1000` and `Long.MIN_VALUE / 1000`
+- **THEN** the values export exactly
+
+#### Scenario: Null slot bytes are ignored
+- **WHEN** a null row, and a struct field below a null parent, hold bytes whose `micros` would overflow
+- **THEN** the export succeeds and those positions stay null
+
+#### Scenario: Earlier batches survive
+- **WHEN** a later batch of a stream fails with the interval range error
+- **THEN** the batches already handed out stay valid until released, and the failure is reported through `get_last_error`
+
+### Requirement: Interval conversion ownership
+A converted `INTERVAL` buffer SHALL be owned by its exported batch, accounted as client result memory, freed only by that batch's release or by the failure path, and never shared with the result batch. Every release path of nested exports SHALL hold for it.
+
+#### Scenario: Release stress for interval columns
+- **WHEN** arrays with top-level and nested `INTERVAL` values are released in reverse order, on foreign threads, by GC, during cancellation and on subprocess exit
+- **THEN** no buffer is released twice or prematurely, client bytes stay accounted until final release, and all counters return to baseline

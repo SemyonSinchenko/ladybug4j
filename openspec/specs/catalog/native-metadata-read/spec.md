@@ -84,7 +84,7 @@ The system SHALL decode relationship-group entries with both endpoint multiplici
 - **THEN** validation fails with a deterministic reference diagnostic before snapshot publication
 
 ### Requirement: Benchmark logical type decoding
-The system SHALL decode the version-49 logical-type frame (logical type ID, physical type, type category, and extra type information) for the baseline types `INT64`, `STRING`, `DATE` and `TIMESTAMP`, and for `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS` and `TIMESTAMP_TZ`, as concrete metadata-only types. A physical type that contradicts its logical type MUST fail deterministically.
+The system SHALL decode the version-49 logical-type frame (logical type ID, physical type, type category, and extra type information) for the baseline types `INT64`, `STRING`, `DATE` and `TIMESTAMP`, and for `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS` and `TIMESTAMP_TZ`, and `INTERVAL`, as concrete metadata-only types. A physical type that contradicts its logical type MUST fail deterministically.
 
 #### Scenario: Benchmark types are identified
 - **WHEN** fixture entries declare `INT64`, `STRING`, `DATE`, and `TIMESTAMP` properties
@@ -97,6 +97,10 @@ The system SHALL decode the version-49 logical-type frame (logical type ID, phys
 #### Scenario: Contradictory physical type is rejected
 - **WHEN** a type frame pairs a logical type with an impossible physical type
 - **THEN** decoding fails with a deterministic invalid-format diagnostic instead of reinterpreting the frame
+
+#### Scenario: INTERVAL is identified
+- **WHEN** the catalog of the interval fixture declares an `INTERVAL` property
+- **THEN** the property has logical type `INTERVAL` and physical type `INTERVAL`, with no extra type information
 
 ### Requirement: Index entry metadata
 The system SHALL decode index entries with their index type name, target table ID, index name, indexed property IDs, and an explicitly sized opaque auxiliary buffer that is retained as bounded bytes and never interpreted in this stage. The presence or absence of index declarations MUST be observable per table.

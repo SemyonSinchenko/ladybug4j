@@ -100,10 +100,10 @@ class InMemoryNestedPropertyBinderTest {
   void structAndMapProjectionsFollowTheCompleteSchema() {
     LogicalType structInt64 =
         LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.INT64)));
-    // INTERVAL is a catalog type that queries do not take.
+    // UUID is a catalog type that queries do not take.
     LogicalType structWide =
         LogicalType.struct(
-            List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.INTERVAL))));
+            List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.UUID))));
     CatalogSnapshot catalog =
         InMemoryTables.withPropertyType(
             new TestCatalog()
@@ -162,7 +162,7 @@ class InMemoryNestedPropertyBinderTest {
                 .build(),
             "T",
             "s",
-            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.INTERVAL)));
+            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.UUID)));
     assertEquals(
         "LBJ-binder-unsupported-types",
         assertThrows(

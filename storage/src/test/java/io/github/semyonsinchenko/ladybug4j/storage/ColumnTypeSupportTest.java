@@ -81,6 +81,7 @@ class ColumnTypeSupportTest {
             LogicalTypeId.TIMESTAMP_MS,
             LogicalTypeId.TIMESTAMP_NS,
             LogicalTypeId.TIMESTAMP_TZ,
+            LogicalTypeId.INTERVAL,
             LogicalTypeId.LIST,
             LogicalTypeId.ARRAY,
             LogicalTypeId.STRUCT,
@@ -101,6 +102,7 @@ class ColumnTypeSupportTest {
         List.of(
             LogicalType.list(LogicalType.of(LogicalTypeId.INT32)),
             LogicalType.list(LogicalType.of(LogicalTypeId.TIMESTAMP_NS)),
+            LogicalType.list(LogicalType.of(LogicalTypeId.INTERVAL)),
             LogicalType.list(LogicalType.list(LogicalType.STRING)),
             LogicalType.array(LogicalType.list(LogicalType.DATE), 2),
             LogicalType.list(LogicalType.array(LogicalType.BOOL, 3)))) {
@@ -121,7 +123,7 @@ class ColumnTypeSupportTest {
     for (LogicalType refused :
         List.of(
             LogicalType.list(LogicalType.of(LogicalTypeId.UUID)),
-            LogicalType.list(LogicalType.of(LogicalTypeId.INTERVAL)),
+            LogicalType.list(LogicalType.of(LogicalTypeId.JSON)),
             LogicalType.struct(
                 List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.UUID)))),
             LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.UUID)),

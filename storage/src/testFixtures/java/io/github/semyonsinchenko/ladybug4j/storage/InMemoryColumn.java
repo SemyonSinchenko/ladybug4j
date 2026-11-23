@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
@@ -53,6 +54,8 @@ final class InMemoryColumn {
     /** Change 123: two words per row, the high word in {@code highs}. */
     INT128(16, true),
     UINT128(16, false),
+    /** Change 144: the stored words, months and days in {@code values}, micros in {@code highs}. */
+    INTERVAL(16, false),
     DOUBLE(8, true),
     FLOAT(4, true),
     DATE(4, true),
@@ -253,6 +256,7 @@ final class InMemoryColumn {
       case UINT8 -> Kind.UINT8;
       case INT128 -> Kind.INT128;
       case UINT128 -> Kind.UINT128;
+      case INTERVAL -> Kind.INTERVAL;
       case DOUBLE -> Kind.DOUBLE;
       case FLOAT -> Kind.FLOAT;
       case DATE -> Kind.DATE;
@@ -264,7 +268,6 @@ final class InMemoryColumn {
           REL,
           RECURSIVE_REL,
           SERIAL,
-          INTERVAL,
           DECIMAL,
           BLOB,
           LIST,
@@ -303,6 +306,7 @@ final class InMemoryColumn {
           UINT8,
           INT128,
           UINT128,
+          INTERVAL,
           DOUBLE,
           FLOAT,
           DATE ->
@@ -366,7 +370,13 @@ final class InMemoryColumn {
       if (input[row] == null) {
         continue;
       }
-      if (type.id() == LogicalTypeId.DECIMAL || kind.width == 16) {
+      if (kind == Kind.INTERVAL) {
+        if (!(input[row] instanceof Int128 words)) {
+          throw misfit(where, row, type.id(), input[row]);
+        }
+        values[row] = words.low();
+        highs[row] = words.high();
+      } else if (type.id() == LogicalTypeId.DECIMAL || kind.width == 16) {
         BigInteger exact = exact(where, row, type, input[row]);
         values[row] = exact.longValue();
         if (highs != null) {
@@ -461,7 +471,8 @@ final class InMemoryColumn {
         }
         throw misfit(where, row, type, value);
       }
-      case INT128, UINT128 -> throw new IllegalStateException("16-byte values are two words");
+      case INT128, UINT128, INTERVAL ->
+          throw new IllegalStateException("16-byte values are two words");
       case STRING -> throw new IllegalStateException("strings have no raw form");
       case NESTED -> throw new IllegalStateException("nested values have no raw form");
     };
@@ -605,6 +616,7 @@ final class InMemoryColumn {
               : new java.math.BigDecimal(
                   BigInteger.valueOf(values[row]),
                   ((LogicalType.DecimalTypeInfo) decimalType.extraTypeInfo()).scale());
+      case INTERVAL -> new Int128(values[row], highs[row]);
       case INT128, UINT128 -> {
         BigInteger words =
             BigInteger.valueOf(highs[row])
@@ -649,7 +661,7 @@ final class InMemoryColumn {
           out.setBoolean(i, values[rows[i]] != 0);
         }
       }
-      case INT128, UINT128 -> {
+      case INT128, UINT128, INTERVAL -> {
         for (int i = 0; i < count; i++) {
           out.setInt128(i, values[rows[i]], highs[rows[i]]);
         }

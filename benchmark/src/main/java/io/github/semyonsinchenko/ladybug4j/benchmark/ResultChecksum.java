@@ -12,6 +12,7 @@ import org.apache.arrow.vector.FieldVector;
 import org.apache.arrow.vector.Float4Vector;
 import org.apache.arrow.vector.Float8Vector;
 import org.apache.arrow.vector.IntVector;
+import org.apache.arrow.vector.IntervalMonthDayNanoVector;
 import org.apache.arrow.vector.LargeVarCharVector;
 import org.apache.arrow.vector.SmallIntVector;
 import org.apache.arrow.vector.TimeStampVector;
@@ -192,6 +193,22 @@ final class ResultChecksum {
         ArrowBuf data = v.getDataBuffer();
         for (int i = 0; i < count; i++) {
           fold(hashes, i, v.isNull(i) ? NULL_WORD : data.getLong((long) i * 8));
+        }
+      }
+      case IntervalMonthDayNanoVector v -> {
+        // The native runner's word over months, days and microseconds; export wrote the micros
+        // times 1000, so the division is exact.
+        ArrowBuf data = v.getDataBuffer();
+        for (int i = 0; i < count; i++) {
+          long word = NULL_WORD;
+          if (!v.isNull(i)) {
+            long at = (long) i * IntervalMonthDayNanoVector.TYPE_WIDTH;
+            long months = data.getInt(at);
+            long days = data.getInt(at + 4);
+            long micros = data.getLong(at + 8) / 1000;
+            word = mix(months ^ mix(days ^ mix(micros)));
+          }
+          fold(hashes, i, word);
         }
       }
       case DateDayVector v -> {

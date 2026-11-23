@@ -405,6 +405,13 @@ public final class ClientSession implements AutoCloseable {
     set.set(name, values -> values.withTimestamp(name, type, value));
   }
 
+  /** Sets {@code name} to an {@code INTERVAL} in {@code parameters}, replacing any value. */
+  public void setIntervalParameter(
+      long parameters, String name, int months, int days, long micros) {
+    ParameterSet set = resolveParameters(parameters);
+    set.set(name, values -> values.withInterval(name, months, days, micros));
+  }
+
   private static LogicalTypeId timestampType(String typeName) {
     if (typeName == null) {
       return null;

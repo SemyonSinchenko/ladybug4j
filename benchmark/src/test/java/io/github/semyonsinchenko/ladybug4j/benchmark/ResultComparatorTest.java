@@ -6,9 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.benchmark.ResultComparator.Expected;
 import io.github.semyonsinchenko.ladybug4j.benchmark.ResultComparator.OrderKey;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatches;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultHolder;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -233,6 +235,31 @@ class ResultComparatorTest {
               "1970-01-01 00:00:00.000001",
               "1970-01-01 00:00:00+00"),
           rendered);
+    } finally {
+      holder.release();
+    }
+  }
+
+  /** The two words of an interval as the test batches take a 16-byte value. */
+  private static BigInteger intervalCell(int months, int days, long micros) {
+    return BigInteger.valueOf(micros)
+        .shiftLeft(64)
+        .or(new BigInteger(Long.toUnsignedString(IntervalMath.word0(months, days))));
+  }
+
+  /** Change 144: intervals render as native's value text, safe at the micros minimum. */
+  @Test
+  void intervalsRenderAsNativePrintsThem() {
+    ResultHolder holder = ResultBatches.holder(1L << 20);
+    List<Object[]> columns =
+        List.<Object[]>of(
+            new Object[] {intervalCell(14, 3, 14_706_500_000L), intervalCell(1, -2, 3), null});
+    List<ResultBatch> batches =
+        ResultBatches.of(List.of("i"), List.of(LogicalTypeId.INTERVAL), List.of(columns), holder);
+    try (ResultBatch batch = batches.getFirst()) {
+      assertEquals("1 year 2 months 3 days 04:05:06.5", ResultComparator.render(batch, 0, 0));
+      assertEquals("1 month -2 days 00:00:00.000003", ResultComparator.render(batch, 1, 0));
+      assertEquals(null, ResultComparator.render(batch, 2, 0));
     } finally {
       holder.release();
     }

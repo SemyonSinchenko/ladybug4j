@@ -157,6 +157,59 @@ class KernelDescriptorsTest {
    * Change 124: a temporal cast's kernel follows its logical source and target, never only the
    * shared physical {@code INT64}; timestamp comparisons and MIN are the {@code INT64} kernels.
    */
+  /** Change 144, design D3: these share the physical inputs of integer {@code SUBTRACT}. */
+  @Test
+  void dateAndTimestampDifferencesAreNotIntegerSubtraction() {
+    KernelDescriptor dates =
+        KernelDescriptors.lookup(
+                ScalarImplementation.DATE_DIFF, List.of(PhysicalTypeId.INT32, PhysicalTypeId.INT32))
+            .orElseThrow();
+    assertEquals("subtractDates", dates.definition().method());
+    assertEquals("IntervalDefinitions", dates.definition().owner());
+    assertEquals(PhysicalTypeId.INT64, dates.outputType());
+    assertEquals(ErrorBehavior.NEVER, dates.errorBehavior());
+    KernelDescriptor timestamps =
+        KernelDescriptors.lookup(
+                ScalarImplementation.TIMESTAMP_DIFF,
+                List.of(PhysicalTypeId.INT64, PhysicalTypeId.INT64))
+            .orElseThrow();
+    assertEquals("subtractTimestamps", timestamps.definition().method());
+    assertEquals(PhysicalTypeId.INTERVAL, timestamps.outputType());
+    assertTrue(timestamps.wideOutput());
+    assertEquals(ErrorBehavior.NEVER, timestamps.errorBehavior());
+    for (PhysicalTypeId width : List.of(PhysicalTypeId.INT32, PhysicalTypeId.INT64)) {
+      KernelDescriptor integer =
+          KernelDescriptors.lookup(ScalarImplementation.SUBTRACT, List.of(width, width))
+              .orElseThrow();
+      assertEquals(width, integer.outputType());
+      assertEquals("ArithmeticDefinitions", integer.definition().owner());
+    }
+  }
+
+  /** Change 144: the {@code (list, ANY)} position kernel would report "not found". */
+  @Test
+  void anIntervalElementHasItsOwnListAndMapKernels() {
+    List<PhysicalTypeId> inputs = List.of(PhysicalTypeId.LIST, PhysicalTypeId.INTERVAL);
+    assertEquals(
+        "positionInterval",
+        KernelDescriptors.lookup(ScalarImplementation.LIST_POSITION, inputs)
+            .orElseThrow()
+            .definition()
+            .method());
+    assertEquals(
+        "containsInterval",
+        KernelDescriptors.lookup(ScalarImplementation.LIST_CONTAINS, inputs)
+            .orElseThrow()
+            .definition()
+            .method());
+    assertEquals(
+        "mapExtractInterval",
+        KernelDescriptors.lookup(ScalarImplementation.MAP_EXTRACT, inputs)
+            .orElseThrow()
+            .definition()
+            .method());
+  }
+
   @Test
   void temporalCastsResolveByLogicalTypes() {
     record Case(LogicalTypeId source, LogicalTypeId target, String definition) {}
@@ -715,10 +768,41 @@ class KernelDescriptorsTest {
         .append("CAST_TO_TIMESTAMP_MS[INT64] -> v1 castNanosToMillis\n")
         .append("CAST_TO_TIMESTAMP_TZ[INT64] -> v1 castNanosToMicros\n")
         .append("CAST_TO_TIMESTAMP[INT64] -> v1 castInt64ToInt64\n");
+    // Change 144: the interval comparisons and operators, after every earlier descriptor.
+    for (String comparison :
+        List.of(
+            "EQUALS",
+            "NOT_EQUALS",
+            "LESS_THAN",
+            "LESS_THAN_EQUALS",
+            "GREATER_THAN",
+            "GREATER_THAN_EQUALS")) {
+      expected.append(comparison).append("[INTERVAL, INTERVAL] -> v1\n");
+    }
+    expected
+        .append("ADD[INTERVAL, INTERVAL] -> v1\n")
+        .append("SUBTRACT[INTERVAL, INTERVAL] -> v1\n")
+        .append("MULTIPLY[INTERVAL, INT64] -> v1\n")
+        .append("MULTIPLY[INT64, INTERVAL] -> v1\n")
+        .append("DIVIDE[INTERVAL, INT64] -> v1\n")
+        .append("ADD[INT32, INTERVAL] -> v1\n")
+        .append("ADD[INTERVAL, INT32] -> v1\n")
+        .append("SUBTRACT[INT32, INTERVAL] -> v1\n")
+        .append("ADD[INT64, INTERVAL] -> v1\n")
+        .append("ADD[INTERVAL, INT64] -> v1\n")
+        .append("SUBTRACT[INT64, INTERVAL] -> v1\n")
+        .append("DATE_DIFF[INT32, INT32] -> v1\n")
+        .append("TIMESTAMP_DIFF[INT64, INT64] -> v1\n")
+        .append("COUNT[INTERVAL] -> v1\n")
+        .append("MIN[INTERVAL] -> v1\n")
+        .append("MAX[INTERVAL] -> v1\n")
+        .append("LIST_CONTAINS[LIST, INTERVAL] -> v1\n")
+        .append("LIST_POSITION[LIST, INTERVAL] -> v1\n")
+        .append("MAP_EXTRACT[LIST, INTERVAL] -> v1\n");
     // Change 135.17 D2 and D3: the grouping equality, canonical NaN hash and total-order floating
     // order-key bodies have no descriptor. D5 adds the exact mixed comparison bodies; D10 and D11
-    // change the versioned bodies above.
-    expected.append("bodies=db1619a8d04feb29d07fe70474d9907aafd0c734e76a77febbe79cd960c03b31\n");
+    // change the versioned bodies above. Change 144 adds the interval bodies.
+    expected.append("bodies=8e98f8c3cf71c3da598f44102df8edd1fee10e7b82e89ecf82133fa4e0bbcafe\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }
@@ -778,19 +862,12 @@ class KernelDescriptorsTest {
               parameters.add(long.class);
               parameters.add(long.class);
             }
-            case INT128, UINT128 -> {
+            case INT128, UINT128, INTERVAL -> {
               parameters.add(long.class);
               parameters.add(long.class);
             }
             case ANY -> throw new AssertionError("ANY input outside IS_NOT_NULL: " + descriptor);
-            case INTERVAL,
-                ALP_EXCEPTION_FLOAT,
-                ALP_EXCEPTION_DOUBLE,
-                JSON,
-                LIST,
-                ARRAY,
-                STRUCT,
-                POINTER ->
+            case ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, JSON, LIST, ARRAY, STRUCT, POINTER ->
                 throw new AssertionError("unexpected definition input type " + type);
           }
         }

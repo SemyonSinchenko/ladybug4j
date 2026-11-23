@@ -65,7 +65,7 @@ public final class QueryResults {
       case STRING -> batch.getString(row, column);
       case INTERNAL_ID -> batch.getInternalId(row, column);
       case DOUBLE, FLOAT -> batch.getDouble(row, column);
-      case INT128, UINT128 -> batch.getBigInteger(row, column);
+      case INT128, UINT128, INTERVAL -> batch.getBigInteger(row, column);
       case DECIMAL -> batch.getBigDecimal(row, column);
       default -> batch.getLong(row, column);
     };

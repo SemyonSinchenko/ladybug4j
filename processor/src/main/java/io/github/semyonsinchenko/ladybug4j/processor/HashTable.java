@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
@@ -18,6 +19,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.IntervalDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.InternalIdValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
@@ -146,6 +148,11 @@ public final class HashTable implements OperatorSharedState {
   // The FLOAT and DOUBLE key columns whose stored NaNs are rewritten as the canonical NaN on
   // append, so an emitted group key does not depend on which NaN arrived first; empty for joins.
   private final int[] canonicalNaNKeys;
+  // The top-level INTERVAL key columns and the nested key columns with an INTERVAL leaf, whose
+  // stored values are rewritten in their canonical spelling on append; empty for joins, which
+  // keep each key's spelling.
+  private final int[] canonicalIntervalKeys;
+  private final int[] canonicalNestedIntervalKeys;
   private final boolean uniqueKeys;
   private final boolean chained;
   // nextChunkCapacity's remembered steps: from a previous capacity to the next one.
@@ -255,6 +262,8 @@ public final class HashTable implements OperatorSharedState {
         canonicalNaNKeys[floating++] = k;
       }
     }
+    this.canonicalIntervalKeys = groupingFloats ? intervalKeys(keyShapes, false) : new int[0];
+    this.canonicalNestedIntervalKeys = groupingFloats ? intervalKeys(keyShapes, true) : new int[0];
     this.uniqueKeys = uniqueKeys;
     this.chained = chained;
     this.rowLimit = rowLimit;
@@ -1143,6 +1152,12 @@ public final class HashTable implements OperatorSharedState {
               FixedWidthValues.int128HighAt(values, local),
               probe.int128Low(position),
               probe.int128High(position));
+      case INTERVAL ->
+          IntervalDefinitions.equalsInterval(
+              FixedWidthValues.int128LowAt(values, local),
+              FixedWidthValues.int128HighAt(values, local),
+              probe.int128Low(position),
+              probe.int128High(position));
       case FLOAT ->
           floatEquals(
               Float.intBitsToFloat((int) FixedWidthValues.intAt(values, local)),
@@ -1193,6 +1208,12 @@ public final class HashTable implements OperatorSharedState {
           ComparisonDefinitions.equalsInt64(probe.getLong(left), probe.getLong(right));
       case INT128, UINT128 ->
           Int128Definitions.equalsInt128(
+              probe.int128Low(left),
+              probe.int128High(left),
+              probe.int128Low(right),
+              probe.int128High(right));
+      case INTERVAL ->
+          IntervalDefinitions.equalsInterval(
               probe.int128Low(left),
               probe.int128High(left),
               probe.int128Low(right),
@@ -1291,6 +1312,12 @@ public final class HashTable implements OperatorSharedState {
                     FixedWidthValues.int128HighAt(leftValues, l),
                     FixedWidthValues.int128LowAt(rightValues, r),
                     FixedWidthValues.int128HighAt(rightValues, r));
+            case INTERVAL ->
+                IntervalDefinitions.equalsInterval(
+                    FixedWidthValues.int128LowAt(leftValues, l),
+                    FixedWidthValues.int128HighAt(leftValues, l),
+                    FixedWidthValues.int128LowAt(rightValues, r),
+                    FixedWidthValues.int128HighAt(rightValues, r));
             case FLOAT ->
                 floatEquals(
                     Float.intBitsToFloat((int) FixedWidthValues.intAt(leftValues, l)),
@@ -1364,6 +1391,56 @@ public final class HashTable implements OperatorSharedState {
           }
         }
       }
+    }
+  }
+
+  /** The key positions that are nested with an INTERVAL leaf, or scalar INTERVAL keys. */
+  private static int[] intervalKeys(KeyShape[] shapes, boolean nested) {
+    int[] found = new int[shapes.length];
+    int count = 0;
+    for (int k = 0; k < shapes.length; k++) {
+      if (shapes[k].nested() == nested && holdsInterval(shapes[k])) {
+        found[count++] = k;
+      }
+    }
+    return Arrays.copyOf(found, count);
+  }
+
+  private static boolean holdsInterval(KeyShape shape) {
+    if (!shape.nested()) {
+      return shape.scalar() == KeyType.INTERVAL;
+    }
+    for (KeyShape child : shape.children()) {
+      if (holdsInterval(child)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Rewrites the {@code INTERVAL} keys of rows {@code [from, from + count)} in their canonical
+   * spelling, top-level and nested, so a group's key does not depend on which spelling arrived
+   * first; a null row's bytes are rewritten alike and stay unread.
+   */
+  private void canonicalizeIntervalKeys(
+      RowBuffer keys, long from, int count, NestedValues[] nested) {
+    for (int key : canonicalIntervalKeys) {
+      canonicalizeIntervalColumn(keys.values(key), from, count);
+    }
+    for (int key : canonicalNestedIntervalKeys) {
+      nested[key].canonicalizeIntervalLeaves(keys.nestedStore(key), Math.toIntExact(from), count);
+    }
+  }
+
+  private static void canonicalizeIntervalColumn(MemorySegment values, long from, int count) {
+    long end = from + count;
+    for (long row = from; row < end; row++) {
+      long at = row << 4;
+      long word0 = values.get(NativeLayouts.LE_LONG, at);
+      long micros = values.get(NativeLayouts.LE_LONG, at + 8);
+      values.set(NativeLayouts.LE_LONG, at, IntervalMath.canonicalWord0(word0, micros));
+      values.set(NativeLayouts.LE_LONG, at + 8, IntervalMath.canonicalMicros(word0, micros));
     }
   }
 
@@ -1735,8 +1812,9 @@ public final class HashTable implements OperatorSharedState {
       return switch (type) {
         case BOOL, INT8, INT16, INT32, INT64, UINT8, UINT16, UINT32, UINT64 -> 1;
         case INT128, UINT128, INTERNAL_ID -> 2;
-        // Floating keys compare by value (0.0 equals -0.0), not by bits.
-        case FLOAT, DOUBLE, STRING -> KEY_WORDS + 1;
+        // Floating keys compare by value (0.0 equals -0.0), and intervals by their normalized key
+        // (1 month equals 30 days), not by bits.
+        case FLOAT, DOUBLE, STRING, INTERVAL -> KEY_WORDS + 1;
       };
     }
 
@@ -2147,7 +2225,7 @@ public final class HashTable implements OperatorSharedState {
               words[t * stride + word + 1] = key.offsetAt(position);
             }
           }
-          case FLOAT, DOUBLE, STRING ->
+          case FLOAT, DOUBLE, STRING, INTERVAL ->
               throw new IllegalStateException(table.keyTypes[k] + " keys have no key words");
         }
         word += wordsOf(table.keyTypes[k]);
@@ -2485,6 +2563,9 @@ public final class HashTable implements OperatorSharedState {
         chunk.keys.append(keys, keyIdentity, keyPositions, segment);
         if (table.canonicalNaNKeys.length > 0) {
           table.canonicalizeNaNKeys(chunk.keys, base, segment);
+        }
+        if (table.canonicalIntervalKeys.length + table.canonicalNestedIntervalKeys.length > 0) {
+          table.canonicalizeIntervalKeys(chunk.keys, base, segment, nestedKeys);
         }
         chunk.payloads.append(payloads, payloadIdentity, payloadPositions, segment);
         writeHashes(chunk.hashes, base, hashes, source, first, segment);

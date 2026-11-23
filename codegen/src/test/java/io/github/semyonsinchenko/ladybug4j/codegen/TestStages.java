@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionHarness;
@@ -77,6 +78,10 @@ final class TestStages {
             case DOUBLE -> DOUBLES[random.nextInt(DOUBLES.length)];
             case FLOAT -> (float) (double) DOUBLES[random.nextInt(DOUBLES.length)];
             // 128-bit values (change 123): carries between the words, both signs, and the extremes.
+            case INTERVAL ->
+                new Int128(
+                    IntervalMath.word0(random.nextInt(25) - 12, random.nextInt(61) - 30),
+                    (random.nextInt(49) - 24) * 3_600_000_000L);
             case INT128, UINT128 ->
                 switch (random.nextInt(8)) {
                   case 0 -> new Int128(-1L, 0L);

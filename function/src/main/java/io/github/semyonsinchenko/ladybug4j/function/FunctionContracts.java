@@ -187,7 +187,11 @@ public final class FunctionContracts {
               + " and DECIMAL(p, s) comparisons, + - * / % and NEGATE (decimal / as native's"
               + " DOUBLE overload), CAST, TO_INT128 and TO_UINT128 among the integer, decimal and"
               + " floating types, SUM, AVG, MIN and MAX over INT128 and UINT128, SUM over the"
-              + " unsigned widths, and COUNT over DECIMAL beyond native; other native"
+              + " unsigned widths, and COUNT over DECIMAL beyond native; INTERVAL comparisons by"
+              + " the normalized rule, MIN and MAX, TO_INTERVAL/INTERVAL/DURATION over a STRING"
+              + " constant, + and - over INTERVAL, DATE and TIMESTAMP, DATE - DATE, TIMESTAMP -"
+              + " TIMESTAMP, / by INT64 and, beyond native, * by INT64 in both orders, every"
+              + " overflow an error; other native"
               + " overloads registered unimplemented; the ID rewrite over node and relationship"
               + " patterns, the LENGTH rewrite over paths and the COST rewrite's native message;"
               + " native function name list");
@@ -387,6 +391,16 @@ public final class FunctionContracts {
               + " applied for every timestamp type, TIMESTAMP included (beyond native, whose"
               + " TIMESTAMP parser ignores it); a value native wraps fails with native's parse or"
               + " multiplication message");
+
+  /** Native interval parsing and rendering. */
+  public static final SupportEntry INTERVAL_TEXT =
+      implemented(
+          "function",
+          "IntervalText",
+          "LBJ-function-interval-text",
+          Set.of(),
+          "v0.22.1 Interval::fromCString and IntervalToStringCast with native's messages; the"
+              + " text of micros at INT64_MIN is defined (beyond native, which cannot negate it)");
 
   /** Bind-time folding of the casts among DATE and the timestamp types (change 124). */
   public static final SupportEntry TIMESTAMP_SCALARS =
@@ -649,6 +663,7 @@ public final class FunctionContracts {
         FLOATING_SCALARS,
         DATE_PARSER,
         TIMESTAMP_TEXT,
+        INTERVAL_TEXT,
         TIMESTAMP_SCALARS,
         FUNCTION_CONVERSION_EXCEPTION,
         KERNEL_DESCRIPTOR,

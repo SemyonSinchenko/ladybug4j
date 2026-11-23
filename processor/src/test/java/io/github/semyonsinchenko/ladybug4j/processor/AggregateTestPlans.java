@@ -46,6 +46,7 @@ final class AggregateTestPlans {
           TIMESTAMP_NS,
           TIMESTAMP_TZ ->
           VectorLayout.fixedWidth(8, true);
+      case INTERVAL -> VectorLayout.fixedWidth(16, true);
       case DOUBLE -> VectorLayout.fixedWidth(8, true);
       case FLOAT -> VectorLayout.fixedWidth(4, true);
       case DATE, INT32, UINT32 -> VectorLayout.fixedWidth(4, true);
@@ -251,6 +252,7 @@ final class AggregateTestPlans {
                 TIMESTAMP_TZ ->
                 view.setLong(r, (Long) value);
             case DATE -> view.setInt(r, (Integer) value);
+            case INTERVAL -> view.setInt128(r, ((long[]) value)[0], ((long[]) value)[1]);
             case DOUBLE -> view.setDouble(r, (Double) value);
             case FLOAT -> view.setFloat(r, (Float) value);
             // Integer widths take a Long whose low bits are stored, so unsigned values keep theirs.
@@ -582,6 +584,11 @@ final class AggregateTestPlans {
       case BOOL -> Boolean.toString(table.getBoolean(row, column));
       case DOUBLE, FLOAT -> floating(table.getDouble(row, column));
       case INT128 -> table.getBigInteger(row, column).toString();
+      case INTERVAL -> {
+        java.math.BigInteger words = table.getBigInteger(row, column);
+        long word0 = words.longValue();
+        yield (int) word0 + "," + (int) (word0 >> 32) + "," + words.shiftRight(64).longValue();
+      }
       case UINT64 -> Long.toUnsignedString(table.getLong(row, column));
       default -> Long.toString(table.getLong(row, column));
     };

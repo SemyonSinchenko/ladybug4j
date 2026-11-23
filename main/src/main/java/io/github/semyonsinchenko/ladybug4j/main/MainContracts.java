@@ -79,8 +79,9 @@ public final class MainContracts {
           "immutable values by name: untyped null, BOOL, every integer width from INT8 to UINT64"
               + " (range-checked; UINT64 as its 64 bits), DATE, TIMESTAMP, TIMESTAMP_SEC,"
               + " TIMESTAMP_MS and TIMESTAMP_NS from a LocalDateTime and TIMESTAMP_TZ from an"
-              + " Instant (digits below the unit and counts outside INT64 rejected, never"
-              + " rounded), each timestamp type from its raw count, and STRING (valid UTF-16)");
+              + " Instant (digits below the unit and counts outside INT64 rejected, never rounded),"
+              + " each timestamp type from its raw count, INTERVAL from its months, days and"
+              + " microseconds, and STRING (valid UTF-16)");
 
   /** The query result contract. */
   public static final SupportEntry QUERY_RESULT =
@@ -208,7 +209,11 @@ public final class MainContracts {
               + " buffers, STRING as zero-copy large_utf8 with per-batch offsets and bytes, BOOL"
               + " bit-packed as one counted interop copy per batch, DECIMAL(p, s) of precision 18"
               + " or less as decimal128(p, s) widened to 16 bytes, one counted decimal-widening"
-              + " copy per batch; UINT128 has no export, as in native; get_next has one consumer"
+              + " copy per batch, INTERVAL as month_day_nano (tin), one counted interval conversion"
+              + " per batch, also for nested leaves, whose other buffers stay borrowed, a visible"
+              + " time part beyond about 292 years failing its batch with"
+              + " LBJ-main-arrow-export-interval-range; UINT128 has no export, as in native;"
+              + " get_next has one consumer"
               + " and reports query failures through get_last_error; bytes stay in CLIENT_RESULTS"
               + " until each array's release, from any thread and after the database closed; a"
               + " process-wide count of live exports. Query-admitted LIST, ARRAY, STRUCT, MAP and"
@@ -233,6 +238,12 @@ public final class MainContracts {
    */
   public static final String ARROW_JNI_LOAD = "LBJ-main-arrow-jni-load";
 
+  /**
+   * The stable diagnostic of a visible {@code INTERVAL} value whose microseconds do not fit {@code
+   * month_day_nano} nanoseconds.
+   */
+  public static final String ARROW_INTERVAL_RANGE = "LBJ-main-arrow-export-interval-range";
+
   /** Query parameters through the client facade. */
   public static final SupportEntry CLIENT_PARAMETERS =
       implemented(
@@ -246,7 +257,8 @@ public final class MainContracts {
               + " words of its scaled integer with its precision and scale (checked against 10^p),"
               + " DOUBLE and FLOAT (bit for bit), DATE days since the epoch, each timestamp type"
               + " as its type name and its count since the epoch in the type's unit (other type"
-              + " names rejected) and STRING; prepare"
+              + " names rejected), INTERVAL as its months, days and microseconds, and STRING;"
+              + " prepare"
               + " consumes a set whether it succeeds or fails, and session close drops open sets");
 
   /**

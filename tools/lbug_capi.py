@@ -182,6 +182,10 @@ def load(library_path: str):
         get.restype = ctypes.c_int
     lib.lbug_value_get_date.argtypes = [ctypes.POINTER(Value), ctypes.POINTER(Date)]
     lib.lbug_value_get_date.restype = ctypes.c_int
+    lib.lbug_prepared_statement_bind_interval.argtypes = [statement, ctypes.c_char_p, Interval]
+    lib.lbug_prepared_statement_bind_interval.restype = ctypes.c_int
+    lib.lbug_value_get_interval.argtypes = [ctypes.POINTER(Value), ctypes.POINTER(Interval)]
+    lib.lbug_value_get_interval.restype = ctypes.c_int
     lib.lbug_value_to_string.argtypes = [ctypes.POINTER(Value)]
     lib.lbug_prepared_statement_bind_string.argtypes = [statement, ctypes.c_char_p, ctypes.c_char_p]
     lib.lbug_prepared_statement_bind_value.argtypes = [
@@ -232,6 +236,14 @@ def bind_parameters(lib, statement: PreparedStatement, parameters: dict) -> None
                 raise SystemExit(f"parameter {name}: {value} is outside the {type_name} range")
             bind = getattr(lib, f"lbug_prepared_statement_bind_timestamp{TIMESTAMP_SUFFIXES[type_name]}")
             state = bind(ctypes.byref(statement), key, Timestamp(value))
+        elif type_name == "INTERVAL":
+            months, days, micros = value
+            if not (-(2**31) <= months < 2**31 and -(2**31) <= days < 2**31
+                    and -(2**63) <= micros < 2**63):
+                raise SystemExit(f"parameter {name}: {value} is outside the INTERVAL field ranges")
+            state = lib.lbug_prepared_statement_bind_interval(
+                ctypes.byref(statement), key, Interval(months, days, micros)
+            )
         elif type_name == "STRING":
             state = lib.lbug_prepared_statement_bind_string(
                 ctypes.byref(statement), key, value.encode()
@@ -293,6 +305,14 @@ def date_raw(lib, value: Value) -> int:
     if lib.lbug_value_get_date(ctypes.byref(value), ctypes.byref(out)) != 0:
         raise SystemExit("lbug_value_get_date failed")
     return out.days
+
+
+def interval_raw(lib, value: Value) -> tuple[int, int, int]:
+    """The stored (months, days, micros) of a non-null INTERVAL value."""
+    out = Interval()
+    if lib.lbug_value_get_interval(ctypes.byref(value), ctypes.byref(out)) != 0:
+        raise SystemExit("lbug_value_get_interval failed")
+    return out.months, out.days, out.micros
 
 
 def value_text(lib, value: Value) -> str:

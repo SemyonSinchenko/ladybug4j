@@ -109,6 +109,7 @@ final class OrderByTestPlans {
     List<ValueForm> kinds = new ArrayList<>();
     List<Boolean> descending = new ArrayList<>();
     List<Boolean> floating = new ArrayList<>();
+    List<Boolean> interval = new ArrayList<>();
     List<DataPos> keyPositions = new ArrayList<>();
     int[] keyColumns = new int[keys.size()];
     for (int k = 0; k < keys.size(); k++) {
@@ -117,6 +118,7 @@ final class OrderByTestPlans {
       LogicalTypeId keyType = chunks.get(key.chunk()).types().get(key.slot());
       kinds.add(OrderKeys.formOf(keyType));
       floating.add(OrderKeys.floatingKey(keyType));
+      interval.add(OrderKeys.intervalKey(keyType));
       descending.add(key.descending());
       keyPositions.add(position);
       keyColumns[k] = payloads.indexOf(position);
@@ -133,7 +135,12 @@ final class OrderByTestPlans {
             "keys",
             "payloads",
             new OrderKeys(
-                kinds, descending, Collections.nCopies(kinds.size(), false), floating, keyColumns),
+                kinds,
+                descending,
+                Collections.nCopies(kinds.size(), false),
+                floating,
+                interval,
+                keyColumns),
             keyPositions,
             new OrderBySink.Columns(payloads, payloadLayouts, lists, listLayouts, rowChunk),
             inputScope,

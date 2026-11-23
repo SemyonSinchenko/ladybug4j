@@ -4,7 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
+import io.github.semyonsinchenko.ladybug4j.main.QueryParameters;
+import io.github.semyonsinchenko.ladybug4j.main.QueryResults;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -206,6 +209,87 @@ class ClientParametersTest {
   }
 
   /** Change 124 "Timestamp setters". */
+  /** Change 144, scenario "Interval setter": each field at an extreme, read back exactly. */
+  @Test
+  void intervalSetterHoldsEveryFieldExactly() {
+    try (Database database = benchmark();
+        io.github.semyonsinchenko.ladybug4j.main.Connection connection = database.connect()) {
+      for (int[] fields :
+          new int[][] {{1, -2}, {Integer.MIN_VALUE, 0}, {Integer.MAX_VALUE, Integer.MIN_VALUE}}) {
+        for (long micros : new long[] {3, Long.MIN_VALUE, Long.MAX_VALUE}) {
+          QueryParameters parameters =
+              QueryParameters.empty().withInterval("p", fields[0], fields[1], micros);
+          try (QueryResults.Rows rows =
+              QueryResults.materialize(connection.query("RETURN $p", parameters))) {
+            assertEquals(LogicalTypeId.INTERVAL, rows.columnType(0));
+            assertEquals(1, rows.rowCount());
+            java.math.BigInteger words = rows.getBigInteger(0, 0);
+            long word0 = words.longValue();
+            assertEquals(
+                List.of(fields[0], fields[1], micros),
+                List.of(
+                    io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath.months(word0),
+                    io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath.days(word0),
+                    words.shiftRight(64).longValue()));
+          }
+        }
+      }
+    }
+  }
+
+  /** Scenario "Interval setter" through the session, within the export's time range. */
+  @Test
+  void intervalSetterReachesAnExportedResult() throws java.io.IOException {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database);
+        org.apache.arrow.memory.BufferAllocator allocator =
+            new org.apache.arrow.memory.RootAllocator();
+        org.apache.arrow.c.ArrowArrayStream stream =
+            org.apache.arrow.c.ArrowArrayStream.allocateNew(allocator)) {
+      long parameters = session.createParameters();
+      session.setIntervalParameter(parameters, "p", Integer.MIN_VALUE, Integer.MAX_VALUE, -3);
+      long handle = session.prepare("RETURN $p", parameters);
+      session.run(handle);
+      session.exportStream(handle, stream.memoryAddress());
+      try (org.apache.arrow.vector.ipc.ArrowReader reader =
+          org.apache.arrow.c.Data.importArrayStream(allocator, stream)) {
+        assertTrue(reader.loadNextBatch());
+        org.apache.arrow.vector.IntervalMonthDayNanoVector values =
+            (org.apache.arrow.vector.IntervalMonthDayNanoVector)
+                reader.getVectorSchemaRoot().getVector(0);
+        org.apache.arrow.vector.holders.NullableIntervalMonthDayNanoHolder holder =
+            new org.apache.arrow.vector.holders.NullableIntervalMonthDayNanoHolder();
+        values.get(0, holder);
+        assertEquals(Integer.MIN_VALUE, holder.months);
+        assertEquals(Integer.MAX_VALUE, holder.days);
+        assertEquals(-3000, holder.nanoseconds);
+      }
+      session.closeResult(handle);
+    }
+  }
+
+  /** Scenario "Interval parameter type": a new value, no change of the bound type. */
+  @Test
+  void anIntervalStatementTakesAnotherValueAtExecute() {
+    try (Database database = benchmark();
+        io.github.semyonsinchenko.ladybug4j.main.Connection connection = database.connect()) {
+      io.github.semyonsinchenko.ladybug4j.main.PreparedStatement statement =
+          connection.prepare("RETURN $p", QueryParameters.empty().withInterval("p", 1, 0, 0));
+      for (int days : new int[] {0, 5, -7}) {
+        try (QueryResults.Rows rows =
+            QueryResults.materialize(
+                connection.execute(
+                    statement, QueryParameters.empty().withInterval("p", 0, days, 0)))) {
+          assertEquals(LogicalTypeId.INTERVAL, rows.columnType(0));
+          assertEquals(
+              days,
+              io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath.days(
+                  rows.getBigInteger(0, 0).longValue()));
+        }
+      }
+    }
+  }
+
   @Test
   void timestampSettersKeepTheirTypes() {
     try (Database database = benchmark();

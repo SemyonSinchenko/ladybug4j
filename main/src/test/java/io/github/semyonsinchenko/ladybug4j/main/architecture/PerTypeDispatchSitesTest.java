@@ -133,6 +133,8 @@ class PerTypeDispatchSitesTest {
               + " [io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/NestedValues.java:appendPlaceholders"
               + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",
+          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/NestedValues.java:canonicalizeIntervalNode"
+              + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/NestedValues.java:compareLeaves"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/NestedValues.java:copyNode"

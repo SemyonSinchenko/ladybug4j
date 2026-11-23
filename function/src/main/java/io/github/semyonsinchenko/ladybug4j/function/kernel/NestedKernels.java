@@ -275,6 +275,25 @@ public final class NestedKernels {
     return appendMatches(map, matches, count, out, position);
   }
 
+  /** The values of the entries whose key equals the interval under the normalized rule. */
+  public static boolean mapExtractInterval(
+      ValueAccess map, int row, long word0, long micros, ListWriter out, int position) {
+    VectorView keys = map.elements().child(0);
+    int start = map.start(row);
+    int size = map.size(row);
+    int[] matches = out.positionScratch(size);
+    int count = 0;
+    for (int i = 0; i < size; i++) {
+      int entry = start + i;
+      if (keys.isValid(entry)
+          && IntervalDefinitions.equalsInterval(
+              keys.int128Low(entry), keys.int128High(entry), word0, micros)) {
+        matches[count++] = entry;
+      }
+    }
+    return appendMatches(map, matches, count, out, position);
+  }
+
   public static boolean mapExtractNested(
       ValueAccess map,
       int row,

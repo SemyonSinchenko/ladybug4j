@@ -195,7 +195,15 @@ public enum ScalarImplementation implements StableCode {
   CAST_TO_TIMESTAMP_SEC(138),
   CAST_TO_TIMESTAMP_MS(139),
   CAST_TO_TIMESTAMP_NS(140),
-  CAST_TO_TIMESTAMP_TZ(141);
+  CAST_TO_TIMESTAMP_TZ(141),
+
+  /**
+   * {@code DATE - DATE} and {@code TIMESTAMP - TIMESTAMP}. They have their own implementations
+   * because their physical inputs equal those of integer {@code SUBTRACT}, whose kernels have
+   * another output type.
+   */
+  DATE_DIFF(149),
+  TIMESTAMP_DIFF(150);
 
   /** The six comparisons, in the order of {@link #SCALED_COMPARISONS}. */
   private static final ScalarImplementation[] COMPARISONS = {
@@ -254,6 +262,8 @@ public enum ScalarImplementation implements StableCode {
           CAST_TO_UINT128,
           DECIMAL_ADD,
           DECIMAL_SUBTRACT,
+          DATE_DIFF,
+          TIMESTAMP_DIFF,
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
           CAST_TO_DECIMAL,
@@ -368,6 +378,8 @@ public enum ScalarImplementation implements StableCode {
           CAST_TO_UINT128,
           DECIMAL_ADD,
           DECIMAL_SUBTRACT,
+          DATE_DIFF,
+          TIMESTAMP_DIFF,
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
           CAST_TO_DECIMAL,
@@ -468,6 +480,8 @@ public enum ScalarImplementation implements StableCode {
           CAST_TO_UINT128,
           DECIMAL_ADD,
           DECIMAL_SUBTRACT,
+          DATE_DIFF,
+          TIMESTAMP_DIFF,
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
           CAST_TO_DECIMAL,

@@ -7,7 +7,7 @@ Executes grouped and ungrouped Cypher aggregates with native `v0.22.1` semantics
 ## Requirements
 
 ### Requirement: Implemented aggregate functions
-Execution SHALL implement `COUNT_STAR` and `COUNT` (returning `INT64`), `SUM` over `INT64`, `INT32`, `INT16`, `INT8`, `SERIAL` and `INT128` (returning `INT128`), `SUM` over every unsigned integer type and `UINT128` (returning `UINT128`), `SUM` over `DOUBLE` and `FLOAT` (returning `DOUBLE`), `AVG` over every integer type from `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DOUBLE` and `FLOAT` (returning `DOUBLE`), and `MIN` and `MAX` over `BOOL`, every integer type from `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DOUBLE`, `FLOAT`, `DATE`, each timestamp type, and `STRING` (returning the input type), together with the `DISTINCT` form of `COUNT`, `SUM`, `AVG`, `MIN`, and `MAX`. Each SHALL be computable grouped and ungrouped.
+Execution SHALL implement `COUNT_STAR` and `COUNT` (returning `INT64`), `SUM` over `INT64`, `INT32`, `INT16`, `INT8`, `SERIAL` and `INT128` (returning `INT128`), `SUM` over every unsigned integer type and `UINT128` (returning `UINT128`), `SUM` over `DOUBLE` and `FLOAT` (returning `DOUBLE`), `AVG` over every integer type from `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DOUBLE` and `FLOAT` (returning `DOUBLE`), and `MIN` and `MAX` over `BOOL`, every integer type from `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DOUBLE`, `FLOAT`, `DATE`, each timestamp type, `INTERVAL`, and `STRING` (returning the input type), together with the `DISTINCT` form of `COUNT`, `SUM`, `AVG`, `MIN`, and `MAX`. Each SHALL be computable grouped and ungrouped.
 
 #### Scenario: Every function grouped and ungrouped
 - **WHEN** each implemented function is evaluated over hand-checked rows with duplicates, once grouped by a key and once without keys
@@ -41,6 +41,10 @@ Execution SHALL implement `COUNT_STAR` and `COUNT` (returning `INT64`), `SUM` ov
 - **WHEN** rows are grouped by a `TIMESTAMP_NS` key holding 1500, 1500, 1000 and null, and by a `TIMESTAMP_TZ` key, with `COUNT(*)`, `MIN` and `MAX` of a `TIMESTAMP` property
 - **THEN** 1500 and 1000 form separate groups although their native text is the same, the result columns keep their timestamp types, and every value equals the hand-checked result
 
+#### Scenario: Interval group keys
+- **WHEN** `MATCH (n:T) RETURN n.i, count(*)` runs over `1 month`, `30 days`, `720 hours`, `1 day` and a null, with 1 and 4 workers and in shuffled row orders
+- **THEN** the groups are `1 month` with 3 rows, `1 day` with 1 row and the null group with 1 row
+
 ### Requirement: Null inputs are skipped
 Every aggregate except `COUNT_STAR` SHALL ignore null arguments. A `SUM`, `AVG`, `MIN`, or `MAX` that saw no non-null argument SHALL return null. A `COUNT` or `COUNT_STAR` SHALL never return null.
 
@@ -60,7 +64,7 @@ An ungrouped aggregate over empty input SHALL return exactly one row, in which `
 - **THEN** the result has no row
 
 ### Requirement: Group key equality
-Group keys SHALL be compared with the grouping key equality of the shared hash table (processor/hash-table, requirement "Join and grouping key equality"): native key equality, except that every `FLOAT` or `DOUBLE` NaN equals every other NaN. All rows whose key columns are equal SHALL form one group, and a null key value SHALL equal another null key value, so null forms one group per key combination. A NaN group key SHALL be emitted as the canonical NaN (`0x7fc00000` for `FLOAT`, `0x7ff8000000000000` for `DOUBLE`). `DISTINCT` and the `DISTINCT` aggregates SHALL use the same equality. The NaN rule is a recorded divergence from native `v0.22.1` (corpus intent `beyond-native`), which makes one group per NaN row.
+Group keys SHALL be compared with the grouping key equality of the shared hash table (processor/hash-table, requirement "Join and grouping key equality"): native key equality, except that every `FLOAT` or `DOUBLE` NaN equals every other NaN. All rows whose key columns are equal SHALL form one group, and a null key value SHALL equal another null key value, so null forms one group per key combination. A NaN group key SHALL be emitted as the canonical NaN (`0x7fc00000` for `FLOAT`, `0x7ff8000000000000` for `DOUBLE`). An `INTERVAL` group key, also inside a nested key, SHALL compare by the normalized rule and be emitted in the canonical spelling of processor/hash-table requirement "Canonical interval group keys". `DISTINCT` and the `DISTINCT` aggregates SHALL use the same equality. The NaN rule is a recorded divergence from native `v0.22.1` (corpus intent `beyond-native`), which makes one group per NaN row; the `INTERVAL` rule is likewise a recorded divergence, because native groups by the three fields.
 
 #### Scenario: Null group
 - **WHEN** rows with keys `"a"`, null, `"a"`, null, and `"b"` are grouped with `COUNT(*)`
@@ -77,6 +81,14 @@ Group keys SHALL be compared with the grouping key equality of the shared hash t
 #### Scenario: NaN distinct values
 - **WHEN** `RETURN DISTINCT` and `COUNT(DISTINCT)` run over a `FLOAT` property holding NaNs of both signs and several payloads and finite values, in every execution mode with 1 and 4 workers
 - **THEN** the NaNs form one distinct value, emitted as the canonical NaN
+
+#### Scenario: Interval DISTINCT
+- **WHEN** `RETURN DISTINCT n.i` and `COUNT(DISTINCT n.i)` run over `30 days`, `1 month` and `720 hours`, in shuffled row orders and with 1 and 4 workers
+- **THEN** there is one distinct value, printed `1 month`, and the count is 1
+
+#### Scenario: Nested interval group key
+- **WHEN** `RETURN n.l, count(*)` runs over the `LIST(INTERVAL)` values `[30 days]`, `[1 month]` and `[720 hours]`, and over the matching STRUCT values, in shuffled row orders and with 1 and 4 workers
+- **THEN** there is one group of 3 rows whose key prints `[1 month]`, or the matching STRUCT
 
 ### Requirement: Multiplicity and factorized inputs
 An aggregate SHALL weight each input tuple by its multiplicity: the result set's multiplicity times the selected counts of the unflat groups that are neither the key group nor the argument's group. `COUNT_STAR`, `COUNT`, `SUM`, and `AVG` SHALL count a tuple that many times. `MIN`, `MAX`, and every `DISTINCT` aggregate SHALL ignore multiplicity. Factorized input SHALL NOT be flattened to compute this.
@@ -258,7 +270,7 @@ The execution profile SHALL report, per distinct operator, the aggregate counter
 - **THEN** the profile reports 1 000 input rows, 10 entries stored, 10 groups emitted, 0 resets, and 0 early stops
 
 ### Requirement: MIN and MAX use the comparison definitions
-`MIN` and `MAX` SHALL order values through the same per-value comparison definitions that the scalar `<` and `>` comparisons use for `BOOL` and each integer type, through one per-value total-order comparison definition equal to `Float.compare` and `Double.compare` for `FLOAT` and `DOUBLE`, and through the native string byte order for `STRING`, whether the stored state is inline or out of line. The value-type dispatch SHALL happen once per update call, not per row.
+`MIN` and `MAX` SHALL order values through the same per-value comparison definitions that the scalar `<` and `>` comparisons use for `BOOL` and each integer type, through one per-value total-order comparison definition equal to `Float.compare` and `Double.compare` for `FLOAT` and `DOUBLE`, through the normalized interval comparison definition for `INTERVAL`, and through the native string byte order for `STRING`, whether the stored state is inline or out of line. The value-type dispatch SHALL happen once per update call, not per row.
 
 #### Scenario: Agreement with the comparison definitions
 - **WHEN** `MIN` and `MAX` run over seeded random values of `BOOL`, every integer type, `SERIAL`, `DATE`, every timestamp type and `STRING`, including extremes, ties, empty strings, strings of exactly 12 bytes, and longer strings sharing a 12-byte prefix
@@ -267,6 +279,10 @@ The execution profile SHALL report, per distinct operator, the aggregate counter
 #### Scenario: Agreement with the total-order definition
 - **WHEN** `MIN` and `MAX` run over seeded random `FLOAT` and `DOUBLE` values, including extremes, ties, NaNs of both signs and with several payloads, signed zeros and infinities
 - **THEN** each result equals the first or last value under `Float.compare` or `Double.compare`, a NaN result being the canonical NaN
+
+#### Scenario: Agreement with the interval comparison
+- **WHEN** seeded `INTERVAL` values are aggregated
+- **THEN** `MIN` and `MAX` equal the first and last values under the scalar `<` comparison, in canonical spelling
 
 ### Requirement: Group keys copied out per value form
 The aggregate and DISTINCT scans SHALL copy group keys to their output through the shared hash-table column gather, and SHALL count the copied bytes as the real width of each key value.
@@ -324,7 +340,7 @@ For a grouped batch, `COUNT`, `COUNT_STAR`, `SUM` and `AVG` over every argument 
 - **THEN** every entry's state equals the state single-row updates leave
 
 ### Requirement: MIN and MAX total ordering
-`MIN` and `MAX` SHALL order `BOOL` with false before true, the signed integer types, `SERIAL`, `INT128`, `DATE` and the timestamp types numerically, the unsigned integer types and `UINT128` numerically as unsigned values, `FLOAT` and `DOUBLE` by the total order of Java's `Float.compare` and `Double.compare` (numeric order, -0.0 before 0.0, every NaN after +inf and equal to every other NaN), and `STRING` by unsigned byte comparison, where a proper prefix is smaller. `MIN` SHALL return the value that orders first and `MAX` the value that orders last; a NaN result SHALL be the canonical NaN (`0x7fc00000` for `FLOAT`, `0x7ff8000000000000` for `DOUBLE`), so the result over a `FLOAT` or `DOUBLE` input, NaNs and signed zeros included, SHALL NOT depend on the input order, the worker count or the partitioning. Over inputs without NaN and without both a 0.0 and a -0.0 the results equal native's; native's choice between the two zeros also depends on the processing order. This is a recorded divergence from native `v0.22.1` (corpus intent `beyond-native`), whose floating `MIN` and `MAX` replace the current value by IEEE `<` and `>`, so that a NaN input makes its result depend on the processing order.
+`MIN` and `MAX` SHALL order `BOOL` with false before true, the signed integer types, `SERIAL`, `INT128`, `DATE` and the timestamp types numerically, `INTERVAL` by the normalized interval rule with the result in its canonical spelling, the unsigned integer types and `UINT128` numerically as unsigned values, `FLOAT` and `DOUBLE` by the total order of Java's `Float.compare` and `Double.compare` (numeric order, -0.0 before 0.0, every NaN after +inf and equal to every other NaN), and `STRING` by unsigned byte comparison, where a proper prefix is smaller. `MIN` SHALL return the value that orders first and `MAX` the value that orders last; a NaN result SHALL be the canonical NaN (`0x7fc00000` for `FLOAT`, `0x7ff8000000000000` for `DOUBLE`), so the result over a `FLOAT` or `DOUBLE` input, NaNs and signed zeros included, SHALL NOT depend on the input order, the worker count or the partitioning. Over inputs without NaN and without both a 0.0 and a -0.0 the results equal native's; native's choice between the two zeros also depends on the processing order. This is a recorded divergence from native `v0.22.1` (corpus intent `beyond-native`), whose floating `MIN` and `MAX` replace the current value by IEEE `<` and `>`, so that a NaN input makes its result depend on the processing order.
 
 #### Scenario: String ordering
 - **WHEN** `MIN` and `MAX` run over `"b"`, `"ab"`, `"a"`, `"é"`, and `""`
@@ -361,3 +377,7 @@ For a grouped batch, `COUNT`, `COUNT_STAR`, `SUM` and `AVG` over every argument 
 #### Scenario: Floating results are order independent
 - **WHEN** `MIN` and `MAX` run over seeded `DOUBLE` and `FLOAT` values holding NaNs of both signs, signed zeros and infinities, in several input orders, with 1 and 4 workers and with 1 and 16 partitions
 - **THEN** every run returns the same result bit patterns, each equal to the first and last value of the same values sorted ascending by `Double.compare` or `Float.compare`, a NaN result being the canonical NaN
+
+#### Scenario: Interval MIN and MAX
+- **WHEN** `MIN(n.i)` and `MAX(n.i)` run over `30 days`, `1 month`, `720 hours` and `1 day`, in shuffled row orders and with 1 and 4 workers
+- **THEN** `MIN` is `1 day` and `MAX` is `1 month`, whichever spelling arrives first

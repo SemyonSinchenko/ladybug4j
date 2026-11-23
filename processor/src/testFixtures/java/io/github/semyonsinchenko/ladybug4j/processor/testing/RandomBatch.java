@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor.testing;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.testing.TestVectors;
@@ -323,6 +324,7 @@ public final class RandomBatch implements AutoCloseable {
             case TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ ->
                 timestampValue(random, type);
             case INT128, UINT128 -> wideValue(random, type);
+            case INTERVAL -> intervalValue(random);
             case DECIMAL -> decimalValue(random, logical);
             case DOUBLE -> FLOATING[random.nextInt(FLOATING.length)];
             case FLOAT -> (float) FLOATING[random.nextInt(FLOATING.length)];
@@ -370,6 +372,56 @@ public final class RandomBatch implements AutoCloseable {
    * days or years near the epoch, of either sign, with a remainder below each unit, so casts both
    * truncate, floor and overflow and mixed comparisons meet equal values.
    */
+  /**
+   * Field extremes, equal values of different spelling, and small mixed-sign values, with operands
+   * that overflow on addition or multiplication and that divide with carries.
+   */
+  private static RowReferenceEvaluator.Interval intervalValue(Random random) {
+    int choice = random.nextInt(8);
+    if (choice == 0) {
+      return new RowReferenceEvaluator.Interval(
+          INTERVAL_INTS[random.nextInt(INTERVAL_INTS.length)],
+          INTERVAL_INTS[random.nextInt(INTERVAL_INTS.length)],
+          INTERVAL_LONGS[random.nextInt(INTERVAL_LONGS.length)]);
+    }
+    if (choice <= 3) {
+      return INTERVAL_SPELLINGS[random.nextInt(INTERVAL_SPELLINGS.length)];
+    }
+    return new RowReferenceEvaluator.Interval(
+        random.nextInt(7) - 3,
+        random.nextInt(61) - 30,
+        (random.nextInt(9) - 4) * 3_600_000_000L + random.nextInt(3) - 1);
+  }
+
+  private static final int[] INTERVAL_INTS = {
+    Integer.MIN_VALUE, Integer.MIN_VALUE + 1, -1, 0, 1, Integer.MAX_VALUE - 1, Integer.MAX_VALUE
+  };
+  private static final long[] INTERVAL_LONGS = {
+    Long.MIN_VALUE,
+    Long.MIN_VALUE + 1,
+    -86_400_000_000L,
+    -1L,
+    0L,
+    1L,
+    86_400_000_000L,
+    Long.MAX_VALUE - 1,
+    Long.MAX_VALUE
+  };
+
+  /** One month, one day and their negations, each in several spellings. */
+  private static final RowReferenceEvaluator.Interval[] INTERVAL_SPELLINGS = {
+    new RowReferenceEvaluator.Interval(1, 0, 0),
+    new RowReferenceEvaluator.Interval(0, 30, 0),
+    new RowReferenceEvaluator.Interval(0, 0, 720 * 3_600_000_000L),
+    new RowReferenceEvaluator.Interval(0, 29, 86_400_000_000L),
+    new RowReferenceEvaluator.Interval(0, 1, 0),
+    new RowReferenceEvaluator.Interval(0, 0, 86_400_000_000L),
+    new RowReferenceEvaluator.Interval(-1, 0, 0),
+    new RowReferenceEvaluator.Interval(0, -30, 0),
+    new RowReferenceEvaluator.Interval(0, 30, -1),
+    new RowReferenceEvaluator.Interval(0, 29, 86_399_999_999L),
+  };
+
   private static RowReferenceEvaluator.Timestamp timestampValue(Random random, LogicalTypeId type) {
     long sign = random.nextBoolean() ? 1 : -1;
     long value =
@@ -461,6 +513,9 @@ public final class RandomBatch implements AutoCloseable {
         || type == LogicalTypeId.DECIMAL) {
       return exactVector(logical, values, state, governor, scope);
     }
+    if (type == LogicalTypeId.INTERVAL) {
+      return intervalVector(values, state, governor, scope);
+    }
     return switch (type) {
       case INT64 -> TestVectors.int64(state, governor, scope, cast(values, Long[]::new));
       case DATE -> {
@@ -520,6 +575,28 @@ public final class RandomBatch implements AutoCloseable {
       }
       default -> throw new IllegalArgumentException(type.name());
     };
+  }
+
+  /** A vector of the 16 native bytes of each interval: months, days, then micros. */
+  private static ValueVector intervalVector(
+      Object[] values, DataChunkState state, MemoryGovernor governor, MemoryScope scope) {
+    ValueVector vector =
+        ValueVector.allocate(
+            VectorLayout.forPhysicalType(PhysicalTypeId.INTERVAL),
+            state.capacity(),
+            state,
+            governor,
+            scope);
+    for (int row = 0; row < values.length; row++) {
+      if (values[row] instanceof RowReferenceEvaluator.Interval value) {
+        vector.setInt128(
+            row, (value.months() & 0xFFFFFFFFL) | ((long) value.days() << 32), value.micros());
+      } else {
+        vector.setNull(row);
+      }
+    }
+    vector.setBaseAndCount(0, values.length);
+    return vector;
   }
 
   /** A vector of 128-bit values or of decimals' scaled integers, in the physical width. */

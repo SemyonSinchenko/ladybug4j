@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingText;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.IntervalText;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 import java.math.BigInteger;
@@ -211,6 +212,17 @@ public sealed interface BoundValue {
     @Override
     public String render() {
       return TimestampText.format(type, value);
+    }
+  }
+
+  /**
+   * An {@code INTERVAL} constant in native's physical form: signed 32-bit months and days and
+   * signed 64-bit microseconds. Native renders its value text, such as {@code 1 day 02:00:00}.
+   */
+  record IntervalValue(int months, int days, long micros) implements BoundValue {
+    @Override
+    public String render() {
+      return IntervalText.format(months, days, micros);
     }
   }
 

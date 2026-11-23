@@ -177,20 +177,13 @@ public final class VectorLayout {
           UINT8,
           INT128,
           UINT128,
+          INTERVAL,
           DOUBLE,
           FLOAT ->
           fixedWidth(type.width(), true);
       case STRING -> utf8(true);
       case INTERNAL_ID -> internalId();
-      case ANY,
-          INTERVAL,
-          ALP_EXCEPTION_FLOAT,
-          ALP_EXCEPTION_DOUBLE,
-          JSON,
-          LIST,
-          ARRAY,
-          STRUCT,
-          POINTER ->
+      case ANY, ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, JSON, LIST, ARRAY, STRUCT, POINTER ->
           unsupported(type.name());
     };
   }

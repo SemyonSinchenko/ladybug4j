@@ -171,7 +171,8 @@ def open_session(path: str, memory_budget: int, threads: int, codegen: str) -> S
 
 def prepare(session: Session, query: str, parameters: list[tuple[str, str, object]] | None = None) -> int:
     """Prepares ``query`` with ``parameters``, ``(kind, name, value)`` triples of the kinds
-    ``null``, ``bool``, ``int64``, ``date`` (days since 1970-01-01) and ``string``.
+    ``null``, ``bool``, ``int64``, ``date`` (days since 1970-01-01), ``interval`` (months, days,
+    microseconds) and ``string``.
 
     The values travel in a Java parameter set, which the Java prepare consumes whether it
     succeeds or fails; the set is closed here if anything fails before that.
@@ -213,6 +214,9 @@ def _set_parameter(session: Session, handle: int, kind: str, name: str, value: o
     elif kind == "timestamp":
         type_name, count = value
         call(lambda: java.setTimestampParameter(handle, name, type_name, count))
+    elif kind == "interval":
+        months, days, micros = value
+        call(lambda: java.setIntervalParameter(handle, name, months, days, micros))
     elif kind == "string":
         call(lambda: java.setStringParameter(handle, name, value))
     else:

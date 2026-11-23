@@ -28,6 +28,11 @@ Stdlib-only. Three kinds of facts:
   native's TIMESTAMP parser ignores it (change 135.17 D14): a TIMESTAMP constant whose offset
   changes the value is recorded as `beyond-native` with the value Ladybug4j returns, the
   TIMESTAMP_TZ capture of the same text, and one the offset wraps fails with the parse message.
+  INTERVAL operands are bound as typed parameters and read back raw through
+  `lbug_value_get_interval` (change 144). A reference rule states Ladybug4j's result for every
+  case; where native differs the record is `interval-*-beyond-native`. Inputs on which native
+  crashes (a zero divisor, `micros` overflow in `+` or `-`, the text of `micros` at its minimum)
+  and `*`, which native does not define, never reach the oracle: their results are the rule's.
 * `derivedFromSource`: fixed-width, floating and internal-ID key hashes. They have no Cypher-visible
   native function at the tag, so they are computed here from the cited native formula and are
   not oracle-captured. A NaN key whose bits are not the canonical NaN also records the hash
@@ -1289,6 +1294,421 @@ def temporal_queries() -> list[tuple[str, str]]:
     return out
 
 
+# ---------------------------------------------------------------------------------------------
+# INTERVAL (change 144). Values are (months, days, micros).
+
+INT32_MIN, INT32_MAX = -(2**31), 2**31 - 1
+HOUR_MICROS = 3_600_000_000
+# Equal values of different spelling, carries, each sign, and every field's extremes.
+INTERVAL_COMPARE_VALUES = [
+    (0, 0, 0), (1, 0, 0), (0, 30, 0), (0, 0, 720 * HOUR_MICROS), (0, 29, 24 * HOUR_MICROS),
+    (0, 30, -1), (0, 29, MICROS_PER_DAY - 1), (0, 31, 0), (1, -1, 0), (-1, 0, 0), (0, -30, 0),
+    (0, 0, -1), (0, 0, 1), (0, 1, 0), (0, 0, MICROS_PER_DAY), (14, 3, 14706500000),
+    (INT32_MIN, 0, 0), (INT32_MAX, 0, 0), (0, INT32_MIN, 0), (0, INT32_MAX, 0),
+    (0, 0, INT64_MIN), (0, 0, INT64_MAX), (INT32_MIN, INT32_MIN, INT64_MIN),
+    (INT32_MAX, INT32_MAX, INT64_MAX),
+]
+INTERVAL_TEXT_VALUES = INTERVAL_COMPARE_VALUES + [
+    (1, -2, 3), (12, 0, 0), (13, 0, 0), (-14, 0, 0), (24, 1, 1), (0, 2, 1_500_000), (0, -1, -1),
+    (0, 0, 3_599_999_999), (0, 0, 36_000_000_000), (0, 0, 1000), (0, 0, 100_000), (1, 1, 1),
+    (INT32_MIN, INT32_MAX, INT64_MAX), (INT32_MAX, INT32_MIN, INT64_MIN + 1),
+]
+INTERVAL_ARITH_VALUES = [
+    (0, 0, 0), (1, 2, 10_800_000_000), (1, 0, 0), (0, 1, 0), (0, 0, 1), (-1, 0, 0), (0, -1, 0),
+    (0, 0, -1), (1, -1, 0), (INT32_MAX, 0, 0), (INT32_MIN, 0, 0), (0, INT32_MAX, 0),
+    (0, INT32_MIN, 0), (0, 0, INT64_MAX), (0, 0, INT64_MIN), (1, 0, 2**62),
+]
+INTERVAL_DIVIDENDS = INTERVAL_ARITH_VALUES + [
+    (5, 0, 0), (1, 1, 0), (0, 3, 0), (0, 0, -3_600_000_000), (0, 200_000_000, 0),
+    (INT32_MIN, INT32_MIN, INT64_MIN), (INT32_MAX, INT32_MAX, INT64_MAX),
+]
+INTERVAL_DIVISORS = [1, -1, 2, -2, 3, -3, 300_000_000, INT64_MAX, INT64_MIN, 0]
+INTERVAL_FACTORS = [2, -1, 0, 1, 3, INT64_MAX, INT64_MIN]
+INTERVAL_STEP_VALUES = [
+    (0, 0, 0), (1, 0, 0), (-1, 0, 0), (13, 0, 0), (-13, 0, 0), (0, 1, 0), (0, -1, 0),
+    (0, 0, 25 * HOUR_MICROS), (0, 0, -25 * HOUR_MICROS), (0, 0, 2_000_000), (0, 0, -1),
+    (0, 0, 1), (1, 1, MICROS_PER_DAY + 1), (1, 0, 2 * HOUR_MICROS), (INT32_MAX, 0, 0),
+    (INT32_MIN, 0, 0), (0, INT32_MAX, 0), (0, INT32_MIN, 0), (0, 0, INT64_MAX), (0, 0, INT64_MIN),
+]
+INTERVAL_STRINGS = [
+    "1 day", "2 days", "1 month", "1 mon", "2 mons", "1 year", "2 yrs", "1 week", "1 quarter",
+    "1 decade", "1 century", "1 millennium", "1 hour", "2 hrs", "1 minute", "3 mins", "1 second",
+    "4 secs", "5 ms", "6 milliseconds", "7 us", "8 microseconds", "30 days", "720 hours",
+    "29 days 24 hours", "1 year 2 mons 3 days 04:05:06.5", "1 day 2 hours", "1.5 days",
+    "1.5 months", "1.5 weeks", "0.25 quarter", "1.5 years", "1.5 hours", "0.5 us", "1.999999 us",
+    "04:05:06", "04:05:06.123456", "100:00:00", "999999999:59:59.999999", "@ 1 day", "  1 day  ",
+    "1DAY", "1 DAY", "2147483647 days", "2147483647 months", "9223372036854775807 us",
+    "0 days", "0 us",
+    # Rejected forms.
+    "", " ", "x", "-1 day", "1 day ago", "1", "1 fortnight", "1 day x", "2147483648 days",
+    "2147483648 months", "9223372036854775808 us", "9223372036854775807 hours",
+    "1000000000 years", "99:99:99", "1:2", "1000000000:00:00",
+]
+INTERVAL_DATES = [
+    18292, 18352, 18276, 17955, 0, -3562, 106751991, INT32_MAX, INT32_MIN, -1,
+]
+INTERVAL_TIMESTAMPS = [
+    0, 1, -1, -1_000_000, 1580511600000000, -307886400000000, INT64_MAX, INT64_MIN,
+]
+# Native's month step accepts these years (date_t.h:68-69).
+DATE_MIN_YEAR, DATE_MAX_YEAR = -290307, 294247
+
+
+def interval_text(value: tuple) -> str:
+    """Native's IntervalToStringCast, defined also for `micros` at its minimum."""
+    months, day_count, micros = value
+
+    def part(number: int, name: str) -> str | None:
+        return None if number == 0 else f"{number} {name}{'' if number == 1 else 's'}"
+
+    years = abs(months) // 12 * (1 if months >= 0 else -1)
+    parts = [part(years, "year"), part(months - years * 12, "month"), part(day_count, "day")]
+    words = [text for text in parts if text]
+    if micros:
+        size = abs(micros)
+        seconds, fraction = divmod(size, 1_000_000)
+        text = f"{'-' if micros < 0 else ''}{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
+        if fraction:
+            text += "." + f"{fraction:06d}".rstrip("0")
+        words.append(text)
+    return " ".join(words) if words else "00:00:00"
+
+
+def interval_key(value: tuple) -> tuple[int, int]:
+    months, day_count, micros = value
+    return 30 * months + day_count + micros // MICROS_PER_DAY, micros % MICROS_PER_DAY
+
+
+def interval_compare(operator: str, left: tuple, right: tuple) -> str:
+    a, b = interval_key(left), interval_key(right)
+    return {"EQUALS": a == b, "NOT_EQUALS": a != b, "LESS_THAN": a < b, "LESS_THAN_EQUALS": a <= b,
+            "GREATER_THAN": a > b, "GREATER_THAN_EQUALS": a >= b}[operator] and "true" or "false"
+
+
+def interval_fits(value: tuple) -> bool:
+    return (INT32_MIN <= value[0] <= INT32_MAX and INT32_MIN <= value[1] <= INT32_MAX
+            and INT64_MIN <= value[2] <= INT64_MAX)
+
+
+def interval_operand_text(type_name: str, value) -> str:
+    if type_name == "INTERVAL":
+        return interval_text(value)
+    return str(value) if type_name == "INT64" else temporal_text(type_name, value)
+
+
+def range_error(symbol: str, left_type: str, left, right_type: str, right, target: str) -> str:
+    return (f"Overflow exception: Value {interval_operand_text(left_type, left)} {symbol} "
+            f"{interval_operand_text(right_type, right)} is not within {target} range.")
+
+
+def date_step(day_count: int, value: tuple) -> tuple[int, str | None]:
+    """A day count plus an exactly negated or plain interval: months with the month-end clamp,
+    then days, then micros truncated toward zero. Returns (days, month-step error)."""
+    months, plus_days, micros = value
+    result = day_count
+    if months != 0:
+        year, month, day = days_to_civil(day_count)
+        year_diff = trunc_div(months, 12)
+        year += year_diff
+        month += months - year_diff * 12
+        if month > 12:
+            year, month = year + 1, month - 12
+        elif month <= 0:
+            year, month = year - 1, month + 12
+        leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+        last = [31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
+        day = min(day, last)
+        if not DATE_MIN_YEAR <= year <= DATE_MAX_YEAR:
+            return 0, f"Conversion exception: Date out of range: {year}-{month}-{day}."
+        result = date_from_civil(year, month, day)
+    return result + plus_days + trunc_div(micros, MICROS_PER_DAY), None
+
+
+def date_from_civil(year: int, month: int, day: int) -> int:
+    shifted_year = year - (month <= 2)
+    era = shifted_year // 400
+    year_of_era = shifted_year - era * 400
+    month_index = month - 3 if month > 2 else month + 9
+    day_of_year = (153 * month_index + 2) // 5 + day - 1
+    day_of_era = year_of_era * 365 + year_of_era // 4 - year_of_era // 100 + day_of_year
+    return era * 146097 + day_of_era - 719468
+
+
+def negated(value: tuple) -> tuple:
+    return -value[0], -value[1], -value[2]
+
+
+def interval_divide(left: tuple, divisor: int) -> tuple:
+    months, day_count, micros = left
+    month_quotient = trunc_div(months, divisor)
+    days_total = day_count + (months - month_quotient * divisor) * 30
+    day_quotient = trunc_div(days_total, divisor)
+    micros_total = micros + (days_total - day_quotient * divisor) * MICROS_PER_DAY
+    return month_quotient, day_quotient, trunc_div(micros_total, divisor)
+
+
+def interval_rule(symbol: str, left_type: str, left, right_type: str, right) -> tuple:
+    """Ladybug4j's outcome: (result type, value) or ("error", message)."""
+    shape = (left_type, right_type)
+    if shape == ("INTERVAL", "INTERVAL"):
+        sign = 1 if symbol == "+" else -1
+        value = tuple(a + sign * b for a, b in zip(left, right))
+        return ("INTERVAL", value) if interval_fits(value) else (
+            "error", range_error(symbol, left_type, left, right_type, right, "INTERVAL"))
+    if symbol == "/":
+        if right == 0:
+            return "error", "Runtime exception: Divide by zero."
+        value = interval_divide(left, right)
+        return ("INTERVAL", value) if interval_fits(value) else (
+            "error", range_error(symbol, left_type, left, right_type, right, "INTERVAL"))
+    if symbol == "*":
+        interval, factor = (left, right) if left_type == "INTERVAL" else (right, left)
+        value = tuple(field * factor for field in interval)
+        return ("INTERVAL", value) if interval_fits(value) else (
+            "error", range_error(symbol, left_type, left, right_type, right, "INTERVAL"))
+    if shape == ("DATE", "DATE"):
+        return "INT64", left - right
+    if shape == ("TIMESTAMP", "TIMESTAMP"):
+        difference = abs(left - right)
+        sign = -1 if left < right else 1
+        return "INTERVAL", (0, sign * (difference // MICROS_PER_DAY),
+                            sign * (difference % MICROS_PER_DAY))
+    interval = right if right_type == "INTERVAL" else left
+    if symbol == "-":
+        interval = negated(interval)
+    base_type = left_type if right_type == "INTERVAL" else right_type
+    base = left if right_type == "INTERVAL" else right
+    if base_type == "DATE":
+        result, month_error = date_step(base, interval)
+        if month_error:
+            return "error", month_error
+        if not INT32_MIN <= result <= INT32_MAX:
+            return "error", range_error(symbol, left_type, left, right_type, right, "DATE")
+        return "DATE", result
+    day_count = base // MICROS_PER_DAY
+    time = base - day_count * MICROS_PER_DAY
+    result_days, month_error = date_step(day_count, interval)
+    if month_error:
+        return "error", month_error
+    time += interval[2] - trunc_div(interval[2], MICROS_PER_DAY) * MICROS_PER_DAY
+    if time >= MICROS_PER_DAY:
+        time, result_days = time - MICROS_PER_DAY, result_days + 1
+    elif time < 0:
+        time, result_days = time + MICROS_PER_DAY, result_days - 1
+    result = result_days * MICROS_PER_DAY + time
+    if not INT64_MIN <= result <= INT64_MAX:
+        return "error", range_error(symbol, left_type, left, right_type, right, "TIMESTAMP")
+    return "TIMESTAMP", result
+
+
+def interval_op_cases() -> list[tuple]:
+    """(symbol, left type, left, right type, right) of every operator case."""
+    out = []
+    for symbol in "+-":
+        out += [(symbol, "INTERVAL", l, "INTERVAL", r)
+                for l in INTERVAL_ARITH_VALUES for r in INTERVAL_ARITH_VALUES]
+    out += [("/", "INTERVAL", l, "INT64", r) for l in INTERVAL_DIVIDENDS for r in INTERVAL_DIVISORS]
+    for factor in INTERVAL_FACTORS:
+        for value in INTERVAL_ARITH_VALUES:
+            out += [("*", "INTERVAL", value, "INT64", factor), ("*", "INT64", factor, "INTERVAL", value)]
+    for base_type, bases in (("DATE", INTERVAL_DATES), ("TIMESTAMP", INTERVAL_TIMESTAMPS)):
+        for base in bases:
+            for value in INTERVAL_STEP_VALUES:
+                out += [("+", base_type, base, "INTERVAL", value),
+                        ("+", "INTERVAL", value, base_type, base),
+                        ("-", base_type, base, "INTERVAL", value)]
+        out += [("-", base_type, l, base_type, r) for l in bases for r in bases]
+    return out
+
+
+def interval_never_sent(case: tuple) -> bool:
+    """The inputs native crashes on, and `*`, which it does not define."""
+    symbol, left_type, left, right_type, right = case
+    if symbol == "*" or (symbol == "/" and right == 0):
+        return True
+    if (left_type, right_type) == ("INTERVAL", "INTERVAL"):
+        micros = left[2] + right[2] if symbol == "+" else left[2] - right[2]
+        return not INT64_MIN <= micros <= INT64_MAX
+    return False
+
+
+def interval_oracle_cases() -> list[tuple[str, str, dict]]:
+    """(name, query, {parameter: [type, raw]}) of every case the oracle runs."""
+    out = []
+    for index, value in enumerate(INTERVAL_TEXT_VALUES):
+        out.append((f"interval-value-{index}", "RETURN $l;", {"l": ["INTERVAL", list(value)]}))
+    tests = ", ".join(f"$l {symbol} $r" for _, symbol in OPERATORS)
+    for x, left in enumerate(INTERVAL_COMPARE_VALUES):
+        for y, right in enumerate(INTERVAL_COMPARE_VALUES):
+            out.append((f"interval-compare-{x}-{y}", f"RETURN {tests};",
+                        {"l": ["INTERVAL", list(left)], "r": ["INTERVAL", list(right)]}))
+    for index, text in enumerate(INTERVAL_STRINGS):
+        out.append((f"interval-parse-{index}", f"RETURN CAST({cypher_string(text)} AS INTERVAL);", {}))
+    for index, case in enumerate(interval_op_cases()):
+        if interval_never_sent(case):
+            continue
+        symbol, left_type, left, right_type, right = case
+        parameters = {"l": [left_type, list(left) if left_type == "INTERVAL" else left],
+                      "r": [right_type, list(right) if right_type == "INTERVAL" else right]}
+        out.append((f"interval-op-{index}", f"RETURN $l {symbol} $r;", parameters))
+    return out
+
+
+def interval_field(type_name: str, value) -> str:
+    return ",".join(map(str, value)) if type_name == "INTERVAL" else str(value)
+
+
+def interval_native_cell(cell, type_name: str) -> tuple[str, str]:
+    """(raw, native text) of a captured result; a `micros` minimum has no native text."""
+    if type_name == "INTERVAL":
+        return ",".join(map(str, cell[:3])), NULL if cell[3] is None else cell[3]
+    if type_name == "INT64":
+        return str(cell), str(cell)
+    return str(cell[0]), cell[1]
+
+
+def interval_outcome_fields(outcome: tuple) -> list[str]:
+    """`type raw text`, or `error \\N message`, of a reference outcome."""
+    if outcome[0] == "error":
+        return ["error", NULL, outcome[1]]
+    return [outcome[0], interval_field(outcome[0], outcome[1]),
+            interval_operand_text(outcome[0], outcome[1])]
+
+
+def interval_case_records(results: dict) -> list[str]:
+    """Interval records, operands as `months,days,micros`, day counts or raw micros:
+    `interval-value v text`, `interval-text-beyond-native v text` (native cannot format `micros`
+    at its minimum), `interval-parse hex(text) v text`, `interval-parse-error hex(text) message`,
+    `interval-compare OP l r result`, `interval-compare-beyond-native OP l r native result`,
+    `interval-op SYMBOL LTYPE l RTYPE r TYPE raw text`, `interval-op-error SYMBOL LTYPE l RTYPE r
+    message`, and `interval-op-beyond-native SYMBOL LTYPE l RTYPE r native TYPE raw text`, where
+    `native` is `not-sent` for an input that never reached the oracle, `message:<text>` for a
+    native error, or native's raw result, and TYPE is `error` with `\\N` and the message when
+    Ladybug4j fails."""
+    lines = []
+    for index, value in enumerate(INTERVAL_TEXT_VALUES):
+        ((cell,),) = results[f"interval-value-{index}"]["rows"]
+        field = interval_field("INTERVAL", value)
+        if cell[3] is None:
+            lines.append("\t".join(["interval-text-beyond-native", field, interval_text(value)]))
+        else:
+            lines.append("\t".join(["interval-value", field, cell[3]]))
+    for x, left in enumerate(INTERVAL_COMPARE_VALUES):
+        for y, right in enumerate(INTERVAL_COMPARE_VALUES):
+            ((*outcomes,),) = results[f"interval-compare-{x}-{y}"]["rows"]
+            for (operator, _), outcome in zip(OPERATORS, outcomes):
+                native = truth(outcome)
+                own = interval_compare(operator, left, right)
+                fields = [operator, interval_field("INTERVAL", left), interval_field("INTERVAL", right)]
+                if native == own:
+                    lines.append("\t".join(["interval-compare", *fields, own]))
+                else:
+                    lines.append("\t".join(["interval-compare-beyond-native", *fields, native, own]))
+    for index, text in enumerate(INTERVAL_STRINGS):
+        entry = results[f"interval-parse-{index}"]
+        encoded = text.encode().hex()
+        if "error" in entry:
+            lines.append("\t".join(["interval-parse-error", encoded, entry["error"]]))
+        else:
+            ((cell,),) = entry["rows"]
+            lines.append("\t".join(["interval-parse", encoded, interval_field("INTERVAL", cell[:3]), cell[3]]))
+    for index, case in enumerate(interval_op_cases()):
+        symbol, left_type, left, right_type, right = case
+        shape = [symbol, left_type, interval_field(left_type, left), right_type,
+                 interval_field(right_type, right)]
+        outcome = interval_rule(*case)
+        fields = interval_outcome_fields(outcome)
+        entry = results.get(f"interval-op-{index}")
+        if entry is None:
+            lines.append("\t".join(["interval-op-beyond-native", *shape, "not-sent", *fields]))
+        elif "error" in entry:
+            if outcome == ("error", entry["error"]):
+                lines.append("\t".join(["interval-op-error", *shape, entry["error"]]))
+            else:
+                lines.append("\t".join(["interval-op-beyond-native", *shape,
+                                        "message:" + entry["error"], *fields]))
+        else:
+            ((cell,),) = entry["rows"]
+            raw, text = interval_native_cell(cell, outcome[0]) if outcome[0] != "error" else (
+                interval_error_native_raw(cell), NULL)
+            if outcome[0] != "error" and raw == fields[1] and text == fields[2]:
+                lines.append("\t".join(["interval-op", *shape, *fields]))
+            else:
+                lines.append("\t".join(["interval-op-beyond-native", *shape, raw, *fields]))
+    return lines
+
+
+def interval_error_native_raw(cell) -> str:
+    """Native's raw result where Ladybug4j fails: its value wrapped."""
+    if isinstance(cell, list):
+        return ",".join(map(str, cell[:3])) if len(cell) == 4 else str(cell[0])
+    return str(cell)
+
+
+def interval_divergence_problem(case: tuple, entry: dict | None) -> str | None:
+    """A difference from native is accepted only for a recorded reason: native wraps a field or a
+    DATE or TIMESTAMP result or a DATE or TIMESTAMP difference, native's division reads a negative operand as
+    unsigned, or native negates a field minimum in a subtraction."""
+    outcome = interval_rule(*case)
+    if entry is None:
+        return None
+    symbol, left_type, left, right_type, right = case
+    negates_minimum = symbol == "-" and right_type == "INTERVAL" and (
+        INT32_MIN in right[:2] or right[2] == INT64_MIN)
+    if "error" in entry:
+        if outcome == ("error", entry["error"]) or (negates_minimum and outcome[0] == "error"):
+            return None
+        return f"{case}: native error {entry['error']}"
+    ((cell,),) = entry["rows"]
+    if outcome[0] == "error":
+        return None
+    # Native subtracts two int32 day counts in int32.
+    if (left_type, right_type) == ("DATE", "DATE") and not INT32_MIN <= left - right <= INT32_MAX:
+        return None
+    # Native subtracts two timestamps in int64.
+    if (left_type, right_type) == ("TIMESTAMP", "TIMESTAMP") and not INT64_MIN <= left - right <= INT64_MAX:
+        return None
+    raw, text = interval_native_cell(cell, outcome[0])
+    if raw == interval_field(outcome[0], outcome[1]) and text in (NULL, interval_operand_text(outcome[0], outcome[1])):
+        return None
+    if symbol == "/" and (right < 0 or any(field < 0 for field in left)
+                          or interval_division_wraps(left, right)):
+        return None
+    if negates_minimum:
+        return None
+    return f"{case}: native {raw} {text}, rule {outcome}"
+
+
+def interval_division_wraps(left: tuple, divisor: int) -> bool:
+    """Whether native's int32 day or int64 micros intermediate wraps for non-negative operands."""
+    months, day_count, micros = left
+    total_days = day_count + (months % divisor) * 30
+    if total_days > INT32_MAX:
+        return True
+    return micros + (total_days % divisor) * MICROS_PER_DAY > INT64_MAX
+
+
+def interval_coverage(results: dict) -> list[str]:
+    problems = []
+    for index, value in enumerate(INTERVAL_TEXT_VALUES):
+        ((cell,),) = results[f"interval-value-{index}"]["rows"]
+        if tuple(cell[:3]) != value:
+            problems.append(f"interval {value}: read back {cell[:3]}")
+        if cell[3] is not None and cell[3] != interval_text(value):
+            problems.append(f"interval {value}: native text {cell[3]!r}, rule {interval_text(value)!r}")
+    for index, text in enumerate(INTERVAL_STRINGS):
+        entry = results[f"interval-parse-{index}"]
+        if "error" not in entry:
+            ((cell,),) = entry["rows"]
+            if cell[3] != interval_text(tuple(cell[:3])):
+                problems.append(f"parse {text!r}: native text {cell[3]!r}")
+    for index, case in enumerate(interval_op_cases()):
+        problem = interval_divergence_problem(case, results.get(f"interval-op-{index}"))
+        if problem:
+            problems.append(problem)
+    return problems
+
+
 def wrap64(value: int) -> int:
     return ((value + 2**63) % 2**64) - 2**63
 
@@ -1593,6 +2013,7 @@ def worker(library_path: str) -> None:
         TIMESTAMP_SUFFIXES,
         Date,
         FlatTuple,
+        Interval,
         PreparedStatement,
         Timestamp,
         arrow_first_row_bytes,
@@ -1603,6 +2024,7 @@ def worker(library_path: str) -> None:
         column_types,
         date_raw,
         floating_bits,
+        interval_raw,
         load,
         open_in_memory,
         string_result,
@@ -1645,6 +2067,39 @@ def worker(library_path: str) -> None:
     def run(query: str, raw_temporal: bool = False) -> dict:
         result = QueryResult()
         lib.lbug_connection_query(ctypes.byref(connection), query.encode(), ctypes.byref(result))
+        return read_result(result, raw_temporal)
+
+    def run_interval_case(query: str, parameters: dict) -> dict:
+        """Prepare, bind {name: [type, raw]} through the typed binds, execute, and read raw."""
+        statement = PreparedStatement()
+        lib.lbug_connection_prepare(ctypes.byref(connection), query.encode(), ctypes.byref(statement))
+        if not lib.lbug_prepared_statement_is_success(ctypes.byref(statement)):
+            message = string_result(
+                lib, lib.lbug_prepared_statement_get_error_message(ctypes.byref(statement)))
+            lib.lbug_prepared_statement_destroy(ctypes.byref(statement))
+            return {"error": message}
+        for name, (type_name, raw) in parameters.items():
+            key = name.encode()
+            if type_name == "INTERVAL":
+                state = lib.lbug_prepared_statement_bind_interval(
+                    ctypes.byref(statement), key, Interval(*raw))
+            elif type_name == "DATE":
+                state = lib.lbug_prepared_statement_bind_date(ctypes.byref(statement), key, Date(raw))
+            elif type_name == "TIMESTAMP":
+                state = lib.lbug_prepared_statement_bind_timestamp(
+                    ctypes.byref(statement), key, Timestamp(raw))
+            else:
+                state = lib.lbug_prepared_statement_bind_int64(ctypes.byref(statement), key, raw)
+            if state != 0:
+                raise SystemExit(f"binding {name} failed: {query}")
+        result = QueryResult()
+        lib.lbug_connection_execute(ctypes.byref(connection), ctypes.byref(statement),
+                                    ctypes.byref(result))
+        answer = read_result(result, True, raw_integers=True)
+        lib.lbug_prepared_statement_destroy(ctypes.byref(statement))
+        return answer
+
+    def read_result(result: QueryResult, raw_temporal: bool, raw_integers: bool = False) -> dict:
         if not lib.lbug_query_result_is_success(ctypes.byref(result)):
             message = string_result(lib, lib.lbug_query_result_get_error_message(ctypes.byref(result)))
             lib.lbug_query_result_destroy(ctypes.byref(result))
@@ -1664,6 +2119,13 @@ def worker(library_path: str) -> None:
                     values.append(None)
                 elif types[index] in FLOATING_VALUE_TYPES:
                     values.append(floating_bits(lib, value, types[index]))
+                elif raw_temporal and types[index] == "INTERVAL":
+                    fields = interval_raw(lib, value)
+                    # Native's formatter negates `micros`, which its minimum does not survive.
+                    text = None if fields[2] == -(2**63) else value_text(lib, value)
+                    values.append([*fields, text])
+                elif raw_integers and types[index] == "INT64":
+                    values.append(int(value_text(lib, value)))
                 elif raw_temporal and types[index] == "DATE":
                     values.append([date_raw(lib, value), value_text(lib, value)])
                 elif raw_temporal and types[index] in TIMESTAMP_SUFFIXES:
@@ -1685,6 +2147,8 @@ def worker(library_path: str) -> None:
         run_bound(statement, parameters)
     answers = [run(query, query_index >= request["firstTemporal"])
                for query_index, query in enumerate(request["queries"])]
+    answers += [run_interval_case(query, parameters)
+                for query, parameters in request["intervalCases"]]
     result = QueryResult()
     lib.lbug_connection_query(ctypes.byref(connection), request["arrowQuery"].encode(),
                               ctypes.byref(result))
@@ -1703,6 +2167,8 @@ def run_oracle(library: Path) -> tuple[list[dict], dict]:
     request = {"setup": setup_statements(), "temporalSetup": temporal_setup(),
                "queries": [query for _, query in named],
                "firstTemporal": len(named) - len(temporal_queries()),
+               "intervalCases": [[query, parameters]
+                                 for _, query, parameters in interval_oracle_cases()],
                "arrowQuery": ARROW_DECIMAL_QUERY}
     with tempfile.TemporaryDirectory(prefix="expression-oracle-") as scratch:
         result = subprocess.run(
@@ -1713,8 +2179,12 @@ def run_oracle(library: Path) -> tuple[list[dict], dict]:
     answer = json.loads(result.stdout)
     if answer["version"] != ORACLE_ASSET["reportedVersion"]:
         raise SystemExit(f"wrong oracle version {answer['version']!r}")
+    interval = interval_oracle_cases()
     results = [{"name": name, "query": query, **outcome}
                for (name, query), outcome in zip(named, answer["answers"])]
+    results += [{"name": name, "query": query, "parameters": parameters, **outcome}
+                for (name, query, parameters), outcome
+                in zip(interval, answer["answers"][len(named):])]
     return results, answer["arrow"]
 
 
@@ -1877,6 +2347,7 @@ def cases(document: dict) -> list[str]:
     lines += floating_cases(results)
     lines += exact_cases(results)
     lines += temporal_cases(results)
+    lines += interval_case_records(results)
     for name in ("case-string", "case-int64"):
         for identifier, outcome in results[name]["rows"]:
             lines.append("\t".join([name, identifier, NULL if outcome is None else outcome]))
@@ -2151,11 +2622,12 @@ def contains_coverage(results: dict) -> list[str]:
 def coverage(document: dict) -> list[str]:
     problems = []
     results = {entry["name"]: entry for entry in document["oracle"]["results"]}
-    if [entry["name"] for entry in document["oracle"]["results"]] != [n for n, _ in queries()]:
+    if [entry["name"] for entry in document["oracle"]["results"]] != [
+            *(n for n, _ in queries()), *(case[0] for case in interval_oracle_cases())]:
         problems.append("oracle results differ from the generator's query list")
     for name, entry in results.items():
         if name.startswith(("arith-", "negate-", "int-arith-", "int-negate-", "int-cast-",
-                            "float-cast-", "exact-", "temporal-")) \
+                            "float-cast-", "exact-", "temporal-", "interval-")) \
                 and not name.endswith("-floating"):
             if name == "arith-first-error" and "error" not in entry:
                 problems.append(f"{name}: expected an error")
@@ -2167,6 +2639,7 @@ def coverage(document: dict) -> list[str]:
     problems += floating_coverage(results)
     problems += exact_coverage(document, results)
     problems += temporal_coverage(results)
+    problems += interval_coverage(results)
     problems += contains_coverage(results)
     if {row[4] for row in VALUE_ROWS} != {True, False, None}:
         problems.append("AND and NOT inputs do not cover true, false and null")

@@ -77,6 +77,9 @@ public final class RowReferenceEvaluator {
    */
   public record Timestamp(LogicalTypeId type, long value) {}
 
+  /** An {@code INTERVAL} value by its three stored fields. */
+  public record Interval(int months, int days, long micros) {}
+
   /**
    * A value of an integer type other than {@code INT64}: the type and the exact value. Its
    * arithmetic, comparison and casts are computed with {@link BigInteger} and an explicit range
@@ -137,6 +140,7 @@ public final class RowReferenceEvaluator {
       case BoundValue.FloatValue f -> f.value();
       case BoundValue.DateValue d -> new Date(d.days());
       case BoundValue.TimestampValue t -> new Timestamp(t.type(), t.value());
+      case BoundValue.IntervalValue i -> new Interval(i.months(), i.days(), i.micros());
       case BoundValue.StringValue s -> new Str(s.value().copyBytes());
       case BoundValue.StringListValue s -> {
         List<Object> values = new ArrayList<>(s.values().size());
@@ -596,6 +600,12 @@ public final class RowReferenceEvaluator {
             || implementation == ScalarImplementation.MODULO
             || implementation == ScalarImplementation.POWER)) {
       return floatingArithmetic(implementation, left, right);
+    }
+    if (left instanceof Interval
+        || right instanceof Interval
+        || implementation == ScalarImplementation.DATE_DIFF
+        || implementation == ScalarImplementation.TIMESTAMP_DIFF) {
+      return IntervalReference.evaluate(implementation, left, right);
     }
     switch (implementation) {
       case ADD, SUBTRACT, MULTIPLY, DIVIDE, MODULO -> {

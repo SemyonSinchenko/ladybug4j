@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
@@ -124,6 +125,11 @@ public final class ConstantExpressionEvaluator implements ConstantEvaluator, Aut
     }
     if (TimestampText.isTimestamp(type)) {
       return new BoundValue.TimestampValue(type, view.getLong(row));
+    }
+    if (type == LogicalTypeId.INTERVAL) {
+      long word0 = view.int128Low(row);
+      return new BoundValue.IntervalValue(
+          IntervalMath.months(word0), IntervalMath.days(word0), view.int128High(row));
     }
     if (type == LogicalTypeId.STRING) {
       long start = view.utf8Start(row);

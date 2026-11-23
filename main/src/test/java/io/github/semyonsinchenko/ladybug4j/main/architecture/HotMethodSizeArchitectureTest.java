@@ -53,6 +53,7 @@ class HotMethodSizeArchitectureTest {
   static final List<String> HOT_CLASSES =
       List.of(
           "common.types.Int128Math",
+          "common.types.IntervalMath",
           "common.vector.ArrowVectorView",
           "common.vector.Compaction",
           "common.vector.PackedChildSlices",

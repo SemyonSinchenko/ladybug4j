@@ -84,6 +84,10 @@ public final class ListDefinitions {
     return ListKernels.positionInternalId(list, row, tableId, offset) != 0;
   }
 
+  public static boolean containsInterval(ValueAccess list, int row, long word0, long micros) {
+    return ListKernels.positionInterval(list, row, word0, micros) != 0;
+  }
+
   public static boolean containsNested(
       ValueAccess list, int row, ValueAccess value, int valueRow, NestedComparator comparator) {
     return ListKernels.positionNested(list, row, value, valueRow, comparator) != 0;
@@ -108,6 +112,10 @@ public final class ListDefinitions {
 
   public static long positionInternalId(ValueAccess list, int row, long tableId, long offset) {
     return ListKernels.positionInternalId(list, row, tableId, offset);
+  }
+
+  public static long positionInterval(ValueAccess list, int row, long word0, long micros) {
+    return ListKernels.positionInterval(list, row, word0, micros);
   }
 
   public static long positionNested(

@@ -243,9 +243,16 @@ class BooleanArithmeticCaseBindingTest {
         unsupported("MATCH (p:Person) RETURN p.firstName + \"x\""));
     assertEquals(
         "LBJ-function-unsupported-builtin", unsupported("MATCH (p:Person) RETURN p.birthday + 1"));
-    assertEquals(
-        "LBJ-function-unsupported-builtin",
-        unsupported("MATCH (p:Person) RETURN p.birthday - p.birthday"));
+  }
+
+  @Test
+  void dateDifferenceResolvesNativesOverloadAndIsImplemented() {
+    ScalarFunctionExpression difference =
+        (ScalarFunctionExpression)
+            items(bind("MATCH (p:Person) RETURN p.birthday - p.birthday")).getFirst();
+    assertEquals(LogicalType.of(LogicalTypeId.INT64), difference.type());
+    assertEquals(ScalarImplementation.DATE_DIFF, difference.overload().scalarImplementation());
+    assertTrue(difference.overload().isImplemented());
   }
 
   @Test

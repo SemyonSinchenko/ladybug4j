@@ -38,7 +38,7 @@ class ValueFormTest {
   void anUnsupportedLayoutFailsNamingItsKind() {
     assertThrows(
         IllegalArgumentException.class,
-        () -> ValueForm.of(VectorLayout.forPhysicalType(PhysicalTypeId.INTERVAL)));
+        () -> ValueForm.of(VectorLayout.forPhysicalType(PhysicalTypeId.ANY)));
   }
 
   @Test

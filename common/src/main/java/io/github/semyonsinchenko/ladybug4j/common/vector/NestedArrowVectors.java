@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.common.vector;
 
 import io.github.semyonsinchenko.ladybug4j.common.CommonContracts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.ArrowFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
@@ -18,6 +19,7 @@ import org.apache.arrow.vector.VectorSchemaRoot;
 import org.apache.arrow.vector.ipc.message.ArrowFieldNode;
 import org.apache.arrow.vector.types.DateUnit;
 import org.apache.arrow.vector.types.FloatingPointPrecision;
+import org.apache.arrow.vector.types.IntervalUnit;
 import org.apache.arrow.vector.types.TimeUnit;
 import org.apache.arrow.vector.types.UnionMode;
 import org.apache.arrow.vector.types.pojo.ArrowType;
@@ -39,13 +41,14 @@ import org.apache.arrow.vector.types.pojo.Schema;
  * UNION} to a dense Union with type IDs {@code 0..n-1} and the member names, and every leaf to the
  * Arrow type of its native Arrow format in the contract type table: signed and unsigned integers of
  * every width, {@code FLOAT}, {@code DOUBLE}, {@code DATE}, timestamps, {@code INT128} as
- * decimal128(38, 0), {@code DECIMAL} stored in 16 bytes, {@code BOOL}, {@code STRING} as Utf8
- * (nested stores use int32 offsets), and {@code BLOB} as Binary. {@code INTERNAL_ID} becomes a
- * Struct of the non-nullable int64 children {@code offset} and {@code table}, the client export's
- * ID shape. A type without an Arrow format or with a mismatched layout is rejected before any view
- * exists. Nullability follows the layout; a non-nullable node loads an empty validity buffer, for
- * which Arrow Java synthesizes an all-valid bitmap from the node counts (as it also does for a
- * nullable node with no nulls or only nulls) without reading or copying published bytes.
+ * decimal128(38, 0), {@code DECIMAL} stored in 16 bytes, {@code INTERVAL} as month_day_nano over a
+ * value buffer the caller has already converted, {@code BOOL}, {@code STRING} as Utf8 (nested
+ * stores use int32 offsets), and {@code BLOB} as Binary. {@code INTERNAL_ID} becomes a Struct of
+ * the non-nullable int64 children {@code offset} and {@code table}, the client export's ID shape. A
+ * type without an Arrow format or with a mismatched layout is rejected before any view exists.
+ * Nullability follows the layout; a non-nullable node loads an empty validity buffer, for which
+ * Arrow Java synthesizes an all-valid bitmap from the node counts (as it also does for a nullable
+ * node with no nulls or only nulls) without reading or copying published bytes.
  *
  * <p>Ownership: on success the instance takes every retain of the given publications ({@link
  * NestedPublication#transferRetains()}) and owns the wrappers. Each foreign view's Arrow reference
@@ -382,6 +385,11 @@ public final class NestedArrowVectors implements AutoCloseable {
 
   /** The Arrow type of a scalar leaf, from its native Arrow format in the contract table. */
   private static ArrowType leafType(LogicalType type, VectorLayout layout) {
+    // The contract keeps native's duration format, which cannot hold months and days. The caller
+    // publishes an INTERVAL leaf whose value buffer it has converted to month_day_nano.
+    if (type.id() == LogicalTypeId.INTERVAL) {
+      return new ArrowType.Interval(IntervalUnit.MONTH_DAY_NANO);
+    }
     ArrowFormat format = type.id().arrowFormat();
     return switch (format) {
       case BOOLEAN -> ArrowType.Bool.INSTANCE;

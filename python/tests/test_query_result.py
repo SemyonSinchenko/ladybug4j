@@ -269,6 +269,19 @@ def test_pandas_and_polars_results(benchmark):
     assert polars_frame.columns == ["p.ID", "p.lastName"] and polars_frame.height == 11
 
 
+@pytest.mark.parametrize(
+    "expression",
+    ["interval('1 day')", "[interval('1 day')]", "{a: interval('1 day')}", "map(['k'], [interval('1 day')])"],
+)
+def test_polars_refuses_intervals_and_leaves_the_result_unread(benchmark, expression):
+    pytest.importorskip("polars")
+    result = ladybug4j.Connection(benchmark).execute(f"RETURN {expression} AS v")
+    with pytest.raises(ladybug4j.UnsupportedFeatureError) as raised:
+        result.get_as_pl()
+    assert raised.value.code == "LBJ-python-polars-interval" and "column v" in str(raised.value)
+    assert result.get_as_arrow().num_rows == 1
+
+
 @pytest.mark.parametrize(("package", "method"), [("pandas", "get_as_df"), ("polars", "get_as_pl")])
 def test_a_missing_optional_dependency_names_its_extra(benchmark, monkeypatch, package, method):
     real_import = builtins.__import__

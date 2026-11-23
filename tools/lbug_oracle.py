@@ -1,7 +1,7 @@
 """Shared access to the released Ladybug v0.22.1 `liblbug` oracle for fixture generators.
 
 Stdlib-only and offline-safe: the pinned release assets (URL, size, SHA-256) of the
-library and of the `lbug_cli` shell, the library's download/extraction cache, the benchmark, integer-width, floating-type, exact-numeric and temporal schema DDL, and the restricted YAML corpus reader.
+library and of the `lbug_cli` shell, the library's download/extraction cache, the benchmark, integer-width, floating-type, exact-numeric, temporal and interval schema DDL, and the restricted YAML corpus reader.
 The ctypes C API layouts live in lbug_capi.py so that `--check` paths never import ctypes.
 """
 
@@ -77,6 +77,16 @@ TEMPORAL_TYPES_SCHEMA = [
     "CREATE NODE TABLE T(id SERIAL, i64 INT64, str STRING, d DATE, ts TIMESTAMP, "
     "sec TIMESTAMP_SEC, s TIMESTAMP_S, ms TIMESTAMP_MS, ns TIMESTAMP_NS, tz TIMESTAMP_TZ, "
     "PRIMARY KEY(id));",
+]
+
+# The interval schema (change 144): one node table with an INTERVAL property, nested INTERVAL
+# shapes, DATE, every timestamp type, and INT64 and STRING properties. Binder corpus entries name
+# it as `schema: interval-types`.
+INTERVAL_TYPES_SCHEMA = [
+    "CREATE NODE TABLE T(id SERIAL, i64 INT64, s STRING, d DATE, ts TIMESTAMP, "
+    "sec TIMESTAMP_SEC, ms TIMESTAMP_MS, ns TIMESTAMP_NS, tz TIMESTAMP_TZ, i INTERVAL, "
+    "j INTERVAL, li INTERVAL[], ai INTERVAL[2], si STRUCT(a INTERVAL), "
+    "mi MAP(STRING, INTERVAL), ui UNION(x INT64, y INTERVAL), PRIMARY KEY(id));",
 ]
 
 

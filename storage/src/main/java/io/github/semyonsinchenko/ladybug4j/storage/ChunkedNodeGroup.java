@@ -210,14 +210,19 @@ public final class ChunkedNodeGroup {
       validateNestedChildren(where, segment, filePageCount);
       return;
     }
-    boolean zeroPageConstant =
+    boolean constant =
         segment.metadata().compression().compressionCode() == CompressionType.CONSTANT.nativeCode();
-    if (zeroPageConstant) {
+    // A constant INTERVAL segment holding values or pages is refused when a scan opens the column,
+    // with the stable unsupported-feature diagnostic (Codecs.openInterval).
+    boolean refusedAtScan = constant && physical == PhysicalTypeId.INTERVAL.nativeCode();
+    if (constant && !refusedAtScan) {
       if (!range.isAbsent()) {
         throw new FormatException(
             where + ": constant segment must occupy zero pages, got " + range);
       }
-    } else if ((range.isAbsent() || range.numPages() == 0) && segment.numValues() != 0) {
+    } else if (!constant
+        && (range.isAbsent() || range.numPages() == 0)
+        && segment.numValues() != 0) {
       throw new FormatException(where + ": non-constant segment declares no pages");
     } else if (!range.isAbsent() && range.endPageExclusive() > filePageCount) {
       throw new FormatException(

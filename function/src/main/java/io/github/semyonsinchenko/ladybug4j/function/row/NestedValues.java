@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
+import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
@@ -15,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.IntervalDefinitions;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
@@ -85,6 +87,8 @@ public final class NestedValues implements AutoCloseable {
   private final ValueForm[] leafForms;
   private final KeyType[] leafKeys;
   private final LogicalTypeId[] leafLogical;
+  // Whether each node's subtree holds an INTERVAL leaf.
+  private final boolean[] intervalSubtrees;
 
   // Per-node scratch, grown geometrically and reused across batches.
   private final int[][] left;
@@ -159,6 +163,14 @@ public final class NestedValues implements AutoCloseable {
           leafLogical[node] = leaf.type().id();
         }
       }
+    }
+    this.intervalSubtrees = new boolean[nodes];
+    for (int node = nodes - 1; node >= 0; node--) {
+      boolean interval = leafKeys[node] == KeyType.INTERVAL;
+      for (int child : childNodes[node]) {
+        interval |= intervalSubtrees[child];
+      }
+      intervalSubtrees[node] = interval;
     }
     this.left = new int[nodes][];
     this.right = new int[nodes][];
@@ -333,6 +345,97 @@ public final class NestedValues implements AutoCloseable {
     Arrays.fill(targets, null);
     Arrays.fill(leftViews, null);
     return copied;
+  }
+
+  /** Whether the admitted shape holds an {@code INTERVAL} leaf at any depth. */
+  public boolean hasIntervalLeaf() {
+    return intervalSubtrees[0];
+  }
+
+  /**
+   * Rewrites every {@code INTERVAL} leaf slot below the store rows {@code [from, from + count)} in
+   * its canonical spelling, for a grouping table right after it appended these rows: the store is
+   * canonical and append-only, so those rows own their child ranges. A slot below a null parent is
+   * rewritten too and stays unread.
+   */
+  public void canonicalizeIntervalLeaves(ValueVector store, int from, int count) {
+    Arrays.fill(counts, 0);
+    targets[0] = store;
+    targetRows[0] = from;
+    counts[0] = count;
+    for (int node = 0; node < nodes; node++) {
+      if (counts[node] > 0 && intervalSubtrees[node]) {
+        canonicalizeIntervalNode(node);
+      }
+    }
+    Arrays.fill(targets, null);
+  }
+
+  /** Canonicalizes a leaf node, or hands an inner node's rows to its children. */
+  private void canonicalizeIntervalNode(int node) {
+    ValueVector vector = targets[node];
+    int row = targetRows[node];
+    int n = counts[node];
+    int[] own = childNodes[node];
+    switch (forms[node]) {
+      case FIXED_WIDTH -> canonicalizeIntervals(vector.dataSnapshot(), row, n);
+      case STRUCT -> {
+        for (int k = 0; k < own.length; k++) {
+          targets[own[k]] = vector.child(k);
+          targetRows[own[k]] = row;
+          counts[own[k]] = n;
+        }
+      }
+      case FIXED_LIST -> {
+        int size = layouts[node].listSize();
+        targets[own[0]] = vector.child(0);
+        targetRows[own[0]] = Math.multiplyExact(row, size);
+        counts[own[0]] = Math.multiplyExact(n, size);
+      }
+      case LIST -> {
+        int start = vector.listOffset(row);
+        targets[own[0]] = vector.child(0);
+        targetRows[own[0]] = start;
+        counts[own[0]] = vector.listOffset(row + n) - start;
+      }
+      case DENSE_UNION -> unionMemberRanges(node, vector, row, n);
+      case BOOLEAN, UTF8, INTERNAL_ID, UNSUPPORTED ->
+          throw new IllegalStateException("no interval leaf below " + forms[node]);
+    }
+  }
+
+  private static void canonicalizeIntervals(MemorySegment values, int from, int count) {
+    long end = (long) from + count;
+    for (long row = from; row < end; row++) {
+      long at = row << 4;
+      long word0 = values.get(NativeLayouts.LE_LONG, at);
+      long micros = values.get(NativeLayouts.LE_LONG, at + 8);
+      values.set(NativeLayouts.LE_LONG, at, IntervalMath.canonicalWord0(word0, micros));
+      values.set(NativeLayouts.LE_LONG, at + 8, IntervalMath.canonicalMicros(word0, micros));
+    }
+  }
+
+  /** Each union member's slots used by rows {@code [row, row + n)}: its lowest to highest. */
+  private void unionMemberRanges(int node, ValueVector union, int row, int n) {
+    int[] own = childNodes[node];
+    int[] lowest = ensure(left, node, own.length);
+    int[] highest = ensure(right, node, own.length);
+    Arrays.fill(lowest, 0, own.length, Integer.MAX_VALUE);
+    Arrays.fill(highest, 0, own.length, -1);
+    MemorySegment typeIds = union.dataSnapshot();
+    MemorySegment offsets = union.offsetData();
+    long end = (long) row + n;
+    for (long r = row; r < end; r++) {
+      int member = typeIds.get(ValueLayout.JAVA_BYTE, r);
+      int offset = offsets.get(NativeLayouts.LE_INT, r << 2);
+      lowest[member] = Math.min(lowest[member], offset);
+      highest[member] = Math.max(highest[member], offset);
+    }
+    for (int k = 0; k < own.length; k++) {
+      targets[own[k]] = union.child(k);
+      targetRows[own[k]] = highest[k] < 0 ? 0 : lowest[k];
+      counts[own[k]] = highest[k] < 0 ? 0 : highest[k] - lowest[k] + 1;
+    }
   }
 
   /** The preorder schema node of child {@code child} of schema node {@code node}; 0 is the root. */
@@ -1336,6 +1439,20 @@ public final class NestedValues implements AutoCloseable {
           }
         }
       }
+      case INTERVAL -> {
+        for (int i = 0; i < n; i++) {
+          if (state[i] == UNRESOLVED) {
+            state[i] =
+                IntervalDefinitions.equalsInterval(
+                        lv.int128Low(lp[i]),
+                        lv.int128High(lp[i]),
+                        rv.int128Low(rp[i]),
+                        rv.int128High(rp[i]))
+                    ? 0
+                    : 1;
+          }
+        }
+      }
       case FLOAT -> {
         for (int i = 0; i < n; i++) {
           if (state[i] == UNRESOLVED) {
@@ -1413,6 +1530,8 @@ public final class NestedValues implements AutoCloseable {
       compareDoubleLeaves(lv, lp, rv, rp, n, state);
     } else if (id == LogicalTypeId.FLOAT) {
       compareFloatLeaves(lv, lp, rv, rp, n, state);
+    } else if (id == LogicalTypeId.INTERVAL) {
+      compareIntervalLeaves(lv, lp, rv, rp, n, state);
     } else if (FunctionRegistry.isTemporal(id)) {
       // The timestamp types (change 124; DATE took its branch above) order numerically over their
       // stored INT64 value.
@@ -1434,11 +1553,33 @@ public final class NestedValues implements AutoCloseable {
         case UINT32 -> compareUInt32Leaves(lv, lp, rv, rp, n, state);
         case UINT16 -> compareUInt16Leaves(lv, lp, rv, rp, n, state);
         case UINT8 -> compareUInt8Leaves(lv, lp, rv, rp, n, state);
-        case BOOL, FLOAT, DOUBLE, STRING, INTERNAL_ID ->
+        case BOOL, FLOAT, DOUBLE, STRING, INTERNAL_ID, INTERVAL ->
             throw new IllegalStateException("no native ordered comparison for leaf " + id);
       }
     } else {
       throw new IllegalStateException("no native ordered comparison for leaf " + id);
+    }
+  }
+
+  /** The normalized interval order, a recorded divergence from native's contradictory one. */
+  private static void compareIntervalLeaves(
+      VectorView lv, int[] lp, VectorView rv, int[] rp, int n, int[] state) {
+    for (int i = 0; i < n; i++) {
+      if (state[i] == UNRESOLVED) {
+        long leftWord0 = lv.int128Low(lp[i]);
+        long leftMicros = lv.int128High(lp[i]);
+        long rightWord0 = rv.int128Low(rp[i]);
+        long rightMicros = rv.int128High(rp[i]);
+        int greater =
+            IntervalDefinitions.greaterThanInterval(leftWord0, leftMicros, rightWord0, rightMicros)
+                ? 1
+                : 0;
+        int equal =
+            IntervalDefinitions.equalsInterval(leftWord0, leftMicros, rightWord0, rightMicros)
+                ? 1
+                : 0;
+        state[i] = 2 * greater + equal - 1;
+      }
     }
   }
 

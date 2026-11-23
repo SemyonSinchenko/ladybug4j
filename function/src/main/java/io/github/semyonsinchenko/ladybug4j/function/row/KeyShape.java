@@ -157,6 +157,7 @@ public final class KeyShape {
         || id == LogicalTypeId.INTERNAL_ID
         || id == LogicalTypeId.INT128
         || id == LogicalTypeId.UINT128
+        || id == LogicalTypeId.INTERVAL
         || id == LogicalTypeId.DECIMAL;
   }
 
@@ -175,17 +176,10 @@ public final class KeyShape {
       case FLOAT -> LogicalType.of(LogicalTypeId.FLOAT);
       case INT128 -> LogicalType.of(LogicalTypeId.INT128);
       case UINT128 -> LogicalType.of(LogicalTypeId.UINT128);
+      case INTERVAL -> LogicalType.of(LogicalTypeId.INTERVAL);
       case STRING -> LogicalType.STRING;
       case INTERNAL_ID -> LogicalType.INTERNAL_ID;
-      case ANY,
-          INTERVAL,
-          ALP_EXCEPTION_FLOAT,
-          ALP_EXCEPTION_DOUBLE,
-          JSON,
-          LIST,
-          ARRAY,
-          STRUCT,
-          POINTER ->
+      case ANY, ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, JSON, LIST, ARRAY, STRUCT, POINTER ->
           throw new AssertionError("KeyType.of rejects " + type);
     };
   }

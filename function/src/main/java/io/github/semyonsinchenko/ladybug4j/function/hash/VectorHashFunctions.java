@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.IntervalDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyHashing;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
@@ -225,6 +226,7 @@ public final class VectorHashFunctions {
       case UINT16 -> hashUInt16(keys, selection, hashes, combine);
       case UINT8 -> hashUInt8(keys, selection, hashes, combine);
       case INT128, UINT128 -> hashInt128(keys, selection, hashes, combine);
+      case INTERVAL -> hashInterval(keys, selection, hashes, combine);
       case DOUBLE -> hashDouble(keys, selection, hashes, combine);
       case FLOAT -> hashFloat(keys, selection, hashes, combine);
       case STRING -> hashString(keys, selection, hashes, combine);
@@ -380,6 +382,52 @@ public final class VectorHashFunctions {
     }
     long at = ((long) base + row) << 4;
     return HashDefinitions.hashInt128(
+        data.get(NativeLayouts.LE_LONG, at), data.get(NativeLayouts.LE_LONG, at + 8));
+  }
+
+  private static void hashInterval(
+      VectorView keys, SelectionVector selection, VectorView hashes, boolean combine) {
+    boolean nullable = keys.mayHaveNulls();
+    MemorySegment validity = keys.validity();
+    MemorySegment data = keys.data();
+    int base = keys.base();
+    switch (selection.form()) {
+      case ALL -> {
+        int end = selection.start() + selection.count();
+        for (int row = selection.start(); row < end; row++) {
+          store(hashes, row, intervalHash(nullable, validity, data, base, row), combine);
+        }
+      }
+      case INDEXED -> {
+        MemorySegment positions = selection.positionsSegment();
+        int count = (int) selection.selectedCount();
+        for (int i = 0; i < count; i++) {
+          int row = positions.get(NativeLayouts.LE_INT, (long) i << 2);
+          store(hashes, row, intervalHash(nullable, validity, data, base, row), combine);
+        }
+      }
+      case BITMASK -> {
+        MemorySegment words = selection.bitmaskWords();
+        int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
+        for (int w = 0; w < wordCount; w++) {
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
+          while (word != 0) {
+            int row = (w << 6) + Long.numberOfTrailingZeros(word);
+            word &= word - 1;
+            store(hashes, row, intervalHash(nullable, validity, data, base, row), combine);
+          }
+        }
+      }
+    }
+  }
+
+  private static long intervalHash(
+      boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
+    if (isNull(nullable, validity, base, row)) {
+      return NativeFormat.HASH_NULL;
+    }
+    long at = ((long) base + row) << 4;
+    return IntervalDefinitions.hashInterval(
         data.get(NativeLayouts.LE_LONG, at), data.get(NativeLayouts.LE_LONG, at + 8));
   }
 

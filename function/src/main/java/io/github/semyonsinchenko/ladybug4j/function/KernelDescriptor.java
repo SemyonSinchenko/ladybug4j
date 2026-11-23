@@ -19,10 +19,10 @@ import java.util.Objects;
  * <p>An input type of {@link PhysicalTypeId#ANY} accepts every physical type, as the {@code
  * IS_NOT_NULL} overload does.
  *
- * <p>An {@code INT128} or {@code UINT128} input is two {@code long} arguments, low word first. An
- * {@code INT128} or {@code UINT128} output names a pair of definitions: {@code definition()}'s
- * method with the suffix {@code Low}, and with the suffix {@code High}, which takes the error sink
- * when the kernel can fail.
+ * <p>An {@code INT128}, {@code UINT128} or {@code INTERVAL} input is two {@code long} arguments,
+ * low word first. An output of one of these types names a pair of definitions: {@code
+ * definition()}'s method with the suffix {@code Low}, and with the suffix {@code High}, which takes
+ * the error sink when the kernel can fail.
  *
  * <p>Lifetime: immutable registry metadata ({@code IMMUTABLE_PLAN}).
  */
@@ -79,8 +79,10 @@ public record KernelDescriptor(
     return body != null && body.total();
   }
 
-  /** Whether the output is a 128-bit word pair, computed by a {@code Low} and {@code High} pair. */
+  /** Whether the output is a two-word value, computed by a {@code Low} and {@code High} pair. */
   public boolean wideOutput() {
-    return outputType == PhysicalTypeId.INT128 || outputType == PhysicalTypeId.UINT128;
+    return outputType == PhysicalTypeId.INT128
+        || outputType == PhysicalTypeId.UINT128
+        || outputType == PhysicalTypeId.INTERVAL;
   }
 }

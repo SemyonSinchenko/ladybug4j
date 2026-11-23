@@ -61,8 +61,6 @@ class TimestampOrderKeysTest {
       assertFalse(OrderKeys.unsignedKey(type), type.name());
       assertFalse(OrderKeys.floatingKey(type), type.name());
     }
-    // INTERVAL belongs to change 144 and stays rejected.
-    assertEquals(null, OrderKeys.formOf(LogicalTypeId.INTERVAL));
   }
 
   /** Spec scenario "Encoded keys are pinned", for the timestamp types. */

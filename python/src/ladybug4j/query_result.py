@@ -10,7 +10,8 @@ import weakref
 import pyarrow as pa
 
 from . import _bridge, _interrupt, _jvm, _stream
-from .errors import Ladybug4jError, error_for
+from ._values import _holds
+from .errors import Ladybug4jError, UnsupportedFeatureError, error_for
 
 _CODE = re.compile(r"LBJ-[a-z0-9]+(?:-[a-z0-9]+)*")
 _WHOLE = "WHOLE"
@@ -97,11 +98,22 @@ class QueryResult:
         return self.get_as_arrow().to_pandas()
 
     def get_as_pl(self):
-        """Reads the whole result into a ``polars.DataFrame``."""
+        """Reads the whole result into a ``polars.DataFrame``.
+
+        polars cannot hold intervals: a result with an interval column, also inside a list or
+        struct, raises ``LBJ-python-polars-interval`` and stays unread.
+        """
         try:
             import polars
         except ImportError:
             raise _missing("polars") from None
+        for field in self.get_schema():
+            if _holds(field.type, pa.types.is_interval):
+                raise UnsupportedFeatureError(
+                    "LBJ-python-polars-interval",
+                    f"polars cannot read intervals, and column {field.name} holds them;"
+                    " use get_as_arrow or get_as_df",
+                )
         return polars.from_arrow(self.get_as_arrow())
 
     def read_next_batch(self) -> pa.RecordBatch | None:
@@ -329,7 +341,8 @@ def stream_error(text: str) -> Ladybug4jError:
         return Ladybug4jError(
             "LBJ-python-arrow-import", f"reading the result stream failed: {text} {_jvm.log_hint()}"
         )
-    message = text[match.end() :].lstrip(": ").strip() or text
+    # Arrow Java's stream error text appends the Java stack trace to the message.
+    message = text[match.end() :].split("\n\tat ", 1)[0].lstrip(": ").strip() or text
     return error_for(match.group(0), message)
 
 

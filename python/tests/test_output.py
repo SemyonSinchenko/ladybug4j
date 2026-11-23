@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import io
 import json
+import random
 
 import pyarrow as pa
 import pyarrow.ipc as pa_ipc
 import pytest
+from textual.app import App, ComposeResult
 
-from ladybug4j import _output
+import ladybug4j
+from conftest import REPOSITORY
+from ladybug4j import _output, _values
+from ladybug4j.tui.grid import ResultGrid
 
 ROWS = pa.table(
     {
@@ -148,3 +154,175 @@ def test_an_empty_arrow_stream_has_the_schema_and_no_batches():
     reader = pa_ipc.open_stream(written(_output.write_arrow, EMPTY))
     assert reader.schema == EMPTY.schema
     assert list(reader) == []
+
+
+INTERVAL_ROOT = REPOSITORY / "fixtures/native-v49/node-scan/interval-db"
+INTERVAL_DB = INTERVAL_ROOT / "interval-db"
+INTERVAL_CAPTURES = json.loads((INTERVAL_ROOT / "api-captures.json").read_text(encoding="utf-8"))["results"]
+INTERVAL_EXPECTED = json.loads((INTERVAL_ROOT / "expected-values.json").read_text(encoding="utf-8"))["tables"]
+EXPRESSION_CASES = REPOSITORY / "fixtures/native-v49/expression/expression-cases.tsv"
+INT64_MIN = -(2**63)
+INT64_MAX = 2**63 - 1
+INT32_MIN = -(2**31)
+INT32_MAX = 2**31 - 1
+# The largest microsecond count whose nanoseconds fit the export's signed 64-bit field.
+EXPORT_MICROS = INT64_MAX // 1000
+
+
+def exportable(value: object) -> bool:
+    """Whether every ``[months, days, micros]`` inside a fixture value fits the Arrow export."""
+    if isinstance(value, dict):
+        return all(exportable(field) for field in value.values())
+    if isinstance(value, list):
+        if len(value) == 3 and all(isinstance(field, int) for field in value):
+            return -EXPORT_MICROS <= value[2] <= EXPORT_MICROS
+        return all(exportable(element) for element in value)
+    return True
+
+
+EXPORTABLE_IDS = [
+    row["id"] for row in INTERVAL_EXPECTED["N"]["rows"] if exportable({k: v for k, v in row.items() if k != "id"})
+]
+
+
+@pytest.fixture(scope="module")
+def interval_database(jvm):
+    with ladybug4j.Database(INTERVAL_DB) as database:
+        yield database
+
+
+def captured_text(cell: object) -> str | None:
+    """Native's text of a captured cell: a scalar INTERVAL is ``[months, days, micros, text]``."""
+    text = cell[3] if isinstance(cell, list) else cell
+    return text if text not in (None, "") else None
+
+
+def test_interval_text_equals_every_committed_expression_fixture_value():
+    compared = 0
+    for line in EXPRESSION_CASES.read_text(encoding="utf-8").splitlines():
+        record = line.split("\t")
+        if record[0] in ("interval-value", "interval-text-beyond-native"):
+            months, days, micros = (int(field) for field in record[1].split(","))
+            assert _values.interval_text(months, days, micros) == record[2], line
+            compared += 1
+    assert compared == 38
+
+
+def test_interval_text_equals_the_java_formatter(jvm):
+    import jpype
+
+    formatter = jpype.JClass("io.github.semyonsinchenko.ladybug4j.function.scalar.IntervalText")
+    rng = random.Random(14481)
+    extremes = [0, 1, -1, 11, 12, 13, -12, -13, INT32_MIN, INT32_MAX]
+    micros = [0, 1, -1, 999_999, 1_000_000, 3_600_000_000, 86_400_000_000, INT64_MAX, INT64_MIN, INT64_MIN + 1]
+    triples = [(m, d, t) for m in extremes for d in extremes for t in micros]
+    triples += [
+        (rng.randint(INT32_MIN, INT32_MAX), rng.randint(INT32_MIN, INT32_MAX), rng.randint(INT64_MIN, INT64_MAX))
+        for _ in range(2000)
+    ]
+    for months, days, time in triples:
+        java = str(formatter.format(jpype.JInt(months), jpype.JInt(days), jpype.JLong(time)))
+        assert _values.interval_text(months, days, time) == java, (months, days, time)
+
+
+@pytest.mark.parametrize(
+    ("capture", "query", "columns"),
+    [
+        ("top-level-N", "MATCH (n:N) WHERE n.id IN {ids} RETURN n.id, n.i ORDER BY n.id", [1]),
+        (
+            "nested-text-N",
+            "MATCH (n:N) WHERE n.id IN {ids} RETURN n.id, n.li, n.ai, n.si, n.mi, n.ui ORDER BY n.id",
+            [1, 2, 3, 4, 5],
+        ),
+    ],
+)
+def test_interval_cells_equal_the_native_captures(interval_database, capture, query, columns):
+    table = ladybug4j.Connection(interval_database).execute(query.format(ids=EXPORTABLE_IDS)).get_as_arrow()
+    wanted = set(EXPORTABLE_IDS)
+    rows = [row for row in INTERVAL_CAPTURES[capture]["rows"] if int(row[0]) in wanted]
+    assert table.num_rows == len(rows) == len(EXPORTABLE_IDS)
+    for column in columns:
+        texts = ladybug4j.interval_value_texts(table.column(column), table.schema.field(column))
+        assert texts == [captured_text(row[column]) for row in rows], table.column_names[column]
+
+
+def test_python_values_give_interval_text_at_every_nesting(interval_database):
+    query = "MATCH (n:N) WHERE n.id = 0 RETURN n.i, n.li, n.si, n.mi, n.ui"
+    table = ladybug4j.Connection(interval_database).execute(query).get_as_arrow()
+    assert [ladybug4j.python_values(column)[0] for column in table.columns] == [
+        "1 month",
+        ["1 month", None],
+        {"a": None, "b": 0},
+        [("k", "1 month"), ("l", "30 days")],
+        "1 month",
+    ]
+    assert table.schema.field(0).type == pa.month_day_nano_interval()
+
+
+@pytest.mark.parametrize(
+    ("query", "needles"),
+    [
+        ("MATCH (n:N) WHERE n.id = 0 RETURN n", ["i: 1 month", "li: [1 month,]", "mi: {k=1 month, l=30 days}"]),
+        ("MATCH (a:N)-[e:R]->(b:N) WHERE a.id = 0 RETURN e", ["i: 1 month"]),
+        ("MATCH p = (a:N)-[:R]->(b:N) WHERE a.id = 0 RETURN p", ["i: 1 month", "_RELS: ["]),
+    ],
+    ids=["node", "relationship", "path"],
+)
+def test_csv_prints_interval_text_inside_graph_values(interval_database, query, needles):
+    table = ladybug4j.Connection(interval_database).execute(query).get_as_arrow()
+    text = written(_output.write_csv, table).decode("utf-8")
+    for needle in needles:
+        assert needle in text
+
+
+def test_writers_print_a_top_level_interval_as_native_text(interval_database):
+    query = "RETURN interval('1 year 2 mons 3 days 04:05:06.5') AS i, CAST(NULL AS INTERVAL) AS n"
+    table = ladybug4j.Connection(interval_database).execute(query).get_as_arrow()
+    native = "1 year 2 months 3 days 04:05:06.5"
+    assert written(_output.write_csv, table).decode("utf-8").splitlines() == ['"i","n"', f'"{native}",']
+    assert json.loads(written(_output.write_json, table)) == {"i": native, "n": None}
+    assert native in written(_output.write_table, table).decode("utf-8")
+
+
+def test_an_empty_map_beside_intervals_prints_as_a_map():
+    field = pa.field("m", pa.map_(pa.string(), pa.month_day_nano_interval()))
+    array = pa.array([[], [("k", pa.MonthDayNano([1, 0, 0]))], None], field.type)
+    assert ladybug4j.interval_value_texts(array, field) == ["{}", "{k=1 month}", None]
+
+
+def test_an_interval_from_to_pylist_prints_the_same_text():
+    assert _values._text(pa.MonthDayNano([1, -2, 3000])) == "1 month -2 days 00:00:00.000003"
+
+
+def test_columns_without_intervals_keep_their_text_path():
+    assert ladybug4j.interval_value_texts(pa.array([1, 2])) is None
+
+
+class IntervalGridApp(App):
+    CSS = "ResultGrid { height: 12; width: 200; }"
+
+    def compose(self) -> ComposeResult:
+        yield ResultGrid()
+
+
+def test_the_grid_draws_interval_cells_as_native_text(interval_database):
+    query = "MATCH (n:N) WHERE n.id IN [0, 1, 5] RETURN n.i, n.li, n.si, n.mi, n.ui ORDER BY n.id"
+    batches = ladybug4j.Connection(interval_database).execute(query).get_as_arrow().to_batches()
+    captured = {int(row[0]): row for row in INTERVAL_CAPTURES["nested-text-N"]["rows"]}
+    top = {int(row[0]): row for row in INTERVAL_CAPTURES["top-level-N"]["rows"]}
+    wanted = [
+        [captured_text(top[key][1]) or "null", *(captured_text(captured[key][c]) or "null" for c in (1, 3, 4, 5))]
+        for key in (0, 1, 5)
+    ]
+
+    async def scenario() -> None:
+        app = IntervalGridApp()
+        async with app.run_test(size=(220, 16)) as pilot:
+            grid = app.query_one(ResultGrid)
+            grid.show_schema(batches[0].schema)
+            for batch in batches:
+                grid.add_batch(batch)
+            await pilot.pause()
+            assert [[grid._cell(row, column)[0] for column in range(5)] for row in range(3)] == wanted
+
+    asyncio.run(asyncio.wait_for(scenario(), 30))

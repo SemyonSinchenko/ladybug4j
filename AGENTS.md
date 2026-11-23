@@ -181,7 +181,7 @@ These rules are mandatory, including in prototype code.
 ### Arrow, FFM, and mapped storage
 
 - Arrow-owned memory is the initial execution mode. Arrow reference counts remain authoritative.
-- Results cross into Python through the Arrow C Data Interface. The `ArrowArray` release callback is the only way the client gives up result leases. Export must not copy fixed-width or offsets+data buffers. Factorized results are flattened at this boundary only, and the copy is counted and reported.
+- Results cross into Python through the Arrow C Data Interface. The `ArrowArray` release callback is the only way the client gives up result leases. Export must not copy fixed-width or offsets+data buffers, except the counted conversion of INTERVAL values, at the top level and in nested leaves, to Arrow month_day_nano. Factorized results are flattened at this boundary only, and the copy is counted and reported.
 - Create bounded FFM views only through the sanctioned adapter established by the feasibility spike.
 - Do not use unbounded raw-address segments, internal Netty APIs, or direct `ArrowBuf.memoryAddress()` calls from kernels.
 - Never make Arrow and an Arena both believe they own and may free the same address.

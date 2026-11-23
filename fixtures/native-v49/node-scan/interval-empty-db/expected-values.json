@@ -1,0 +1,1 @@
+{"schema":"ladybug4j.interval-empty-expected-values/1","encoding":"an INTERVAL is [months, days, micros]; a null is JSON null","columns":["id","i","li","ai","mi"],"rows":[[0,[1,0,0],null,null,null],[1,[0,30,0],[],null,[]],[2,null,null,null,null],[3,[0,3,14400000000],[],null,null]]}

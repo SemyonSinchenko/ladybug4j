@@ -14,7 +14,9 @@ function set is library breadth and belongs to the functions phase.
   - extraction: `date_part`, the `year()`-style accessors and epoch conversions;
   - truncation: `date_trunc`;
   - formatting and parsing: `strftime`, `strptime` and casts from strings with native
-    formats;
+    formats, including the run-time string casts to and from INTERVAL, which change 144
+    leaves failing with a diagnostic (it folds only constants);
+  - `DATE ± INT64`, which change 144 also leaves unimplemented;
   - `current_date`/`current_timestamp`, with native per-query stability;
   - the remaining interval and timestamp helpers.
 - Native time-zone and rounding semantics, pinned by compatibility captures where

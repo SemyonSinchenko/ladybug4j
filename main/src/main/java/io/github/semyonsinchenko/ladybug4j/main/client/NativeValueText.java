@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingText;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.IntervalText;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
@@ -141,7 +142,8 @@ final class NativeValueText {
         append(out, view.child(1), row, fields.get(1).type());
         out.append(')');
       }
-      case ANY, INTERVAL, BLOB, POINTER, UUID, JSON ->
+      case INTERVAL -> out.append(IntervalText.format(view.int128Low(row), view.int128High(row)));
+      case ANY, BLOB, POINTER, UUID, JSON ->
           throw new IllegalStateException("no native value text for " + type);
     }
   }

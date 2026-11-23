@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.common.testing;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
@@ -93,6 +94,7 @@ public final class NestedTestValues {
             case 2 -> view.getShort(row);
             case 4 -> view.getInt(row);
             case 8 -> view.getLong(row);
+            case 16 -> new Int128(view.int128Low(row), view.int128High(row));
             default -> throw new IllegalArgumentException("width " + layout.byteWidth());
           };
       case UTF8 -> {
@@ -163,6 +165,10 @@ public final class NestedTestValues {
           case 8 ->
               vector.setLong(
                   row, value instanceof Double d ? Double.doubleToRawLongBits(d) : (Long) value);
+          case 16 -> {
+            Int128 words = (Int128) value;
+            vector.setInt128(row, words.low(), words.high());
+          }
           default -> throw new IllegalArgumentException("width " + layout.byteWidth());
         }
       }

@@ -24,6 +24,16 @@ class RowReferenceEvaluatorIndependenceTest {
           "src/testFixtures/java/io/github/semyonsinchenko/ladybug4j/processor/testing/"
               + "ExactReference.java");
 
+  private static final Path INTERVAL =
+      Path.of(
+          "src/testFixtures/java/io/github/semyonsinchenko/ladybug4j/processor/testing/"
+              + "IntervalReference.java");
+
+  private static final Path LISTS =
+      Path.of(
+          "src/testFixtures/java/io/github/semyonsinchenko/ladybug4j/processor/testing/"
+              + "ListReference.java");
+
   private static final Path TEMPORAL =
       Path.of(
           "src/testFixtures/java/io/github/semyonsinchenko/ladybug4j/processor/testing/"
@@ -91,5 +101,29 @@ class RowReferenceEvaluatorIndependenceTest {
       }
     }
     assertTrue(Files.readString(TEMPORAL).contains("BigInteger"));
+  }
+
+  /**
+   * The interval oracle (change 144) computes with BigInteger and LocalDate: no interval kernel,
+   * math helper or interval element kernel, on any file of the oracle.
+   */
+  @Test
+  void theIntervalOracleSharesNoDefinition() throws Exception {
+    for (Path file : List.of(SOURCE, INTERVAL, LISTS)) {
+      String source = Files.readString(file);
+      for (String forbidden :
+          List.of(
+              "IntervalDefinitions",
+              "IntervalMath",
+              "positionInterval",
+              "containsInterval",
+              "mapExtractInterval",
+              "ladybug4j.expression",
+              "ladybug4j.codegen")) {
+        assertFalse(source.contains(forbidden), file.getFileName() + " uses " + forbidden);
+      }
+    }
+    String source = Files.readString(INTERVAL);
+    assertTrue(source.contains("BigInteger") && source.contains("LocalDate"));
   }
 }

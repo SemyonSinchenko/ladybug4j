@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.TestVectors;
+import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
@@ -217,6 +218,7 @@ final class Differential {
         && type != LogicalTypeId.INT128
         && type != LogicalTypeId.UINT128
         && type != LogicalTypeId.DECIMAL
+        && type != LogicalTypeId.INTERVAL
         && !FunctionRegistry.isKernelInteger(type)) {
       return;
     }
@@ -464,6 +466,14 @@ final class Differential {
             };
         yield new java.math.BigDecimal(
             unscaled, ((LogicalType.DecimalTypeInfo) logical.extraTypeInfo()).scale());
+      }
+      // Change 144: the three raw fields, so a spelling difference fails.
+      case INTERVAL -> {
+        long word0 = result.view().int128Low(position);
+        yield new RowReferenceEvaluator.Interval(
+            IntervalMath.months(word0),
+            IntervalMath.days(word0),
+            result.view().int128High(position));
       }
       case BOOL -> result.getBoolean(position);
       case INT64 -> result.getLong(position);

@@ -7,7 +7,7 @@ Executes Cypher `ORDER BY`, with and without `SKIP` and `LIMIT`, as a native-sha
 ## Requirements
 
 ### Requirement: Key ordering
-Rows SHALL be ordered by the order keys from left to right, each ascending or descending as written. `BOOL` SHALL order false before true, the signed integer types, `SERIAL`, `INT128`, `DECIMAL`, `DATE` and the timestamp types numerically, the unsigned integer types and `UINT128` numerically as unsigned values, `FLOAT` and `DOUBLE` by the total order of Java's `Float.compare` and `Double.compare` (numeric order, -0.0 before 0.0, every NaN of any sign and payload after +inf and equal to every other NaN), the order of processor/hash-aggregate requirement "MIN and MAX total ordering", and `STRING` by unsigned byte comparison, where a proper prefix is smaller. Descending SHALL reverse each value order. The floating order is a recorded divergence from native `v0.22.1` (corpus intent `beyond-native`), whose encoded key orders -0.0 before -inf and a NaN with the sign bit set among the negative values.
+Rows SHALL be ordered by the order keys from left to right, each ascending or descending as written. `BOOL` SHALL order false before true, the signed integer types, `SERIAL`, `INT128`, `DECIMAL`, `DATE` and the timestamp types numerically, `INTERVAL` by the normalized interval rule of expression/scalar-engine, the unsigned integer types and `UINT128` numerically as unsigned values, `FLOAT` and `DOUBLE` by the total order of Java's `Float.compare` and `Double.compare` (numeric order, -0.0 before 0.0, every NaN of any sign and payload after +inf and equal to every other NaN), the order of processor/hash-aggregate requirement "MIN and MAX total ordering", and `STRING` by unsigned byte comparison, where a proper prefix is smaller. Descending SHALL reverse each value order. The floating order is a recorded divergence from native `v0.22.1` (corpus intent `beyond-native`), whose encoded key orders -0.0 before -inf and a NaN with the sign bit set among the negative values. The `INTERVAL` order is also a recorded divergence from native, whose order is contradictory.
 
 #### Scenario: Mixed directions
 - **WHEN** rows `(1, "b")`, `(2, "a")`, `(1, "a")`, and `(2, "b")` are ordered by the first key ascending and the second descending
@@ -44,6 +44,10 @@ Rows SHALL be ordered by the order keys from left to right, each ascending or de
 #### Scenario: NaN run in a window
 - **WHEN** a full sort and top-k windows before, inside, across and beyond the NaN run run over `DOUBLE` and `FLOAT` keys holding NaNs of both signs and several payloads and nulls, ascending and descending, with 1 and 4 workers and input long enough for top-k reductions
 - **THEN** every result equals the reference order's window under the tie contract, the NaNs forming one tied run
+
+#### Scenario: Interval keys
+- **WHEN** `ORDER BY n.i` runs ascending and descending over `1 day`, `30 days`, `1 month`, `29 days 24 hours` and `31 days`
+- **THEN** `1 day` orders first and `31 days` last, the three equal values are adjacent, and each row keeps its original spelling in the output
 
 ### Requirement: Null placement
 A null key value SHALL sort after every non-null value of that key when the key is ascending, and before every non-null value when it is descending, as native `v0.22.1` does. Two null values of one key SHALL be equal for that key.
@@ -167,7 +171,7 @@ The execution profile SHALL report, per order-by operator: input rows, rows stor
 - **THEN** the profile reports 50 000 input rows, at least one reduction, a positive count of boundary-rejected rows, and 5 rows emitted
 
 ### Requirement: One order-key encoding per value form
-Each order-key type SHALL be encoded by the owner of its value form: `BOOL` as a Boolean, each integer type, `SERIAL`, `DATE` and each timestamp type as a fixed width of the type's byte width with a sign flip for signed types and none for unsigned types, `INT128` as its big-endian high word with the sign bit flipped followed by its big-endian low word, `UINT128` as its big-endian high word followed by its big-endian low word, `DECIMAL` as its physical integer type, `FLOAT` and `DOUBLE` as their bit pattern with every NaN first replaced by the canonical NaN (`0x7fc00000`, `0x7ff8000000000000`), then all bits inverted when the sign bit is set and otherwise the sign bit flipped, computed without a data-dependent branch, and `STRING` as UTF-8. The value normalization (sign flip, floating transform and descending inversion) SHALL be a per-value kernel definition. The encoded bytes of `BOOL`, `INT64`, `DATE` and `STRING` keys SHALL be unchanged, and the admitted order-key types SHALL be `BOOL`, every integer type from `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DECIMAL`, `DOUBLE`, `FLOAT`, `DATE`, the timestamp types and `STRING`.
+Each order-key type SHALL be encoded by the owner of its value form: `BOOL` as a Boolean, each integer type, `SERIAL`, `DATE` and each timestamp type as a fixed width of the type's byte width with a sign flip for signed types and none for unsigned types, `INT128` as its big-endian high word with the sign bit flipped followed by its big-endian low word, `UINT128` as its big-endian high word followed by its big-endian low word, `DECIMAL` as its physical integer type, `INTERVAL` as 16 bytes, its `keyDays` big-endian with the sign bit flipped followed by its `keyMicro` big-endian, `FLOAT` and `DOUBLE` as their bit pattern with every NaN first replaced by the canonical NaN (`0x7fc00000`, `0x7ff8000000000000`), then all bits inverted when the sign bit is set and otherwise the sign bit flipped, computed without a data-dependent branch, and `STRING` as UTF-8. The value normalization (sign flip, floating transform and descending inversion) SHALL be a per-value kernel definition. The encoded bytes of `BOOL`, `INT64`, `DATE` and `STRING` keys SHALL be unchanged, and the admitted order-key types SHALL be `BOOL`, every integer type from `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DECIMAL`, `DOUBLE`, `FLOAT`, `DATE`, the timestamp types, `INTERVAL` and `STRING`.
 
 #### Scenario: Encoded keys are pinned
 - **WHEN** a value, an extreme value, and a null of each order-key type, the `DOUBLE` and `FLOAT` values -0.0, 0.0, ±inf and NaNs of both signs, the `INT128` values -1 and 2^64, and strings shorter than, equal to and longer than the 12-byte prefix, are encoded ascending and descending
@@ -184,6 +188,10 @@ Each order-key type SHALL be encoded by the owner of its value form: `BOOL` as a
 #### Scenario: Other types still rejected
 - **WHEN** an `ORDER BY` key of a type other than the admitted order-key types is mapped
 - **THEN** mapping fails with an unsupported-feature diagnostic before any sort state is built
+
+#### Scenario: Interval keys encode the normalized key
+- **WHEN** `1 month` and `30 days` are encoded
+- **THEN** the encoded bytes are identical, and the encoded order equals the reference order of seeded values
 
 ### Requirement: Nested sort payloads
 Full sort and top-k SHALL store and emit nested payload columns through the shared nested value operations while preserving existing factorization and multiplicity rules. SQL order-key admission SHALL remain the scalar order-key types; nested payload support SHALL not admit nested order keys.

@@ -862,8 +862,9 @@ public final class StageIR {
       case STRING -> SlotType.UTF8;
       case INT128 -> SlotType.INT128;
       case UINT128 -> SlotType.UINT128;
+      // The two native words of an interval, held like an INT128 constant.
+      case INTERVAL -> SlotType.INT128;
       case ANY,
-          INTERVAL,
           INTERNAL_ID,
           ALP_EXCEPTION_FLOAT,
           ALP_EXCEPTION_DOUBLE,

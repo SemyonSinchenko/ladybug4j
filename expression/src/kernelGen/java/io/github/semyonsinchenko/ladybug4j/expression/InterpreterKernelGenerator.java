@@ -1015,20 +1015,13 @@ public final class InterpreterKernelGenerator {
         arguments.add("tableIds" + operand + ".get(NativeLayouts.LE_LONG, " + row + " << 3)");
         arguments.add("idOffsets" + operand + ".get(NativeLayouts.LE_LONG, " + row + " << 3)");
       }
-      case INT128, UINT128 -> {
+      case INT128, UINT128, INTERVAL -> {
         // Two little-endian words, low first.
         arguments.add(at + ".get(NativeLayouts.LE_LONG, " + row + " << 4)");
         arguments.add(at + ".get(NativeLayouts.LE_LONG, (" + row + " << 4) + 8)");
       }
       case ANY -> {}
-      case INTERVAL,
-          ALP_EXCEPTION_FLOAT,
-          ALP_EXCEPTION_DOUBLE,
-          JSON,
-          LIST,
-          ARRAY,
-          STRUCT,
-          POINTER ->
+      case ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, JSON, LIST, ARRAY, STRUCT, POINTER ->
           throw new IllegalArgumentException("no interpreter kernel for " + type);
     }
   }
@@ -1093,7 +1086,8 @@ public final class InterpreterKernelGenerator {
       case STRUCT -> "Struct";
       case INT128 -> "Int128";
       case UINT128 -> "UInt128";
-      case INTERVAL, ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, JSON, POINTER ->
+      case INTERVAL -> "Interval";
+      case ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, JSON, POINTER ->
           throw new IllegalArgumentException("no interpreter kernel type name for " + type);
     };
   }
@@ -1212,7 +1206,7 @@ public final class InterpreterKernelGenerator {
               + row
               + (shift(type) == 0 ? "" : " << " + shift(type))
               + ", result);";
-      case INT128, UINT128 ->
+      case INT128, UINT128, INTERVAL ->
           "values$.set(NativeLayouts.LE_LONG, "
               + row
               + " << 4, resultLow);\n      values$.set(NativeLayouts.LE_LONG, ("
@@ -1220,7 +1214,6 @@ public final class InterpreterKernelGenerator {
               + " << 4) + 8, resultHigh);";
       case BOOL,
           ANY,
-          INTERVAL,
           INTERNAL_ID,
           STRING,
           ALP_EXCEPTION_FLOAT,

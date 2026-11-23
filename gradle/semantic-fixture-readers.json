@@ -147,6 +147,18 @@
     {
       "class": "io.github.semyonsinchenko.ladybug4j.processor.testing.TemporalReferenceTest",
       "reason": "native timestamp casts and mixed comparisons of the v0.22.1 expression fixtures, checking the independent row oracle"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.IntervalTextTest",
+      "reason": "native INTERVAL parser and formatter text and error messages of v0.22.1, from the interval records of the expression cases"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.kernel.IntervalDefinitionsTest",
+      "reason": "native INTERVAL comparison and operator values and errors of v0.22.1 with the recorded divergences, from the interval records of the expression cases"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.processor.testing.IntervalReferenceTest",
+      "reason": "checks the independent row oracle against the native INTERVAL values and recorded divergences of v0.22.1, from the interval records of the expression cases"
     }
   ]
 }

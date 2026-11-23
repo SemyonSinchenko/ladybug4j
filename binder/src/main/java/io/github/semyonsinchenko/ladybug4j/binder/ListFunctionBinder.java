@@ -99,6 +99,8 @@ final class ListFunctionBinder {
           CAST_TO_UINT128,
           DECIMAL_ADD,
           DECIMAL_SUBTRACT,
+          DATE_DIFF,
+          TIMESTAMP_DIFF,
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
           CAST_TO_DECIMAL,

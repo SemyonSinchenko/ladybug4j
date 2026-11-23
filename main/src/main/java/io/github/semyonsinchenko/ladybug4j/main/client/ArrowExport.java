@@ -40,6 +40,7 @@ import org.apache.arrow.memory.BufferAllocator;
 import org.apache.arrow.memory.RootAllocator;
 import org.apache.arrow.vector.types.DateUnit;
 import org.apache.arrow.vector.types.FloatingPointPrecision;
+import org.apache.arrow.vector.types.IntervalUnit;
 import org.apache.arrow.vector.types.TimeUnit;
 import org.apache.arrow.vector.types.UnionMode;
 import org.apache.arrow.vector.types.pojo.ArrowType;
@@ -65,9 +66,10 @@ import org.apache.arrow.vector.types.pojo.Schema;
  * null key has no Arrow form: the batch holding it fails with native's {@code Cannot convert map
  * with null key to Arrow: <map>} text, the map rendered only on that failure path. Leaves inside a
  * nested value use the nested storage directly: {@code BOOL} is bit-packed {@code b} and {@code
- * STRING} is {@code utf8} ({@code int32} offsets), so a nested column crosses with no copy; other
- * leaves use their scalar mapping. The schema needs every child type, so it is built from complete
- * {@link LogicalType}s; a bare nested type ID has no mapping.
+ * STRING} is {@code utf8} ({@code int32} offsets), so a nested column crosses with no copy, except
+ * the value buffer of an {@code INTERVAL} leaf, which is a counted conversion; other leaves use
+ * their scalar mapping. The schema needs every child type, so it is built from complete {@link
+ * LogicalType}s; a bare nested type ID has no mapping.
  *
  * <p>Native counterpart: {@code ArrowConverter} in {@code src/include/common/arrow/
  * arrow_converter.h}.
@@ -91,7 +93,13 @@ public final class ArrowExport {
      * decimal's 2-, 4- or 8-byte values are sign-extended into 16-byte {@code decimal128} values,
      * one copy per exported batch, counted as {@code CopyReason.DECIMAL_WIDENING}.
      */
-    DECIMAL_WIDENING
+    DECIMAL_WIDENING,
+    /**
+     * {@code INTERVAL} values converted from microseconds to {@code month_day_nano} nanoseconds in
+     * an export-owned buffer, one copy per exported batch, counted as {@code
+     * CopyReason.INTERVAL_NANOS}; the validity stays the batch's own.
+     */
+    INTERVAL_NANOS
   }
 
   /**
@@ -146,6 +154,10 @@ public final class ArrowExport {
       case TIMESTAMP_MS -> timestamp(TimeUnit.MILLISECOND, null);
       case TIMESTAMP_NS -> timestamp(TimeUnit.NANOSECOND, null);
       case TIMESTAMP_TZ -> timestamp(TimeUnit.MICROSECOND, "UTC");
+      // Native's tDu cannot hold months and days; the contract keeps it as the record of native.
+      case INTERVAL ->
+          new Mapping(
+              "tin", new ArrowType.Interval(IntervalUnit.MONTH_DAY_NANO), Copy.INTERVAL_NANOS);
       case BOOL -> new Mapping("b", ArrowType.Bool.INSTANCE, Copy.INTEROP);
       case STRING -> new Mapping("U", ArrowType.LargeUtf8.INSTANCE, Copy.ZERO_COPY);
       case INTERNAL_ID -> new Mapping("+s", ArrowType.Struct.INSTANCE, Copy.ZERO_COPY);
@@ -153,7 +165,6 @@ public final class ArrowExport {
           NODE,
           REL,
           RECURSIVE_REL,
-          INTERVAL,
           // Native ArrowConverter has no UINT128 export either.
           UINT128,
           BLOB,
@@ -547,18 +558,29 @@ public final class ArrowExport {
     private final List<LogicalType> types;
     // Per column, the schema-preorder paths of its map key nodes; empty for a column without maps.
     private final List<List<int[]>> mapKeyPaths;
+    // Per column, the same form of path for its INTERVAL leaves; empty for a scalar column.
+    private final List<List<int[]>> intervalPaths;
+    private final boolean hasIntervalLeaves;
 
     LiveSource(Supplier<ResultBatch> next, Runnable release, List<LogicalType> types) {
       this.next = next;
       this.release = release;
       this.types = List.copyOf(types);
       List<List<int[]>> paths = new ArrayList<>(types.size());
+      List<List<int[]>> intervals = new ArrayList<>(types.size());
+      boolean anyInterval = false;
       for (LogicalType type : this.types) {
         List<int[]> column = new ArrayList<>();
-        collectMapKeys(type, new ArrayList<>(), new int[] {0}, column);
+        List<int[]> leaves = new ArrayList<>();
+        collectLeafPaths(type, new ArrayList<>(), new int[] {0}, column, leaves);
         paths.add(List.copyOf(column));
+        List<int[]> nestedLeaves = isNested(type) ? List.copyOf(leaves) : List.of();
+        intervals.add(nestedLeaves);
+        anyInterval |= !nestedLeaves.isEmpty();
       }
       this.mapKeyPaths = List.copyOf(paths);
+      this.intervalPaths = List.copyOf(intervals);
+      this.hasIntervalLeaves = anyInterval;
     }
 
     @Override
@@ -573,6 +595,12 @@ public final class ArrowExport {
         published = batch.publish();
         into.addRetains(published.retains());
         nullKeyMap = nullKeyMap(batch, published);
+        if (nullKeyMap == null && hasIntervalLeaves) {
+          // The leaves are read through the batch's views, so they convert before it closes.
+          published = withConvertedIntervalLeaves(batch, published, into);
+        }
+      } catch (MemoryLimitExceededException denied) {
+        throw managed(denied);
       } finally {
         // The retains keep the bytes; the batch's own buffers and token go now.
         batch.close();
@@ -588,6 +616,56 @@ public final class ArrowExport {
       } catch (RuntimeException failure) {
         throw managed(failure);
       }
+    }
+
+    /**
+     * {@code published} with the value buffer of every INTERVAL leaf replaced by an export-owned
+     * {@code month_day_nano} conversion; every other buffer keeps its identity. All slots convert
+     * without a per-row check of visibility: only when some slot is out of range does a top-down
+     * walk decide whether a consumer can reach one.
+     */
+    private ResultBatch.Published withConvertedIntervalLeaves(
+        ResultBatch batch, ResultBatch.Published published, ExportedResult.Batch into) {
+      List<ResultBatch.PublishedColumn> columns = new ArrayList<>(published.columns());
+      for (int c = 0; c < columns.size(); c++) {
+        List<int[]> leaves = intervalPaths.get(c);
+        if (leaves.isEmpty()) {
+          continue;
+        }
+        VectorView root = batch.nestedView(c);
+        List<NestedPublication.Node> nodes = new ArrayList<>(columns.get(c).nodes());
+        for (int[] path : leaves) {
+          nodes.set(path[0], convertedLeaf(root, path, nodes.get(path[0]), into));
+        }
+        columns.set(
+            c,
+            new ResultBatch.PublishedColumn(
+                ResultBatch.ColumnForm.NESTED, 0, 0, null, null, null, null, List.copyOf(nodes)));
+      }
+      return new ResultBatch.Published(published.rows(), List.copyOf(columns));
+    }
+
+    private static NestedPublication.Node convertedLeaf(
+        VectorView root, int[] path, NestedPublication.Node node, ExportedResult.Batch into) {
+      VectorView leaf = root;
+      for (int i = 1; i < path.length; i++) {
+        leaf = leaf.child(path[i]);
+      }
+      long bytes = MemorySizes.checkedMultiply(node.length(), INTERVAL_BYTES);
+      PublishedBuffer nanos = into.allocate(Math.max(1, bytes));
+      long sourceOffset = (long) leaf.base() << 4;
+      if (convertIntervals(leaf.data(), sourceOffset, nanos.segment(), node.length())
+          && anyReachableOutOfRange(root, path, 1, 0, root.count())) {
+        throw intervalRange();
+      }
+      into.addIntervalNanosCopy(bytes);
+      return new NestedPublication.Node(
+          node.layout(),
+          node.length(),
+          node.nullCount(),
+          List.of(
+              node.buffers().get(0),
+              new NestedPublication.Buffer(nanos.retain(), nanos.offset(), bytes)));
     }
 
     /**
@@ -643,14 +721,20 @@ public final class ArrowExport {
   }
 
   /**
-   * Collects the map key nodes of {@code type}, a node at schema preorder index {@code next[0]}
-   * reached by the child indices {@code path}: each as its key node's preorder index followed by
-   * the child path to its map. Preorder follows the published nodes: a list or array, its element;
-   * a map, its entries struct, then key and value; a struct, its fields; a union, its members.
+   * Collects the map key nodes and the INTERVAL leaves of {@code type}, a node at schema preorder
+   * index {@code next[0]} reached by the child indices {@code path}. A map key is its key node's
+   * preorder index followed by the child path to its map; an INTERVAL leaf is its preorder index
+   * followed by the child path to the leaf. Preorder follows the published nodes: a list or array,
+   * its element; a map, its entries struct, then key and value; a struct, its fields; a union, its
+   * members.
    */
-  private static void collectMapKeys(
-      LogicalType type, List<Integer> path, int[] next, List<int[]> out) {
-    next[0]++;
+  private static void collectLeafPaths(
+      LogicalType type,
+      List<Integer> path,
+      int[] next,
+      List<int[]> mapKeys,
+      List<int[]> intervals) {
+    int index = next[0]++;
     switch (type.extraTypeInfo()) {
       case LogicalType.ListTypeInfo list -> {
         if (type.id() == LogicalTypeId.MAP) {
@@ -661,28 +745,36 @@ public final class ArrowExport {
           for (int i = 0; i < path.size(); i++) {
             keyPath[i + 1] = path.get(i);
           }
-          out.add(keyPath);
+          mapKeys.add(keyPath);
         }
         path.add(0);
-        collectMapKeys(list.child(), path, next, out);
+        collectLeafPaths(list.child(), path, next, mapKeys, intervals);
         path.removeLast();
       }
       case LogicalType.ArrayTypeInfo array -> {
         path.add(0);
-        collectMapKeys(array.child(), path, next, out);
+        collectLeafPaths(array.child(), path, next, mapKeys, intervals);
         path.removeLast();
       }
       case LogicalType.StructTypeInfo struct -> {
         int first = type.id() == LogicalTypeId.UNION ? 1 : 0;
         for (int i = first; i < struct.fields().size(); i++) {
           path.add(i - first);
-          collectMapKeys(struct.fields().get(i).type(), path, next, out);
+          collectLeafPaths(struct.fields().get(i).type(), path, next, mapKeys, intervals);
           path.removeLast();
         }
       }
       case LogicalType.DecimalTypeInfo decimal -> {}
       case LogicalType.None none -> {
         // An internal-ID leaf publishes one node; its exported children are synthesized.
+        if (type.id() == LogicalTypeId.INTERVAL) {
+          int[] leafPath = new int[path.size() + 1];
+          leafPath[0] = index;
+          for (int i = 0; i < path.size(); i++) {
+            leafPath[i + 1] = path.get(i);
+          }
+          intervals.add(leafPath);
+        }
       }
     }
   }
@@ -709,16 +801,18 @@ public final class ArrowExport {
       ResultStreamReader.Column exported =
           switch (column.form()) {
             case FIXED ->
-                column.width() < DECIMAL_BYTES && types.get(c).id() == LogicalTypeId.DECIMAL
-                    ? widenedDecimals(column, rows, into)
-                    : new ResultStreamReader.Column(
-                        fixedLayout(column.width(), types.get(c).id()),
-                        column.validity(),
-                        column.values(),
-                        null,
-                        null,
-                        null,
-                        0);
+                types.get(c).id() == LogicalTypeId.INTERVAL
+                    ? intervalNanos(column, rows, into)
+                    : column.width() < DECIMAL_BYTES && types.get(c).id() == LogicalTypeId.DECIMAL
+                        ? widenedDecimals(column, rows, into)
+                        : new ResultStreamReader.Column(
+                            fixedLayout(column.width(), types.get(c).id()),
+                            column.validity(),
+                            column.values(),
+                            null,
+                            null,
+                            null,
+                            0);
             case BOOLEAN -> {
               PublishedBuffer bits = into.allocate(bitmapBytes(rows));
               packBits(column.values().segment(), bits.segment(), rows);
@@ -749,10 +843,118 @@ public final class ArrowExport {
           };
       columns.add(exported);
     }
+    into.recordIntervalNanosCopy();
     return new ResultStreamReader.Table(rows, columns);
   }
 
   private static final int DECIMAL_BYTES = 16;
+
+  private static final int INTERVAL_BYTES = 16;
+
+  /** The largest magnitude of {@code micros} whose nanoseconds fit a signed 64-bit value. */
+  private static final long INTERVAL_MICROS_LIMIT = Long.MAX_VALUE / 1000;
+
+  /**
+   * An {@code INTERVAL} column's values converted into an export-owned {@code month_day_nano}
+   * buffer, noted for the interval copy count; the validity stays the batch's own. Null rows hold
+   * arbitrary bytes, so only a valid row out of range fails the batch; the buffer then closes with
+   * the failed array.
+   */
+  private static ResultStreamReader.Column intervalNanos(
+      ResultBatch.PublishedColumn column, long rows, ExportedResult.Batch into) {
+    long bytes = MemorySizes.checkedMultiply(rows, INTERVAL_BYTES);
+    PublishedBuffer nanos = into.allocate(Math.max(1, bytes));
+    MemorySegment from = column.values().segment();
+    if (convertIntervals(from, 0, nanos.segment(), rows)
+        && anyValidOutOfRange(from, column.validity().segment(), rows)) {
+      throw intervalRange();
+    }
+    into.addIntervalNanosCopy(bytes);
+    return new ResultStreamReader.Column(
+        ResultStreamReader.Layout.FIXED_16, column.validity(), nanos, null, null, null, 0);
+  }
+
+  /**
+   * Copies {@code count} 16-byte values from {@code sourceOffset} of {@code from} to the start of
+   * {@code to}, multiplying {@code micros} by 1000 with wrap-around, and returns whether any slot
+   * was out of range. For a value in range both differences below are non-negative; out of range,
+   * at least one of them is negative without overflowing.
+   */
+  private static boolean convertIntervals(
+      MemorySegment from, long sourceOffset, MemorySegment to, long count) {
+    long signs = 0;
+    for (long i = 0; i < count; i++) {
+      long at = i << 4;
+      long micros = from.get(NativeLayouts.LE_LONG, sourceOffset + at + 8);
+      to.set(NativeLayouts.LE_LONG, at, from.get(NativeLayouts.LE_LONG, sourceOffset + at));
+      to.set(NativeLayouts.LE_LONG, at + 8, micros * 1000);
+      signs |= (INTERVAL_MICROS_LIMIT - micros) | (INTERVAL_MICROS_LIMIT + micros);
+    }
+    return signs < 0;
+  }
+
+  private static boolean microsOutOfRange(long micros) {
+    return micros > INTERVAL_MICROS_LIMIT || micros < -INTERVAL_MICROS_LIMIT;
+  }
+
+  /** Whether a valid row holds an out-of-range value; runs only after a slot was out of range. */
+  private static boolean anyValidOutOfRange(
+      MemorySegment values, MemorySegment validity, long rows) {
+    for (long row = 0; row < rows; row++) {
+      boolean valid = (validity.get(ValueLayout.JAVA_BYTE, row >>> 3) >> (row & 7) & 1) != 0;
+      if (valid && microsOutOfRange(values.get(NativeLayouts.LE_LONG, (row << 4) + 8))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Whether a consumer can reach an out-of-range value of the INTERVAL leaf at {@code path} from
+   * rows {@code [from, to)} of {@code view}, the node at depth {@code depth}: a null parent hides
+   * its children, a list shows only its own range, and a union only its active member's row. Runs
+   * only after a slot was out of range.
+   */
+  private static boolean anyReachableOutOfRange(
+      VectorView view, int[] path, int depth, int from, int to) {
+    for (int row = from; row < to; row++) {
+      if (reachesOutOfRange(view, path, depth, row)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean reachesOutOfRange(VectorView view, int[] path, int depth, int row) {
+    if (!view.isValid(row)) {
+      return false;
+    }
+    if (depth == path.length) {
+      long at = (((long) view.base() + row) << 4) + 8;
+      return microsOutOfRange(view.data().get(NativeLayouts.LE_LONG, at));
+    }
+    VectorView child = view.child(path[depth]);
+    return switch (view.layout().form()) {
+      case LIST ->
+          anyReachableOutOfRange(child, path, depth + 1, view.listStart(row), view.listEnd(row));
+      case FIXED_LIST -> {
+        int size = view.layout().listSize();
+        yield anyReachableOutOfRange(child, path, depth + 1, row * size, (row + 1) * size);
+      }
+      case STRUCT -> reachesOutOfRange(child, path, depth + 1, row);
+      case DENSE_UNION ->
+          view.typeId(row) == path[depth]
+              && reachesOutOfRange(child, path, depth + 1, view.unionOffset(row));
+      case FIXED_WIDTH, BOOLEAN, UTF8, INTERNAL_ID, UNSUPPORTED ->
+          throw new IllegalStateException("an INTERVAL path passes through " + view.layout());
+    };
+  }
+
+  private static ClientException intervalRange() {
+    return new ClientException(
+        MainContracts.ARROW_INTERVAL_RANGE,
+        "An interval's time part is too large to export; the limit is about 292 years.");
+  }
 
   /**
    * A narrow decimal column's values sign-extended into an export-owned buffer of 16-byte {@code

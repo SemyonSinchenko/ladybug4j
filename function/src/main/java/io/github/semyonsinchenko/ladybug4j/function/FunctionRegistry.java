@@ -58,7 +58,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change135.17";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change144";
 
   /**
    * The internal {@code LABEL} rewrite overload over {@code (_ID, labels)}. It is not in the
@@ -358,6 +358,14 @@ public final class FunctionRegistry {
             List.of(
                 unimplemented(
                     "TIMESTAMP", List.of(LogicalTypeId.STRING), LogicalTypeId.TIMESTAMP))));
+    // Native's cast function TO_INTERVAL(STRING) with its aliases, one function set. It has no
+    // kernel: the binder folds a string constant through IntervalText (change 144), and any other
+    // argument is a run-time string cast, which change 145 owns.
+    FunctionOverload toInterval =
+        unimplemented("TO_INTERVAL", List.of(LogicalTypeId.STRING), LogicalTypeId.INTERVAL);
+    for (String name : List.of("TO_INTERVAL", "INTERVAL", "DURATION")) {
+      register(descriptors, new FunctionDescriptor(name, FunctionKind.SCALAR, List.of(toInterval)));
+    }
     arithmetic(descriptors);
     integerCasts(descriptors);
     List<FunctionOverload> count = new ArrayList<>();
@@ -518,29 +526,35 @@ public final class FunctionRegistry {
     add.add(decimal("+", ScalarImplementation.ADD, 2, ErrorBehavior.OVERFLOW));
     add.add(unimplemented("+", List.of(LogicalTypeId.LIST, LogicalTypeId.LIST)));
     add.add(unimplemented("+", List.of(LogicalTypeId.STRING, LogicalTypeId.STRING)));
-    add.add(unimplemented("+", List.of(interval, interval)));
+    add.add(intervalOperator("+", ScalarImplementation.ADD, interval, interval, interval));
     add.add(unimplemented("+", List.of(date, int64), date));
     add.add(unimplemented("+", List.of(int64, date), date));
-    add.add(unimplemented("+", List.of(date, interval), date));
-    add.add(unimplemented("+", List.of(interval, date), date));
-    add.add(unimplemented("+", List.of(timestamp, interval), timestamp));
-    add.add(unimplemented("+", List.of(interval, timestamp), timestamp));
+    add.add(intervalOperator("+", ScalarImplementation.ADD, date, interval, date));
+    add.add(intervalOperator("+", ScalarImplementation.ADD, interval, date, date));
+    add.add(intervalOperator("+", ScalarImplementation.ADD, timestamp, interval, timestamp));
+    add.add(intervalOperator("+", ScalarImplementation.ADD, interval, timestamp, timestamp));
     register(descriptors, new FunctionDescriptor("+", FunctionKind.SCALAR, add));
     List<FunctionOverload> subtract = numerical("-", ScalarImplementation.SUBTRACT, 2);
     subtract.add(decimal("-", ScalarImplementation.SUBTRACT, 2, ErrorBehavior.OVERFLOW));
-    subtract.add(unimplemented("-", List.of(date, date), int64));
+    subtract.add(intervalOperator("-", ScalarImplementation.DATE_DIFF, date, date, int64));
     subtract.add(unimplemented("-", List.of(date, int64), date));
-    subtract.add(unimplemented("-", List.of(date, interval), date));
-    subtract.add(unimplemented("-", List.of(timestamp, timestamp), interval));
-    subtract.add(unimplemented("-", List.of(timestamp, interval), timestamp));
-    subtract.add(unimplemented("-", List.of(interval, interval)));
+    subtract.add(intervalOperator("-", ScalarImplementation.SUBTRACT, date, interval, date));
+    subtract.add(
+        intervalOperator("-", ScalarImplementation.TIMESTAMP_DIFF, timestamp, timestamp, interval));
+    subtract.add(
+        intervalOperator("-", ScalarImplementation.SUBTRACT, timestamp, interval, timestamp));
+    subtract.add(
+        intervalOperator("-", ScalarImplementation.SUBTRACT, interval, interval, interval));
     register(descriptors, new FunctionDescriptor("-", FunctionKind.SCALAR, subtract));
     List<FunctionOverload> multiply = numerical("*", ScalarImplementation.MULTIPLY, 2);
     // The product's precision p1 + p2 + 1 holds every product, so it cannot overflow.
     multiply.add(decimal("*", ScalarImplementation.MULTIPLY, 2, ErrorBehavior.NEVER));
+    // Beyond native, after every native overload so the match tie-break keeps NULL * 2 at INT64.
+    multiply.add(intervalOperator("*", ScalarImplementation.MULTIPLY, interval, int64, interval));
+    multiply.add(intervalOperator("*", ScalarImplementation.MULTIPLY, int64, interval, interval));
     register(descriptors, new FunctionDescriptor("*", FunctionKind.SCALAR, multiply));
     List<FunctionOverload> divide = numerical("/", ScalarImplementation.DIVIDE, 2);
-    divide.add(unimplemented("/", List.of(interval, int64), interval));
+    divide.add(intervalOperator("/", ScalarImplementation.DIVIDE, interval, int64, interval));
     register(descriptors, new FunctionDescriptor("/", FunctionKind.SCALAR, divide));
     List<FunctionOverload> modulo = numerical("%", ScalarImplementation.MODULO, 2);
     modulo.add(decimal("%", ScalarImplementation.MODULO, 2, ErrorBehavior.RUNTIME));
@@ -616,6 +630,35 @@ public final class FunctionRegistry {
         LogicalTypeId.DECIMAL,
         NullRule.PROPAGATE,
         errorBehavior,
+        implementation,
+        VectorCapability.PRIMITIVE_LANES);
+  }
+
+  /**
+   * An implemented {@code INTERVAL}, {@code DATE} or {@code TIMESTAMP} operator of change 144. Its
+   * error behavior is that of its kernel descriptor.
+   */
+  private static FunctionOverload intervalOperator(
+      String name,
+      ScalarImplementation implementation,
+      LogicalTypeId left,
+      LogicalTypeId right,
+      LogicalTypeId result) {
+    boolean difference =
+        implementation == ScalarImplementation.DATE_DIFF
+            || implementation == ScalarImplementation.TIMESTAMP_DIFF;
+    ErrorBehavior errors =
+        difference
+            ? ErrorBehavior.NEVER
+            : implementation == ScalarImplementation.DIVIDE
+                ? ErrorBehavior.RUNTIME
+                : ErrorBehavior.OVERFLOW;
+    return scalar(
+        name,
+        List.of(left, right),
+        result,
+        NullRule.PROPAGATE,
+        errors,
         implementation,
         VectorCapability.PRIMITIVE_LANES);
   }

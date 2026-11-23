@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
@@ -14,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPurpose;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.Arrays;
@@ -74,6 +76,53 @@ class ValueVectorTest {
     // against that allocator after the scope released the owners, not a test-local allocator the
     // factory path never uses.
     assertEquals(allocatorBaseline, VectorAllocators.allocator().getAllocatedMemory());
+  }
+
+  @Test
+  void intervalValuesAreSixteenNativeBytes() {
+    try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      DataChunkState state = DataChunkState.create(4, governor, scope);
+      ValueVector vector =
+          ValueVector.allocate(
+              VectorLayout.forPhysicalType(PhysicalTypeId.INTERVAL), 4, state, governor, scope);
+      long word0 = IntervalMath.word0(1, -2);
+      assertEquals(0xFFFFFFFE00000001L, word0);
+      vector.setInt128(0, word0, 3);
+      byte[] expected = {1, 0, 0, 0, -2, -1, -1, -1, 3, 0, 0, 0, 0, 0, 0, 0};
+      for (int i = 0; i < expected.length; i++) {
+        assertEquals(expected[i], vector.dataSnapshot().get(ValueLayout.JAVA_BYTE, i));
+      }
+      assertEquals(word0, vector.int128Low(0));
+      assertEquals(3, vector.int128High(0));
+      vector.close();
+    }
+  }
+
+  @Test
+  void extremeIntervalFieldsAreValuesNextToANull() {
+    try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      DataChunkState state = DataChunkState.create(4, governor, scope);
+      ValueVector vector =
+          ValueVector.allocate(
+              VectorLayout.forPhysicalType(PhysicalTypeId.INTERVAL), 4, state, governor, scope);
+      long lowest = IntervalMath.word0(Integer.MIN_VALUE, Integer.MIN_VALUE);
+      long highest = IntervalMath.word0(Integer.MAX_VALUE, Integer.MAX_VALUE);
+      vector.setInt128(0, lowest, Long.MIN_VALUE);
+      vector.setNull(1);
+      vector.setInt128(2, highest, Long.MAX_VALUE);
+      assertEquals(Integer.MIN_VALUE, IntervalMath.months(vector.int128Low(0)));
+      assertEquals(Integer.MIN_VALUE, IntervalMath.days(vector.int128Low(0)));
+      assertEquals(Long.MIN_VALUE, vector.int128High(0));
+      assertEquals(Integer.MAX_VALUE, IntervalMath.months(vector.int128Low(2)));
+      assertEquals(Integer.MAX_VALUE, IntervalMath.days(vector.int128Low(2)));
+      assertEquals(Long.MAX_VALUE, vector.int128High(2));
+      assertFalse(vector.isNull(0));
+      assertTrue(vector.isNull(1));
+      assertFalse(vector.isNull(2));
+      vector.close();
+    }
   }
 
   @Test

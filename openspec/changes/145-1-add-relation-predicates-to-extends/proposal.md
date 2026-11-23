@@ -1,7 +1,7 @@
 # Proposal
 
-Depends on: 145-add-temporal-functions (`TIMESTAMP - TIMESTAMP`, `TIMESTAMP ± INTERVAL`);
-144-add-interval-type; 135-2-add-extend-step-kernels (owned extend predicates). Added by the
+Depends on: 144-add-interval-type (`TIMESTAMP - TIMESTAMP`, `TIMESTAMP ± INTERVAL`);
+145-add-temporal-functions; 135-2-add-extend-step-kernels (owned extend predicates). Added by the
 maintainer on 2026-11-18 from change 135.2's question D4.1.
 
 ## Why
@@ -11,7 +11,7 @@ edge: `t.ts - a.createdAt < INTERVAL('7 days')` (temporal a05), the pair windows
 (`t2.ts - t1.ts < INTERVAL('6 hours')`). Change 135.2 made error-free predicates over an extend's
 own relationship properties part of the extend, evaluated once per decoded window; predicates that
 read a bound-side value stay in a filter above, evaluated per served bound node. They also need
-the timestamp and interval arithmetic that change 145 adds, so they cannot run before it.
+the timestamp and interval arithmetic that change 144 adds, so they cannot run before it.
 
 ## What Changes
 
@@ -20,7 +20,7 @@ the timestamp and interval arithmetic that change 145 adds, so they cannot run b
   owned predicate; inside the window each row reads its parent's value through the served-parent
   descriptor (no copy per row, no flatten).
 - **Eligibility:** error-free conjuncts only, as change 135.2; the temporal arithmetic of change
-  145 must declare its error behavior, and conjuncts that may raise stay in the filter above.
+  144 must declare its error behavior, and conjuncts that may raise stay in the filter above.
 - **Tests:** differential tests against the unfused plan with hubs, empty lists, nulls on both
   sides and both directions; allocation budgets.
 - **Measurement:** temporal medium a05, b01 and b02 against native in one AWS session, with the

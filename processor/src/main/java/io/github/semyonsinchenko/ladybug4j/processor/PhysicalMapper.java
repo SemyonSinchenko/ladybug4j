@@ -2120,6 +2120,7 @@ public final class PhysicalMapper {
     List<Boolean> descending = new ArrayList<>();
     List<Boolean> unsigned = new ArrayList<>();
     List<Boolean> floating = new ArrayList<>();
+    List<Boolean> interval = new ArrayList<>();
     List<DataPos> keyPositions = new ArrayList<>();
     int[] keyColumns = new int[orderBy.keys().size()];
     for (int k = 0; k < keyColumns.length; k++) {
@@ -2127,6 +2128,7 @@ public final class PhysicalMapper {
       kinds.add(OrderKeys.formOf(key.type()));
       unsigned.add(OrderKeys.unsignedKey(key.type().id()));
       floating.add(OrderKeys.floatingKey(key.type().id()));
+      interval.add(OrderKeys.intervalKey(key.type().id()));
       descending.add(!orderBy.ascending().get(k));
       keyPositions.add(childLayout.position(key));
       keyColumns[k] = -1;
@@ -2140,7 +2142,7 @@ public final class PhysicalMapper {
             "ORDER_BY key " + key.render() + " is not a payload of the flat part");
       }
     }
-    OrderKeys keys = new OrderKeys(kinds, descending, unsigned, floating, keyColumns);
+    OrderKeys keys = new OrderKeys(kinds, descending, unsigned, floating, interval, keyColumns);
     long skip = orderBy.skip().orElse(0);
     long limit = -1;
     boolean topK = false;
@@ -2858,6 +2860,8 @@ public final class PhysicalMapper {
           BoundValue.DateValue _,
           BoundValue.StringValue _,
           BoundValue.TimestampValue _,
+          // Native stores placeholder statistics for INTERVAL, so no zone map may read them.
+          BoundValue.IntervalValue _,
           BoundValue.NullValue _,
           BoundValue.BooleanValue _,
           BoundValue.StringListValue _ ->

@@ -11,11 +11,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
+import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.StructField;
 import java.io.ByteArrayInputStream;
@@ -32,6 +34,7 @@ import org.apache.arrow.vector.BitVector;
 import org.apache.arrow.vector.BufferLayout.BufferType;
 import org.apache.arrow.vector.FieldVector;
 import org.apache.arrow.vector.IntVector;
+import org.apache.arrow.vector.IntervalMonthDayNanoVector;
 import org.apache.arrow.vector.SmallIntVector;
 import org.apache.arrow.vector.TinyIntVector;
 import org.apache.arrow.vector.TypeLayout;
@@ -46,6 +49,7 @@ import org.apache.arrow.vector.ipc.ArrowStreamReader;
 import org.apache.arrow.vector.ipc.ArrowStreamWriter;
 import org.apache.arrow.vector.ipc.message.ArrowFieldNode;
 import org.apache.arrow.vector.ipc.message.ArrowRecordBatch;
+import org.apache.arrow.vector.types.IntervalUnit;
 import org.apache.arrow.vector.types.UnionMode;
 import org.apache.arrow.vector.types.pojo.ArrowType;
 import org.apache.arrow.vector.types.pojo.Field;
@@ -304,6 +308,43 @@ class NestedArrowIpcTest {
         new ArrowStreamReader(new ByteArrayInputStream(stream), readerAllocator)) {
       assertTrue(reader.loadNextBatch());
       assertColumnValues(reader.getVectorSchemaRoot());
+    }
+  }
+
+  @Test
+  void anIntervalLeafIsAMonthDayNanoFieldOverItsPublishedBytes() {
+    try (DataChunk chunk = DataChunk.create(2, governor, scope)) {
+      ValueVector intervals =
+          ValueVector.allocate(
+              VectorLayout.forPhysicalType(PhysicalTypeId.INTERVAL),
+              2,
+              chunk.state(),
+              governor,
+              scope);
+      chunk.setVector(0, intervals);
+      intervals.setBaseAndCount(0, 2);
+      intervals.setInt128(0, IntervalMath.word0(1, -2), 3_000);
+      intervals.setNull(1);
+      long copiedBefore = metrics.snapshot().totalCopiedBytes();
+      try (NestedPublication publication = NestedPublication.retain(intervals);
+          NestedArrowVectors adapted =
+              NestedArrowVectors.adapt(
+                  List.of("i"),
+                  List.of(LogicalType.of(LogicalTypeId.INTERVAL)),
+                  List.of(publication),
+                  writerAllocator,
+                  metrics)) {
+        FieldVector column = adapted.root().getVector(0);
+        assertEquals(
+            new ArrowType.Interval(IntervalUnit.MONTH_DAY_NANO), column.getField().getType());
+        IntervalMonthDayNanoVector typed =
+            assertInstanceOf(IntervalMonthDayNanoVector.class, column);
+        assertEquals(1, typed.getObject(0).getPeriod().getMonths());
+        assertEquals(-2, typed.getObject(0).getPeriod().getDays());
+        assertEquals(3_000, typed.getObject(0).getDuration().toNanos());
+        assertTrue(typed.isNull(1));
+        assertEquals(copiedBefore, metrics.snapshot().totalCopiedBytes());
+      }
     }
   }
 

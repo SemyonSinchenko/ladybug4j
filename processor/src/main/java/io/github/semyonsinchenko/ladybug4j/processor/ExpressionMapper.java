@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
+import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
@@ -450,6 +451,9 @@ public final class ExpressionMapper {
       case BoundValue.FloatValue f -> f.value();
       case BoundValue.DateValue d -> d.days();
       case BoundValue.TimestampValue t -> t.value();
+      // An interval's two execution words, the native bytes read as little-endian longs.
+      case BoundValue.IntervalValue i ->
+          new Int128(IntervalMath.word0(i.months(), i.days()), i.micros());
       case BoundValue.StringValue s -> s.value();
       case BoundValue.StringListValue s -> s.values();
     };

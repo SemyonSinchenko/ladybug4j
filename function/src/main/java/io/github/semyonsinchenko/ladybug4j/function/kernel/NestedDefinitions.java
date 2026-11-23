@@ -172,6 +172,11 @@ public final class NestedDefinitions {
     return NestedKernels.mapExtractInternalId(map, row, tableId, offset, out, position);
   }
 
+  public static boolean mapExtractInterval(
+      ValueAccess map, int row, long word0, long micros, ListWriter out, int position) {
+    return NestedKernels.mapExtractInterval(map, row, word0, micros, out, position);
+  }
+
   public static boolean mapExtractNested(
       ValueAccess map,
       int row,

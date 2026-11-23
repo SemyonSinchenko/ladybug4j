@@ -3,12 +3,14 @@ package io.github.semyonsinchenko.ladybug4j.function.aggregate;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
+import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.IntervalDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import java.lang.foreign.MemorySegment;
@@ -115,7 +117,7 @@ public final class AggregateFunction {
             case INT32, UINT32 -> Integer.BYTES;
             case INT64, UINT64, DOUBLE -> Long.BYTES;
             case FLOAT -> Float.BYTES;
-            case INT128, UINT128, STRING -> 16;
+            case INT128, UINT128, INTERVAL, STRING -> 16;
             case INTERNAL_ID -> throw new IllegalStateException("not a value type");
           };
     };
@@ -124,8 +126,9 @@ public final class AggregateFunction {
   /**
    * The value type {@code kind} reads: every integer width for {@code AVG}, the signed widths for
    * {@code SUM} (an unsigned sum is a {@code UINT128}, which is no query type), {@code FLOAT} and
-   * {@code DOUBLE} for all four, and additionally {@code BOOL} and {@code STRING} for {@code MIN}
-   * and {@code MAX}. Every other argument fails with the diagnostic the mapper has always reported.
+   * {@code DOUBLE} for all four, and additionally {@code BOOL}, {@code STRING} and {@code INTERVAL}
+   * for {@code MIN} and {@code MAX}. Every other argument fails with the diagnostic the mapper has
+   * always reported.
    */
   private static KeyType valueType(AggregateKind kind, PhysicalTypeId argument) {
     if (argument == null) {
@@ -137,7 +140,7 @@ public final class AggregateFunction {
             && switch (type) {
               case INT8, INT16, INT32, INT64 -> true;
               case UINT8, UINT16, UINT32, UINT64, INT128, UINT128 -> true;
-              case BOOL, STRING -> kind == AggregateKind.MIN || kind == AggregateKind.MAX;
+              case BOOL, STRING, INTERVAL -> kind == AggregateKind.MIN || kind == AggregateKind.MAX;
               case FLOAT, DOUBLE -> true;
               case INTERNAL_ID -> false;
             };
@@ -317,7 +320,7 @@ public final class AggregateFunction {
       case DOUBLE -> sumDoublesInArea(entries, area, from, to, argument, positions, multiplicity);
       case INT128, UINT128 ->
           sum128sInArea(entries, area, from, to, argument, positions, multiplicity);
-      case BOOL, STRING, INTERNAL_ID ->
+      case BOOL, STRING, INTERNAL_ID, INTERVAL ->
           throw new IllegalStateException(kind + " over " + valueType);
     }
     // A floating or 128-bit value with multiplicity 0 is not added, as the single-row update skips
@@ -957,7 +960,7 @@ public final class AggregateFunction {
         addBatchUnsigned(entries, index, total, high, valid, multiplicity);
         return;
       }
-      case BOOL, FLOAT, DOUBLE, STRING, INTERNAL_ID ->
+      case BOOL, FLOAT, DOUBLE, STRING, INTERNAL_ID, INTERVAL ->
           throw new IllegalStateException(kind + " over " + valueType);
     }
     // A narrow batch total is non-negative for the unsigned widths, whose sum is unsigned.
@@ -1130,7 +1133,7 @@ public final class AggregateFunction {
           case FLOAT -> offerFloat(entries, index, Float.intBitsToFloat((int) value));
           case DOUBLE -> offerDouble(entries, index, Double.longBitsToDouble(value));
           case STRING -> throw new IllegalStateException("a STRING value is added with addString");
-          case INT128, UINT128 ->
+          case INT128, UINT128, INTERVAL ->
               throw new IllegalStateException("a 128-bit value is added with addInt128");
           case INTERNAL_ID -> throw new IllegalStateException(kind + " over " + valueType);
         }
@@ -1149,7 +1152,13 @@ public final class AggregateFunction {
       case COUNT_STAR -> throw new IllegalStateException("COUNT_STAR has no distinct form");
       case COUNT -> addCount(entries, index, first, 1);
       case SUM, AVG -> addWeighted128(entries, index, low, high, 1, valueType == KeyType.UINT128);
-      case MIN, MAX -> offerInt128(entries, index, low, high);
+      case MIN, MAX -> {
+        if (valueType == KeyType.INTERVAL) {
+          offerInterval(entries, index, low, high);
+        } else {
+          offerInt128(entries, index, low, high);
+        }
+      }
     }
   }
 
@@ -1165,7 +1174,7 @@ public final class AggregateFunction {
       case UINT8 -> value & 0xFFL;
       case UINT16 -> value & 0xFFFFL;
       case UINT32 -> value & 0xFFFF_FFFFL;
-      case BOOL, UINT64, INT128, UINT128, FLOAT, DOUBLE, STRING, INTERNAL_ID ->
+      case BOOL, UINT64, INT128, UINT128, INTERVAL, FLOAT, DOUBLE, STRING, INTERNAL_ID ->
           throw new IllegalStateException(kind + " over " + valueType);
     };
   }
@@ -1248,7 +1257,8 @@ public final class AggregateFunction {
   private boolean unsignedSum() {
     return switch (valueType) {
       case UINT8, UINT16, UINT32, UINT64, UINT128 -> true;
-      case BOOL, INT8, INT16, INT32, INT64, INT128, FLOAT, DOUBLE, STRING, INTERNAL_ID -> false;
+      case BOOL, INT8, INT16, INT32, INT64, INT128, INTERVAL, FLOAT, DOUBLE, STRING, INTERNAL_ID ->
+          false;
     };
   }
 
@@ -1306,7 +1316,7 @@ public final class AggregateFunction {
           case INT32, UINT32 -> out.setInt(row, readInt(entries, index, first));
           case INT64, UINT64, DOUBLE -> out.setLong(row, readLong(entries, index, first));
           case FLOAT -> out.setInt(row, readInt(entries, index, first));
-          case INT128, UINT128 ->
+          case INT128, UINT128, INTERVAL ->
               out.setInt128(
                   row, readInt128(entries, index, first, 0), readInt128(entries, index, first, 8));
           case STRING ->
@@ -1378,7 +1388,8 @@ public final class AggregateFunction {
           FLOAT,
           DOUBLE,
           INT128,
-          UINT128 ->
+          UINT128,
+          INTERVAL ->
           throw new IllegalStateException(valueType + " offers per area");
     }
   }
@@ -1413,7 +1424,7 @@ public final class AggregateFunction {
   private static boolean offersByArea(KeyType type) {
     return switch (type) {
       case BOOL, INT8, INT16, INT32, INT64, UINT8, UINT16, UINT32, UINT64, FLOAT, DOUBLE -> true;
-      case INT128, UINT128 -> true;
+      case INT128, UINT128, INTERVAL -> true;
       case STRING, INTERNAL_ID -> false;
     };
   }
@@ -1441,6 +1452,7 @@ public final class AggregateFunction {
       case DOUBLE -> offerDoublesInArea(entries, area, from, to, argument, positions);
       case BOOL -> offerBoolsInArea(entries, area, from, to, argument, positions);
       case INT128, UINT128 -> offer128sInArea(entries, area, from, to, argument, positions);
+      case INTERVAL -> offerIntervalsInArea(entries, area, from, to, argument, positions);
       case STRING, INTERNAL_ID ->
           throw new IllegalStateException("no per-area offer over " + valueType);
     }
@@ -1527,6 +1539,53 @@ public final class AggregateFunction {
       }
       region.set(NativeLayouts.LE_LONG, valueAt, low);
       region.set(NativeLayouts.LE_LONG, valueAt + 8, high);
+    }
+  }
+
+  /**
+   * Change 144: the normalized interval comparison, storing the canonical spelling of a winner, so
+   * the state does not depend on which of several equal spellings arrived first.
+   */
+  private void offerIntervalsInArea(
+      AggregateEntries entries, int area, int from, int to, VectorView argument, int[] positions) {
+    MemorySegment region = entries.regions[area];
+    long values = entries.bases[area] + entries.capacities[area] * first;
+    long seenBits = entries.bases[area] + entries.capacities[area] * second;
+    long[] rows = entries.rows;
+    int[] byArea = entries.byArea;
+    boolean nullable = argument.mayHaveNulls();
+    MemorySegment validity = nullable ? argument.validity() : MemorySegment.NULL;
+    MemorySegment data = argument.data();
+    long base = argument.base();
+    boolean min = kind == AggregateKind.MIN;
+    for (int k = from; k < to; k++) {
+      int i = byArea[k];
+      long row = base + positions[i];
+      if (nullable && !Validity.isValid(validity, row)) {
+        continue;
+      }
+      long word0 = data.get(NativeLayouts.LE_LONG, row << 4);
+      long micros = data.get(NativeLayouts.LE_LONG, (row << 4) + 8);
+      long entry = rows[i];
+      long valueAt = values + (entry << 4);
+      long bitAt = seenBits + (entry >>> 3);
+      int bits = region.get(ValueLayout.JAVA_BYTE, bitAt);
+      int mask = 1 << (entry & 7);
+      if ((bits & mask) != 0) {
+        long storedWord0 = region.get(NativeLayouts.LE_LONG, valueAt);
+        long storedMicros = region.get(NativeLayouts.LE_LONG, valueAt + 8);
+        boolean wins =
+            min
+                ? IntervalDefinitions.lessThanInterval(word0, micros, storedWord0, storedMicros)
+                : IntervalDefinitions.greaterThanInterval(word0, micros, storedWord0, storedMicros);
+        if (!wins) {
+          continue;
+        }
+      } else {
+        region.set(ValueLayout.JAVA_BYTE, bitAt, (byte) (bits | mask));
+      }
+      region.set(NativeLayouts.LE_LONG, valueAt, IntervalMath.canonicalWord0(word0, micros));
+      region.set(NativeLayouts.LE_LONG, valueAt + 8, IntervalMath.canonicalMicros(word0, micros));
     }
   }
 
@@ -1958,7 +2017,7 @@ public final class AggregateFunction {
               index,
               Double.longBitsToDouble(
                   doubleExtreme(data, base, positions, count, contiguous, min)));
-      case BOOL, STRING, INT128, UINT128, INTERNAL_ID -> {
+      case BOOL, STRING, INT128, UINT128, INTERVAL, INTERNAL_ID -> {
         return false;
       }
     }
@@ -2164,6 +2223,8 @@ public final class AggregateFunction {
           offerAllBools(entries, index, nullable, validity, data, base, positions, count, min);
       case INT128, UINT128 ->
           offerAll128s(entries, index, nullable, validity, data, base, positions, count);
+      case INTERVAL ->
+          offerAllIntervals(entries, index, nullable, validity, data, base, positions, count);
       case STRING -> offerStrings(entries, index, view, positions, count);
       case INTERNAL_ID -> throw new IllegalStateException(kind + " over " + valueType);
     }
@@ -2759,6 +2820,27 @@ public final class AggregateFunction {
     }
   }
 
+  private void offerAllIntervals(
+      AggregateEntries entries,
+      int index,
+      boolean nullable,
+      MemorySegment validity,
+      MemorySegment data,
+      long base,
+      int[] positions,
+      int count) {
+    for (int i = 0; i < count; i++) {
+      long row = base + positions[i];
+      if (!nullable || Validity.isValid(validity, row)) {
+        offerInterval(
+            entries,
+            index,
+            data.get(NativeLayouts.LE_LONG, row << 4),
+            data.get(NativeLayouts.LE_LONG, (row << 4) + 8));
+      }
+    }
+  }
+
   /**
    * {@link #offerAll} for strings: the best row so far is tracked as a position of the argument,
    * compared with the next row directly, and stored once; until a row beats the stored string, rows
@@ -2874,6 +2956,26 @@ public final class AggregateFunction {
     long at = column(entries, index, first) + (entries.rows[index] << 4);
     region.set(NativeLayouts.LE_LONG, at, low);
     region.set(NativeLayouts.LE_LONG, at + 8, high);
+    setBit(entries, index, second);
+  }
+
+  /** Offers one interval by the normalized order; the state holds its canonical spelling. */
+  private void offerInterval(AggregateEntries entries, int index, long word0, long micros) {
+    if (bit(entries, index, second)) {
+      long storedWord0 = readInt128(entries, index, first, 0);
+      long storedMicros = readInt128(entries, index, first, 8);
+      boolean wins =
+          kind == AggregateKind.MIN
+              ? IntervalDefinitions.lessThanInterval(word0, micros, storedWord0, storedMicros)
+              : IntervalDefinitions.greaterThanInterval(word0, micros, storedWord0, storedMicros);
+      if (!wins) {
+        return;
+      }
+    }
+    MemorySegment region = entries.region(index);
+    long at = column(entries, index, first) + (entries.rows[index] << 4);
+    region.set(NativeLayouts.LE_LONG, at, IntervalMath.canonicalWord0(word0, micros));
+    region.set(NativeLayouts.LE_LONG, at + 8, IntervalMath.canonicalMicros(word0, micros));
     setBit(entries, index, second);
   }
 
@@ -3003,6 +3105,9 @@ public final class AggregateFunction {
       case UINT64 -> offerUInt64(target, to, readLong(source, from, first));
       case INT128, UINT128 ->
           offerInt128(
+              target, to, readInt128(source, from, first, 0), readInt128(source, from, first, 8));
+      case INTERVAL ->
+          offerInterval(
               target, to, readInt128(source, from, first, 0), readInt128(source, from, first, 8));
       case FLOAT -> offerFloat(target, to, Float.intBitsToFloat(readInt(source, from, first)));
       case DOUBLE ->

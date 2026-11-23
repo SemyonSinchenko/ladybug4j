@@ -154,7 +154,8 @@ public final class SupportMatrix {
   private static String nestedChildren(LogicalTypeId type) {
     String common =
         "query-admitted shapes only: recursive complete child mappings with zero-copy offsets,"
-            + " validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed";
+            + " validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed;"
+            + " an INTERVAL leaf's value buffer as a counted month_day_nano (tin) conversion";
     if (type == LogicalTypeId.MAP) {
       return common
           + "; a non-nullable entries struct of a non-nullable KEY and a nullable VALUE over the"

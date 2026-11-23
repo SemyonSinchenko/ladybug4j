@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.benchmark;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.IntervalText;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import java.math.BigDecimal;
@@ -256,6 +257,8 @@ final class ResultComparator {
       case DATE -> LocalDate.ofEpochDay(batch.getLong(row, column)).toString();
       case TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ ->
           TimestampText.format(batch.columnType(column), batch.getLong(row, column));
+      case INTERVAL ->
+          IntervalText.format(batch.getInt128Low(row, column), batch.getInt128High(row, column));
       case STRING -> batch.getString(row, column);
       case INTERNAL_ID -> {
         InternalId id = batch.getInternalId(row, column);
@@ -266,7 +269,6 @@ final class ResultComparator {
           REL,
           RECURSIVE_REL,
           FLOAT,
-          INTERVAL,
           DECIMAL,
           UINT128,
           BLOB,

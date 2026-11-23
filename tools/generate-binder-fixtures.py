@@ -37,6 +37,7 @@ from lbug_oracle import (  # noqa: E402
     REPO,
     EXACT_TYPES_SCHEMA,
     TEMPORAL_TYPES_SCHEMA,
+    INTERVAL_TYPES_SCHEMA,
     FLOAT_TYPES_SCHEMA,
     INT_WIDTHS_SCHEMA,
     SCHEMA_FILE,
@@ -97,10 +98,12 @@ SCHEMAS = {
     "float-types": lambda: list(FLOAT_TYPES_SCHEMA),
     "exact-types": lambda: list(EXACT_TYPES_SCHEMA),
     "temporal-types": lambda: list(TEMPORAL_TYPES_SCHEMA),
+    "interval-types": lambda: list(INTERVAL_TYPES_SCHEMA),
 }
 # Parameter value types a corpus entry may bind, as `{name: {type: value}}`; `ANY` is an
 # untyped null, a DATE value is an ISO date string, a timestamp value is its stored int64 count
-# in the type's unit, and a `DECIMAL(p, s)` value is decimal text.
+# in the type's unit, an INTERVAL value is its [months, days, micros], and a `DECIMAL(p, s)` value
+# is decimal text.
 PARAMETER_TYPES = {
     "BOOL": bool,
     "INT64": int,
@@ -120,6 +123,7 @@ PARAMETER_TYPES = {
     "TIMESTAMP_MS": int,
     "TIMESTAMP_NS": int,
     "TIMESTAMP_TZ": int,
+    "INTERVAL": list,
     "STRING": str,
     "ANY": type(None),
 }
@@ -240,6 +244,13 @@ REQUIRED_ID_PREFIXES = [
     "temporal-cast-",
     "temporal-aggregate-",
     "temporal-param-",
+    "interval-type-",
+    "interval-literal-",
+    "interval-cast-",
+    "interval-compare-",
+    "interval-overload-",
+    "interval-aggregate-",
+    "interval-param-",
 ]
 
 # Task 1.1: the v0.22.1 source lines the binder port relies on, as (fact, path, text[, occurrence]);
@@ -423,6 +434,13 @@ def check_parameters(ident: str, parameters) -> dict:
         expected = str if DECIMAL_PARAMETER.fullmatch(type_name) else PARAMETER_TYPES.get(type_name)
         if expected is None or type(value) is not expected:
             raise SystemExit(f"{ident}: parameter {name!r} has no valid {type_name} value")
+        if type_name == "INTERVAL" and not (
+            len(value) == 3
+            and all(type(field) is int for field in value)
+            and all(-(2**31) <= field < 2**31 for field in value[:2])
+            and -(2**63) <= value[2] < 2**63
+        ):
+            raise SystemExit(f"{ident}: parameter {name!r} is not [months, days, micros]")
         low, high = PARAMETER_RANGES.get(type_name, (None, None))
         if low is not None and not low <= value <= high:
             raise SystemExit(f"{ident}: parameter {name!r} is outside the {type_name} range")
@@ -777,6 +795,7 @@ def manifest(facts: list[dict]) -> dict:
         "floatTypesSchema": list(FLOAT_TYPES_SCHEMA),
         "exactTypesSchema": list(EXACT_TYPES_SCHEMA),
         "temporalTypesSchema": list(TEMPORAL_TYPES_SCHEMA),
+        "intervalTypesSchema": list(INTERVAL_TYPES_SCHEMA),
         "nativeFacts": facts,
     }
 

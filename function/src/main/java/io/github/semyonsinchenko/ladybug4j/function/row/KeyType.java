@@ -23,6 +23,11 @@ public enum KeyType {
   /** Change 123: two words, compared and hashed word by word; a 128-bit decimal included. */
   INT128(ValueForm.FIXED_16, PhysicalTypeId.INT128),
   UINT128(ValueForm.FIXED_16, PhysicalTypeId.UINT128),
+  /**
+   * Change 144: 16 native bytes that compare and hash by the normalized interval rule, never as raw
+   * words, so every dispatch names this type although its value form is {@code FIXED_16}.
+   */
+  INTERVAL(ValueForm.FIXED_16, PhysicalTypeId.INTERVAL),
   FLOAT(ValueForm.FIXED_4, PhysicalTypeId.FLOAT),
   DOUBLE(ValueForm.FIXED_8, PhysicalTypeId.DOUBLE),
   STRING(ValueForm.UTF8, PhysicalTypeId.STRING),
@@ -64,19 +69,12 @@ public enum KeyType {
       case UINT64 -> UINT64;
       case INT128 -> INT128;
       case UINT128 -> UINT128;
+      case INTERVAL -> INTERVAL;
       case FLOAT -> FLOAT;
       case DOUBLE -> DOUBLE;
       case STRING -> STRING;
       case INTERNAL_ID -> INTERNAL_ID;
-      case ANY,
-          INTERVAL,
-          ALP_EXCEPTION_FLOAT,
-          ALP_EXCEPTION_DOUBLE,
-          JSON,
-          LIST,
-          ARRAY,
-          STRUCT,
-          POINTER ->
+      case ANY, ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, JSON, LIST, ARRAY, STRUCT, POINTER ->
           null;
     };
   }

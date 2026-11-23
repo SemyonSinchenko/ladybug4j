@@ -15,14 +15,18 @@ import pyarrow.compute as pc
 import pyarrow.csv as pa_csv
 import pyarrow.ipc as pa_ipc
 
-from ._values import finite_or_text, graph_kind, graph_text, json_ready, python_values
+from ._values import finite_or_text, graph_kind, graph_text, interval_value_texts, json_ready, python_values
 
 FORMATS = ("table", "csv", "json", "arrow")
 
 
 def _text(column: pa.ChunkedArray, field: pa.Field | None = None) -> list[str | None]:
     """The values of ``column`` as text, through Arrow's cast to string where it has one; node,
-    relationship and path values and their lists in the native shell form."""
+    relationship and path values and their lists, and every value holding an interval, in the
+    native shell form."""
+    intervals = interval_value_texts(column, field)
+    if intervals is not None:
+        return intervals
     kind = graph_kind(field)
     if kind is not None:
         return [None if value is None else graph_text(value, kind) for value in python_values(column)]
@@ -49,7 +53,7 @@ def write_table(table: pa.Table, out: BinaryIO) -> None:
 
 def _csv_column(column: pa.ChunkedArray, field: pa.Field) -> pa.ChunkedArray | pa.Array:
     kind = column.type
-    if pa.types.is_nested(kind) or pa.types.is_dictionary(kind):
+    if pa.types.is_nested(kind) or pa.types.is_dictionary(kind) or pa.types.is_interval(kind):
         return pa.array(_text(column, field), pa.large_string())
     return column
 

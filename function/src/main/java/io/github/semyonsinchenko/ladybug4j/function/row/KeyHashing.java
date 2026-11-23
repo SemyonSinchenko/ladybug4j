@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.function.row;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.IntervalDefinitions;
 import java.lang.foreign.MemorySegment;
 
 /**
@@ -34,6 +35,8 @@ public final class KeyHashing {
       case UINT64 -> HashDefinitions.hashInteger(view.getLong(position));
       case INT128, UINT128 ->
           HashDefinitions.hashInt128(view.int128Low(position), view.int128High(position));
+      case INTERVAL ->
+          IntervalDefinitions.hashInterval(view.int128Low(position), view.int128High(position));
       case FLOAT -> HashDefinitions.hashFloat(view.getFloat(position));
       case DOUBLE -> HashDefinitions.hashDouble(view.getDouble(position));
       case STRING -> {
@@ -113,6 +116,15 @@ public final class KeyHashing {
               nulls && !view.isValid(p)
                   ? NativeFormat.HASH_NULL
                   : HashDefinitions.hashInt128(view.int128Low(p), view.int128High(p));
+        }
+      }
+      case INTERVAL -> {
+        for (int i = 0; i < count; i++) {
+          int p = positions[i];
+          out[i] =
+              nulls && !view.isValid(p)
+                  ? NativeFormat.HASH_NULL
+                  : IntervalDefinitions.hashInterval(view.int128Low(p), view.int128High(p));
         }
       }
       case FLOAT -> {

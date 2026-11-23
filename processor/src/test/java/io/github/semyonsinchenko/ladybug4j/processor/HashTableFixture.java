@@ -370,7 +370,8 @@ final class HashTableFixture implements AutoCloseable {
           case INT16, UINT16 -> view.setShort(i, (short) (long) (Long) value);
           case INT32, UINT32 -> view.setInt(i, (int) (long) (Long) value);
           case INT64, UINT64 -> view.setLong(i, (Long) value);
-          case INT128, UINT128 -> view.setInt128(i, ((long[]) value)[0], ((long[]) value)[1]);
+          case INT128, UINT128, INTERVAL ->
+              view.setInt128(i, ((long[]) value)[0], ((long[]) value)[1]);
           case FLOAT -> view.setFloat(i, (float) (double) (Double) value);
           case DOUBLE -> view.setDouble(i, (Double) value);
           case STRING -> {}

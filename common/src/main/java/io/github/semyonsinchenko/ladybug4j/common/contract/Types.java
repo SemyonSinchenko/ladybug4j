@@ -43,7 +43,7 @@ public final class Types {
     TIMESTAMP_MS(     37,  PhysicalTypeId.INT64,         ArrowFormat.TIMESTAMP_MILLI,          TypeSupport.QUERY,    "124"),
     TIMESTAMP_NS(     38,  PhysicalTypeId.INT64,         ArrowFormat.TIMESTAMP_NANO,           TypeSupport.QUERY,    "124"),
     TIMESTAMP_TZ(     39,  PhysicalTypeId.INT64,         ArrowFormat.TIMESTAMP_MICRO_UTC,      TypeSupport.QUERY,    "124"),
-    INTERVAL(         40,  PhysicalTypeId.INTERVAL,      ArrowFormat.DURATION_MICRO,           TypeSupport.CATALOG,  "06"),
+    INTERVAL(         40,  PhysicalTypeId.INTERVAL,      ArrowFormat.DURATION_MICRO,           TypeSupport.QUERY,    "144"),
     // No physical type: native derives it from the precision (<=4 INT16, <=9 INT32, <=18 INT64, <=38 INT128).
     DECIMAL(          41,  null,                         ArrowFormat.DECIMAL,                  TypeSupport.QUERY,    "123"),
     // Arrow: a struct of INT64 children "offset" and "table".

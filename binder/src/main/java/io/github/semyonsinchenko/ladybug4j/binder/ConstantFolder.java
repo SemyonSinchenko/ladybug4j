@@ -4,9 +4,12 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.CaseExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.CastDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.IntervalDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ExactScalars;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingScalars;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
@@ -108,6 +111,10 @@ final class ConstantFolder {
           DECIMAL_GREATER_THAN,
           DECIMAL_GREATER_THAN_EQUALS ->
           throw new IllegalStateException(implementation + " is not a bound function");
+      case DATE_DIFF, TIMESTAMP_DIFF ->
+          anyNull
+              ? new BoundValue.NullValue()
+              : difference(implementation, arguments.get(0), arguments.get(1));
       case CONTAINS ->
           anyNull
               ? new BoundValue.NullValue()
@@ -183,6 +190,13 @@ final class ConstantFolder {
       ScalarImplementation implementation,
       BoundValue left,
       BoundValue right) {
+    if (isIntervalArithmetic(left, right)) {
+      try {
+        return intervalArithmetic(implementation, left, right);
+      } catch (FunctionValueException e) {
+        throw new BinderException(e.nativeMessage(), function.span());
+      }
+    }
     LogicalTypeId type = function.overload().returnType();
     if (ExactScalars.isExact(type)) {
       try {
@@ -217,6 +231,180 @@ final class ConstantFolder {
     } catch (FunctionValueException e) {
       throw new BinderException(e.nativeMessage(), function.span());
     }
+  }
+
+  /** Whether an arithmetic overload is one of the {@code INTERVAL} overloads of change 144. */
+  private static boolean isIntervalArithmetic(BoundValue left, BoundValue right) {
+    return left instanceof BoundValue.IntervalValue || right instanceof BoundValue.IntervalValue;
+  }
+
+  /**
+   * An {@code INTERVAL} operator through the kernel definitions, so a folded constant has the value
+   * and the error of every execution tier. The failure companions build the error.
+   */
+  private static BoundValue intervalArithmetic(
+      ScalarImplementation operator, BoundValue left, BoundValue right) {
+    ErrorSink errors = new ErrorSink();
+    return switch (left) {
+      case BoundValue.IntervalValue l ->
+          switch (right) {
+            case BoundValue.IntervalValue r ->
+                intervalPair(operator, word0(l), l.micros(), word0(r), r.micros(), errors);
+            case BoundValue.IntegerValue r ->
+                intervalByInteger(operator, word0(l), l.micros(), r.value(), errors);
+            case BoundValue.DateValue r -> {
+              int days =
+                  IntervalDefinitions.addIntervalDate(word0(l), l.micros(), r.days(), errors);
+              if (errors.takeFailure()) {
+                throw IntervalDefinitions.addIntervalDateFailure(word0(l), l.micros(), r.days());
+              }
+              yield new BoundValue.DateValue(days);
+            }
+            case BoundValue.TimestampValue r -> {
+              long micros =
+                  IntervalDefinitions.addIntervalTimestamp(word0(l), l.micros(), r.value(), errors);
+              if (errors.takeFailure()) {
+                throw IntervalDefinitions.addIntervalTimestampFailure(
+                    word0(l), l.micros(), r.value());
+              }
+              yield new BoundValue.TimestampValue(LogicalTypeId.TIMESTAMP, micros);
+            }
+            case BoundValue.NullValue _,
+                BoundValue.BooleanValue _,
+                BoundValue.Int128Value _,
+                BoundValue.Uint128Value _,
+                BoundValue.DecimalValue _,
+                BoundValue.DoubleValue _,
+                BoundValue.FloatValue _,
+                BoundValue.StringValue _,
+                BoundValue.StringListValue _ ->
+                throw new IllegalStateException("not an interval operand: " + right);
+          };
+      case BoundValue.IntegerValue l -> {
+        BoundValue.IntervalValue r = (BoundValue.IntervalValue) right;
+        long low = IntervalDefinitions.multiplyInt64IntervalLow(l.value(), word0(r), r.micros());
+        long high =
+            IntervalDefinitions.multiplyInt64IntervalHigh(l.value(), word0(r), r.micros(), errors);
+        if (errors.takeFailure()) {
+          throw IntervalDefinitions.multiplyInt64IntervalHighFailure(
+              l.value(), word0(r), r.micros());
+        }
+        yield interval(low, high);
+      }
+      case BoundValue.DateValue l -> {
+        BoundValue.IntervalValue r = (BoundValue.IntervalValue) right;
+        boolean add = operator == ScalarImplementation.ADD;
+        int days =
+            add
+                ? IntervalDefinitions.addDateInterval(l.days(), word0(r), r.micros(), errors)
+                : IntervalDefinitions.subtractDateInterval(l.days(), word0(r), r.micros(), errors);
+        if (errors.takeFailure()) {
+          throw add
+              ? IntervalDefinitions.addDateIntervalFailure(l.days(), word0(r), r.micros())
+              : IntervalDefinitions.subtractDateIntervalFailure(l.days(), word0(r), r.micros());
+        }
+        yield new BoundValue.DateValue(days);
+      }
+      case BoundValue.TimestampValue l -> {
+        BoundValue.IntervalValue r = (BoundValue.IntervalValue) right;
+        boolean add = operator == ScalarImplementation.ADD;
+        long micros =
+            add
+                ? IntervalDefinitions.addTimestampInterval(l.value(), word0(r), r.micros(), errors)
+                : IntervalDefinitions.subtractTimestampInterval(
+                    l.value(), word0(r), r.micros(), errors);
+        if (errors.takeFailure()) {
+          throw add
+              ? IntervalDefinitions.addTimestampIntervalFailure(l.value(), word0(r), r.micros())
+              : IntervalDefinitions.subtractTimestampIntervalFailure(
+                  l.value(), word0(r), r.micros());
+        }
+        yield new BoundValue.TimestampValue(LogicalTypeId.TIMESTAMP, micros);
+      }
+      case BoundValue.NullValue _,
+          BoundValue.BooleanValue _,
+          BoundValue.Int128Value _,
+          BoundValue.Uint128Value _,
+          BoundValue.DecimalValue _,
+          BoundValue.DoubleValue _,
+          BoundValue.FloatValue _,
+          BoundValue.StringValue _,
+          BoundValue.StringListValue _ ->
+          throw new IllegalStateException("not an interval operand: " + left);
+    };
+  }
+
+  private static BoundValue intervalPair(
+      ScalarImplementation operator,
+      long leftWord0,
+      long leftMicros,
+      long rightWord0,
+      long rightMicros,
+      ErrorSink errors) {
+    boolean add = operator == ScalarImplementation.ADD;
+    long low =
+        add
+            ? IntervalDefinitions.addIntervalLow(leftWord0, leftMicros, rightWord0, rightMicros)
+            : IntervalDefinitions.subtractIntervalLow(
+                leftWord0, leftMicros, rightWord0, rightMicros);
+    long high =
+        add
+            ? IntervalDefinitions.addIntervalHigh(
+                leftWord0, leftMicros, rightWord0, rightMicros, errors)
+            : IntervalDefinitions.subtractIntervalHigh(
+                leftWord0, leftMicros, rightWord0, rightMicros, errors);
+    if (errors.takeFailure()) {
+      throw add
+          ? IntervalDefinitions.addIntervalHighFailure(
+              leftWord0, leftMicros, rightWord0, rightMicros)
+          : IntervalDefinitions.subtractIntervalHighFailure(
+              leftWord0, leftMicros, rightWord0, rightMicros);
+    }
+    return interval(low, high);
+  }
+
+  private static BoundValue intervalByInteger(
+      ScalarImplementation operator, long word0, long micros, long factor, ErrorSink errors) {
+    boolean multiply = operator == ScalarImplementation.MULTIPLY;
+    long low =
+        multiply
+            ? IntervalDefinitions.multiplyIntervalLow(word0, micros, factor)
+            : IntervalDefinitions.divideIntervalLow(word0, micros, factor);
+    long high =
+        multiply
+            ? IntervalDefinitions.multiplyIntervalHigh(word0, micros, factor, errors)
+            : IntervalDefinitions.divideIntervalHigh(word0, micros, factor, errors);
+    if (errors.takeFailure()) {
+      throw multiply
+          ? IntervalDefinitions.multiplyIntervalHighFailure(word0, micros, factor)
+          : IntervalDefinitions.divideIntervalHighFailure(word0, micros, factor);
+    }
+    return interval(low, high);
+  }
+
+  /** {@code DATE - DATE} as {@code INT64} days, or {@code TIMESTAMP - TIMESTAMP}; neither fails. */
+  private static BoundValue difference(
+      ScalarImplementation implementation, BoundValue left, BoundValue right) {
+    if (implementation == ScalarImplementation.DATE_DIFF) {
+      return new BoundValue.IntegerValue(
+          LogicalTypeId.INT64,
+          IntervalDefinitions.subtractDates(
+              ((BoundValue.DateValue) left).days(), ((BoundValue.DateValue) right).days()));
+    }
+    long l = ((BoundValue.TimestampValue) left).value();
+    long r = ((BoundValue.TimestampValue) right).value();
+    return interval(
+        IntervalDefinitions.subtractTimestampsLow(l, r),
+        IntervalDefinitions.subtractTimestampsHigh(l, r));
+  }
+
+  private static long word0(BoundValue.IntervalValue value) {
+    return IntervalMath.word0(value.months(), value.days());
+  }
+
+  private static BoundValue.IntervalValue interval(long word0, long micros) {
+    return new BoundValue.IntervalValue(
+        IntervalMath.months(word0), IntervalMath.days(word0), micros);
   }
 
   private static BoundValue negate(ScalarFunctionExpression function, BoundValue operand) {
@@ -282,6 +470,7 @@ final class ConstantFolder {
             BoundValue.BooleanValue _,
             BoundValue.DateValue _,
             BoundValue.TimestampValue _,
+            BoundValue.IntervalValue _,
             BoundValue.StringValue _,
             BoundValue.StringListValue _ ->
             throw new IllegalStateException("not a numeric cast operand: " + operand);
@@ -317,6 +506,7 @@ final class ConstantFolder {
           BoundValue.DecimalValue _,
           BoundValue.DoubleValue _,
           BoundValue.FloatValue _,
+          BoundValue.IntervalValue _,
           BoundValue.StringValue _,
           BoundValue.StringListValue _ ->
           throw new IllegalStateException("not a temporal cast operand: " + operand);
@@ -375,6 +565,7 @@ final class ConstantFolder {
           BoundValue.FloatValue _,
           BoundValue.DateValue _,
           BoundValue.TimestampValue _,
+          BoundValue.IntervalValue _,
           BoundValue.StringValue _,
           BoundValue.StringListValue _ ->
           throw new IllegalStateException("not an exact operand: " + value);
@@ -419,6 +610,15 @@ final class ConstantFolder {
               LogicalTypeId.INT64,
               l.value(),
               ((BoundValue.TimestampValue) right).value());
+      // The normalized order of change 144, design D1.
+      case BoundValue.IntervalValue l -> {
+        BoundValue.IntervalValue r = (BoundValue.IntervalValue) right;
+        yield IntegerScalars.compare(
+            operator,
+            LogicalTypeId.INT64,
+            IntervalMath.compare(word0(l), l.micros(), word0(r), r.micros()),
+            0);
+      }
       case BoundValue.BooleanValue l ->
           ScalarFunctions.compareBool(
               operator, l.value(), ((BoundValue.BooleanValue) right).value());

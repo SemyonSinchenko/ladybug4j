@@ -13,7 +13,7 @@ import pytest
 
 import ladybug4j
 from conftest import BENCHMARK_DB, SMOKE_QUERY, SMOKE_ROWS
-from ladybug4j import _bridge, _jvm, _stream, connection as connection_module
+from ladybug4j import _bridge, _jvm, _stream, _values, connection as connection_module
 
 
 @pytest.fixture
@@ -160,7 +160,40 @@ def test_a_date_stays_a_date():
 
 
 @pytest.mark.parametrize(
-    "value", [datetime.time(1, 2), datetime.timedelta(days=1), [1], {"a": 1}]
+    ("value", "fields"),
+    [
+        (datetime.timedelta(days=-1, microseconds=5), (0, -1, 5)),
+        (datetime.timedelta(0), (0, 0, 0)),
+        (datetime.timedelta(days=1, seconds=2, microseconds=3), (0, 1, 2_000_003)),
+        (datetime.timedelta(microseconds=-1), (0, -1, 86_399_999_999)),
+        (datetime.timedelta.min, (0, -999_999_999, 0)),
+        (datetime.timedelta.max, (0, 999_999_999, 86_399_999_999)),
+    ],
+    ids=["delta-example", "zero", "positive", "minus-one-microsecond", "min", "max"],
+)
+def test_a_timedelta_round_trips_as_its_exact_interval(connection, value, fields):
+    assert connection_module._parameter_values({"p": value}) == [("interval", "p", fields)]
+    table = connection.execute("RETURN $p AS p", {"p": value}).get_as_arrow()
+    assert table.schema.field("p").type == pa.month_day_nano_interval()
+    months, days, micros = fields
+    assert table.column("p").to_pylist() == [pa.MonthDayNano([months, days, micros * 1000])]
+    assert ladybug4j.python_values(table.column("p")) == [_values.interval_text(months, days, micros)]
+
+
+def test_a_timedelta_subclass_is_an_interval_and_a_failed_prepare_keeps_no_parameter_set(connection):
+    class Span(datetime.timedelta):
+        pass
+
+    table = connection.execute("RETURN $p AS p", {"p": Span(days=2)}).get_as_arrow()
+    assert table.column("p").to_pylist() == [pa.MonthDayNano([0, 2, 0])]
+    session = connection._require_open()
+    with pytest.raises(ladybug4j.Ladybug4jError):
+        connection.execute("RETURN $p +", {"p": datetime.timedelta(days=1)})
+    assert connection_module._bridge.open_parameter_sets(session) == 0
+
+
+@pytest.mark.parametrize(
+    "value", [datetime.time(1, 2), [1], {"a": 1}]
 )
 def test_unsupported_value_type(connection, monkeypatch, value):
     prepared = []

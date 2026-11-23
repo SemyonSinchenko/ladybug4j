@@ -328,6 +328,7 @@ public final class KernelDescriptors {
     floatingDescriptors(table, comparisons);
     exactDescriptors(table, comparisons);
     temporalDescriptors(table);
+    intervalDescriptors(table, comparisons);
     return List.copyOf(table);
   }
 
@@ -364,6 +365,188 @@ public final class KernelDescriptors {
         }
       }
     }
+  }
+
+  /**
+   * The {@code INTERVAL} kernels of change 144, after every earlier descriptor: the normalized
+   * comparisons and the field-wise, date and timestamp operators over {@code IntervalDefinitions}.
+   * The physical inputs tell the overloads of one operator apart: a {@code DATE} operand is {@code
+   * INT32}, a {@code TIMESTAMP} is {@code INT64}, and {@code *} and {@code /} take an {@code INT64}
+   * factor. The two differences have their own implementations.
+   */
+  private static void intervalDescriptors(
+      List<KernelDescriptor> table, List<ScalarImplementation> comparisons) {
+    String comparisonSource = "src/common/types/interval_t.cpp";
+    PhysicalTypeId interval = PhysicalTypeId.INTERVAL;
+    PhysicalTypeId date = PhysicalTypeId.INT32;
+    PhysicalTypeId timestamp = PhysicalTypeId.INT64;
+    for (ScalarImplementation comparison : comparisons) {
+      table.add(
+          descriptor(
+              comparison,
+              comparisonDefinition(comparison, interval),
+              List.of(interval, interval),
+              PhysicalTypeId.BOOL,
+              NullRule.PROPAGATE,
+              ErrorBehavior.NEVER,
+              VectorCapability.PRIMITIVE_LANES,
+              2,
+              comparisonSource));
+    }
+    table.add(
+        intervalOperator(
+            ScalarImplementation.ADD,
+            "addInterval",
+            interval,
+            interval,
+            interval,
+            ErrorBehavior.OVERFLOW));
+    table.add(
+        intervalOperator(
+            ScalarImplementation.SUBTRACT,
+            "subtractInterval",
+            interval,
+            interval,
+            interval,
+            ErrorBehavior.OVERFLOW));
+    table.add(
+        intervalOperator(
+            ScalarImplementation.MULTIPLY,
+            "multiplyInterval",
+            interval,
+            PhysicalTypeId.INT64,
+            interval,
+            ErrorBehavior.OVERFLOW));
+    table.add(
+        intervalOperator(
+            ScalarImplementation.MULTIPLY,
+            "multiplyInt64Interval",
+            PhysicalTypeId.INT64,
+            interval,
+            interval,
+            ErrorBehavior.OVERFLOW));
+    table.add(
+        intervalOperator(
+            ScalarImplementation.DIVIDE,
+            "divideInterval",
+            interval,
+            PhysicalTypeId.INT64,
+            interval,
+            ErrorBehavior.RUNTIME));
+    table.add(
+        intervalOperator(
+            ScalarImplementation.ADD,
+            "addDateInterval",
+            date,
+            interval,
+            date,
+            ErrorBehavior.OVERFLOW));
+    table.add(
+        intervalOperator(
+            ScalarImplementation.ADD,
+            "addIntervalDate",
+            interval,
+            date,
+            date,
+            ErrorBehavior.OVERFLOW));
+    table.add(
+        intervalOperator(
+            ScalarImplementation.SUBTRACT,
+            "subtractDateInterval",
+            date,
+            interval,
+            date,
+            ErrorBehavior.OVERFLOW));
+    table.add(
+        intervalOperator(
+            ScalarImplementation.ADD,
+            "addTimestampInterval",
+            timestamp,
+            interval,
+            timestamp,
+            ErrorBehavior.OVERFLOW));
+    table.add(
+        intervalOperator(
+            ScalarImplementation.ADD,
+            "addIntervalTimestamp",
+            interval,
+            timestamp,
+            timestamp,
+            ErrorBehavior.OVERFLOW));
+    table.add(
+        intervalOperator(
+            ScalarImplementation.SUBTRACT,
+            "subtractTimestampInterval",
+            timestamp,
+            interval,
+            timestamp,
+            ErrorBehavior.OVERFLOW));
+    table.add(
+        intervalOperator(
+            ScalarImplementation.DATE_DIFF,
+            "subtractDates",
+            date,
+            date,
+            PhysicalTypeId.INT64,
+            ErrorBehavior.NEVER));
+    table.add(
+        intervalOperator(
+            ScalarImplementation.TIMESTAMP_DIFF,
+            "subtractTimestamps",
+            timestamp,
+            timestamp,
+            interval,
+            ErrorBehavior.NEVER));
+    // The aggregate states of change 144: COUNT, and MIN and MAX with the normalized order.
+    table.add(
+        aggregate(ScalarImplementation.COUNT, List.of(interval), PhysicalTypeId.INT64, "count"));
+    table.add(aggregate(ScalarImplementation.MIN, List.of(interval), interval, "min_max"));
+    table.add(aggregate(ScalarImplementation.MAX, List.of(interval), interval, "min_max"));
+    // An exact (list, INTERVAL) kernel, so an interval element never reaches the (list, ANY)
+    // position kernel, which reports "not found".
+    table.add(
+        listDescriptor(
+            ScalarImplementation.LIST_CONTAINS,
+            "contains" + elementSuffix(interval),
+            List.of(PhysicalTypeId.LIST, interval),
+            PhysicalTypeId.BOOL,
+            READS_ELEMENTS,
+            "src/function/list/list_contains_function.cpp"));
+    table.add(
+        listDescriptor(
+            ScalarImplementation.LIST_POSITION,
+            "position" + elementSuffix(interval),
+            List.of(PhysicalTypeId.LIST, interval),
+            PhysicalTypeId.INT64,
+            READS_ELEMENTS,
+            "src/include/function/list/functions/list_position_function.h"));
+    table.add(
+        nestedDescriptor(
+            ScalarImplementation.MAP_EXTRACT,
+            "mapExtract" + elementSuffix(interval),
+            List.of(PhysicalTypeId.LIST, interval),
+            PhysicalTypeId.LIST,
+            READS_MAP,
+            "src/include/function/map/functions/map_extract_function.h"));
+  }
+
+  private static KernelDescriptor intervalOperator(
+      ScalarImplementation implementation,
+      String method,
+      PhysicalTypeId left,
+      PhysicalTypeId right,
+      PhysicalTypeId output,
+      ErrorBehavior errorBehavior) {
+    return descriptor(
+        implementation,
+        new KernelMethod("IntervalDefinitions", method),
+        List.of(left, right),
+        output,
+        NullRule.PROPAGATE,
+        errorBehavior,
+        VectorCapability.PRIMITIVE_LANES,
+        method.startsWith("divide") ? 16 : 4,
+        "src/common/types/interval_t.cpp");
   }
 
   /** The definition of the cast from {@code source} to {@code target}, both temporal types. */
@@ -1698,6 +1881,7 @@ public final class KernelDescriptors {
       case STRING -> "String";
       case INTERNAL_ID -> "InternalId";
       case LIST, ARRAY, STRUCT -> "Nested";
+      case INTERVAL -> "Interval";
       case ANY,
           INT16,
           INT8,
@@ -1708,7 +1892,6 @@ public final class KernelDescriptors {
           INT128,
           DOUBLE,
           FLOAT,
-          INTERVAL,
           ALP_EXCEPTION_FLOAT,
           ALP_EXCEPTION_DOUBLE,
           UINT128,
@@ -2072,6 +2255,8 @@ public final class KernelDescriptors {
           CAST_TO_UINT128,
           DECIMAL_ADD,
           DECIMAL_SUBTRACT,
+          DATE_DIFF,
+          TIMESTAMP_DIFF,
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
           CAST_TO_DECIMAL,
@@ -2148,15 +2333,8 @@ public final class KernelDescriptors {
           case INTERNAL_ID -> "InternalId";
           case DOUBLE, FLOAT -> floatingSuffix(type);
           case INT128, UINT128 -> wideSuffix(type);
-          case ANY,
-              INTERVAL,
-              ALP_EXCEPTION_FLOAT,
-              ALP_EXCEPTION_DOUBLE,
-              JSON,
-              LIST,
-              ARRAY,
-              STRUCT,
-              POINTER ->
+          case INTERVAL -> "Interval";
+          case ANY, ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, JSON, LIST, ARRAY, STRUCT, POINTER ->
               throw new IllegalArgumentException("no comparison definition for " + type);
         };
     if (type == PhysicalTypeId.INT128 || type == PhysicalTypeId.UINT128) {
@@ -2165,6 +2343,9 @@ public final class KernelDescriptors {
           comparison == ScalarImplementation.EQUALS
               || comparison == ScalarImplementation.NOT_EQUALS;
       return new KernelMethod("Int128Definitions", op + (equality ? "Int128" : suffix));
+    }
+    if (type == PhysicalTypeId.INTERVAL) {
+      return new KernelMethod("IntervalDefinitions", op + suffix);
     }
     return new KernelMethod("ComparisonDefinitions", op + suffix);
   }

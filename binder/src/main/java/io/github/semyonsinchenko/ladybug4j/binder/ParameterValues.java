@@ -10,8 +10,9 @@ import java.util.Objects;
 /**
  * The query parameter values of one bind or execution, by parameter name: an untyped null ({@link
  * BoundValue.NullValue}, typed {@code ANY}), {@code BOOL}, an integer type up to {@code INT128},
- * {@code DECIMAL(p, s)}, {@code DOUBLE}, {@code FLOAT}, {@code DATE}, a timestamp type or {@code
- * STRING}. Other value kinds, {@code UINT128} included, are rejected at construction.
+ * {@code DECIMAL(p, s)}, {@code DOUBLE}, {@code FLOAT}, {@code DATE}, a timestamp type, {@code
+ * INTERVAL} or {@code STRING}. Other value kinds, {@code UINT128} included, are rejected at
+ * construction.
  *
  * <p>Lifetime: immutable; safe to share between threads.
  */
@@ -71,6 +72,7 @@ public final class ParameterValues {
       case BoundValue.DateValue _ -> LogicalType.DATE;
       // Each timestamp type is a distinct parameter signature.
       case BoundValue.TimestampValue timestamp -> LogicalType.of(timestamp.type());
+      case BoundValue.IntervalValue _ -> LogicalType.of(LogicalTypeId.INTERVAL);
       case BoundValue.StringValue _ -> LogicalType.STRING;
       case BoundValue.Int128Value _ -> LogicalType.of(LogicalTypeId.INT128);
       // The decimal's precision and scale are part of the signature, so another decimal type

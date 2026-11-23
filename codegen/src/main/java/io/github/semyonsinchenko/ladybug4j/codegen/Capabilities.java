@@ -42,6 +42,9 @@ final class Capabilities {
     if (type == PhysicalTypeId.INT128 || type == PhysicalTypeId.UINT128) {
       return new Classification(NodeClass.UNSUPPORTED, "CASE result is a 128-bit value");
     }
+    if (type == PhysicalTypeId.INTERVAL) {
+      return new Classification(NodeClass.UNSUPPORTED, "CASE result is an INTERVAL value");
+    }
     if (type != PhysicalTypeId.BOOL && !GeneratedRegionStage.isFixedWidthValue(type)) {
       return new Classification(NodeClass.UNSUPPORTED, "CASE result is not fixed-width");
     }

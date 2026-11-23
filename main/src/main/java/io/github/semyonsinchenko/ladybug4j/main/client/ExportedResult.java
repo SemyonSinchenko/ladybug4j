@@ -248,6 +248,7 @@ final class ExportedResult {
     private final List<MemoryOwner> batchOwners = new ArrayList<>(2);
     private final List<BufferLease> batchLeases = new ArrayList<>(2);
     private final Runnable releaseView = this::releaseView;
+    private long intervalNanosBytes;
 
     /** The export's shared all-valid internal-ID child bitmap of at least {@code bits} bits. */
     PublishedBuffer childValidity(long bits) {
@@ -294,6 +295,23 @@ final class ExportedResult {
     void recordDecimalWideningCopy(long bytes) {
       holder.governor().metrics().recordCopy(CopyReason.DECIMAL_WIDENING, bytes);
       memory.recordExportCopies(0, bytes);
+    }
+
+    /** Notes {@code bytes} of {@code month_day_nano} values converted for this array. */
+    void addIntervalNanosCopy(long bytes) {
+      intervalNanosBytes += bytes;
+    }
+
+    /**
+     * Records the noted {@code month_day_nano} bytes once, in the holder's metrics and the database
+     * memory status's copied bytes, when the whole array converted and is handed out.
+     */
+    void recordIntervalNanosCopy() {
+      if (intervalNanosBytes > 0) {
+        holder.governor().metrics().recordCopy(CopyReason.INTERVAL_NANOS, intervalNanosBytes);
+        memory.recordExportCopies(0, intervalNanosBytes);
+        intervalNanosBytes = 0;
+      }
     }
 
     /**

@@ -163,7 +163,7 @@ class TypeAdmissionTest {
                 LogicalType.decimal(18, 2),
                 LogicalType.of(LogicalTypeId.INT128),
                 LogicalType.of(LogicalTypeId.UINT128))));
-    for (LogicalTypeId unreadable : List.of(LogicalTypeId.INTERVAL, LogicalTypeId.UUID)) {
+    for (LogicalTypeId unreadable : List.of(LogicalTypeId.JSON, LogicalTypeId.UUID)) {
       LogicalType property = LogicalType.of(unreadable);
       LogicalType type = node(property);
       assertFalse(TypeAdmission.isQueryAdmitted(type), unreadable.name());

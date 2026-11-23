@@ -156,6 +156,100 @@ class ColumnOpenValidationTest {
     }
   }
 
+  /** Delta scenario "Empty dictionary data body". */
+  @Test
+  void anEmptyConstantDictionaryDataBodyOpens() {
+    MemoryGovernor governor = new MemoryGovernor(1L << 20, new MemoryMetrics());
+    try (MemoryScope scope = MemoryScope.create("column-open-validation", ScopeRole.QUERY);
+        DecodeScratch scratch = new DecodeScratch(governor, scope)) {
+      Column column =
+          Column.open(
+              "t",
+              0,
+              "s",
+              SyntheticScanTable.STRING_TYPE,
+              stringChunk(0, constantBytes(0, PageRange.absent())),
+              null,
+              scratch,
+              0,
+              new ScanMetrics());
+      assertEquals(0, column.numRows());
+    }
+  }
+
+  /** Delta scenario "Constant dictionary data with values is rejected". */
+  @Test
+  void aConstantDictionaryDataBodyWithValuesOrPagesIsRejected() {
+    MemoryGovernor governor = new MemoryGovernor(1L << 20, new MemoryMetrics());
+    try (MemoryScope scope = MemoryScope.create("column-open-validation", ScopeRole.QUERY);
+        DecodeScratch scratch = new DecodeScratch(governor, scope)) {
+      for (StorageMetadata.ColumnChunkData bytes :
+          List.of(constantBytes(16, PageRange.absent()), constantBytes(0, new PageRange(1, 1)))) {
+        FormatException failure =
+            assertThrows(
+                FormatException.class,
+                () ->
+                    Column.open(
+                        "t",
+                        0,
+                        "s",
+                        SyntheticScanTable.STRING_TYPE,
+                        stringChunk(0, bytes),
+                        null,
+                        scratch,
+                        0,
+                        new ScanMetrics()));
+        assertTrue(failure.getMessage().contains("must be uncompressed"), failure.getMessage());
+        assertTrue(failure.getMessage().contains("dictionary sub-chunk"), failure.getMessage());
+      }
+    }
+  }
+
+  private static StorageMetadata.ColumnChunkData constantBytes(long values, PageRange range) {
+    return sub(
+        type(LogicalTypeId.UINT8.nativeCode(), PhysicalTypeId.UINT8.nativeCode()),
+        new StorageMetadata.ColumnChunkMetadata(
+            range,
+            values,
+            compression(CompressionType.CONSTANT.nativeCode(), 0, 0),
+            "dictionary data"));
+  }
+
+  private static StorageMetadata.ColumnChunk stringChunk(
+      long rows, StorageMetadata.ColumnChunkData bytes) {
+    StorageMetadata.ColumnChunkData index =
+        sub(
+            type(LogicalTypeId.UINT32.nativeCode(), PhysicalTypeId.UINT32.nativeCode()),
+            new StorageMetadata.ColumnChunkMetadata(
+                PageRange.absent(),
+                rows,
+                compression(CompressionType.CONSTANT.nativeCode(), 0, 0),
+                "index"));
+    StorageMetadata.ColumnChunkData offsets =
+        sub(
+            type(LogicalTypeId.UINT64.nativeCode(), PhysicalTypeId.UINT64.nativeCode()),
+            new StorageMetadata.ColumnChunkMetadata(
+                PageRange.absent(),
+                0,
+                compression(CompressionType.CONSTANT.nativeCode(), 0, 0),
+                "offsets"));
+    StorageMetadata.ColumnChunkData body =
+        new StorageMetadata.ColumnChunkData(
+            SyntheticScanTable.STRING_TYPE,
+            new StorageMetadata.ColumnChunkMetadata(
+                PageRange.absent(),
+                rows,
+                compression(CompressionType.CONSTANT.nativeCode(), 0, 0),
+                "string body"),
+            true,
+            null,
+            new StorageMetadata.StringChunkData(index, offsets, bytes),
+            null,
+            List.of(),
+            "synthetic string segment");
+    return new StorageMetadata.ColumnChunk(true, List.of(body), "synthetic chunk");
+  }
+
   private static Column openInt64(StorageMetadata.ColumnChunk chunk, long expectedRows) {
     return Column.open(
         "t",

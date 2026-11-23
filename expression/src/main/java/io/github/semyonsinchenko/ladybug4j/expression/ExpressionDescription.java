@@ -115,8 +115,8 @@ public sealed interface ExpressionDescription {
             case INT32, UINT32 -> value == null || value instanceof Integer;
             case INT16, UINT16 -> value == null || value instanceof Short;
             case INT8, UINT8 -> value == null || value instanceof Byte;
-            // UINT128 holds its bit pattern.
-            case INT128, UINT128 -> value == null || value instanceof Int128;
+            // UINT128 holds its bit pattern, an INTERVAL its two native words.
+            case INT128, UINT128, INTERVAL -> value == null || value instanceof Int128;
             // A decimal holds its scaled integer in the wrapper of its physical width.
             case DECIMAL ->
                 value == null
@@ -137,7 +137,7 @@ public sealed interface ExpressionDescription {
             case LIST -> value == null || value instanceof List<?>;
             // An INTERNAL_ID literal is only the typed null a cast gives a list's NULL element.
             case ANY, ARRAY, STRUCT, MAP, UNION, INTERNAL_ID -> value == null;
-            case NODE, REL, RECURSIVE_REL, INTERVAL, BLOB, POINTER, UUID, JSON -> false;
+            case NODE, REL, RECURSIVE_REL, BLOB, POINTER, UUID, JSON -> false;
           };
       if (!typed) {
         throw new IllegalArgumentException(

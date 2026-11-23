@@ -55,6 +55,12 @@ final class Column {
      * word first.
      */
     WIDE,
+    /**
+     * 16-byte {@code INTERVAL} values in their stored spelling: months and days in the first word,
+     * micros in the second. Native writes them uncompressed and stores placeholder statistics, so
+     * this form has its own codec rule and never takes part in a zone-map check.
+     */
+    INTERVAL,
     /** One bit per value booleans. */
     BOOLEAN,
     /** Dictionary-encoded UTF-8 byte views. */
@@ -558,13 +564,18 @@ final class Column {
     Pairing pairing = pairing(tableName, columnId, columnName, segmentData.dataType(), support);
     ValueForm form = byteBody ? ValueForm.BYTES : pairing.form();
     int compressionCode = segmentData.metadata().compression().compressionCode();
-    // Native DictionaryChunk always writes its data body uncompressed; bytes are copied raw.
-    if (byteBody && compressionCode != CompressionType.UNCOMPRESSED.nativeCode()) {
+    // Native DictionaryChunk writes a non-empty data body uncompressed, and bytes are copied raw;
+    // an empty body is CONSTANT with zero values and zero pages (column_chunk_metadata.cpp:61).
+    if (byteBody
+        && compressionCode != CompressionType.UNCOMPRESSED.nativeCode()
+        && !isEmptyConstant(segmentData.metadata())) {
       throw new FormatException(
           segmentData.sourceLocation()
               + ": dictionary data body uses "
               + Codecs.name(compressionCode)
-              + " but must be uncompressed");
+              + " with "
+              + segmentData.numValues()
+              + " values but must be uncompressed, or CONSTANT with no values and no pages");
     }
     Segment segment =
         new Segment(
@@ -595,8 +606,21 @@ final class Column {
         null);
   }
 
+  private static boolean isEmptyConstant(StorageMetadata.ColumnChunkMetadata metadata) {
+    PageRange range = metadata.pageRange();
+    return metadata.compression().compressionCode() == CompressionType.CONSTANT.nativeCode()
+        && metadata.numValues() == 0
+        && (range.isAbsent() || range.numPages() == 0);
+  }
+
   /** The logical/physical pairing of one scanned column, or the stable refusal. */
-  private record Pairing(ValueForm form, int valueWidth, boolean signed) {}
+  private record Pairing(
+      ValueForm form, int valueWidth, boolean signed, SupportEntry intervalSupport) {
+
+    Pairing(ValueForm form, int valueWidth, boolean signed) {
+      this(form, valueWidth, signed, null);
+    }
+  }
 
   /**
    * The execution layout of one column's logical type, rejecting undecodable pairings before any
@@ -616,7 +640,7 @@ final class Column {
       SupportEntry support) {
     Pairing pairing = pairing(tableName, columnId, columnName, type, support);
     return switch (pairing.form()) {
-      case INTEGER, FLOATING, WIDE -> VectorLayout.fixedWidth(pairing.valueWidth(), true);
+      case INTEGER, FLOATING, WIDE, INTERVAL -> VectorLayout.fixedWidth(pairing.valueWidth(), true);
       case BOOLEAN -> VectorLayout.booleanLayout(true);
       case STRING -> VectorLayout.utf8(true);
       case INTERNAL_ID -> VectorLayout.internalId();
@@ -696,6 +720,10 @@ final class Column {
         requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
         yield new Pairing(ValueForm.WIDE, 16, id == LogicalTypeId.INT128);
       }
+      case INTERVAL -> {
+        requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
+        yield new Pairing(ValueForm.INTERVAL, id.physicalType().width(), false, support);
+      }
       case DECIMAL -> {
         // A decimal is a scaled integer of the physical type its precision selects.
         PhysicalTypeId decimalPhysical = type.type().physicalType();
@@ -708,7 +736,6 @@ final class Column {
           NODE,
           REL,
           RECURSIVE_REL,
-          INTERVAL,
           BLOB,
           LIST,
           ARRAY,
@@ -772,6 +799,9 @@ final class Column {
       // A 16-byte codec failure names the column as well: the codec alone is legal elsewhere.
       case WIDE ->
           Codecs.openWide(compressionCode, pairing.signed(), metadata, column + ", " + location);
+      case INTERVAL ->
+          Codecs.openInterval(
+              compressionCode, metadata, pairing.intervalSupport(), column + ", " + location);
       case INTEGER, BOOLEAN, STRING, BYTES, INTERNAL_ID, LIST, STRUCT ->
           Codec.open(compressionCode, pairing.valueWidth(), pairing.signed(), metadata, location);
     };
@@ -825,7 +855,7 @@ final class Column {
   /** The execution vector layout of this column. */
   VectorLayout layout() {
     return switch (form) {
-      case INTEGER, FLOATING, WIDE -> VectorLayout.fixedWidth(valueWidth, true);
+      case INTEGER, FLOATING, WIDE, INTERVAL -> VectorLayout.fixedWidth(valueWidth, true);
       case BOOLEAN -> VectorLayout.booleanLayout(true);
       case STRING -> VectorLayout.utf8(true);
       case INTERNAL_ID -> VectorLayout.internalId();
@@ -860,6 +890,9 @@ final class Column {
 
   /** Whether the merged statistics prove no row of this column satisfies the predicate set. */
   boolean zoneMapProvesIrrelevant(ColumnPredicateSet predicates) {
+    if (form == ValueForm.INTERVAL) {
+      return false;
+    }
     if (predicates.checkZoneMap(mergedMin(), mergedMax()).skipScan()) {
       return true;
     }
@@ -890,6 +923,7 @@ final class Column {
     if (form == ValueForm.STRING
         || form == ValueForm.BYTES
         || form == ValueForm.WIDE
+        || form == ValueForm.INTERVAL
         || segments.isEmpty()) {
       return null;
     }
@@ -1015,7 +1049,10 @@ final class Column {
     }
     VectorView out = openOutput(output, 0, count);
     boolean spans =
-        form == ValueForm.INTEGER || form == ValueForm.FLOATING || form == ValueForm.WIDE;
+        form == ValueForm.INTEGER
+            || form == ValueForm.FLOATING
+            || form == ValueForm.WIDE
+            || form == ValueForm.INTERVAL;
     int i = 0;
     while (i < count) {
       long first = positions[i];
@@ -1128,7 +1165,7 @@ final class Column {
       case STRING -> scanStrings(null, null, first, count, output, outRow);
       case LIST -> list.scanRange(first, count, output, outRow);
       case STRUCT -> struct.scanRange(first, count, output, outRow);
-      case INTEGER, FLOATING, WIDE, BOOLEAN, INTERNAL_ID -> {
+      case INTEGER, FLOATING, WIDE, INTERVAL, BOOLEAN, INTERNAL_ID -> {
         VectorView out = openOutput(output, outRow, count);
         decodeRun(out, 0, first, count);
       }
@@ -1167,7 +1204,7 @@ final class Column {
           levelTotals[ListColumn.STRING_BYTES] =
               MemorySizes.checkedAdd(
                   levelTotals[ListColumn.STRING_BYTES], preflightStrings(first, count));
-      case INTEGER, FLOATING, WIDE, BOOLEAN, INTERNAL_ID -> {}
+      case INTEGER, FLOATING, WIDE, INTERVAL, BOOLEAN, INTERNAL_ID -> {}
       case BYTES -> throw new IllegalStateException("byte bodies are not list elements");
     }
   }
@@ -1180,6 +1217,7 @@ final class Column {
     return form == ValueForm.INTEGER
         || form == ValueForm.FLOATING
         || form == ValueForm.WIDE
+        || form == ValueForm.INTERVAL
         || form == ValueForm.BOOLEAN
         || form == ValueForm.INTERNAL_ID;
   }
@@ -1236,7 +1274,7 @@ final class Column {
         output.commitUtf8(outRow, count);
       }
       case LIST -> list.writeNulls(output, outRow, count);
-      case INTEGER, FLOATING, WIDE, BOOLEAN, INTERNAL_ID -> {}
+      case INTEGER, FLOATING, WIDE, INTERVAL, BOOLEAN, INTERNAL_ID -> {}
       case BYTES -> throw new IllegalStateException("byte bodies do not decode into vectors");
     }
     VectorView out = output.openWriteView(outRow, outRow + count);
@@ -1273,7 +1311,7 @@ final class Column {
       int step = (int) Math.min(remaining, segment.endValue - position);
       long bufferRow = (long) out.base() + row;
       switch (form) {
-        case INTEGER, FLOATING, WIDE ->
+        case INTEGER, FLOATING, WIDE, INTERVAL ->
             segment.decodeValues(
                 frames,
                 metrics,
@@ -2037,6 +2075,9 @@ final class Column {
 
     /** Whether this segment's statistics prove the predicate set matches none of its rows. */
     boolean skippableBy(ColumnPredicateSet predicates, Column owner) {
+      if (owner.form == ValueForm.INTERVAL) {
+        return false;
+      }
       if (predicates
           .checkZoneMap(statisticBound(true, owner), statisticBound(false, owner))
           .skipScan()) {

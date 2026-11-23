@@ -86,6 +86,16 @@ final class Shapes {
         SPAN);
   }
 
+  /** An {@code INTERVAL} constant of its three fields (change 144). */
+  static LiteralExpression interval(int months, int days, long micros) {
+    return new LiteralExpression(
+        "_interval_" + months + "_" + days + "_" + micros,
+        new BoundValue.IntervalValue(months, days, micros),
+        LogicalType.of(LogicalTypeId.INTERVAL),
+        null,
+        SPAN);
+  }
+
   static LiteralExpression string(String value) {
     return new LiteralExpression(
         "_str_" + value,

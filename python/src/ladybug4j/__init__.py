@@ -22,7 +22,7 @@ from .errors import (
     QueryError,
     UnsupportedFeatureError,
 )
-from ._values import graph_value_text, python_values
+from ._values import graph_value_text, interval_value_texts, python_values
 from .query_result import QueryResult
 
 __version__ = "0.1.0"
@@ -75,6 +75,7 @@ __all__ = [
     "QueryResult",
     "UnsupportedFeatureError",
     "graph_value_text",
+    "interval_value_texts",
     "python_values",
     "shutdown",
     "start",

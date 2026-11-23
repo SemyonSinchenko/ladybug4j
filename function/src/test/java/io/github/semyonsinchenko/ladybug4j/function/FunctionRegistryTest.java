@@ -64,10 +64,12 @@ class FunctionRegistryTest {
             "COUNT",
             "COUNT_STAR",
             "DATE",
+            "DURATION",
             "ELEMENT_AT",
             "EQUALS",
             "GREATER_THAN",
             "GREATER_THAN_EQUALS",
+            "INTERVAL",
             "IS_ACYCLIC",
             "IS_NOT_NULL",
             "IS_NULL",
@@ -120,6 +122,7 @@ class FunctionRegistryTest {
             "TO_INT32",
             "TO_INT64",
             "TO_INT8",
+            "TO_INTERVAL",
             "TO_SERIAL",
             "TO_UINT128",
             "TO_UINT16",
@@ -159,8 +162,8 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.22.1-change135.17",
-            "70a59108fbcc1535851961c87137ba75d3ce8c100c308a9de706236a8aed2733"),
+            "ladybug4j-functions-v0.22.1-change144",
+            "7eb10c78e3b01797ed92f2e5aad2cfcdc1015527af373b3b5c9323e22ab8240c"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }
@@ -317,6 +320,7 @@ class FunctionRegistryTest {
                 || type == LogicalTypeId.FLOAT
                 || type == LogicalTypeId.DATE
                 || TIMESTAMPS.contains(type)
+                || type == LogicalTypeId.INTERVAL
                 || type == LogicalTypeId.STRING,
             overload.isImplemented(),
             overload.toString());
@@ -437,6 +441,7 @@ class FunctionRegistryTest {
                   LogicalTypeId.TIMESTAMP_MS,
                   LogicalTypeId.TIMESTAMP_NS,
                   LogicalTypeId.TIMESTAMP_TZ,
+                  LogicalTypeId.INTERVAL,
                   LogicalTypeId.LIST,
                   LogicalTypeId.ARRAY,
                   LogicalTypeId.STRUCT,

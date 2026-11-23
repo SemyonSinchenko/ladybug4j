@@ -86,6 +86,7 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
     if (!FunctionRegistry.isKernelInteger(type)
         && type != LogicalTypeId.INT128
         && type != LogicalTypeId.UINT128
+        && type != LogicalTypeId.INTERVAL
         && type != LogicalTypeId.DECIMAL
         && type != LogicalTypeId.DOUBLE
         && type != LogicalTypeId.FLOAT

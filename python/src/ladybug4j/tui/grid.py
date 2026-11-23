@@ -19,7 +19,7 @@ from textual.geometry import Size
 from textual.scroll_view import ScrollView
 from textual.strip import Strip
 
-from ladybug4j import graph_value_text, python_values
+from ladybug4j import graph_value_text, interval_value_texts, python_values
 
 from . import keys
 from .status import Shown
@@ -44,7 +44,7 @@ _CONTROL = {code: f"\\x{code:02x}" for code in [*range(0x20), 0x7F]} | {
 def cell_text(value: object, array_type: pa.DataType, field: pa.Field | None = None) -> str:
     """The text of one non-null converted cell; a node, relationship or path value, or a list of
     nodes or relationships, recognized from its column's field metadata, in the native shell
-    form. Timestamps arrive as their native text."""
+    form. Timestamps and intervals arrive as their native text."""
     graph = None if field is None else graph_value_text(value, field)
     if graph is not None:
         return graph.translate(_CONTROL)
@@ -169,9 +169,12 @@ class ResultGrid(ScrollView, can_focus=True):
         index = bisect_right(self._starts, row) - 1
         batch = self._batches[index]
         array_ = batch.column(column)
-        value = python_values(array_.slice(row - self._starts[index], 1))[0]
+        one_row = array_.slice(row - self._starts[index], 1)
+        field = batch.schema.field(column)
+        interval_texts = interval_value_texts(one_row, field)
+        value = python_values(one_row)[0] if interval_texts is None else interval_texts[0]
         self.converted_cells += 1
-        cell = ("null", _NULL_STYLE) if value is None else (cell_text(value, array_.type, batch.schema.field(column)), None)
+        cell = ("null", _NULL_STYLE) if value is None else (cell_text(value, array_.type, field), None)
         if len(self._cells) >= CELL_CACHE_LIMIT:
             self._cells.clear()
         self._cells[key] = cell

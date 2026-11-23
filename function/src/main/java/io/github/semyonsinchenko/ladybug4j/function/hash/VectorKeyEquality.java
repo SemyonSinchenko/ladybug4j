@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.IntervalDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
@@ -74,6 +75,9 @@ public final class VectorKeyEquality {
               leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
       case INT128, UINT128 ->
           equalInt128(
+              leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
+      case INTERVAL ->
+          equalIntervals(
               leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
       case INT32, UINT32 ->
           equalInt32(
@@ -267,6 +271,44 @@ public final class VectorKeyEquality {
   }
 
   /** Change 123: both words of a 128-bit key are equal. */
+  private static void equalIntervals(
+      VectorView left,
+      MemorySegment leftPositions,
+      VectorView right,
+      MemorySegment rightPositions,
+      int pairs,
+      boolean nullsEqual,
+      VectorView out) {
+    boolean leftNullable = left.mayHaveNulls();
+    boolean rightNullable = right.mayHaveNulls();
+    MemorySegment leftValidity = left.validity();
+    MemorySegment rightValidity = right.validity();
+    MemorySegment leftData = left.data();
+    MemorySegment rightData = right.data();
+    int leftBase = left.base();
+    int rightBase = right.base();
+    for (int i = 0; i < pairs; i++) {
+      int l = leftPositions.get(NativeLayouts.LE_INT, (long) i << 2);
+      int r = rightPositions.get(NativeLayouts.LE_INT, (long) i << 2);
+      int outcome =
+          nullOutcome(
+              isNull(leftNullable, leftValidity, leftBase, l),
+              isNull(rightNullable, rightValidity, rightBase, r),
+              nullsEqual);
+      long leftAt = ((long) leftBase + l) << 4;
+      long rightAt = ((long) rightBase + r) << 4;
+      out.setBoolean(
+          i,
+          outcome < 0
+              ? IntervalDefinitions.equalsInterval(
+                  leftData.get(NativeLayouts.LE_LONG, leftAt),
+                  leftData.get(NativeLayouts.LE_LONG, leftAt + 8),
+                  rightData.get(NativeLayouts.LE_LONG, rightAt),
+                  rightData.get(NativeLayouts.LE_LONG, rightAt + 8))
+              : outcome == 1);
+    }
+  }
+
   private static void equalInt128(
       VectorView left,
       MemorySegment leftPositions,

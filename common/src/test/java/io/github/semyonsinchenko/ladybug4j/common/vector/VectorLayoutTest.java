@@ -131,6 +131,7 @@ class VectorLayoutTest {
             UINT8,
             INT128,
             UINT128,
+            INTERVAL,
             DOUBLE,
             FLOAT ->
             assertEquals(VectorLayout.fixedWidth(type.width(), true), layout, type.name());

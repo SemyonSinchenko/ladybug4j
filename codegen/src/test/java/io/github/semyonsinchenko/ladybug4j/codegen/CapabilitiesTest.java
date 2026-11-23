@@ -218,8 +218,9 @@ class CapabilitiesTest {
     // 122 the 61 floating comparison, arithmetic and cast kernels (^ is a scalar-only kernel);
     // change 123 the 227 INT128, UINT128 and decimal kernels; change 124 the 26 temporal casts;
     // change 135.17 (D5) the 18 exact comparisons between mismatched exact types.
-    // Change 135.17 (D13) adds the six capped decimal products.
-    assertEquals(523, checked);
+    // Change 135.17 (D13) adds the six capped decimal products. Change 144 adds the 19 fusable
+    // interval comparisons and operators.
+    assertEquals(542, checked);
   }
 
   @Test

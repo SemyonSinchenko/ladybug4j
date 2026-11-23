@@ -10515,9 +10515,8 @@
     },
     {
       "id": "arith-date-minus-date-unsupported",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN p.birthday - p.birthday",
-      "feature": "LBJ-function-unsupported-builtin",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -18584,6 +18583,849 @@
         "message": "Binder exception: Cannot match a built-in function for given function +(TIMESTAMP,INT64). Supported inputs are\n(INT128,INT128) -> INT128\n(INT64,INT64) -> INT64\n(INT32,INT32) -> INT32\n(INT16,INT16) -> INT16\n(INT8,INT8) -> INT8\n(SERIAL,SERIAL) -> SERIAL\n(UINT128,UINT128) -> UINT128\n(UINT64,UINT64) -> UINT64\n(UINT32,UINT32) -> UINT32\n(UINT16,UINT16) -> UINT16\n(UINT8,UINT8) -> UINT8\n(DOUBLE,DOUBLE) -> DOUBLE\n(FLOAT,FLOAT) -> FLOAT\n(DECIMAL,DECIMAL) -> DECIMAL\n(LIST,LIST) -> LIST\n(STRING,STRING) -> STRING\n(INTERVAL,INTERVAL) -> INTERVAL\n(DATE,INT64) -> DATE\n(INT64,DATE) -> DATE\n(DATE,INTERVAL) -> DATE\n(INTERVAL,DATE) -> DATE\n(TIMESTAMP,INTERVAL) -> TIMESTAMP\n(INTERVAL,TIMESTAMP) -> TIMESTAMP\n",
         "columns": null,
         "rows": null
+      }
+    },
+    {
+      "id": "interval-type-columns",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.i, n.li, n.ai, n.si, n.mi, n.ui",
+      "schema": "interval-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n.i",
+            "typeId": 40
+          },
+          {
+            "name": "n.li",
+            "typeId": 52
+          },
+          {
+            "name": "n.ai",
+            "typeId": 53
+          },
+          {
+            "name": "n.si",
+            "typeId": 54
+          },
+          {
+            "name": "n.mi",
+            "typeId": 55
+          },
+          {
+            "name": "n.ui",
+            "typeId": 56
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "interval-type-node",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n",
+      "schema": "interval-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n",
+            "typeId": 10
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "interval-literal-spellings",
+      "intent": "bound",
+      "query": "RETURN interval('1 year 2 mons 3 days 04:05:06.5'), duration('1 day 2 hours'), to_interval('2 hours')",
+      "schema": "interval-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_INTERVAL(1 year 2 mons 3 days 04:05:06.5)",
+            "typeId": 40
+          },
+          {
+            "name": "TO_INTERVAL(1 day 2 hours)",
+            "typeId": 40
+          },
+          {
+            "name": "TO_INTERVAL(2 hours)",
+            "typeId": 40
+          }
+        ],
+        "rows": [
+          [
+            "1 year 2 months 3 days 04:05:06.5",
+            "1 day 02:00:00",
+            "02:00:00"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "interval-literal-null",
+      "intent": "bound",
+      "query": "RETURN interval(NULL)",
+      "schema": "interval-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_INTERVAL()",
+            "typeId": 40
+          }
+        ],
+        "rows": [
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "interval-literal-negative",
+      "intent": "conversion-error",
+      "query": "RETURN interval('-1 day')",
+      "schema": "interval-types",
+      "span": {
+        "text": "interval('-1 day')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing interval. Given: \"-1 day\".",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "interval-literal-ago",
+      "intent": "conversion-error",
+      "query": "RETURN interval('1 day ago')",
+      "schema": "interval-types",
+      "span": {
+        "text": "interval('1 day ago')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing interval. Given: \"1 day ago\".",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "interval-literal-malformed",
+      "intent": "conversion-error",
+      "query": "RETURN duration('x')",
+      "schema": "interval-types",
+      "span": {
+        "text": "duration('x')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing interval. Given: \"x\".",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "interval-literal-empty",
+      "intent": "conversion-error",
+      "query": "RETURN interval('')",
+      "schema": "interval-types",
+      "span": {
+        "text": "interval('')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing interval. Given empty string.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "interval-cast-constants",
+      "intent": "bound",
+      "query": "RETURN CAST('1 day' AS INTERVAL), CAST(interval('1 day') AS STRING), CAST('2 hours', 'DURATION')",
+      "schema": "interval-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(1 day, INTERVAL)",
+            "typeId": 40
+          },
+          {
+            "name": "CAST(TO_INTERVAL(1 day), STRING)",
+            "typeId": 50
+          },
+          {
+            "name": "CAST(2 hours, INTERVAL)",
+            "typeId": 40
+          }
+        ],
+        "rows": [
+          [
+            "1 day",
+            "1 day",
+            "02:00:00"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "interval-cast-from-int",
+      "intent": "conversion-error",
+      "query": "RETURN CAST(1 AS INTERVAL)",
+      "schema": "interval-types",
+      "span": {
+        "text": "CAST(1 AS INTERVAL)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Unsupported casting function from INT64 to INTERVAL.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "interval-cast-from-date",
+      "intent": "conversion-error",
+      "query": "RETURN CAST(date('2020-01-01') AS INTERVAL)",
+      "schema": "interval-types",
+      "span": {
+        "text": "CAST(date('2020-01-01') AS INTERVAL)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Unsupported casting function from DATE to INTERVAL.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "interval-cast-to-int",
+      "intent": "conversion-error",
+      "query": "RETURN CAST(interval('1 day') AS INT64)",
+      "schema": "interval-types",
+      "span": {
+        "text": "CAST(interval('1 day') AS INT64)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Unsupported casting function from INTERVAL to INT64.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "interval-cast-column-from-string",
+      "intent": "unsupported",
+      "query": "MATCH (n:T) RETURN CAST(n.s AS INTERVAL)",
+      "schema": "interval-types",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(n.s, INTERVAL)",
+            "typeId": 40
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "interval-cast-column-to-string",
+      "intent": "unsupported",
+      "query": "MATCH (n:T) RETURN CAST(n.i AS STRING)",
+      "schema": "interval-types",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(n.i, STRING)",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "interval-compare-normalized",
+      "intent": "beyond-native",
+      "query": "RETURN interval('1 month') = interval('30 days')",
+      "schema": "interval-types",
+      "nativeFailure": "defect",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "EQUALS(TO_INTERVAL(1 month),TO_INTERVAL(30 days))",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "interval-compare-text",
+      "intent": "beyond-native",
+      "query": "RETURN interval('1 day') = '24 hours'",
+      "schema": "interval-types",
+      "nativeFailure": "defect",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "EQUALS(TO_INTERVAL(1 day),CAST(24 hours, INTERVAL))",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "interval-compare-text-invalid",
+      "intent": "conversion-error",
+      "query": "RETURN interval('1 day') = 'x'",
+      "schema": "interval-types",
+      "span": {
+        "text": "'x'",
+        "startOffset": 27
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing interval. Given: \"x\".",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "interval-compare-columns",
+      "intent": "bound",
+      "query": "MATCH (n:T) WHERE n.i < n.j RETURN n.i = n.j, n.i <> n.j, n.i >= n.j",
+      "schema": "interval-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "EQUALS(n.i,n.j)",
+            "typeId": 22
+          },
+          {
+            "name": "NOT_EQUALS(n.i,n.j)",
+            "typeId": 22
+          },
+          {
+            "name": "GREATER_THAN_EQUALS(n.i,n.j)",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "interval-overload-result-types",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.d + n.i, n.i + n.d, n.d - n.i, n.ts + n.i, n.i + n.ts, n.ts - n.i, n.i + n.j, n.i - n.j, n.ts - n.ts, n.d - n.d, n.i / 2",
+      "schema": "interval-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(n.d,n.i)",
+            "typeId": 34
+          },
+          {
+            "name": "+(n.i,n.d)",
+            "typeId": 34
+          },
+          {
+            "name": "-(n.d,n.i)",
+            "typeId": 34
+          },
+          {
+            "name": "+(n.ts,n.i)",
+            "typeId": 35
+          },
+          {
+            "name": "+(n.i,n.ts)",
+            "typeId": 35
+          },
+          {
+            "name": "-(n.ts,n.i)",
+            "typeId": 35
+          },
+          {
+            "name": "+(n.i,n.j)",
+            "typeId": 40
+          },
+          {
+            "name": "-(n.i,n.j)",
+            "typeId": 40
+          },
+          {
+            "name": "-(n.ts,n.ts)",
+            "typeId": 40
+          },
+          {
+            "name": "-(n.d,n.d)",
+            "typeId": 23
+          },
+          {
+            "name": "/(n.i,2)",
+            "typeId": 40
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "interval-overload-units",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.ns + n.i, n.ms + n.i, n.sec + n.i, n.tz + n.i, n.i + n.ns, n.ns - n.i, n.ns - n.ms, n.sec - n.tz",
+      "schema": "interval-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(CAST(n.ns, TIMESTAMP),n.i)",
+            "typeId": 35
+          },
+          {
+            "name": "+(CAST(n.ms, TIMESTAMP),n.i)",
+            "typeId": 35
+          },
+          {
+            "name": "+(CAST(n.sec, TIMESTAMP),n.i)",
+            "typeId": 35
+          },
+          {
+            "name": "+(CAST(n.tz, TIMESTAMP),n.i)",
+            "typeId": 35
+          },
+          {
+            "name": "+(n.i,CAST(n.ns, TIMESTAMP))",
+            "typeId": 35
+          },
+          {
+            "name": "-(CAST(n.ns, TIMESTAMP),n.i)",
+            "typeId": 35
+          },
+          {
+            "name": "-(CAST(n.ns, TIMESTAMP),CAST(n.ms, TIMESTAMP))",
+            "typeId": 40
+          },
+          {
+            "name": "-(CAST(n.sec, TIMESTAMP),CAST(n.tz, TIMESTAMP))",
+            "typeId": 40
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "interval-overload-constants",
+      "intent": "bound",
+      "query": "RETURN date('2020-01-31') + interval('1 month'), timestamp('2020-01-01 00:00:00') - interval('1 us'), date('2020-03-01') - date('2020-01-01'), timestamp('2020-01-02') - timestamp('2020-01-01'), interval('1 month 1 day') / 2",
+      "schema": "interval-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(TO_DATE(2020-01-31),TO_INTERVAL(1 month))",
+            "typeId": 34
+          },
+          {
+            "name": "-(TIMESTAMP(2020-01-01 00:00:00),TO_INTERVAL(1 us))",
+            "typeId": 35
+          },
+          {
+            "name": "-(TO_DATE(2020-03-01),TO_DATE(2020-01-01))",
+            "typeId": 23
+          },
+          {
+            "name": "-(TIMESTAMP(2020-01-02),TIMESTAMP(2020-01-01))",
+            "typeId": 40
+          },
+          {
+            "name": "/(TO_INTERVAL(1 month 1 day),2)",
+            "typeId": 40
+          }
+        ],
+        "rows": [
+          [
+            "2020-02-29",
+            "2019-12-31 23:59:59.999999",
+            "60",
+            "1 day",
+            "15 days 12:00:00"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "interval-overload-interval-minus-date",
+      "intent": "binder-error",
+      "query": "RETURN interval('1 day') - date('2020-01-01')",
+      "schema": "interval-types",
+      "span": {
+        "text": "interval('1 day') - date('2020-01-01')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function - did not receive correct arguments:\nActual:   (INTERVAL,DATE)\nExpected: (INT128,INT128) -> INT128\n          (INT64,INT64) -> INT64\n          (INT32,INT32) -> INT32\n          (INT16,INT16) -> INT16\n          (INT8,INT8) -> INT8\n          (SERIAL,SERIAL) -> SERIAL\n          (UINT128,UINT128) -> UINT128\n          (UINT64,UINT64) -> UINT64\n          (UINT32,UINT32) -> UINT32\n          (UINT16,UINT16) -> UINT16\n          (UINT8,UINT8) -> UINT8\n          (DOUBLE,DOUBLE) -> DOUBLE\n          (FLOAT,FLOAT) -> FLOAT\n          (DECIMAL,DECIMAL) -> DECIMAL\n          (DATE,DATE) -> INT64\n          (DATE,INT64) -> DATE\n          (DATE,INTERVAL) -> DATE\n          (TIMESTAMP,TIMESTAMP) -> INTERVAL\n          (TIMESTAMP,INTERVAL) -> TIMESTAMP\n          (INTERVAL,INTERVAL) -> INTERVAL\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "interval-overload-date-plus-date",
+      "intent": "binder-error",
+      "query": "RETURN date('2020-01-01') + date('2020-01-01')",
+      "schema": "interval-types",
+      "span": {
+        "text": "date('2020-01-01') + date('2020-01-01')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot match a built-in function for given function +(DATE,DATE). Supported inputs are\n(INT128,INT128) -> INT128\n(INT64,INT64) -> INT64\n(INT32,INT32) -> INT32\n(INT16,INT16) -> INT16\n(INT8,INT8) -> INT8\n(SERIAL,SERIAL) -> SERIAL\n(UINT128,UINT128) -> UINT128\n(UINT64,UINT64) -> UINT64\n(UINT32,UINT32) -> UINT32\n(UINT16,UINT16) -> UINT16\n(UINT8,UINT8) -> UINT8\n(DOUBLE,DOUBLE) -> DOUBLE\n(FLOAT,FLOAT) -> FLOAT\n(DECIMAL,DECIMAL) -> DECIMAL\n(LIST,LIST) -> LIST\n(STRING,STRING) -> STRING\n(INTERVAL,INTERVAL) -> INTERVAL\n(DATE,INT64) -> DATE\n(INT64,DATE) -> DATE\n(DATE,INTERVAL) -> DATE\n(INTERVAL,DATE) -> DATE\n(TIMESTAMP,INTERVAL) -> TIMESTAMP\n(INTERVAL,TIMESTAMP) -> TIMESTAMP\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "interval-overload-divide-double",
+      "intent": "binder-error",
+      "query": "RETURN interval('1 day') / 1.5",
+      "schema": "interval-types",
+      "span": {
+        "text": "interval('1 day') / 1.5",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function / did not receive correct arguments:\nActual:   (INTERVAL,DOUBLE)\nExpected: (INT128,INT128) -> INT128\n          (INT64,INT64) -> INT64\n          (INT32,INT32) -> INT32\n          (INT16,INT16) -> INT16\n          (INT8,INT8) -> INT8\n          (SERIAL,SERIAL) -> SERIAL\n          (UINT128,UINT128) -> UINT128\n          (UINT64,UINT64) -> UINT64\n          (UINT32,UINT32) -> UINT32\n          (UINT16,UINT16) -> UINT16\n          (UINT8,UINT8) -> UINT8\n          (DOUBLE,DOUBLE) -> DOUBLE\n          (FLOAT,FLOAT) -> FLOAT\n          (INTERVAL,INT64) -> INTERVAL\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "interval-overload-modulo",
+      "intent": "binder-error",
+      "query": "RETURN interval('1 day') % 2",
+      "schema": "interval-types",
+      "span": {
+        "text": "interval('1 day') % 2",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function % did not receive correct arguments:\nActual:   (INTERVAL,INT64)\nExpected: (INT128,INT128) -> INT128\n          (INT64,INT64) -> INT64\n          (INT32,INT32) -> INT32\n          (INT16,INT16) -> INT16\n          (INT8,INT8) -> INT8\n          (SERIAL,SERIAL) -> SERIAL\n          (UINT128,UINT128) -> UINT128\n          (UINT64,UINT64) -> UINT64\n          (UINT32,UINT32) -> UINT32\n          (UINT16,UINT16) -> UINT16\n          (UINT8,UINT8) -> UINT8\n          (DOUBLE,DOUBLE) -> DOUBLE\n          (FLOAT,FLOAT) -> FLOAT\n          (DECIMAL,DECIMAL) -> DECIMAL\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "interval-overload-negate",
+      "intent": "binder-error",
+      "query": "RETURN -interval('1 day')",
+      "schema": "interval-types",
+      "span": {
+        "text": "-interval('1 day')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function NEGATE did not receive correct arguments:\nActual:   (INTERVAL)\nExpected: (INT128) -> INT128\n          (INT64) -> INT64\n          (INT32) -> INT32\n          (INT16) -> INT16\n          (INT8) -> INT8\n          (SERIAL) -> SERIAL\n          (UINT128) -> UINT128\n          (UINT64) -> UINT64\n          (UINT32) -> UINT32\n          (UINT16) -> UINT16\n          (UINT8) -> UINT8\n          (DOUBLE) -> DOUBLE\n          (FLOAT) -> FLOAT\n          (DECIMAL) -> DECIMAL\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "interval-overload-date-plus-int",
+      "intent": "unsupported",
+      "query": "RETURN date('2020-01-01') + 1",
+      "schema": "interval-types",
+      "feature": "LBJ-function-unsupported-builtin",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(TO_DATE(2020-01-01),1)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "2020-01-02"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "interval-overload-multiply",
+      "intent": "beyond-native",
+      "query": "RETURN interval('1 day') * 2",
+      "schema": "interval-types",
+      "nativeFailure": "binder-error",
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function * did not receive correct arguments:\nActual:   (INTERVAL,INT64)\nExpected: (INT128,INT128) -> INT128\n          (INT64,INT64) -> INT64\n          (INT32,INT32) -> INT32\n          (INT16,INT16) -> INT16\n          (INT8,INT8) -> INT8\n          (SERIAL,SERIAL) -> SERIAL\n          (UINT128,UINT128) -> UINT128\n          (UINT64,UINT64) -> UINT64\n          (UINT32,UINT32) -> UINT32\n          (UINT16,UINT16) -> UINT16\n          (UINT8,UINT8) -> UINT8\n          (DOUBLE,DOUBLE) -> DOUBLE\n          (FLOAT,FLOAT) -> FLOAT\n          (DECIMAL,DECIMAL) -> DECIMAL\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "interval-overload-multiply-left",
+      "intent": "beyond-native",
+      "query": "RETURN 2 * interval('1 day')",
+      "schema": "interval-types",
+      "nativeFailure": "binder-error",
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function * did not receive correct arguments:\nActual:   (INT64,INTERVAL)\nExpected: (INT128,INT128) -> INT128\n          (INT64,INT64) -> INT64\n          (INT32,INT32) -> INT32\n          (INT16,INT16) -> INT16\n          (INT8,INT8) -> INT8\n          (SERIAL,SERIAL) -> SERIAL\n          (UINT128,UINT128) -> UINT128\n          (UINT64,UINT64) -> UINT64\n          (UINT32,UINT32) -> UINT32\n          (UINT16,UINT16) -> UINT16\n          (UINT8,UINT8) -> UINT8\n          (DOUBLE,DOUBLE) -> DOUBLE\n          (FLOAT,FLOAT) -> FLOAT\n          (DECIMAL,DECIMAL) -> DECIMAL\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "interval-overload-null-times-two",
+      "intent": "bound",
+      "query": "RETURN NULL * 2",
+      "schema": "interval-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "*(,2)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "interval-aggregate-min-max-count",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN MIN(n.i), MAX(DISTINCT n.i), COUNT(n.i)",
+      "schema": "interval-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "MIN(n.i)",
+            "typeId": 40
+          },
+          {
+            "name": "MAX(DISTINCT n.i)",
+            "typeId": 40
+          },
+          {
+            "name": "COUNT(n.i)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            null,
+            null,
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "interval-aggregate-sum",
+      "intent": "binder-error",
+      "query": "MATCH (n:T) RETURN SUM(n.i)",
+      "schema": "interval-types",
+      "span": {
+        "text": "SUM(n.i)",
+        "startOffset": 19
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function SUM did not receive correct arguments:\nActual:   (INTERVAL)\nExpected: DISTINCT (INT128) -> INT128\n          (INT128) -> INT128\n          DISTINCT (INT64) -> INT128\n          (INT64) -> INT128\n          DISTINCT (INT32) -> INT128\n          (INT32) -> INT128\n          DISTINCT (INT16) -> INT128\n          (INT16) -> INT128\n          DISTINCT (INT8) -> INT128\n          (INT8) -> INT128\n          DISTINCT (SERIAL) -> INT128\n          (SERIAL) -> INT128\n          DISTINCT (UINT128) -> UINT128\n          (UINT128) -> UINT128\n          DISTINCT (UINT64) -> UINT128\n          (UINT64) -> UINT128\n          DISTINCT (UINT32) -> UINT128\n          (UINT32) -> UINT128\n          DISTINCT (UINT16) -> UINT128\n          (UINT16) -> UINT128\n          DISTINCT (UINT8) -> UINT128\n          (UINT8) -> UINT128\n          DISTINCT (DOUBLE) -> DOUBLE\n          (DOUBLE) -> DOUBLE\n          DISTINCT (FLOAT) -> DOUBLE\n          (FLOAT) -> DOUBLE\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "interval-aggregate-avg",
+      "intent": "binder-error",
+      "query": "MATCH (n:T) RETURN AVG(n.i)",
+      "schema": "interval-types",
+      "span": {
+        "text": "AVG(n.i)",
+        "startOffset": 19
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function AVG did not receive correct arguments:\nActual:   (INTERVAL)\nExpected: DISTINCT (INT128) -> DOUBLE\n          (INT128) -> DOUBLE\n          DISTINCT (INT64) -> DOUBLE\n          (INT64) -> DOUBLE\n          DISTINCT (INT32) -> DOUBLE\n          (INT32) -> DOUBLE\n          DISTINCT (INT16) -> DOUBLE\n          (INT16) -> DOUBLE\n          DISTINCT (INT8) -> DOUBLE\n          (INT8) -> DOUBLE\n          DISTINCT (SERIAL) -> DOUBLE\n          (SERIAL) -> DOUBLE\n          DISTINCT (UINT128) -> DOUBLE\n          (UINT128) -> DOUBLE\n          DISTINCT (UINT64) -> DOUBLE\n          (UINT64) -> DOUBLE\n          DISTINCT (UINT32) -> DOUBLE\n          (UINT32) -> DOUBLE\n          DISTINCT (UINT16) -> DOUBLE\n          (UINT16) -> DOUBLE\n          DISTINCT (UINT8) -> DOUBLE\n          (UINT8) -> DOUBLE\n          DISTINCT (DOUBLE) -> DOUBLE\n          (DOUBLE) -> DOUBLE\n          DISTINCT (FLOAT) -> DOUBLE\n          (FLOAT) -> DOUBLE\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "interval-param-typed",
+      "intent": "bound",
+      "query": "RETURN $p",
+      "schema": "interval-types",
+      "parameters": {
+        "p": {
+          "INTERVAL": [
+            1,
+            -2,
+            3
+          ]
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "$p",
+            "typeId": 40
+          }
+        ],
+        "rows": [
+          [
+            "1 month -2 days 00:00:00.000003"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "interval-param-compare",
+      "intent": "bound",
+      "query": "MATCH (n:T) WHERE n.i > $p RETURN n.id",
+      "schema": "interval-types",
+      "parameters": {
+        "p": {
+          "INTERVAL": [
+            0,
+            1,
+            0
+          ]
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n.id",
+            "typeId": 13
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "interval-param-date-plus",
+      "intent": "bound",
+      "query": "MATCH (n:T) RETURN n.d + $p",
+      "schema": "interval-types",
+      "parameters": {
+        "p": {
+          "INTERVAL": [
+            1,
+            0,
+            0
+          ]
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "+(n.d,$p)",
+            "typeId": 34
+          }
+        ],
+        "rows": []
       }
     }
   ]

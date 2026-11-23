@@ -99,7 +99,7 @@ class KeyShapeTest {
     assertNull(KeyShape.ofOrNull(LogicalType.struct(List.of())), "empty struct key");
     assertNull(
         KeyShape.ofOrNull(LogicalType.list(LogicalType.struct(List.of()))), "nested empty struct");
-    assertNull(KeyShape.ofOrNull(LogicalType.list(LogicalType.of(LogicalTypeId.INTERVAL))));
+    assertNull(KeyShape.ofOrNull(LogicalType.list(LogicalType.of(LogicalTypeId.POINTER))));
     assertNull(KeyShape.ofOrNull(LogicalType.list(LogicalType.NODE)));
     assertNull(KeyShape.ofOrNull(LogicalType.REL));
     // A complete top-level NODE or REL is a value, never a hash or comparison key.
@@ -123,8 +123,19 @@ class KeyShapeTest {
     IllegalArgumentException failure =
         assertThrows(
             IllegalArgumentException.class,
-            () -> KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.INTERVAL))));
-    assertTrue(failure.getMessage().contains("INTERVAL"), failure.getMessage());
+            () -> KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.JSON))));
+    assertTrue(failure.getMessage().contains("JSON"), failure.getMessage());
+  }
+
+  /** Change 144: an interval is a key leaf at every depth, as its own key type. */
+  @Test
+  void intervalKeysAreAdmittedAtEveryDepth() {
+    LogicalType interval = LogicalType.of(LogicalTypeId.INTERVAL);
+    assertEquals(KeyType.INTERVAL, KeyShape.of(interval).scalar());
+    assertTrue(KeyShape.of(LogicalType.list(interval)).nested());
+    assertTrue(KeyShape.of(LogicalType.array(interval, 2)).nested());
+    assertTrue(KeyShape.of(LogicalType.struct(List.of(new StructField("a", interval)))).nested());
+    assertTrue(KeyShape.of(LogicalType.map(interval, INT64)).nested());
   }
 
   @Test

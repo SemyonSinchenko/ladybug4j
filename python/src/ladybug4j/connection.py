@@ -97,11 +97,13 @@ def _parameter_values(parameters: Mapping[str, object] | None) -> list[tuple[str
             values.append(("timestamp", name, _timestamp_parameter(value)))
         elif isinstance(value, datetime.date):
             values.append(("date", name, (value - _EPOCH).days))
+        elif isinstance(value, datetime.timedelta):
+            values.append(("interval", name, (0, value.days, value.seconds * 1_000_000 + value.microseconds)))
         else:
             raise UnsupportedFeatureError(
                 "LBJ-main-client-parameter-types",
                 f"parameter {name} has the type {type(value).__name__}; supported are None, bool,"
-                " int, float, decimal.Decimal, str, datetime.date and datetime.datetime",
+                " int, float, decimal.Decimal, str, datetime.date, datetime.datetime and datetime.timedelta",
             )
     return values
 
@@ -135,8 +137,8 @@ class Connection:
 
         ``parameters`` maps names to values for ``$name`` in the query: ``None``, ``bool``,
         ``int`` (up to 128-bit), ``float``, ``decimal.Decimal`` (up to 38 digits), ``str``,
-        ``datetime.date`` and ``datetime.datetime`` (one with a time zone is passed as the same
-        moment in UTC). ``None`` or an empty mapping runs the
+        ``datetime.date``, ``datetime.datetime`` (one with a time zone is passed as the same
+        moment in UTC) and ``datetime.timedelta``. ``None`` or an empty mapping runs the
         query without values. With ``profile=True`` the result keeps the query's execution
         profile once it is read to its end; see :meth:`QueryResult.get_profile`.
 

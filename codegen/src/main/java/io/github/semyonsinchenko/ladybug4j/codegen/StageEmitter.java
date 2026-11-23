@@ -37,6 +37,15 @@ final class StageEmitter {
   private final int[] failSlot;
   private final int[] outputOf;
 
+  /**
+   * Imports only the bodies of {@code IntervalDefinitions} read, so a stage without an interval
+   * kernel keeps its source text and cache key.
+   */
+  private static final Set<String> INTERVAL_BODY_IMPORTS =
+      Set.of(
+          "io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath",
+          "io.github.semyonsinchenko.ladybug4j.function.scalar.IntervalText");
+
   /** The guarded CASE that emits a node inside its branch, or -1. */
   private final int[] guardOwner;
 
@@ -112,8 +121,10 @@ final class StageEmitter {
           .append(owner)
           .append(";\n");
     }
+    boolean fusesInterval = owners.contains("IntervalDefinitions");
     for (String imported : KernelBodies.IMPORTS) {
-      if (!imported.equals("java.lang.foreign.MemorySegment")) {
+      if (!imported.equals("java.lang.foreign.MemorySegment")
+          && (fusesInterval || !INTERVAL_BODY_IMPORTS.contains(imported))) {
         out.append("import ").append(imported).append(";\n");
       }
     }
@@ -442,9 +453,7 @@ final class StageEmitter {
     /** Whether a value of {@code type} is one fixed-width local of a word-form run. */
     private static boolean wordValue(PhysicalTypeId type) {
       return type == PhysicalTypeId.BOOL
-          || GeneratedRegionStage.isFixedWidthValue(type)
-              && type != PhysicalTypeId.INT128
-              && type != PhysicalTypeId.UINT128;
+          || GeneratedRegionStage.isFixedWidthValue(type) && !wide(type);
     }
 
     /** The word's validity: every read column's validity word and every constant's validity. */
@@ -935,25 +944,18 @@ final class StageEmitter {
           arguments.add("VectorOps.longAt(" + column("tableIds", node.column()) + ", " + at + ")");
           arguments.add("VectorOps.longAt(" + column("idOffsets", node.column()) + ", " + at + ")");
         }
-        case INT128, UINT128 -> {
+        case INT128, UINT128, INTERVAL -> {
           String[] words = words(node);
           arguments.add(words[0]);
           arguments.add(words[1]);
         }
         case ANY -> {}
-        case INTERVAL,
-            ALP_EXCEPTION_FLOAT,
-            ALP_EXCEPTION_DOUBLE,
-            JSON,
-            LIST,
-            ARRAY,
-            STRUCT,
-            POINTER ->
+        case ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, JSON, LIST, ARRAY, STRUCT, POINTER ->
             throw new IllegalStateException("no generated argument for " + node.physicalType());
       }
     }
 
-    /** The low and high word expressions of a two-word ({@code INT128}, {@code UINT128}) node. */
+    /** The low and high word expressions of a two-word node. */
     private String[] words(StageIR.Node node) {
       if (node.constant()) {
         return new String[] {"c$.longAt(" + node.slot() + ")", "c$.highAt(" + node.slot() + ")"};
@@ -1179,7 +1181,9 @@ final class StageEmitter {
 
   /** Whether values of {@code type} are two {@code long} words. */
   private static boolean wide(PhysicalTypeId type) {
-    return type == PhysicalTypeId.INT128 || type == PhysicalTypeId.UINT128;
+    return type == PhysicalTypeId.INT128
+        || type == PhysicalTypeId.UINT128
+        || type == PhysicalTypeId.INTERVAL;
   }
 
   /** The {@code VectorOps} store of a fixed-width, non-Boolean node at its physical width. */

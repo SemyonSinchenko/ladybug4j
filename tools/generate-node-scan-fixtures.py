@@ -5,7 +5,7 @@ Stdlib-only. The databases are created by the released Ladybug v0.22.1 CLI oracl
 recorded in .build-cache/oracle-v0.22.1/oracle-identity.json; the generator asserts
 the oracle version, builds five databases under fixtures/native-v49/node-scan/
 (scan-db, scan-multi-group-db, scan-deletes-db, scan-multi-segment-string-db,
-scan-list-db, scan-struct-db, int-widths-db, floats-db, exact-db, temporal-db),
+scan-list-db, scan-struct-db, int-widths-db, floats-db, exact-db, temporal-db, interval-db, interval-empty-db),
 decodes their catalog and metadata sections with an embedded copy of the stage-06 reference decoder, captures expected
 oracle query outputs read-only (CSV output mode), derives negative fixtures by
 mutating copies of the database files at recorded byte offsets, and records
@@ -29,6 +29,8 @@ Usage:
     python3 tools/generate-node-scan-fixtures.py --database floats-db
     python3 tools/generate-node-scan-fixtures.py --database exact-db
     python3 tools/generate-node-scan-fixtures.py --database temporal-db
+    python3 tools/generate-node-scan-fixtures.py --database interval-db
+    python3 tools/generate-node-scan-fixtures.py --database interval-empty-db
 """
 
 from __future__ import annotations
@@ -192,6 +194,7 @@ def value(r):
     elif ph == "FLOAT": payload = struct.unpack("<f", r.raw(4))[0]
     elif ph == "INT128": payload = int.from_bytes(r.raw(16), "little", signed=True)
     elif ph == "UINT128": payload = int.from_bytes(r.raw(16), "little")
+    elif ph == "INTERVAL": payload = struct.unpack("<iiq", r.raw(16))
     elif ph in ("STRING", "JSON"): payload = r.s()
     elif ph in ("LIST", "ARRAY", "STRUCT"): payload = [value(r) for _ in range(nchild)]
     elif ph == "ANY":
@@ -5325,6 +5328,11 @@ def floats_api_worker(request: dict) -> dict:
                 elif type_name in api.TIMESTAMP_SUFFIXES:
                     values.append([api.timestamp_raw(lib, value, type_name),
                                    api.value_text(lib, value)])
+                elif type_name == "INTERVAL":
+                    fields = api.interval_raw(lib, value)
+                    # Native's formatter negates `micros`, which its minimum does not survive.
+                    values.append([*fields, None if fields[2] == -(2**63)
+                                   else api.value_text(lib, value)])
                 else:
                     values.append(api.string_result(lib, lib.lbug_value_to_string(
                         ctypes.byref(value))))
@@ -6688,6 +6696,667 @@ def generate_temporal_only() -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------------------------
+# interval-db (change 144): INTERVAL node and relationship properties, top level and nested.
+
+INTERVAL_DB = "interval-db"
+INTERVAL_SEED_TABLE = "S"
+INTERVAL_TABLE = "N"
+INTERVAL_REL_TABLE = "R"
+INTERVAL_ROWS = 640
+INTERVAL_WIDTH = 16
+INTERVAL_VALUES_FILE = f"{INTERVAL_DB}/expected-values.json"
+INTERVAL_VALUES_SCHEMA = "ladybug4j.interval-scan-expected-values/1"
+INTERVAL_CAPTURES_FILE = f"{INTERVAL_DB}/api-captures.json"
+INTERVAL_DAY_MICROS = 86_400_000_000
+INTERVAL_I32_MIN, INTERVAL_I32_MAX = -(2**31), 2**31 - 1
+INTERVAL_I64_MIN, INTERVAL_I64_MAX = -(2**63), 2**63 - 1
+# Equal values of different spelling come first; then signs, carries and each field's extremes.
+INTERVAL_NESTED_VALUES = [
+    (1, 0, 0), (0, 30, 0), (0, 0, 720 * 3_600_000_000), (0, 29, 24 * 3_600_000_000),
+    (0, 30, -1), (0, 29, INTERVAL_DAY_MICROS - 1), (0, 0, 0), (1, -2, 3), (-1, 0, 0), (0, -1, 0),
+    (0, 0, -1), (14, 3, 14706500000), (INTERVAL_I32_MIN, 0, 0), (INTERVAL_I32_MAX, 0, 0),
+    (0, INTERVAL_I32_MIN, 0), (0, INTERVAL_I32_MAX, 0), (0, 0, INTERVAL_I64_MAX),
+    (INTERVAL_I32_MAX, INTERVAL_I32_MAX, INTERVAL_I64_MAX),
+]
+# Native cannot format `micros` at its minimum, so that value stays out of the nested shapes,
+# whose captures are native text.
+INTERVAL_VALUES = INTERVAL_NESTED_VALUES + [
+    (0, 0, INTERVAL_I64_MIN), (INTERVAL_I32_MIN, INTERVAL_I32_MIN, INTERVAL_I64_MIN),
+]
+INTERVAL_COLUMNS = [("i", "INTERVAL"), ("li", "INTERVAL[]"), ("ai", "INTERVAL[2]"),
+                    ("si", "STRUCT(a INTERVAL, b INT64)"), ("mi", "MAP(STRING, INTERVAL)"),
+                    ("ui", "UNION(x INT64, y INTERVAL)")]
+
+
+def interval_nested(row: int) -> tuple:
+    return INTERVAL_NESTED_VALUES[row % len(INTERVAL_NESTED_VALUES)]
+
+
+def interval_row(row: int) -> dict:
+    """One N row as {column: value}; an absent column is null."""
+    out = {}
+    if row % 13 != 5:
+        out["i"] = INTERVAL_VALUES[row % len(INTERVAL_VALUES)]
+    if row % 11 != 3:
+        out["li"] = [interval_nested(row), None if row % 7 == 0 else interval_nested(row + 1)]
+    if row % 11 != 4:
+        out["ai"] = [interval_nested(row + 2), interval_nested(row + 3)]
+    if row % 11 != 5:
+        out["si"] = {"a": None if row % 17 == 0 else interval_nested(row), "b": row}
+    if row % 11 != 6:
+        out["mi"] = [["k", interval_nested(row)], ["l", interval_nested(row + 1)]]
+    if row % 11 != 7:
+        out["ui"] = {"y": interval_nested(row)} if row % 2 == 0 else {"x": row}
+    return out
+
+
+def interval_rel_rows() -> list:
+    """[from, to, value]; every ninth value is null."""
+    return [[row, (row * 7 + 1) % INTERVAL_ROWS,
+             None if row % 9 == 4 else INTERVAL_VALUES[row % len(INTERVAL_VALUES)]]
+            for row in range(INTERVAL_ROWS)]
+
+
+def interval_expression(value: tuple | None) -> str:
+    """Cypher for a value. Negative text does not parse and a constant at the `micros` minimum
+    cannot be folded, so each field is added to or subtracted from the seed row's zero."""
+    if value is None:
+        return "NULL"
+
+    def steps(amount: int, unit: str, limit: int) -> list:
+        sign = "+" if amount > 0 else "-"
+        size = abs(amount)
+        out = []
+        if size > limit:
+            out.append(f" {sign} interval('{limit} {unit}')")
+            size -= limit
+        if size:
+            out.append(f" {sign} interval('{size} {unit}')")
+        return out
+
+    months, days, micros = value
+    parts = steps(months, "months", INTERVAL_I32_MAX) + steps(days, "days", INTERVAL_I32_MAX) \
+        + steps(micros, "us", INTERVAL_I64_MAX)
+    return "s.z" + "".join(parts)
+
+
+def interval_create(row: int) -> str:
+    values = interval_row(row)
+    fields = [f"id: {row}"]
+    if "i" in values:
+        fields.append(f"i: {interval_expression(values['i'])}")
+    if "li" in values:
+        fields.append("li: [" + ", ".join(map(interval_expression, values["li"])) + "]")
+    if "ai" in values:
+        fields.append("ai: CAST([" + ", ".join(map(interval_expression, values["ai"]))
+                      + "] AS INTERVAL[2])")
+    if "si" in values:
+        fields.append(f"si: {{a: {interval_expression(values['si']['a'])}, "
+                      f"b: {values['si']['b']}}}")
+    if "mi" in values:
+        keys = ", ".join(f"'{key}'" for key, _ in values["mi"])
+        entries = ", ".join(interval_expression(value) for _, value in values["mi"])
+        fields.append(f"mi: map([{keys}], [{entries}])")
+    if "ui" in values:
+        tag, value = next(iter(values["ui"].items()))
+        rendered = interval_expression(value) if tag == "y" else str(value)
+        fields.append(f"ui: union_value({tag} := {rendered})")
+    return f"MATCH (s:{INTERVAL_SEED_TABLE}) CREATE (:{INTERVAL_TABLE} {{{', '.join(fields)}}});"
+
+
+def interval_rel_create(source: int, target: int, value) -> str:
+    properties = "" if value is None else f" {{i: {interval_expression(value)}}}"
+    return (f"MATCH (a:{INTERVAL_TABLE} {{id: {source}}}), (b:{INTERVAL_TABLE} {{id: {target}}}), "
+            f"(s:{INTERVAL_SEED_TABLE}) CREATE (a)-[:{INTERVAL_REL_TABLE}{properties}]->(b);")
+
+
+def interval_ddl() -> list:
+    columns = ", ".join(f"{name} {type_name}" for name, type_name in INTERVAL_COLUMNS)
+    return [
+        f"CREATE NODE TABLE {INTERVAL_SEED_TABLE}(id INT64, z INTERVAL, PRIMARY KEY(id));",
+        f"CREATE NODE TABLE {INTERVAL_TABLE}(id INT64, {columns}, PRIMARY KEY(id));",
+        f"CREATE REL TABLE {INTERVAL_REL_TABLE}(FROM {INTERVAL_TABLE} TO {INTERVAL_TABLE}, "
+        "i INTERVAL);",
+    ]
+
+
+def build_interval_db(binary: Path, db_path: Path, history_dir: Path, tmp_dir: Path) -> None:
+    """One single-threaded CLI session in row order, then a checkpoint."""
+    statements = ["CALL threads=1;", *interval_ddl(),
+                  f"CREATE (:{INTERVAL_SEED_TABLE} {{id: 0, z: interval('0 us')}});",
+                  "BEGIN TRANSACTION;"]
+    statements += [interval_create(row) for row in range(INTERVAL_ROWS)]
+    statements += [interval_rel_create(*row) for row in interval_rel_rows()]
+    statements += ["COMMIT;", "CHECKPOINT;", ":quit", ""]
+    tag = f"{db_path.parent.name}-{db_path.name}"
+    run_lbug_script(binary, db_path, "\n".join(statements), history_dir, tmp_dir, f"{tag}-create")
+    assert_clean_close(db_path)
+
+
+def interval_leaves(seg: dict, path: str) -> list:
+    """(path, segment) of every INTERVAL leaf below one column segment."""
+    if seg["type"][1] == "INTERVAL":
+        return [(path, seg)]
+    sub = seg["sub"]
+    if sub is None or sub[0] == "str":
+        return []
+    if sub[0] == "list":
+        return interval_leaves(sub[2], path + "[]")
+    if sub[0] == "struct":
+        out = []
+        fields = seg["type"][3]
+        names = [name for name, _ in fields[1]] if fields and fields[0] == "STRUCT" else []
+        if seg["type"][3] and seg["type"][3][0] == "LIST":
+            names = [name for name, _ in seg["type"][3][1][3][1]]
+        for index, child in enumerate(sub[1]):
+            label = names[index] if index < len(names) else str(index)
+            out += interval_leaves(child, f"{path}.{label}")
+        return out
+    return []
+
+
+def interval_segment_fact(seg: dict) -> dict:
+    comp = seg["meta"]["comp"]
+    return {"codec": CODEC_NAMES.get(comp["alg"], f"UNKNOWN({comp['alg']})"),
+            "width": INTERVAL_WIDTH, "numValues": seg["meta"]["numValues"],
+            "numPages": seg["meta"]["numPages"], "startPageIdx": seg["meta"]["startPageIdx"],
+            "hasNullChunk": seg["nullMeta"] is not None}
+
+
+def interval_read_segment(seg: dict, data: bytes) -> list:
+    """The stored values of an uncompressed segment, null slots included."""
+    per_page = PAGE_SIZE // INTERVAL_WIDTH
+    out = []
+    for index in range(seg["meta"]["numValues"]):
+        page = seg["meta"]["startPageIdx"] + index // per_page
+        out.append(struct.unpack_from("<iiq", data, page * PAGE_SIZE
+                                      + (index % per_page) * INTERVAL_WIDTH))
+    return out
+
+
+def interval_chunk_facts(decoded: dict) -> dict:
+    tables = tables_by_name(decoded)
+    groups = decoded["walker"][tables[INTERVAL_TABLE]]["groups"]
+    if len(groups) != 1:
+        die(f"{INTERVAL_DB}.{INTERVAL_TABLE}: expected one node group, got {len(groups)}")
+    node = {}
+    chunks = groups[0]["body"]["chunks"]
+    for (name, _), chunk in zip(INTERVAL_COLUMNS, chunks[1:]):
+        for seg in chunk["segments"]:
+            for path, leaf in interval_leaves(seg, name):
+                node.setdefault(path, []).append(interval_segment_fact(leaf))
+    rel = {}
+    (_, inners), = decoded["rels"]
+    (_, _, forward, backward), = inners
+    for direction, (_, rel_groups, _) in (("forward", forward), ("backward", backward)):
+        if len(rel_groups) != 1:
+            die(f"{INTERVAL_DB}.{INTERVAL_REL_TABLE}: expected one {direction} node group")
+        _, _, _, body = rel_groups[0]
+        segments = [segment_dict(item) for item in body[3][0][-1][1]]
+        rel[direction] = [interval_segment_fact(item) for item in segments]
+    return {INTERVAL_TABLE: node, INTERVAL_REL_TABLE: {"i": rel}}
+
+
+def interval_verify_codecs(facts: dict) -> None:
+    """Every value-bearing INTERVAL segment is UNCOMPRESSED with width 16."""
+    segments = [seg for segs in facts[INTERVAL_TABLE].values() for seg in segs]
+    segments += [seg for segs in facts[INTERVAL_REL_TABLE]["i"].values() for seg in segs]
+    if not segments:
+        die(f"{INTERVAL_DB}: no INTERVAL segment found")
+    wanted = {"i", "li[]", "ai[]", "si.a", "mi[].VALUE", "ui.y"}
+    if not wanted <= set(facts[INTERVAL_TABLE]):
+        die(f"{INTERVAL_DB}: leaves {sorted(facts[INTERVAL_TABLE])} lack {sorted(wanted)}")
+    for seg in segments:
+        if seg["numValues"] and (seg["codec"] != "UNCOMPRESSED" or seg["width"] != INTERVAL_WIDTH):
+            die(f"{INTERVAL_DB}: value-bearing INTERVAL segment {seg}")
+        if seg["numPages"] * (PAGE_SIZE // INTERVAL_WIDTH) < seg["numValues"]:
+            die(f"{INTERVAL_DB}: {seg['numValues']} values do not fit {seg['numPages']} pages")
+
+
+def interval_verify_decode(decoded: dict, data: bytes) -> None:
+    """The stored 16-byte values of the top-level column equal the recipe, in row order."""
+    tables = tables_by_name(decoded)
+    chunk = decoded["walker"][tables[INTERVAL_TABLE]]["groups"][0]["body"]["chunks"][1]
+    values, nulls = [], []
+    for seg in chunk["segments"]:
+        values += interval_read_segment(seg, data)
+        seg_nulls = decode_null_chunk(seg, data)
+        nulls += seg_nulls * seg["meta"]["numValues"] if len(seg_nulls) == 1 and \
+            seg["nullMeta"] is None else seg_nulls
+    got = [None if null else value for value, null in zip(values, nulls)]
+    if got != [interval_row(row).get("i") for row in range(INTERVAL_ROWS)]:
+        die(f"{INTERVAL_DB}: stored values disagree with the recipe")
+
+
+def interval_values_document() -> bytes:
+    """Raw values as [months, days, micros]; null is JSON null."""
+    doc = {"schema": INTERVAL_VALUES_SCHEMA,
+           "encoding": "an INTERVAL is [months, days, micros]; an absent column is null",
+           "tables": {
+               INTERVAL_TABLE: {"rows": [{"id": row, **interval_row(row)}
+                                         for row in range(INTERVAL_ROWS)]},
+               INTERVAL_REL_TABLE: {"columns": ["from", "to", "i"],
+                                    "rows": interval_rel_rows()}}}
+    return (json.dumps(doc, separators=(",", ":")) + "\n").encode()
+
+
+INTERVAL_API_QUERIES = {
+    "top-level-N": f"MATCH (n:{INTERVAL_TABLE}) RETURN n.id, n.i ORDER BY n.id",
+    "rel-R": f"MATCH (a:{INTERVAL_TABLE})-[e:{INTERVAL_REL_TABLE}]->(b:{INTERVAL_TABLE}) "
+             "RETURN a.id, b.id, e.i ORDER BY a.id, b.id",
+    "nested-text-N": f"MATCH (n:{INTERVAL_TABLE}) RETURN n.id, n.li, n.ai, n.si, n.mi, n.ui "
+                     "ORDER BY n.id",
+    "list-leaves": f"MATCH (n:{INTERVAL_TABLE}) UNWIND n.li AS x RETURN n.id, x ORDER BY n.id",
+    "array-leaves": f"MATCH (n:{INTERVAL_TABLE}) UNWIND n.ai AS x RETURN n.id, x ORDER BY n.id",
+    "struct-leaves": f"MATCH (n:{INTERVAL_TABLE}) WHERE n.si IS NOT NULL "
+                     "RETURN n.id, n.si.a ORDER BY n.id",
+    "map-leaves": f"MATCH (n:{INTERVAL_TABLE}) UNWIND map_values(n.mi) AS x RETURN n.id, x "
+                  "ORDER BY n.id",
+    "union-leaves": f"MATCH (n:{INTERVAL_TABLE}) WHERE union_tag(n.ui) = 'y' "
+                    "RETURN n.id, union_extract(n.ui, 'y') ORDER BY n.id",
+}
+
+
+def interval_api_captures(db_path: Path) -> dict:
+    from lbug_oracle import ORACLE_ASSET, oracle_library
+
+    request = {"library": str(oracle_library()), "db": str(db_path),
+               "queries": INTERVAL_API_QUERIES}
+    with tempfile.TemporaryDirectory(prefix="interval-api-") as scratch:
+        result = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()),
+                                 "--floats-api-worker"], input=json.dumps(request), text=True,
+                                capture_output=True, cwd=scratch, timeout=300)
+    if result.returncode:
+        die(f"{INTERVAL_DB}: liblbug capture failed ({result.returncode}): {result.stderr[-800:]}")
+    answer = json.loads(result.stdout)
+    if answer["version"] != ORACLE_ASSET["reportedVersion"]:
+        die(f"{INTERVAL_DB}: wrong liblbug version {answer['version']!r}")
+    return {"oracle": {key: ORACLE_ASSET[key] for key in
+                       ("asset", "assetUrl", "assetSha256", "reportedVersion")},
+            "entryPoint": "lbug_connection_query on the shipped database opened read-only; an "
+                          "INTERVAL cell is [months, days, micros through lbug_value_get_interval, "
+                          "native text through lbug_value_to_string, null at the micros minimum, "
+                          "which native cannot format]",
+            "queries": INTERVAL_API_QUERIES, "results": answer["results"]}
+
+
+def interval_cross_check(captures: dict) -> None:
+    results = captures["results"]
+
+    def raw(cell):
+        return None if cell is None else tuple(cell[:3])
+
+    def by_row(label: str) -> dict:
+        out = {}
+        for identifier, cell in results[label]["rows"]:
+            out.setdefault(int(identifier), []).append(raw(cell))
+        return {row: sorted(cells, key=repr) for row, cells in out.items()}
+
+    def expected(pick) -> dict:
+        out = {}
+        for row in range(INTERVAL_ROWS):
+            cells = pick(interval_row(row))
+            if cells is not None:
+                out[row] = sorted(cells, key=repr)
+        return out
+
+    top = [(int(row), raw(cell)) for row, cell in results["top-level-N"]["rows"]]
+    if top != [(row, interval_row(row).get("i")) for row in range(INTERVAL_ROWS)]:
+        die(f"{INTERVAL_DB}: liblbug rows of {INTERVAL_TABLE} disagree with the recipe")
+    rel = sorted([int(a), int(b), raw(cell)] for a, b, cell in results["rel-R"]["rows"])
+    if [[a, b, c] for a, b, c in rel] != sorted(
+            ([a, b, c] for a, b, c in interval_rel_rows()), key=lambda r: (r[0], r[1])):
+        die(f"{INTERVAL_DB}: liblbug rows of {INTERVAL_REL_TABLE} disagree with the recipe")
+    checks = {
+        "list-leaves": lambda r: r.get("li"),
+        "array-leaves": lambda r: r.get("ai"),
+        "struct-leaves": lambda r: None if "si" not in r else [r["si"]["a"]],
+        "map-leaves": lambda r: None if "mi" not in r else [value for _, value in r["mi"]],
+        "union-leaves": lambda r: [r["ui"]["y"]] if "y" in r.get("ui", {}) else None,
+    }
+    for label, pick in checks.items():
+        if by_row(label) != expected(pick):
+            die(f"{INTERVAL_DB}: captured {label} disagree with the recipe")
+    spelled = {row[1] for row in top} >= {(1, 0, 0), (0, 30, 0), (0, 0, 720 * 3_600_000_000)}
+    if not spelled:
+        die(f"{INTERVAL_DB}: equal values of different spelling are not stored distinctly")
+
+
+def generate_interval(binary: Path, history_dir: Path, tmp_root: Path) -> dict:
+    """Builds twice, verifies, and captures interval-db; returns its manifest entry."""
+    tmp_dir = tmp_root / "interval"
+    tmp_dir.mkdir()
+    builds = []
+    for attempt in ("build", "rebuild"):
+        build_dir = tmp_dir / f"interval-{attempt}"
+        build_dir.mkdir()
+        db_path = build_dir / INTERVAL_DB
+        build_interval_db(binary, db_path, history_dir, tmp_dir)
+        builds.append(db_path)
+    data = builds[0].read_bytes()
+    again = builds[1].read_bytes()
+    decoded = decode_database(data, INTERVAL_DB)
+    decoded["rels"] = read_rels(data, decoded)
+    excluded = struct_non_reproducible_ranges(decoded, data)
+    again_decoded = decode_database(again, INTERVAL_DB)
+    if struct_non_reproducible_ranges(again_decoded, again) != excluded:
+        die(f"{INTERVAL_DB}: rebuild has a different catalog, metadata, or free-page geometry")
+    differing = differing_outside(data, again, excluded)
+    if differing:
+        die(f"{INTERVAL_DB}: rebuild differs in {differing} bytes outside {excluded}")
+    chunk_facts = interval_chunk_facts(decoded)
+    interval_verify_codecs(chunk_facts)
+    interval_verify_decode(decoded, data)
+    captures = interval_api_captures(builds[0])
+    if builds[0].read_bytes() != data:
+        die(f"{INTERVAL_DB}: read-only captures changed the database")
+    interval_cross_check(captures)
+    shutil.rmtree(FIXTURE_ROOT / INTERVAL_DB, ignore_errors=True)
+    (FIXTURE_ROOT / INTERVAL_DB).mkdir(parents=True)
+    (FIXTURE_ROOT / INTERVAL_DB / INTERVAL_DB).write_bytes(data)
+    (FIXTURE_ROOT / INTERVAL_VALUES_FILE).write_bytes(interval_values_document())
+    (FIXTURE_ROOT / INTERVAL_CAPTURES_FILE).write_text(json.dumps(captures, indent=1) + "\n")
+    return {
+        "description": f"{INTERVAL_TABLE} node table ({INTERVAL_ROWS} rows, one node group) with "
+                       "INTERVAL at the top level and in LIST, ARRAY, STRUCT, MAP and UNION "
+                       f"columns; {INTERVAL_REL_TABLE} is a relationship table with an INTERVAL "
+                       f"property; {INTERVAL_SEED_TABLE} holds the zero the build adds to",
+        "generatedAt": date.today().isoformat(),
+        "recipe": {
+            "builder": "the released lbug_cli, one thread and one transaction: each value is an "
+                       "expression over the seed row's zero, because the parser rejects negative "
+                       "text and native cannot fold a constant at the micros minimum",
+            "statements": interval_ddl() + [
+                f"CREATE (:{INTERVAL_SEED_TABLE} {{id: 0, z: interval('0 us')}});",
+                "interval_create(row) for each row", "interval_rel_create for interval_rel_rows()",
+                "CHECKPOINT;"],
+            "rows": INTERVAL_ROWS,
+            "valueRule": "interval_row and interval_rel_rows in "
+                         "tools/generate-node-scan-fixtures.py",
+        },
+        "codecChoice": "INTERVAL is stored uncompressed with width 16 "
+                       "(column_chunk_metadata.cpp:60 and :92 at v0.22.1)",
+        "header": decoded["header"],
+        "dbFile": {"path": f"{INTERVAL_DB}/{INTERVAL_DB}", "size": len(data),
+                   "sha256": sha256_bytes(data)},
+        "walOrShadowFiles": [],
+        "reproducibility": {
+            "excludedByteRanges": excluded,
+            "verifiedAtGeneration": "a second build from the same recipe matched every byte "
+                                    "outside the excluded ranges",
+        },
+        # The generic per-table facts cover scalar codecs; this database records its segments in
+        # chunkFacts instead.
+        "tables": {},
+        "chunkFacts": chunk_facts,
+        "valuesFile": INTERVAL_VALUES_FILE,
+        "capturesFile": INTERVAL_CAPTURES_FILE,
+    }
+
+
+def check_interval(manifest: dict) -> None:
+    entry = manifest["databases"][INTERVAL_DB]
+    data = (FIXTURE_ROOT / entry["dbFile"]["path"]).read_bytes()
+    if entry["dbFile"]["sha256"] != sha256_bytes(data) or entry["dbFile"]["size"] != len(data):
+        die(f"{INTERVAL_DB}: shipped database bytes disagree with the manifest record")
+    leftovers = sorted(p.name for p in (FIXTURE_ROOT / INTERVAL_DB).glob(INTERVAL_DB + ".*"))
+    if leftovers or entry["walOrShadowFiles"]:
+        die(f"{INTERVAL_DB}: pending artifacts present: {leftovers}")
+    decoded = decode_database(data, INTERVAL_DB)
+    decoded["rels"] = read_rels(data, decoded)
+    if entry["reproducibility"]["excludedByteRanges"] != struct_non_reproducible_ranges(decoded,
+                                                                                        data):
+        die(f"{INTERVAL_DB}: reproducibility exclusions drifted from the shipped geometry")
+    chunk_facts = interval_chunk_facts(decoded)
+    if entry["chunkFacts"] != json.loads(json.dumps(chunk_facts)):
+        die(f"{INTERVAL_DB}: recorded chunk facts drifted from the shipped bytes")
+    interval_verify_codecs(chunk_facts)
+    interval_verify_decode(decoded, data)
+    if (FIXTURE_ROOT / entry["valuesFile"]).read_bytes() != interval_values_document():
+        die(f"{INTERVAL_DB}: {entry['valuesFile']} disagrees with the recipe")
+    captures = json.loads((FIXTURE_ROOT / entry["capturesFile"]).read_text())
+    if captures["queries"] != INTERVAL_API_QUERIES:
+        die(f"{INTERVAL_DB}: captured queries drifted from the generator")
+    interval_cross_check(captures)
+
+
+def generate_interval_only() -> int:
+    """Regenerates only interval-db and merges its entry and files into the manifest."""
+    binary = oracle_binary()
+    verify_oracle(binary)
+    target_commit()
+    manifest = json.loads(MANIFEST.read_text())
+    tmp_dir = Path(tempfile.mkdtemp(prefix="lbug-node-scan-interval-"))
+    history_dir = tmp_dir / "cli-history"
+    history_dir.mkdir()
+    entry = generate_interval(binary, history_dir, tmp_dir)
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    manifest["databases"][INTERVAL_DB] = entry
+    files = {rel: rec for rel, rec in manifest["files"].items()
+             if (FIXTURE_ROOT / rel).is_file()}
+    record_tree_files(files)
+    manifest["files"] = files
+    MANIFEST.write_text(json.dumps(manifest, indent=1) + "\n")
+    print(f"generated {INTERVAL_DB}: {entry['dbFile']['size']} bytes")
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------
+# interval-empty-db (change 144): nested INTERVAL children of a chunk that hold no value.
+
+INTERVAL_EMPTY_DB = "interval-empty-db"
+INTERVAL_EMPTY_TABLE = "N"
+INTERVAL_EMPTY_VALUES_FILE = f"{INTERVAL_EMPTY_DB}/expected-values.json"
+INTERVAL_EMPTY_VALUES_SCHEMA = "ladybug4j.interval-empty-expected-values/1"
+INTERVAL_EMPTY_CAPTURES_FILE = f"{INTERVAL_EMPTY_DB}/api-captures.json"
+INTERVAL_EMPTY_DDL = (f"CREATE NODE TABLE {INTERVAL_EMPTY_TABLE}(id INT64, i INTERVAL, "
+                      "li INTERVAL[], ai INTERVAL[2], mi MAP(STRING, INTERVAL), PRIMARY KEY(id));")
+# [id, i, li, ai, mi]: every list and map is null or empty and every array is null, so the INTERVAL
+# child of li, ai and mi has no value; i keeps a value-bearing segment for the mutated copies.
+INTERVAL_EMPTY_ROWS = [
+    [0, [1, 0, 0], None, None, None],
+    [1, [0, 30, 0], [], None, []],
+    [2, None, None, None, None],
+    [3, [0, 3, 14_400_000_000], [], None, None],
+]
+INTERVAL_EMPTY_CREATES = [
+    f"CREATE (:{INTERVAL_EMPTY_TABLE} {{id: 0, i: interval('1 month')}});",
+    f"CREATE (:{INTERVAL_EMPTY_TABLE} {{id: 1, i: interval('30 days'), "
+    "li: CAST([] AS INTERVAL[]), mi: map(CAST([] AS STRING[]), CAST([] AS INTERVAL[]))});",
+    f"CREATE (:{INTERVAL_EMPTY_TABLE} {{id: 2}});",
+    f"CREATE (:{INTERVAL_EMPTY_TABLE} {{id: 3, i: interval('3 days 4 hours'), "
+    "li: CAST([] AS INTERVAL[])});",
+]
+INTERVAL_EMPTY_QUERIES = {
+    "full-projection-N": f"MATCH (n:{INTERVAL_EMPTY_TABLE}) RETURN n.id, n.i, n.li, n.ai, n.mi "
+                         "ORDER BY n.id",
+}
+
+
+def build_interval_empty_db(binary: Path, db_path: Path, history_dir: Path, tmp_dir: Path) -> None:
+    statements = ["CALL threads=1;", INTERVAL_EMPTY_DDL, *INTERVAL_EMPTY_CREATES,
+                  "CHECKPOINT;", ":quit", ""]
+    tag = f"{db_path.parent.name}-{db_path.name}"
+    run_lbug_script(binary, db_path, "\n".join(statements), history_dir, tmp_dir, f"{tag}-create")
+    assert_clean_close(db_path)
+
+
+def interval_empty_chunk_facts(decoded: dict) -> dict:
+    """Per INTERVAL leaf of N, its segments with the file offset of each codec byte."""
+    tables = tables_by_name(decoded)
+    groups = decoded["walker"][tables[INTERVAL_EMPTY_TABLE]]["groups"]
+    if len(groups) != 1:
+        die(f"{INTERVAL_EMPTY_DB}: expected one node group, got {len(groups)}")
+    metadata_base = decoded["header"]["metadataStart"] * PAGE_SIZE
+    facts = {}
+    names = ("i", "li", "ai", "mi")
+    for name, chunk in zip(names, groups[0]["body"]["chunks"][1:]):
+        for seg in chunk["segments"]:
+            for path, leaf in interval_leaves(seg, name):
+                record = interval_segment_fact(leaf)
+                record["algorithmOffset"] = metadata_base + leaf["meta"]["comp"]["algOffset"]
+                facts.setdefault(path, []).append(record)
+    return facts
+
+
+def interval_empty_verify(facts: dict) -> None:
+    if set(facts) != {"i", "li[]", "ai[]", "mi[].VALUE"}:
+        die(f"{INTERVAL_EMPTY_DB}: unexpected INTERVAL leaves {sorted(facts)}")
+    for path, segments in facts.items():
+        for seg in segments:
+            if path == "i":
+                if seg["codec"] != "UNCOMPRESSED" or seg["numValues"] != len(INTERVAL_EMPTY_ROWS):
+                    die(f"{INTERVAL_EMPTY_DB}: value-bearing segment {seg}")
+            elif seg["codec"] != "CONSTANT" or seg["numValues"] or seg["numPages"]:
+                die(f"{INTERVAL_EMPTY_DB}.{path}: not a zero-value CONSTANT segment: {seg}")
+
+
+def interval_empty_values_document() -> bytes:
+    doc = {"schema": INTERVAL_EMPTY_VALUES_SCHEMA,
+           "encoding": "an INTERVAL is [months, days, micros]; a null is JSON null",
+           "columns": ["id", "i", "li", "ai", "mi"], "rows": INTERVAL_EMPTY_ROWS}
+    return (json.dumps(doc, separators=(",", ":")) + "\n").encode()
+
+
+def interval_empty_captures(db_path: Path) -> dict:
+    from lbug_oracle import ORACLE_ASSET, oracle_library
+
+    request = {"library": str(oracle_library()), "db": str(db_path),
+               "queries": INTERVAL_EMPTY_QUERIES}
+    with tempfile.TemporaryDirectory(prefix="interval-empty-api-") as scratch:
+        result = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()),
+                                 "--floats-api-worker"], input=json.dumps(request), text=True,
+                                capture_output=True, cwd=scratch, timeout=300)
+    if result.returncode:
+        die(f"{INTERVAL_EMPTY_DB}: liblbug capture failed ({result.returncode}): "
+            f"{result.stderr[-800:]}")
+    answer = json.loads(result.stdout)
+    if answer["version"] != ORACLE_ASSET["reportedVersion"]:
+        die(f"{INTERVAL_EMPTY_DB}: wrong liblbug version {answer['version']!r}")
+    return {"oracle": {key: ORACLE_ASSET[key] for key in
+                       ("asset", "assetUrl", "assetSha256", "reportedVersion")},
+            "entryPoint": "lbug_connection_query on the shipped database opened read-only; an "
+                          "INTERVAL cell is [months, days, micros, native text], a nested cell "
+                          "is native text",
+            "queries": INTERVAL_EMPTY_QUERIES, "results": answer["results"]}
+
+
+def interval_empty_cross_check(captures: dict) -> None:
+    rows = captures["results"]["full-projection-N"]["rows"]
+    if len(rows) != len(INTERVAL_EMPTY_ROWS):
+        die(f"{INTERVAL_EMPTY_DB}: captured {len(rows)} rows")
+    for got, (identifier, value, li, ai, mi) in zip(rows, INTERVAL_EMPTY_ROWS):
+        raw = None if got[1] is None else got[1][:3]
+        expected_nested = [None if li is None else "[]", None if ai is None else "[]",
+                           None if mi is None else "{}"]
+        if int(got[0]) != identifier or raw != value or got[2:] != expected_nested:
+            die(f"{INTERVAL_EMPTY_DB}: captured row {got} disagrees with the recipe")
+
+
+def generate_interval_empty(binary: Path, history_dir: Path, tmp_root: Path) -> dict:
+    """Builds twice, verifies, and captures interval-empty-db; returns its manifest entry."""
+    tmp_dir = tmp_root / "interval-empty"
+    tmp_dir.mkdir()
+    builds = []
+    for attempt in ("build", "rebuild"):
+        build_dir = tmp_dir / f"interval-empty-{attempt}"
+        build_dir.mkdir()
+        db_path = build_dir / INTERVAL_EMPTY_DB
+        build_interval_empty_db(binary, db_path, history_dir, tmp_dir)
+        builds.append(db_path)
+    data = builds[0].read_bytes()
+    again = builds[1].read_bytes()
+    decoded = decode_database(data, INTERVAL_EMPTY_DB)
+    excluded = struct_non_reproducible_ranges(decoded, data)
+    if struct_non_reproducible_ranges(decode_database(again, INTERVAL_EMPTY_DB), again) != excluded:
+        die(f"{INTERVAL_EMPTY_DB}: rebuild has a different catalog, metadata, or page geometry")
+    differing = differing_outside(data, again, excluded)
+    if differing:
+        die(f"{INTERVAL_EMPTY_DB}: rebuild differs in {differing} bytes outside {excluded}")
+    chunk_facts = interval_empty_chunk_facts(decoded)
+    interval_empty_verify(chunk_facts)
+    captures = interval_empty_captures(builds[0])
+    if builds[0].read_bytes() != data:
+        die(f"{INTERVAL_EMPTY_DB}: read-only captures changed the database")
+    interval_empty_cross_check(captures)
+    shutil.rmtree(FIXTURE_ROOT / INTERVAL_EMPTY_DB, ignore_errors=True)
+    (FIXTURE_ROOT / INTERVAL_EMPTY_DB).mkdir(parents=True)
+    (FIXTURE_ROOT / INTERVAL_EMPTY_DB / INTERVAL_EMPTY_DB).write_bytes(data)
+    (FIXTURE_ROOT / INTERVAL_EMPTY_VALUES_FILE).write_bytes(interval_empty_values_document())
+    (FIXTURE_ROOT / INTERVAL_EMPTY_CAPTURES_FILE).write_text(json.dumps(captures, indent=1) + "\n")
+    return {
+        "description": f"{INTERVAL_EMPTY_TABLE} node table of {len(INTERVAL_EMPTY_ROWS)} rows "
+                       "whose INTERVAL[], INTERVAL[2] and MAP(STRING, INTERVAL) values are all "
+                       "null or empty, so each INTERVAL child is a CONSTANT segment with zero "
+                       "values and zero pages; the top-level INTERVAL column holds values",
+        "generatedAt": date.today().isoformat(),
+        "recipe": {"builder": "the released lbug_cli, one thread",
+                   "statements": [INTERVAL_EMPTY_DDL, *INTERVAL_EMPTY_CREATES, "CHECKPOINT;"]},
+        "codecChoice": "an empty child chunk is CONSTANT with zero values and zero pages "
+                       "(column_chunk_data.cpp:360 and column_chunk_metadata.cpp:62 at v0.22.1)",
+        "header": decoded["header"],
+        "dbFile": {"path": f"{INTERVAL_EMPTY_DB}/{INTERVAL_EMPTY_DB}", "size": len(data),
+                   "sha256": sha256_bytes(data)},
+        "walOrShadowFiles": [],
+        "reproducibility": {
+            "excludedByteRanges": excluded,
+            "verifiedAtGeneration": "a second build from the same recipe matched every byte "
+                                    "outside the excluded ranges",
+        },
+        "tables": {},
+        "chunkFacts": chunk_facts,
+        "valuesFile": INTERVAL_EMPTY_VALUES_FILE,
+        "capturesFile": INTERVAL_EMPTY_CAPTURES_FILE,
+    }
+
+
+def check_interval_empty(manifest: dict) -> None:
+    entry = manifest["databases"][INTERVAL_EMPTY_DB]
+    data = (FIXTURE_ROOT / entry["dbFile"]["path"]).read_bytes()
+    if entry["dbFile"]["sha256"] != sha256_bytes(data) or entry["dbFile"]["size"] != len(data):
+        die(f"{INTERVAL_EMPTY_DB}: shipped database bytes disagree with the manifest record")
+    leftovers = sorted(p.name for p in (FIXTURE_ROOT / INTERVAL_EMPTY_DB)
+                       .glob(INTERVAL_EMPTY_DB + ".*"))
+    if leftovers or entry["walOrShadowFiles"]:
+        die(f"{INTERVAL_EMPTY_DB}: pending artifacts present: {leftovers}")
+    decoded = decode_database(data, INTERVAL_EMPTY_DB)
+    if entry["reproducibility"]["excludedByteRanges"] != struct_non_reproducible_ranges(decoded,
+                                                                                        data):
+        die(f"{INTERVAL_EMPTY_DB}: reproducibility exclusions drifted from the shipped geometry")
+    chunk_facts = interval_empty_chunk_facts(decoded)
+    if entry["chunkFacts"] != json.loads(json.dumps(chunk_facts)):
+        die(f"{INTERVAL_EMPTY_DB}: recorded chunk facts drifted from the shipped bytes")
+    interval_empty_verify(chunk_facts)
+    if (FIXTURE_ROOT / entry["valuesFile"]).read_bytes() != interval_empty_values_document():
+        die(f"{INTERVAL_EMPTY_DB}: {entry['valuesFile']} disagrees with the recipe")
+    captures = json.loads((FIXTURE_ROOT / entry["capturesFile"]).read_text())
+    if captures["queries"] != INTERVAL_EMPTY_QUERIES:
+        die(f"{INTERVAL_EMPTY_DB}: captured queries drifted from the generator")
+    interval_empty_cross_check(captures)
+
+
+def generate_interval_empty_only() -> int:
+    """Regenerates only interval-empty-db and merges its entry and files into the manifest."""
+    binary = oracle_binary()
+    verify_oracle(binary)
+    target_commit()
+    manifest = json.loads(MANIFEST.read_text())
+    tmp_dir = Path(tempfile.mkdtemp(prefix="lbug-node-scan-interval-empty-"))
+    history_dir = tmp_dir / "cli-history"
+    history_dir.mkdir()
+    entry = generate_interval_empty(binary, history_dir, tmp_dir)
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    manifest["databases"][INTERVAL_EMPTY_DB] = entry
+    files = {rel: rec for rel, rec in manifest["files"].items()
+             if (FIXTURE_ROOT / rel).is_file()}
+    record_tree_files(files)
+    manifest["files"] = files
+    MANIFEST.write_text(json.dumps(manifest, indent=1) + "\n")
+    print(f"generated {INTERVAL_EMPTY_DB}: {entry['dbFile']['size']} bytes")
+    return 0
+
+
 def generate() -> int:
     binary = oracle_binary()
     identity = verify_oracle(binary)
@@ -6738,6 +7407,8 @@ def generate() -> int:
     floats_entry = generate_floats(binary, history_dir, tmp_dir)
     exact_entry = generate_exact(binary, history_dir, tmp_dir)
     temporal_entry = generate_temporal()
+    interval_entry = generate_interval(binary, history_dir, tmp_dir)
+    interval_empty_entry = generate_interval_empty(binary, history_dir, tmp_dir)
 
     multi_size = len(db_bytes_by_name["scan-multi-group-db"])
     if multi_size > MULTI_GROUP_SIZE_BUDGET_BYTES:
@@ -6811,6 +7482,8 @@ def generate() -> int:
     databases[FLOATS_DB] = floats_entry
     databases[EXACT_DB] = exact_entry
     databases[TEMPORAL_DB] = temporal_entry
+    databases[INTERVAL_DB] = interval_entry
+    databases[INTERVAL_EMPTY_DB] = interval_empty_entry
 
     manifest = {
         "schema": SCHEMA_ID,
@@ -7009,6 +7682,8 @@ def check() -> int:
     check_floats(manifest)
     check_exact(manifest)
     check_temporal(manifest)
+    check_interval(manifest)
+    check_interval_empty(manifest)
 
     budget = manifest["databases"]["scan-multi-group-db"]["sizeBudget"]
     if budget["budgetBytes"] != MULTI_GROUP_SIZE_BUDGET_BYTES:
@@ -7109,7 +7784,8 @@ def main() -> int:
     parser.add_argument("--profile", choices=["stage", "mid-scale"], default="stage",
                         help="stage: the stage fixtures; mid-scale: the shared mid-scale database")
     parser.add_argument("--database", choices=[MSS_DB, LIST_DB, STRUCT_DB, INT_DB, FLOATS_DB,
-                                                  EXACT_DB, TEMPORAL_DB],
+                                                  EXACT_DB, TEMPORAL_DB, INTERVAL_DB,
+                                                  INTERVAL_EMPTY_DB],
                         help="regenerate only this database and merge it into the manifest")
     args = parser.parse_args()
     if args.profile == "mid-scale":
@@ -7134,6 +7810,10 @@ def main() -> int:
         return generate_exact_only()
     if args.database == TEMPORAL_DB:
         return generate_temporal_only()
+    if args.database == INTERVAL_DB:
+        return generate_interval_only()
+    if args.database == INTERVAL_EMPTY_DB:
+        return generate_interval_empty_only()
     return generate()
 
 

@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.TestVectors;
+import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
@@ -202,6 +203,20 @@ class AggregateAllocationTest {
         List.of(
             Agg.of(AggregateKind.MIN, 0, 1, LogicalTypeId.DOUBLE),
             Agg.of(AggregateKind.MAX, 0, 1, LogicalTypeId.DOUBLE)));
+    // Change 144: equal spellings of one group key, and MIN and MAX with the canonical state.
+    assertSinkBudget(
+        "INTERVAL key, MIN and MAX",
+        List.of(ChunkSpec.unflat(LogicalTypeId.INTERVAL, LogicalTypeId.INTERVAL)),
+        Batch.of(
+            rows(
+                i ->
+                    row(
+                        new long[] {IntervalMath.word0(0, 30 * (i % 100)), 0},
+                        new long[] {IntervalMath.word0(i % 3, i % 29), i % 7}))),
+        List.of(KEY),
+        List.of(
+            Agg.of(AggregateKind.MIN, 0, 1, LogicalTypeId.INTERVAL),
+            Agg.of(AggregateKind.MAX, 0, 1, LogicalTypeId.INTERVAL)));
     assertSinkBudget(
         "ungrouped",
         List.of(ChunkSpec.unflat(INT64, STRING)),

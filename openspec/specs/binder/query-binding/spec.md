@@ -118,7 +118,7 @@ Variables SHALL resolve through a case-insensitive scope with native insertion r
 - **THEN** `ID` resolves to the projected `p.ID`
 
 ### Requirement: Benchmark logical types
-The binder SHALL type expressions with `INTERNAL_ID`, `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `SERIAL`, `INT128`, `UINT128`, `DECIMAL(p, s)`, `DOUBLE`, `FLOAT`, `STRING`, `DATE`, `TIMESTAMP`, `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS`, `TIMESTAMP_TZ`, and `BOOLEAN`, each with nullability. `DATE` values SHALL use the native physical form (signed 32-bit days since 1970-01-01). Timestamp values SHALL use the native physical form (a signed 64-bit count since 1970-01-01 00:00:00 UTC in the type's unit). A `SERIAL` property SHALL bind with type `SERIAL`, not `INT64`. A `DECIMAL` property SHALL bind with its declared precision and scale.
+The binder SHALL type expressions with `INTERNAL_ID`, `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `SERIAL`, `INT128`, `UINT128`, `DECIMAL(p, s)`, `DOUBLE`, `FLOAT`, `STRING`, `DATE`, `TIMESTAMP`, `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS`, `TIMESTAMP_TZ`, `INTERVAL`, and `BOOLEAN`, each with nullability. `DATE` values SHALL use the native physical form (signed 32-bit days since 1970-01-01). Timestamp values SHALL use the native physical form (a signed 64-bit count since 1970-01-01 00:00:00 UTC in the type's unit). `INTERVAL` values SHALL use the native physical form (signed 32-bit months, signed 32-bit days, signed 64-bit microseconds). A `SERIAL` property SHALL bind with type `SERIAL`, not `INT64`. A `DECIMAL` property SHALL bind with its declared precision and scale.
 
 #### Scenario: DATE property type
 - **WHEN** `p.birthday` is bound
@@ -148,8 +148,12 @@ The binder SHALL type expressions with `INTERNAL_ID`, `INT64`, `INT32`, `INT16`,
 - **WHEN** a query uses a `UINT128` literal in an expression
 - **THEN** it no longer fails as unsupported: the literal binds as a `UINT128` constant, and the expression binds or fails as native's overload and common-type rules decide, as the binder corpus records
 
+#### Scenario: Interval property type
+- **WHEN** `MATCH (n:T) RETURN n.i` is bound over an `INTERVAL` property
+- **THEN** the column has type `INTERVAL` and is nullable
+
 ### Requirement: Immutable typed constants
-String literals SHALL bind to validated immutable UTF-8 constants interned by one binding-scoped constant pool; integer literals to `INT64` constants, to `INT128` constants when the value is outside the `INT64` range, or to `UINT128` constants when it is also outside the `INT128` range, as native `transformIntegerLiteral` does; decimal and exponent literals to `DOUBLE` constants holding the parser's value, as native `transformDoubleLiteral` does; `DATE` constants to their day count; timestamp constants to their count in the type's unit; boolean and null literals to typed constants. An integer literal SHALL never take a narrower or unsigned type from its context, and a `DOUBLE` literal SHALL never become `FLOAT` or `DECIMAL` from its context; a constant cast to an integer, 128-bit, decimal, floating, `DATE` or timestamp type SHALL fold to a typed constant of that type. Literal unique names SHALL have the native `_<id>_<value>` form, with native's value text; the `<id>` follows "Expression identity and unique names" and need not equal the number native allocates.
+String literals SHALL bind to validated immutable UTF-8 constants interned by one binding-scoped constant pool; integer literals to `INT64` constants, to `INT128` constants when the value is outside the `INT64` range, or to `UINT128` constants when it is also outside the `INT128` range, as native `transformIntegerLiteral` does; decimal and exponent literals to `DOUBLE` constants holding the parser's value, as native `transformDoubleLiteral` does; `DATE` constants to their day count; timestamp constants to their count in the type's unit; `INTERVAL` constants to their months, days and microseconds; boolean and null literals to typed constants. An integer literal SHALL never take a narrower or unsigned type from its context, and a `DOUBLE` literal SHALL never become `FLOAT` or `DECIMAL` from its context; a constant cast to an integer, 128-bit, decimal, floating, `DATE`, timestamp or, from a string, `INTERVAL` type SHALL fold to a typed constant of that type. Literal unique names SHALL have the native `_<id>_<value>` form, with native's value text; the `<id>` follows "Expression identity and unique names" and need not equal the number native allocates.
 
 #### Scenario: Unicode string constant
 - **WHEN** a `WHERE` compares a property with a multibyte string literal
@@ -186,6 +190,10 @@ String literals SHALL bind to validated immutable UTF-8 constants interned by on
 #### Scenario: Folded timestamp cast constant
 - **WHEN** `RETURN CAST(DATE('2020-01-02') AS TIMESTAMP_MS) AS t` is bound
 - **THEN** the item is a `TIMESTAMP_MS` constant holding 1577923200000, with the column name `t`
+
+#### Scenario: Folded interval constant
+- **WHEN** `RETURN interval('1 day') AS a, CAST('2 hours' AS INTERVAL) AS b` is bound
+- **THEN** both columns are typed `INTERVAL` constants holding (0, 1, 0) and (0, 0, 7200000000), and no row is evaluated to produce them
 
 ### Requirement: Function registry descriptors
 The function registry SHALL expose scalar, aggregate, table, and rewrite descriptor families by upper-cased native name. Each resolved scalar or aggregate overload SHALL declare parameter and return types, null rule, determinism, side effects, error behavior, a scalar implementation identity, vector capability, and a codegen ABI version. A rewrite function set SHALL declare its native overloads as parameter-type lists in native order and nothing else, because native rewrite functions have no return type and no kernel. Table functions SHALL be explicit placeholders until a change implements them; a placeholder table function fails with the stable unsupported-feature diagnostic. A native rewrite function without a registered rewrite set SHALL fail with `LBJ-function-unsupported-builtin` after its arguments are bound.
@@ -554,7 +562,7 @@ A parsed statement with more than one single query SHALL fail in the binder with
 - **THEN** binding fails with `LBJ-parser-unsupported-syntax` carrying the `UNION` syntax code, and no bound statement is observable
 
 ### Requirement: Implemented aggregate overloads
-The binder SHALL bind `SUM` over every integer type from `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DOUBLE` and `FLOAT`, `AVG` over the same types, and `MIN` and `MAX` over `BOOL`, every integer type from `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DOUBLE`, `FLOAT`, `DATE`, each timestamp type, and `STRING`, each with and without `DISTINCT`, to overloads with the native `v0.22.1` result types: `INT128` for `SUM` over signed integers and `INT128`, `UINT128` for `SUM` over unsigned integers and `UINT128`, `DOUBLE` for `SUM` over the floating types, `DOUBLE` for `AVG`, and the argument type for `MIN` and `MAX`. Their results SHALL be nullable. `COUNT` SHALL also bind over `DECIMAL` arguments, which native rejects, through two overloads registered after native's, so a `COUNT` argument-mismatch message lists `DISTINCT (DECIMAL) -> INT64` and `(DECIMAL) -> INT64` after native's overloads. `COUNT` and `COUNT_STAR` results SHALL stay non-nullable.
+The binder SHALL bind `SUM` over every integer type from `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DOUBLE` and `FLOAT`, `AVG` over the same types, and `MIN` and `MAX` over `BOOL`, every integer type from `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DOUBLE`, `FLOAT`, `DATE`, each timestamp type, `INTERVAL`, and `STRING`, each with and without `DISTINCT`, to overloads with the native `v0.22.1` result types: `INT128` for `SUM` over signed integers and `INT128`, `UINT128` for `SUM` over unsigned integers and `UINT128`, `DOUBLE` for `SUM` over the floating types, `DOUBLE` for `AVG`, and the argument type for `MIN` and `MAX`. Their results SHALL be nullable. `COUNT` SHALL also bind over `DECIMAL` arguments, which native rejects, through two overloads registered after native's, so a `COUNT` argument-mismatch message lists `DISTINCT (DECIMAL) -> INT64` and `(DECIMAL) -> INT64` after native's overloads. `COUNT` and `COUNT_STAR` results SHALL stay non-nullable.
 
 #### Scenario: Result types and nullability
 - **WHEN** `RETURN SUM(p.ID), AVG(p.ID), MIN(p.birthday), MAX(p.firstName), COUNT(p.ID)` is bound over `MATCH (p:Person)`
@@ -591,6 +599,10 @@ The binder SHALL bind `SUM` over every integer type from `INT8` to `UINT64`, `SE
 #### Scenario: Native overload over a type that is not QUERY
 - **WHEN** `SUM` or `MIN` is bound over an argument of a type whose support class is not `QUERY`
 - **THEN** binding fails with the stable unsupported-types diagnostic
+
+#### Scenario: Interval aggregate types
+- **WHEN** `MIN(n.i)`, `MAX(DISTINCT n.i)`, `COUNT(n.i)`, `SUM(n.i)` and `AVG(n.i)` are bound over an `INTERVAL` property
+- **THEN** `MIN` and `MAX` return a nullable `INTERVAL`, `COUNT` a non-nullable `INT64`, and `SUM` and `AVG` fail with native's `did not receive correct arguments` message
 
 ### Requirement: The id function binds as native's rewrite
 After overload matching, `id(x)` SHALL bind as native `v0.22.1`'s `ID` rewrite: a node or relationship pattern becomes its internal-ID expression (`INTERNAL_ID`, never null, column named by its native rendering). Any other argument becomes `STRUCT_EXTRACT(x, "_ID")`, bound like property access on a non-pattern value.
@@ -896,6 +908,10 @@ A node or relationship value SHALL fail binding with `LBJ-binder-unsupported-typ
 #### Scenario: Property needing a cast
 - **WHEN** `MATCH (n:P:M) RETURN n` is prepared where `P.name` is STRING and `M.name` is INT64
 - **THEN** it fails with `LBJ-binder-unsupported-types` naming `name`, because native's combined STRING type would cast `M`'s INT64 values
+
+#### Scenario: Interval property is readable
+- **WHEN** `MATCH (n:T) RETURN n` is bound over a table with an `INTERVAL` property
+- **THEN** the node value binds with the `INTERVAL` field
 
 ### Requirement: Graph value comparison, keys and ordering
 Comparisons and `COUNT` over node and relationship variables SHALL keep native's internal-ID rewrite. DISTINCT and grouping over a node or relationship value SHALL key on its internal ID, as native does, and return the value of each group. ORDER BY a value SHALL fail with native's `Cannot order by <e>. Order by NODE is not supported.` or `... REL ...`; MIN and MAX SHALL fail with native's argument mismatch.
@@ -1254,19 +1270,23 @@ A subquery SHALL fail while binding, after its children bind so that a native er
 - **THEN** the column is `IS_NULL(p.ID):BOOL`, as native names it
 
 ### Requirement: Arithmetic overloads resolve as native does
-`+`, `-`, `*`, `/`, `%`, `^` and `NEGATE` SHALL register every native `v0.22.1` overload in native order and resolve by native cast-cost matching. Only the `INT64` overloads of `+ - * / %` and `NEGATE` are implemented. A resolved overload that is not implemented SHALL fail with a stable unsupported diagnostic after its arguments are bound. A failed match SHALL fail with native's message, including native's `+` message when the string overload wins for non-string inputs.
+`+`, `-`, `*`, `/`, `%`, `^` and `NEGATE` SHALL register every native `v0.22.1` overload in native order and resolve by native cast-cost matching. The overloads that other requirements of this capability and expression/scalar-engine name are implemented, and `*` also registers `(INTERVAL, INT64)` and `(INT64, INTERVAL)` after every native overload. A resolved overload that is not implemented SHALL fail with a stable unsupported diagnostic after its arguments are bound. A failed match SHALL fail with native's message, including native's `+` message when the string overload wins for non-string inputs.
 
 #### Scenario: INT64 arithmetic
 - **WHEN** `MATCH (p:Person) RETURN p.ID + 1, p.ID % 7, -p.ID` is bound
 - **THEN** the columns are `INT64`, named `+(p.ID,1)`, `%(p.ID,7)` and `NEGATE(p.ID)` as native names them
 
 #### Scenario: Unimplemented overloads
-- **WHEN** `p.firstName + "x"`, `p.birthday + 1`, `p.birthday - p.birthday`, `p.ID ^ 2` and `p.ID + 9223372036854775808` are bound
+- **WHEN** `p.firstName + "x"`, `p.birthday + 1`, `p.ID ^ 2` and `p.ID + 9223372036854775808` are bound
 - **THEN** each resolves the overload native resolves, then fails with a stable unsupported diagnostic, never with a native error and never by executing
 
 #### Scenario: Mismatch messages
 - **WHEN** `true - 1` and `true + 1` are bound
 - **THEN** the first fails with native's `Function - did not receive correct arguments:` message and the second with native's `Cannot match a built-in function for given function +(BOOL,INT64).` message, each listing native's signatures
+
+#### Scenario: Date difference is implemented
+- **WHEN** `p.birthday - p.birthday` is bound
+- **THEN** it resolves native's `(DATE, DATE) -> INT64` overload and is executable
 
 ### Requirement: CASE binds as native does
 `CASE` SHALL bind as native `bindCaseExpression` does: the result type from native data-type combination over the THENs and the ELSE, falling back to the last THEN's type; a missing ELSE as a null of the result type; each searched WHEN cast to `BOOL`; each simple WHEN value cast to the operand's type and compared with `EQUALS`, a null-literal WHEN value included under "A null WHEN value in a simple CASE matches nothing"; and unique names under "Expression identity and unique names".
@@ -1288,7 +1308,7 @@ A subquery SHALL fail while binding, after its children bind so that a native er
 - **THEN** every unique name, including the literal's, is the same in both bindings and distinct from the unique name of every other non-equal expression of the statement, and every column name equals native's
 
 ### Requirement: Parameter binding
-A parameter expression SHALL bind to a bound parameter whose type is the type of its supplied value: `BOOL`, `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `DOUBLE`, `FLOAT`, `DATE`, `TIMESTAMP`, `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS`, `TIMESTAMP_TZ` or `STRING`, or `ANY` for an untyped null. Its unique name and its unaliased column name SHALL be native's `$<name>`. Every occurrence of one name in a statement SHALL denote the same parameter, also inside `WITH` parts and subqueries.
+A parameter expression SHALL bind to a bound parameter whose type is the type of its supplied value: `BOOL`, `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `DOUBLE`, `FLOAT`, `DATE`, `TIMESTAMP`, `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS`, `TIMESTAMP_TZ`, `INTERVAL` or `STRING`, or `ANY` for an untyped null. Its unique name and its unaliased column name SHALL be native's `$<name>`. Every occurrence of one name in a statement SHALL denote the same parameter, also inside `WITH` parts and subqueries.
 
 #### Scenario: Typed parameter in a comparison
 - **WHEN** `MATCH (a:Person) WHERE a.ID = $id RETURN a.ID` is bound with `id` as an `INT64`
@@ -1325,6 +1345,10 @@ A parameter expression SHALL bind to a bound parameter whose type is the type of
 #### Scenario: Parameter that needs a runtime cast
 - **WHEN** a parameter's context needs a runtime cast outside the integer and floating types, as a `STRING` `id` in `a.ID = $id`, which native binds as a comparison over `CAST($id, INT64)`
 - **THEN** binding fails with the unsupported-casts diagnostic, as the same context does with a literal
+
+#### Scenario: Interval parameter
+- **WHEN** `MATCH (n:T) WHERE n.i > $p RETURN n.i` is bound with `p` an `INTERVAL` value
+- **THEN** the parameter has type `INTERVAL`, and the comparison resolves to the `INTERVAL` overload without a cast
 
 ### Requirement: Parameters are never constant
 A bound parameter SHALL NOT be a constant for folding, simplification or any rewrite that reads a value. Only `SKIP`/`LIMIT` read a parameter's value at binding. Except for those, the bound statement SHALL depend on parameter names and types only.
@@ -1749,3 +1773,85 @@ Decimal `%` SHALL give `DECIMAL(min(38, min(p1 − s1, p2 − s2) + max(s1, s2))
 #### Scenario: Remainder with an integer operand
 - **WHEN** `n.d4 % n.i64`, `-n.a` and `n.a / n.b` are bound with `d4` a `DECIMAL(4, 1)`, `i64` an `INT64`, `a` a `DECIMAL(10, 2)` and `b` a `DECIMAL(6, 4)`
 - **THEN** the first is `%(n.d4,CAST(n.i64, DECIMAL(4, 1)))` of type `DECIMAL(4, 1)`, the second `NEGATE(n.a)` of type `DECIMAL(10, 2)`, and the third `/(CAST(n.a, DOUBLE),CAST(n.b, DOUBLE))` of type `DOUBLE`
+
+### Requirement: INTERVAL literal conversion
+`interval(s)` and `duration(s)` over a STRING constant SHALL fold at bind time with native `v0.22.1` `Interval::fromCString`, keeping native's column name `TO_INTERVAL(<text>)`. A null constant SHALL fold to a typed null. Malformed, negative or out-of-range text SHALL fail with native's message.
+
+#### Scenario: Accepted spellings
+- **WHEN** `interval('1 year 2 mons 3 days 04:05:06.5')` and `duration('1 day 2 hours')` are bound
+- **THEN** they fold to (14, 3, 14706500000) and (0, 1, 7200000000), and print as `1 year 2 months 3 days 04:05:06.5` and `1 day 02:00:00`
+
+#### Scenario: Negative text is rejected
+- **WHEN** `interval('-1 day')` and `interval('1 day ago')` are bound
+- **THEN** each fails with `Conversion exception: Error occurred during parsing interval. Given: "<text>".`, as native does
+
+#### Scenario: Null argument
+- **WHEN** `interval(NULL)` is bound
+- **THEN** it is a null constant of type `INTERVAL`
+
+### Requirement: Explicit INTERVAL casts
+`CAST(<string constant> AS INTERVAL)` and `CAST(<constant interval> AS STRING)` SHALL fold at bind time with native's parser and formatter. A cast between `INTERVAL` and any type other than STRING SHALL fail with native's `Unsupported casting function` message. A non-constant cast between STRING and `INTERVAL` SHALL fail with `LBJ-binder-unsupported-casts` until change 145 implements it.
+
+#### Scenario: Constant casts fold
+- **WHEN** `CAST('1 day' AS INTERVAL)` and `CAST(interval('1 day') AS STRING)` are bound
+- **THEN** they fold to an `INTERVAL` constant and to the STRING constant `1 day`
+
+#### Scenario: Casts native does not define
+- **WHEN** `CAST(1 AS INTERVAL)`, `CAST(date('2020-01-01') AS INTERVAL)` and `CAST(interval('1 day') AS INT64)` are bound
+- **THEN** each fails with `Conversion exception: Unsupported casting function from <source> to <target>.`
+
+#### Scenario: Run-time string casts stay unsupported
+- **WHEN** `CAST(n.s AS INTERVAL)` and `CAST(n.i AS STRING)` are bound over non-constant values
+- **THEN** each fails with `LBJ-binder-unsupported-casts` before execution
+
+### Requirement: String constants compared with intervals
+A comparison of an `INTERVAL` with a STRING constant SHALL fold the constant to `INTERVAL` at bind time and compare under the normalized rule of expression/scalar-engine. Text the parser rejects SHALL fail with native's message.
+
+#### Scenario: Normalized comparison with text
+- **WHEN** `interval('1 day') = '24 hours'` is evaluated
+- **THEN** it is true, a recorded divergence from native `v0.22.1`, which answers false (corpus intent `beyond-native`, kind `defect`)
+
+#### Scenario: Invalid text
+- **WHEN** `interval('1 day') = 'x'` is bound
+- **THEN** it fails with `Conversion exception: Error occurred during parsing interval. Given: "x".`
+
+### Requirement: Interval operator overloads
+`+` and `-` SHALL resolve native's overloads over `DATE`, `TIMESTAMP` and `INTERVAL`, and other timestamp units and `DATE` SHALL reach them through native's implicit casts. `DATE - DATE` SHALL return `INT64`, `TIMESTAMP - TIMESTAMP` SHALL return `INTERVAL`, and `/` SHALL accept `(INTERVAL, INT64)` only. Each SHALL select its own implementation, never integer subtraction.
+
+#### Scenario: Result types
+- **WHEN** `d + i`, `i + d`, `d - i`, `t + i`, `i + t`, `t - i`, `i + i`, `i - i`, `t - t`, `d - d` and `i / 2` are bound
+- **THEN** the results are `DATE`, `DATE`, `DATE`, `TIMESTAMP`, `TIMESTAMP`, `TIMESTAMP`, `INTERVAL`, `INTERVAL`, `INTERVAL`, `INT64` and `INTERVAL`
+
+#### Scenario: Other units cast to TIMESTAMP
+- **WHEN** a `TIMESTAMP_NS`, `TIMESTAMP_MS`, `TIMESTAMP_SEC` or `TIMESTAMP_TZ` value is added to an interval or subtracted from a value of another timestamp type or from `DATE`
+- **THEN** the operand is cast to `TIMESTAMP` as native does, so `TIMESTAMP_NS` loses its sub-microsecond digits, and the result type is that of the `TIMESTAMP` overload
+
+#### Scenario: Native rejections stay
+- **WHEN** `interval('1 day') - date('2020-01-01')`, `date('2020-01-01') + date('2020-01-01')`, `interval('1 day') / 1.5`, `interval('1 day') % 2`, `-interval('1 day')` are bound
+- **THEN** each fails with native's binder message
+
+#### Scenario: DATE and INT64 stay unimplemented
+- **WHEN** `date('2020-01-01') + 1` is bound
+- **THEN** it resolves native's overload and fails with a stable unsupported diagnostic until change 145 implements it
+
+### Requirement: Interval multiplication overloads
+`*` SHALL bind `(INTERVAL, INT64)` and `(INT64, INTERVAL)` to `INTERVAL`, registered after the native overloads, so overload ties keep their native outcome. These overloads are a recorded extension beyond native (corpus intent `beyond-native`, kind `binder-error`).
+
+#### Scenario: Both operand orders
+- **WHEN** `interval('1 day') * 2` and `2 * interval('1 day')` are bound
+- **THEN** both return `INTERVAL`
+
+#### Scenario: Null stays INT64
+- **WHEN** `NULL * 2` is bound
+- **THEN** it resolves the `INT64` overload, as native does
+
+#### Scenario: No fractional factor
+- **WHEN** `interval('1 day') * 1.5` is bound
+- **THEN** it fails with a binder error
+
+### Requirement: Interval corpus entries
+The binder corpus SHALL hold captured entries for INTERVAL literals, casts, overloads, aggregates and parameters. A query native answers differently under the normalized rule SHALL use intent `beyond-native` with `native-failure: defect`, and a query native rejects but Ladybug4j binds SHALL use `native-failure: binder-error`.
+
+#### Scenario: Corpus records the divergences
+- **WHEN** the binder fixtures are regenerated
+- **THEN** `interval('1 month') = interval('30 days')` is recorded as `beyond-native` of kind `defect` with native's outcome `bound`, `interval('1 day') * 2` as `beyond-native` of kind `binder-error`, and every other interval entry equals its native capture

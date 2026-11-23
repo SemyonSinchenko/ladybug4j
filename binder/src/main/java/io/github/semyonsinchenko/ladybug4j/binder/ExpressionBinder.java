@@ -31,6 +31,7 @@ import io.github.semyonsinchenko.ladybug4j.function.UnsupportedBuiltin;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.IntervalText;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
@@ -898,6 +899,9 @@ final class ExpressionBinder {
     if (name.equals("TIMESTAMP")) {
       return bindTimestampFunction(overload, children, parsed);
     }
+    if (name.equals("TO_INTERVAL") || name.equals("INTERVAL") || name.equals("DURATION")) {
+      return bindIntervalFunction(overload, children, parsed);
+    }
     if (!overload.isImplemented()) {
       if (ARITHMETIC.contains(name)) {
         rejectArithmetic(overload, children, parsed);
@@ -971,6 +975,37 @@ final class ExpressionBinder {
             ? parseTimestamp(LogicalTypeId.TIMESTAMP, string, parsed.span())
             : new BoundValue.NullValue();
     return literal(value, LogicalType.of(LogicalTypeId.TIMESTAMP), parsed.span()).withAlias(alias);
+  }
+
+  /**
+   * Native's cast function {@code TO_INTERVAL(STRING)}, with the aliases {@code INTERVAL} and
+   * {@code DURATION}: a STRING constant folds at bind time through native's parser into a literal
+   * named by the call, and a null constant folds to a null {@code INTERVAL}. Any other argument is
+   * a run-time string cast, which change 145 owns.
+   */
+  private BoundExpression bindIntervalFunction(
+      FunctionOverload overload, List<BoundExpression> children, ParsedFunctionExpression parsed) {
+    BoundExpression argument = implicitCast(children.getFirst(), LogicalType.STRING);
+    if (!(argument instanceof LiteralExpression literal)) {
+      throw UnsupportedCasts.reject(
+          "TO_INTERVAL over a non-constant argument: " + parsed.rawName());
+    }
+    LogicalType interval = LogicalType.of(LogicalTypeId.INTERVAL);
+    BoundExpression call =
+        new ScalarFunctionExpression(
+            ExpressionType.FUNCTION,
+            overload,
+            List.of(argument),
+            interval,
+            argument.nullable(),
+            null,
+            parsed.span());
+    String alias = call.render();
+    BoundValue value =
+        literal.value() instanceof BoundValue.StringValue string
+            ? parseInterval(string, parsed.span())
+            : new BoundValue.NullValue();
+    return literal(value, interval, parsed.span()).withAlias(alias);
   }
 
   /**
@@ -1776,6 +1811,33 @@ final class ExpressionBinder {
       return literal(timestamp, target, expression.span())
           .withAlias("CAST(" + expression.render() + ", " + target + ")");
     }
+    if (expression instanceof LiteralExpression literal
+        && literal.value() instanceof BoundValue.StringValue string
+        && target.id() == LogicalTypeId.INTERVAL) {
+      return literal(parseInterval(string, span), target, expression.span())
+          .withAlias("CAST(" + expression.render() + ", " + target + ")");
+    }
+    if (expression instanceof LiteralExpression literal
+        && literal.value() instanceof BoundValue.IntervalValue interval
+        && target.id() == LogicalTypeId.STRING) {
+      return literal(
+              new BoundValue.StringValue(state.constants.encode(interval.render())),
+              target,
+              expression.span())
+          .withAlias("CAST(" + expression.render() + ", " + target + ")");
+    }
+    if ((expression.type().id() == LogicalTypeId.INTERVAL && target.id() != LogicalTypeId.STRING)
+        || (target.id() == LogicalTypeId.INTERVAL
+            && expression.type().id() != LogicalTypeId.STRING)) {
+      // Native defines a cast of INTERVAL only to and from STRING.
+      throw new BinderException(
+          "Conversion exception: Unsupported casting function from "
+              + expression.type()
+              + " to "
+              + target
+              + ".",
+          span);
+    }
     boolean temporalSource = FunctionRegistry.isTemporal(expression.type().id());
     boolean temporalTarget = FunctionRegistry.isTemporal(target.id());
     if ((temporalSource && isPlainNumeric(target))
@@ -2252,6 +2314,7 @@ final class ExpressionBinder {
           BoundValue.StringValue _,
           BoundValue.DateValue _,
           BoundValue.TimestampValue _,
+          BoundValue.IntervalValue _,
           BoundValue.StringListValue _ ->
           false;
     };
@@ -2340,6 +2403,16 @@ final class ExpressionBinder {
     try {
       return new BoundValue.TimestampValue(
           type, TimestampText.parse(type, value.value().copyBytes()));
+    } catch (FunctionValueException e) {
+      throw new BinderException(e.nativeMessage(), span);
+    }
+  }
+
+  /** A STRING constant converted to {@code INTERVAL} by native's parser. */
+  static BoundValue.IntervalValue parseInterval(BoundValue.StringValue value, SourceSpan span) {
+    try {
+      IntervalText.Parsed parsed = IntervalText.parse(value.value().copyBytes());
+      return new BoundValue.IntervalValue(parsed.months(), parsed.days(), parsed.micros());
     } catch (FunctionValueException e) {
       throw new BinderException(e.nativeMessage(), span);
     }

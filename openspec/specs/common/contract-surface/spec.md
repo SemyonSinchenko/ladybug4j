@@ -267,8 +267,12 @@ A NODE or REL type SHALL be query-admitted only as a complete type: fields `_ID`
 - **THEN** both are query-admitted
 
 #### Scenario: Rejected value shapes
-- **WHEN** a NODE with an INTERVAL or UUID property field, a NODE without fields, a NODE whose first field is not `_ID`, `NODE[][]`, `STRUCT(a NODE)`, `MAP(STRING, REL)` or `RECURSIVE_REL[]` is checked
+- **WHEN** a NODE with a UUID property field, a NODE without fields, a NODE whose first field is not `_ID`, `NODE[][]`, `STRUCT(a NODE)`, `MAP(STRING, REL)` or `RECURSIVE_REL[]` is checked
 - **THEN** each is rejected with a detail naming the rejected path, and the reason for the nested cases is a graph value below another type
+
+#### Scenario: Interval property fields
+- **WHEN** a NODE or REL has an INTERVAL property field
+- **THEN** the complete type is query-admitted
 
 ### Requirement: Graph list admission
 A LIST whose element type is a complete, admitted NODE or REL SHALL be query-admitted at the top level and as a field of an admitted path value. A graph list below any other type, or a list of graph lists, SHALL be rejected with a detail naming the rejected path.
@@ -301,7 +305,11 @@ Ladybug4j type support SHALL be one of four classes, each with a fixed `SupportS
 
 #### Scenario: Support today is unchanged
 - **WHEN** the table is read
-- **THEN** exactly `NODE`, `REL`, `RECURSIVE_REL`, `INTERNAL_ID`, `BOOL`, `INT64`, `STRING`, `DATE`, `LIST`, `ARRAY`, `STRUCT`, `MAP`, `UNION`, `SERIAL`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `DOUBLE`, `FLOAT`, `DECIMAL`, `INT128`, `UINT128`, `TIMESTAMP`, `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS` and `TIMESTAMP_TZ` are `QUERY`; TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS and TIMESTAMP_TZ have provenance `124`; DECIMAL, INT128 and UINT128 have provenance `123`; DOUBLE and FLOAT have provenance `122`; SERIAL, INT32, INT16, INT8, UINT64, UINT32, UINT16 and UINT8 have provenance `121`; RECURSIVE_REL has provenance `114`; NODE and REL have provenance `113`; LIST and ARRAY have provenance `109`; STRUCT, MAP, and UNION have provenance `112`; no row is `SCAN`; types the catalog declares but no decoder reads are `CATALOG`; and every other row is `NONE`
+- **THEN** exactly `NODE`, `REL`, `RECURSIVE_REL`, `INTERNAL_ID`, `BOOL`, `INT64`, `STRING`, `DATE`, `LIST`, `ARRAY`, `STRUCT`, `MAP`, `UNION`, `SERIAL`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `DOUBLE`, `FLOAT`, `DECIMAL`, `INT128`, `UINT128`, `TIMESTAMP`, `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS`, `TIMESTAMP_TZ` and `INTERVAL` are `QUERY`; INTERVAL has provenance `144`; TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS and TIMESTAMP_TZ have provenance `124`; DECIMAL, INT128 and UINT128 have provenance `123`; DOUBLE and FLOAT have provenance `122`; SERIAL, INT32, INT16, INT8, UINT64, UINT32, UINT16 and UINT8 have provenance `121`; RECURSIVE_REL has provenance `114`; NODE and REL have provenance `113`; LIST and ARRAY have provenance `109`; STRUCT, MAP, and UNION have provenance `112`; no row is `SCAN`; types the catalog declares but no decoder reads are `CATALOG`; and every other row is `NONE`
+
+#### Scenario: Limited contract authorization for INTERVAL
+- **WHEN** the contract hash and the type table are compared with the state before change 144
+- **THEN** only the support and provenance fields of the INTERVAL row change, to `QUERY` and `144`; its physical type and its Arrow format `tDu`, the record of the format native `v0.22.1` produces, are unchanged; and only the Types.java hash entry changes
 
 ### Requirement: Recursive list and array admission
 Nested query support SHALL require a complete type whose every descendant is LIST, ARRAY, STRUCT, MAP, UNION or an existing QUERY scalar leaf, `DECIMAL(p, s)` of any valid precision and scale included. A scan-only leaf SHALL stay scan-only inside any nested type. Graph, extension and other unsupported descendants SHALL fail before execution. A STRUCT SHALL have at least one field, and a UNION at most 128 members. A parent support row SHALL never promote its children.
@@ -327,12 +335,16 @@ Nested query support SHALL require a complete type whose every descendant is LIS
 - **THEN** it binds with its complete child types, executes, and exports with the `tsu:`, `tsn:`, `tsu:UTC`, `tss:` and `tsm:` leaf Arrow formats
 
 #### Scenario: Child support remains independent
-- **WHEN** a query projects LIST(UUID), MAP(STRING, INTERVAL), UNION(a INT64, b NODE), or a STRUCT holding a UUID value
+- **WHEN** a query projects LIST(UUID), MAP(STRING, UUID), UNION(a INT64, b NODE), or a STRUCT holding a UUID value
 - **THEN** binding rejects it with the stable unsupported-types diagnostic before execution, and the scalar support rows are unchanged
 
 #### Scenario: Union member limit
 - **WHEN** a stored column of a UNION type with 129 members is projected
 - **THEN** binding fails with the stable unsupported-types diagnostic naming the member count, before any allocation, while the column's catalog declaration still opens
+
+#### Scenario: Interval leaves in nested shapes
+- **WHEN** a property of type INTERVAL[], INTERVAL[2], STRUCT(a INTERVAL), MAP(STRING, INTERVAL) or UNION(x INT64, y INTERVAL) is projected
+- **THEN** it binds with its complete child types, executes, and exports with the `tin` leaf Arrow format
 
 ### Requirement: One definition of each format and limit fact
 Every fact in the native format and limits files SHALL have exactly one definition. No module SHALL keep its own constant, literal copy, or switch for such a fact. Structure-specific offsets, record codes, tags, and per-decoder input bounds SHALL stay next to their decoder and fixture tests.

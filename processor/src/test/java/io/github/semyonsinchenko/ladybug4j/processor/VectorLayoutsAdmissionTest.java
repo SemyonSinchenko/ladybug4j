@@ -46,8 +46,8 @@ class VectorLayoutsAdmissionTest {
     for (LogicalType type :
         List.of(
             LogicalType.struct(
-                List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.INTERVAL)))),
-            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.INTERVAL)),
+                List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.UUID)))),
+            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.UUID)),
             LogicalType.union(
                 List.of(
                     new LogicalType.StructField("a", LogicalType.INT64),

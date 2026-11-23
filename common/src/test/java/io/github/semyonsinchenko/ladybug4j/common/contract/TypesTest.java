@@ -128,6 +128,7 @@ class TypesTest {
           LogicalTypeId.TIMESTAMP_MS,
           LogicalTypeId.TIMESTAMP_NS,
           LogicalTypeId.TIMESTAMP_TZ,
+          LogicalTypeId.INTERVAL,
           LogicalTypeId.LIST,
           LogicalTypeId.ARRAY,
           LogicalTypeId.STRUCT,
@@ -138,7 +139,6 @@ class TypesTest {
   private static final Set<LogicalTypeId> CATALOG =
       EnumSet.of(
           LogicalTypeId.ANY,
-          LogicalTypeId.INTERVAL,
           LogicalTypeId.BLOB,
           LogicalTypeId.POINTER,
           LogicalTypeId.UUID,
@@ -305,6 +305,11 @@ class TypesTest {
       assertEquals("123", id.since(), id.name());
       assertEquals(TypeSupport.QUERY, id.support(), id.name());
     }
+    // Change 144's one contract edit: INTERVAL's support and provenance; its native format stays.
+    assertEquals("144", LogicalTypeId.INTERVAL.since());
+    assertEquals(TypeSupport.QUERY, LogicalTypeId.INTERVAL.support());
+    assertEquals(PhysicalTypeId.INTERVAL, LogicalTypeId.INTERVAL.physicalType());
+    assertEquals(ArrowFormat.DURATION_MICRO, LogicalTypeId.INTERVAL.arrowFormat());
     assertEquals("06", LogicalTypeId.UUID.since());
     assertEquals(TypeSupport.CATALOG, LogicalTypeId.UUID.support());
   }

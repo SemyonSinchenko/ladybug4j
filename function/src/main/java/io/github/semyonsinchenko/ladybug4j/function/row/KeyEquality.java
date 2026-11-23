@@ -3,7 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.function.row;
 /**
  * The key equality a hash table or a vector key comparison uses, chosen once per table or call by
  * its owner, never per row. Only nulls and {@code FLOAT}/{@code DOUBLE} values depend on it; every
- * other key type compares the same way under both.
+ * other key type compares the same way under both, {@code INTERVAL} by its normalized key.
  *
  * <p>Lifetime: immutable metadata ({@code IMMUTABLE_PLAN}).
  */

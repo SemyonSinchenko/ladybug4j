@@ -95,7 +95,7 @@ class SupportMatrixTest {
                   "width": "variable",
                   "alignment": 1,
                   "arrowFormat": "STRUCT",
-                  "arrowExport": { "level": "A0", "format": "+s", "copy": "ZERO_COPY", "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; a top-level value, the element of a top-level graph list (list of l), or the element of a path's list, as a struct of its fields in type order (_ID, _LABEL, properties for a node; _SRC, _DST, _LABEL, _ID, properties for a relationship), with the field metadata entry ladybug4j.graph_value = node or rel" },
+                  "arrowExport": { "level": "A0", "format": "+s", "copy": "ZERO_COPY", "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; an INTERVAL leaf's value buffer as a counted month_day_nano (tin) conversion; a top-level value, the element of a top-level graph list (list of l), or the element of a path's list, as a struct of its fields in type order (_ID, _LABEL, properties for a node; _SRC, _DST, _LABEL, _ID, properties for a relationship), with the field metadata entry ladybug4j.graph_value = node or rel" },
                   "support": "QUERY",
                   "status": "IMPLEMENTED",
                   "since": "113",
@@ -108,7 +108,7 @@ class SupportMatrixTest {
                   "width": "variable",
                   "alignment": 1,
                   "arrowFormat": "STRUCT",
-                  "arrowExport": { "level": "A0", "format": "+s", "copy": "ZERO_COPY", "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; a top-level value, the element of a top-level graph list (list of l), or the element of a path's list, as a struct of its fields in type order (_ID, _LABEL, properties for a node; _SRC, _DST, _LABEL, _ID, properties for a relationship), with the field metadata entry ladybug4j.graph_value = node or rel" },
+                  "arrowExport": { "level": "A0", "format": "+s", "copy": "ZERO_COPY", "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; an INTERVAL leaf's value buffer as a counted month_day_nano (tin) conversion; a top-level value, the element of a top-level graph list (list of l), or the element of a path's list, as a struct of its fields in type order (_ID, _LABEL, properties for a node; _SRC, _DST, _LABEL, _ID, properties for a relationship), with the field metadata entry ladybug4j.graph_value = node or rel" },
                   "support": "QUERY",
                   "status": "IMPLEMENTED",
                   "since": "113",
@@ -147,8 +147,9 @@ class SupportMatrixTest {
   void committedMatrixClaimsA0ForExactlyTheExportedTypes() throws IOException {
     String json = Files.readString(Path.of("../support-matrix.json"), StandardCharsets.UTF_8);
     String types = section(json, "types", "codecs");
-    // Change 123 adds DECIMAL; UINT128 stays without an export. Change 124 adds the timestamps.
-    assertEquals(30, countOccurrences(types, "\"level\": \"A0\""));
+    // Change 123 adds DECIMAL; UINT128 stays without an export. Change 124 adds the timestamps,
+    // and change 144 adds INTERVAL.
+    assertEquals(31, countOccurrences(types, "\"level\": \"A0\""));
     for (String exported :
         List.of(
             "\"name\": \"INT64\"",
@@ -170,6 +171,7 @@ class SupportMatrixTest {
             "\"name\": \"TIMESTAMP_MS\"",
             "\"name\": \"TIMESTAMP_NS\"",
             "\"name\": \"TIMESTAMP_TZ\"",
+            "\"name\": \"INTERVAL\"",
             "\"name\": \"BOOL\"",
             "\"name\": \"STRING\"",
             "\"name\": \"INTERNAL_ID\"",
@@ -185,6 +187,10 @@ class SupportMatrixTest {
       row = row.substring(0, row.indexOf("}"));
       assertTrue(row.contains("\"arrowExport\": { \"level\": \"A0\""), exported);
     }
+    assertTrue(
+        types.contains(
+            "\"arrowExport\": { \"level\": \"A0\", \"format\": \"tin\", \"copy\":"
+                + " \"INTERVAL_NANOS\" }"));
     assertTrue(
         types.contains(
             "\"arrowExport\": { \"level\": \"A0\", \"format\": \"b\", \"copy\": \"INTEROP\" }"));

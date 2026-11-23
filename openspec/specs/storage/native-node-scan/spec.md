@@ -65,7 +65,7 @@ The system SHALL expose per-table scans that take a column projection and emit o
 - **THEN** per-batch heap allocation does not grow with the batch's row count
 
 ### Requirement: Fixed-width value decoding
-The system SHALL decode the fixed-width integer column types `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `SERIAL`, `INT128` and `UINT128`, `DECIMAL(p, s)` of every valid precision and scale, `DATE`, and `TIMESTAMP`, `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS` and `TIMESTAMP_TZ` — plus any other fixed-width physical type whose value body the shared serialized-type vocabulary already supports — into the stage-05 execution layout with little-endian bytes and Arrow-polarity validity, and MUST refuse a column whose logical/physical pairing has no decodable value body. A `SERIAL` column SHALL decode as stored `INT64` values; its values are never derived from row offsets. A `DECIMAL` column SHALL decode as the scaled integers of its physical type. A timestamp column SHALL decode as the stored `INT64` values in its type's unit.
+The system SHALL decode the fixed-width integer column types `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `SERIAL`, `INT128` and `UINT128`, `DECIMAL(p, s)` of every valid precision and scale, `DATE`, and `TIMESTAMP`, `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS` and `TIMESTAMP_TZ`, and `INTERVAL` — plus any other fixed-width physical type whose value body the shared serialized-type vocabulary already supports — into the stage-05 execution layout with little-endian bytes and Arrow-polarity validity, and MUST refuse a column whose logical/physical pairing has no decodable value body. A `SERIAL` column SHALL decode as stored `INT64` values; its values are never derived from row offsets. A `DECIMAL` column SHALL decode as the scaled integers of its physical type. A timestamp column SHALL decode as the stored `INT64` values in its type's unit. An `INTERVAL` column SHALL decode as its stored 16-byte values, every spelling preserved.
 
 #### Scenario: Values match native output
 - **WHEN** fixture `INT64` and `DATE` columns are scanned with nulls present
@@ -90,6 +90,10 @@ The system SHALL decode the fixed-width integer column types `INT64`, `INT32`, `
 #### Scenario: Undecodable pairing is refused
 - **WHEN** a fixture column carries a logical type whose value body is unsupported
 - **THEN** opening the scan fails with the stable unsupported-feature diagnostic before reading pages
+
+#### Scenario: Intervals match native output
+- **WHEN** the interval fixture column, with nulls, negative fields and each field's extremes, is scanned
+- **THEN** each value equals the months, days and micros captured from native `v0.22.1`, and `1 month` and `30 days` stay distinct stored values
 
 ### Requirement: Required codec decoding
 The system SHALL decode the version-49 compression codecs — uncompressed, constant, integer bit-packing, boolean bit-packing, and ALP — reproducing native values exactly, and decode null side-chunks into inverted-validity masks. Bit-packing layout (per-32-value chunks, in-stream bit widths, frame-of-reference offsets), values-per-page, and zero-page constant segments MUST follow the pinned source, and a codec code outside the required set MUST fail deterministically.
@@ -282,10 +286,18 @@ The system SHALL read the offset pairs of a sparse dictionary span by page run: 
 - **THEN** the scan fails with a deterministic diagnostic naming the dictionary before any byte of the morsel is copied, and leaves no outstanding page pins
 
 ### Requirement: Dictionary data bodies are uncompressed
-The system SHALL accept a dictionary data body only when it is stored uncompressed, as native writes it, and MUST reject any other declared codec at column open.
+The system SHALL accept a dictionary data body only when it is stored uncompressed, as native writes it for a non-empty body, or as a `CONSTANT` segment with zero values and zero pages, as native writes it for an empty dictionary, and MUST reject any other declared codec at column open.
 
 #### Scenario: Compressed dictionary data is rejected
 - **WHEN** a dictionary data body declares a codec other than uncompressed
+- **THEN** column open fails with a deterministic diagnostic naming the sub-chunk before any page is read
+
+#### Scenario: Empty dictionary data body
+- **WHEN** a string column chunk has an empty dictionary whose data body is `CONSTANT` with zero values and zero pages
+- **THEN** column open succeeds and the chunk's nulls and empty values scan correctly
+
+#### Scenario: Constant dictionary data with values is rejected
+- **WHEN** a dictionary data body declares `CONSTANT` with one or more values or pages
 - **THEN** column open fails with a deterministic diagnostic naming the sub-chunk before any page is read
 
 ### Requirement: Multi-segment string chunks decode
@@ -779,3 +791,29 @@ In the eager, tiered and adaptive code generation modes, each owned predicate st
 #### Scenario: No allocation per window
 - **WHEN** a warm eager execution evaluates owned predicates through generated kernels
 - **THEN** its worker allocates at most the batch shell budget per operator per served bound node and no native buffer per batch
+
+### Requirement: Interval columns are uncompressed
+A value-bearing `INTERVAL` segment SHALL decode only with the `UNCOMPRESSED` codec and a 16-byte width. A `CONSTANT` segment with zero values and zero pages, which native `v0.22.1` writes for an empty nested child chunk, SHALL be accepted and expose no values. Any other codec or width, a `CONSTANT` segment with values, or a page range outside the column SHALL fail deterministically before values are exposed.
+
+#### Scenario: Fixture confirms the codec
+- **WHEN** the manifest of the interval fixture is read
+- **THEN** every value-bearing `INTERVAL` segment records `UNCOMPRESSED` with a width of 16 bytes
+
+#### Scenario: Empty nested child chunk
+- **WHEN** a native fixture has a chunk whose `INTERVAL[]`, `INTERVAL[n]` and `MAP(STRING, INTERVAL)` values are all null or empty, so their INTERVAL child is `CONSTANT` with zero values and zero pages
+- **THEN** the scan succeeds and returns those nulls and empty values
+
+#### Scenario: A constant segment with values is refused
+- **WHEN** a mutated copy of the fixture declares `CONSTANT` for an `INTERVAL` segment that holds values
+- **THEN** opening the scan fails with the stable unsupported-feature diagnostic, and no value is exposed
+
+#### Scenario: Another codec is refused
+- **WHEN** a mutated copy of the fixture declares a bit-packing codec for an `INTERVAL` segment
+- **THEN** opening the scan fails with the stable unsupported-feature diagnostic, and no value is exposed
+
+### Requirement: Interval statistics are never read
+A scan SHALL NOT use the stored minimum or maximum of an `INTERVAL` column chunk, because native `v0.22.1` stores placeholder statistics for it. No `INTERVAL` predicate SHALL skip a chunk or a row group.
+
+#### Scenario: No zone-map skip
+- **WHEN** a filter on an `INTERVAL` property is run over chunks whose stored statistics are the placeholders 0 and `UINT64_MAX`
+- **THEN** no chunk is skipped by that filter, the rows equal those of an unfiltered scan with the filter applied above it, and the scan counters record no zone-map skip

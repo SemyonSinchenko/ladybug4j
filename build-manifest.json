@@ -158,7 +158,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-binder-binder",
         "ownership": [],
-        "supportedScope": "v0.22.1 binding of MATCH and OPTIONAL MATCH ... [WHERE] queries (an optional clause binds like MATCH, blocks match merging in its part, skips label pruning and makes its new variables nullable) with WITH parts (native projection checks and messages, star expansion, the scope reset to the projected names, WITH ... WHERE, fresh names for colliding aggregates, each item's own alias where items project one expression (beyond native), and the WITH projection rewrite of carried nodes and relationships) closed by RETURN, over NODE, REL, INTERNAL_ID, BOOL, the integers INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL, INT128 and UINT128, DECIMAL(p, s) with native's decimal arithmetic, comparison and cast rules (comparisons of two exact types whose native common type is DOUBLE are exact, and decimal + and - add an integer digit, at most precision 18 over two INT64-backed operands, with an integer column typed DECIMAL(digits, 0), an integer constant by its value's digits, and products past precision 38 capped and checked, beyond native), the floating types DOUBLE and FLOAT, STRING, DATE, the timestamp types TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS and TIMESTAMP_TZ with native's temporal common types, casts among DATE and the timestamp types, and TIMESTAMP(), CAST and comparison STRING constants folded by native's timestamp parser (overflowing temporal casts fail beyond native), and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, node and relationship values of directed patterns with the native field order and the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and grouping, RECURSIVE_REL values of named paths and recursive relationships over directed segments (comprehension projection lists, the native field union, intermediate nodes only for a recursive relationship), the path functions nodes, rels/relationships, is_trail, is_acyclic and two-argument properties, graph lists through size, extraction, slices, list_reverse, list_transform, list_filter and the quantifiers all, any, none and single, field access on node and relationship values that are not pattern variables, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, three-valued NOT and OR, IS NULL, native simplification of NOT, AND, OR, CASE and the arithmetic identities before folding (a simplification that would drop an aggregate keeps the expression, beyond native; folding errors fail binding with native's message), + - * / % ^ and NEGATE over every native overload with the INT64 overloads bound and the rest failing with stable diagnostics, simple and searched CASE with native result types and unique names (a null WHEN value of a simple CASE matches no row, where native matches every row), EXISTS and COUNT subqueries and pattern expressions (native binding order, saved scope, unique names, the COUNT_STAR projection; excluded in an OPTIONAL MATCH WHERE, a lambda or quantifier body, an unprojected ORDER BY key, and with recursive relationships or named paths inside), constant folding (nested constants through the caller's constant evaluator), query parameters ($name and $<n>) typed by their BOOL, integer of any width from INT8 to UINT64, DATE, timestamp, STRING or untyped-null value with native names, an untyped null retyped by its context, never folded or simplified, native's missing parameter error, and parameter SKIP/LIMIT read at binding, variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite with its + chain, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; node and relationship values of undirected patterns, inside other values or list functions, or with a property that is unreadable, has no common type, or is declared with a different type by one bound table fail with the unsupported-types diagnostic; COLLECT and the user functions label() and labels(), the one-argument properties() and the named-path cost() stay unsupported built-ins; path values over undirected segments or with conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates over paths, graph lists and graph values that are not pattern variables fail with the unsupported-types diagnostic; quantifier predicates that do not use their variable fail with the unsupported-expressions diagnostic; recursive relationships and named paths carried through WITH fail with the unsupported-expressions diagnostic and undirected carried relationships with the unsupported-types diagnostic; other valid constructs fail with stable diagnostics"
+        "supportedScope": "v0.22.1 binding of MATCH and OPTIONAL MATCH ... [WHERE] queries (an optional clause binds like MATCH, blocks match merging in its part, skips label pruning and makes its new variables nullable) with WITH parts (native projection checks and messages, star expansion, the scope reset to the projected names, WITH ... WHERE, fresh names for colliding aggregates, each item's own alias where items project one expression (beyond native), and the WITH projection rewrite of carried nodes and relationships) closed by RETURN, over NODE, REL, INTERNAL_ID, BOOL, the integers INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL, INT128 and UINT128, DECIMAL(p, s) with native's decimal arithmetic, comparison and cast rules (comparisons of two exact types whose native common type is DOUBLE are exact, and decimal + and - add an integer digit, at most precision 18 over two INT64-backed operands, with an integer column typed DECIMAL(digits, 0), an integer constant by its value's digits, and products past precision 38 capped and checked, beyond native), the floating types DOUBLE and FLOAT, STRING, DATE, the timestamp types TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS and TIMESTAMP_TZ with native's temporal common types, casts among DATE and the timestamp types, and TIMESTAMP(), CAST and comparison STRING constants folded by native's timestamp parser (overflowing temporal casts fail beyond native), INTERVAL with interval() and duration(), CAST and comparison STRING constants folded by native's interval parser, native's operators over DATE, TIMESTAMP and INTERVAL, and INTERVAL * INT64 in both orders beyond native, and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, node and relationship values of directed patterns with the native field order and the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and grouping, RECURSIVE_REL values of named paths and recursive relationships over directed segments (comprehension projection lists, the native field union, intermediate nodes only for a recursive relationship), the path functions nodes, rels/relationships, is_trail, is_acyclic and two-argument properties, graph lists through size, extraction, slices, list_reverse, list_transform, list_filter and the quantifiers all, any, none and single, field access on node and relationship values that are not pattern variables, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, three-valued NOT and OR, IS NULL, native simplification of NOT, AND, OR, CASE and the arithmetic identities before folding (a simplification that would drop an aggregate keeps the expression, beyond native; folding errors fail binding with native's message), + - * / % ^ and NEGATE over every native overload with the INT64 overloads bound and the rest failing with stable diagnostics, simple and searched CASE with native result types and unique names (a null WHEN value of a simple CASE matches no row, where native matches every row), EXISTS and COUNT subqueries and pattern expressions (native binding order, saved scope, unique names, the COUNT_STAR projection; excluded in an OPTIONAL MATCH WHERE, a lambda or quantifier body, an unprojected ORDER BY key, and with recursive relationships or named paths inside), constant folding (nested constants through the caller's constant evaluator), query parameters ($name and $<n>) typed by their BOOL, integer of any width from INT8 to UINT64, DATE, timestamp, STRING or untyped-null value with native names, an untyped null retyped by its context, never folded or simplified, native's missing parameter error, and parameter SKIP/LIMIT read at binding, variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite with its + chain, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; node and relationship values of undirected patterns, inside other values or list functions, or with a property that is unreadable, has no common type, or is declared with a different type by one bound table fail with the unsupported-types diagnostic; COLLECT and the user functions label() and labels(), the one-argument properties() and the named-path cost() stay unsupported built-ins; path values over undirected segments or with conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates over paths, graph lists and graph values that are not pattern variables fail with the unsupported-types diagnostic; quantifier predicates that do not use their variable fail with the unsupported-expressions diagnostic; recursive relationships and named paths carried through WITH fail with the unsupported-expressions diagnostic and undirected carried relationships with the unsupported-types diagnostic; other valid constructs fail with stable diagnostics"
       },
       {
         "area": "binder",
@@ -783,6 +783,14 @@
       },
       {
         "area": "common",
+        "contract": "IntervalMath",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-interval-math",
+        "ownership": [],
+        "supportedScope": "allocation-free INTERVAL steps over two 64-bit words: the normalized key, comparison, canonical spelling, checked field-wise addition, subtraction, multiplication and division, and the DATE and TIMESTAMP steps"
+      },
+      {
+        "area": "common",
         "contract": "Limits",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-limits",
@@ -797,7 +805,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "v0.22.1 logical types with native extra type info: decimal precision and scale, list and map children, array child and size, and struct, union, node, and rel fields, with maps and unions in native layout; structural identity with cached hashes, native type names, and physical types from the contract, decimals by precision; expression types NODE, REL, RECURSIVE_REL, INTERNAL_ID, the integers INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL, INT128 and UINT128, DECIMAL, DOUBLE, FLOAT, STRING, DATE, TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ, and BOOL, and LIST, ARRAY, STRUCT, MAP and UNION types whose every descendant is one of them, where a NODE or REL must be a complete top-level value, the element of a top-level graph list, or the element of a path's list, and a RECURSIVE_REL a complete top-level path; other parameterized types are declarations only"
+        "supportedScope": "v0.22.1 logical types with native extra type info: decimal precision and scale, list and map children, array child and size, and struct, union, node, and rel fields, with maps and unions in native layout; structural identity with cached hashes, native type names, and physical types from the contract, decimals by precision; expression types NODE, REL, RECURSIVE_REL, INTERNAL_ID, the integers INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL, INT128 and UINT128, DECIMAL, DOUBLE, FLOAT, STRING, DATE, TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ, INTERVAL and BOOL, and LIST, ARRAY, STRUCT, MAP and UNION types whose every descendant is one of them, where a NODE or REL must be a complete top-level value, the element of a top-level graph list, or the element of a path's list, and a RECURSIVE_REL a complete top-level path; other parameterized types are declarations only"
       },
       {
         "area": "common",
@@ -1341,7 +1349,7 @@
         "ownership": [
           "WORKER_LOCAL"
         ],
-        "supportedScope": "literal, reference, function, CASE, lambda parameter, and list lambda evaluators for the implemented overloads (the six comparisons over BOOL, every integer width, DATE, STRING, INTERNAL_ID, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION values, three-valued AND, OR and NOT with short-circuit (a right operand that may raise runs only on the rows the left leaves undecided, a recorded divergence from native, which evaluates both), IS NULL, IS NOT NULL, CONTAINS, checked +, -, *, /, % and negation and the casts of every integer width, INT128, UINT128 and DECIMAL(p, s) comparisons, arithmetic and casts, string-to-date conversion, the list functions of change 109, and the struct, map and union functions of change 112, where map keys and values keep fixed-width nulls, extracting an inactive union member is null, and a null map key never matches MAP_EXTRACT, three recorded divergences from native's lost information) over all, indexed, and bitmask selections with v0.22.1 results, nulls, filter selections, and error messages"
+        "supportedScope": "literal, reference, function, CASE, lambda parameter, and list lambda evaluators for the implemented overloads (the six comparisons over BOOL, every integer width, DATE, STRING, INTERNAL_ID, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION values, three-valued AND, OR and NOT with short-circuit (a right operand that may raise runs only on the rows the left leaves undecided, a recorded divergence from native, which evaluates both), IS NULL, IS NOT NULL, CONTAINS, checked +, -, *, /, % and negation and the casts of every integer width, INT128, UINT128 and DECIMAL(p, s) comparisons, arithmetic and casts, INTERVAL comparisons by the normalized rule and its field-wise, date and timestamp operators with checked errors, string-to-date conversion, the list functions of change 109, and the struct, map and union functions of change 112, where map keys and values keep fixed-width nulls, extracting an inactive union member is null, and a null map key never matches MAP_EXTRACT, three recorded divergences from native's lost information) over all, indexed, and bitmask selections with v0.22.1 results, nulls, filter selections, and error messages"
       },
       {
         "area": "expression",
@@ -1625,6 +1633,14 @@
       },
       {
         "area": "function",
+        "contract": "IntervalText",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-interval-text",
+        "ownership": [],
+        "supportedScope": "v0.22.1 Interval::fromCString and IntervalToStringCast with native's messages; the text of micros at INT64_MIN is defined (beyond native, which cannot negate it)"
+      },
+      {
+        "area": "function",
         "contract": "KernelConstant",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-kernel-constant",
@@ -1729,7 +1745,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "v0.22.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, DATE, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION values (struct or union names differing below the top level unsupported); the struct, map and union functions STRUCT_PACK, STRUCT_EXTRACT (over STRUCT, NODE and REL values), MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, and UNION_EXTRACT; the list functions LIST_CREATION, ARRAY_VALUE, SIZE/CARDINALITY, LIST_EXTRACT/LIST_ELEMENT, LIST_SLICE/ARRAY_SLICE, LIST_CONTAINS/LIST_HAS/ARRAY_CONTAINS/ARRAY_HAS, LIST_POSITION/LIST_INDEXOF/ARRAY_POSITION/ARRAY_INDEXOF, LIST_CONCAT/LIST_CAT/ARRAY_CONCAT/ARRAY_CAT, LIST_APPEND/ARRAY_APPEND/ARRAY_PUSH_BACK, LIST_PREPEND/ARRAY_PREPEND/ARRAY_PUSH_FRONT, LIST_REVERSE, RANGE over every integer width, LIST_TRANSFORM, LIST_FILTER, and the quantifiers ALL, ANY, None and Single with native overload order (string overloads, and RANGE over other integers, unimplemented); the path functions NODES, RELS/RELATIONSHIPS, IS_TRAIL, IS_ACYCLIC and the two-argument PROPERTIES (the one-argument PROPERTIES unimplemented); three-valued AND, OR and NOT, IS_NULL, IS_NOT_NULL, CONTAINS, TO_DATE/DATE, + - * / % ^ and NEGATE with every native overload in native order and native's + mismatch message (the overloads of + - * / % and NEGATE over every integer width from INT8 to UINT64 and SERIAL implemented), the CAST and TO_<integer> casts between those types, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM over the signed integer widths and SERIAL, AVG over every integer width and SERIAL, and MIN and MAX over BOOL, every integer width, SERIAL, DATE, and STRING, each aggregate with its DISTINCT form and native result type; INT128, UINT128 and DECIMAL(p, s) comparisons, + - * / % and NEGATE (decimal / as native's DOUBLE overload), CAST, TO_INT128 and TO_UINT128 among the integer, decimal and floating types, SUM, AVG, MIN and MAX over INT128 and UINT128, SUM over the unsigned widths, and COUNT over DECIMAL beyond native; other native overloads registered unimplemented; the ID rewrite over node and relationship patterns, the LENGTH rewrite over paths and the COST rewrite's native message; native function name list"
+        "supportedScope": "v0.22.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, DATE, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION values (struct or union names differing below the top level unsupported); the struct, map and union functions STRUCT_PACK, STRUCT_EXTRACT (over STRUCT, NODE and REL values), MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, and UNION_EXTRACT; the list functions LIST_CREATION, ARRAY_VALUE, SIZE/CARDINALITY, LIST_EXTRACT/LIST_ELEMENT, LIST_SLICE/ARRAY_SLICE, LIST_CONTAINS/LIST_HAS/ARRAY_CONTAINS/ARRAY_HAS, LIST_POSITION/LIST_INDEXOF/ARRAY_POSITION/ARRAY_INDEXOF, LIST_CONCAT/LIST_CAT/ARRAY_CONCAT/ARRAY_CAT, LIST_APPEND/ARRAY_APPEND/ARRAY_PUSH_BACK, LIST_PREPEND/ARRAY_PREPEND/ARRAY_PUSH_FRONT, LIST_REVERSE, RANGE over every integer width, LIST_TRANSFORM, LIST_FILTER, and the quantifiers ALL, ANY, None and Single with native overload order (string overloads, and RANGE over other integers, unimplemented); the path functions NODES, RELS/RELATIONSHIPS, IS_TRAIL, IS_ACYCLIC and the two-argument PROPERTIES (the one-argument PROPERTIES unimplemented); three-valued AND, OR and NOT, IS_NULL, IS_NOT_NULL, CONTAINS, TO_DATE/DATE, + - * / % ^ and NEGATE with every native overload in native order and native's + mismatch message (the overloads of + - * / % and NEGATE over every integer width from INT8 to UINT64 and SERIAL implemented), the CAST and TO_<integer> casts between those types, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM over the signed integer widths and SERIAL, AVG over every integer width and SERIAL, and MIN and MAX over BOOL, every integer width, SERIAL, DATE, and STRING, each aggregate with its DISTINCT form and native result type; INT128, UINT128 and DECIMAL(p, s) comparisons, + - * / % and NEGATE (decimal / as native's DOUBLE overload), CAST, TO_INT128 and TO_UINT128 among the integer, decimal and floating types, SUM, AVG, MIN and MAX over INT128 and UINT128, SUM over the unsigned widths, and COUNT over DECIMAL beyond native; INTERVAL comparisons by the normalized rule, MIN and MAX, TO_INTERVAL/INTERVAL/DURATION over a STRING constant, + and - over INTERVAL, DATE and TIMESTAMP, DATE - DATE, TIMESTAMP - TIMESTAMP, / by INT64 and, beyond native, * by INT64 in both orders, every overflow an error; other native overloads registered unimplemented; the ID rewrite over node and relationship patterns, the LENGTH rewrite over paths and the COST rewrite's native message; native function name list"
       },
       {
         "area": "function",
@@ -2089,7 +2105,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "A0 ArrowArrayStream export into a consumer-allocated struct, streamed from the running query with one array per result batch: INT64, SERIAL (int64), INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE (date32), TIMESTAMP (timestamp(us)), TIMESTAMP_SEC (timestamp(s)), TIMESTAMP_MS (timestamp(ms)), TIMESTAMP_NS (timestamp(ns)), TIMESTAMP_TZ (timestamp(us, UTC)), INTERNAL_ID (struct<offset, table>), INT128 (decimal128(38, 0)) and DECIMAL(p, s) of precision above 18 (decimal128(p, s)) as whole-batch views of the batch's own buffers, STRING as zero-copy large_utf8 with per-batch offsets and bytes, BOOL bit-packed as one counted interop copy per batch, DECIMAL(p, s) of precision 18 or less as decimal128(p, s) widened to 16 bytes, one counted decimal-widening copy per batch; UINT128 has no export, as in native; get_next has one consumer and reports query failures through get_last_error; bytes stay in CLIENT_RESULTS until each array's release, from any thread and after the database closed; a process-wide count of live exports. Query-admitted LIST, ARRAY, STRUCT, MAP and UNION columns export with recursive complete child schemas: list (+l), fixed-size list (+w:<size>), struct (+s), map (+m of a non-nullable entries struct of a non-nullable KEY and a nullable VALUE), and dense union (+ud:0..n-1, nullable field, no validity buffer, a null union as type 0 with a null member value, each row's stored tag as its type ID, a recorded divergence for same-typed members), nested STRING children as utf8, nested DECIMAL and UINT128 leaves without an export, and zero-copy descendant buffers of the one materialized result; a map with a null key fails its batch with native's conversion text, earlier batches staying valid. Top-level NODE and REL values export as struct (+s) of their fields in type order, with the field metadata entry ladybug4j.graph_value = node or rel that native does not export; a top-level graph list as list (+l) of such a value field, and a top-level RECURSIVE_REL path as struct (+s) of its _NODES and _RELS graph lists with ladybug4j.graph_value = path, all borrowing the result buffers"
+        "supportedScope": "A0 ArrowArrayStream export into a consumer-allocated struct, streamed from the running query with one array per result batch: INT64, SERIAL (int64), INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE (date32), TIMESTAMP (timestamp(us)), TIMESTAMP_SEC (timestamp(s)), TIMESTAMP_MS (timestamp(ms)), TIMESTAMP_NS (timestamp(ns)), TIMESTAMP_TZ (timestamp(us, UTC)), INTERNAL_ID (struct<offset, table>), INT128 (decimal128(38, 0)) and DECIMAL(p, s) of precision above 18 (decimal128(p, s)) as whole-batch views of the batch's own buffers, STRING as zero-copy large_utf8 with per-batch offsets and bytes, BOOL bit-packed as one counted interop copy per batch, DECIMAL(p, s) of precision 18 or less as decimal128(p, s) widened to 16 bytes, one counted decimal-widening copy per batch, INTERVAL as month_day_nano (tin), one counted interval conversion per batch, also for nested leaves, whose other buffers stay borrowed, a visible time part beyond about 292 years failing its batch with LBJ-main-arrow-export-interval-range; UINT128 has no export, as in native; get_next has one consumer and reports query failures through get_last_error; bytes stay in CLIENT_RESULTS until each array's release, from any thread and after the database closed; a process-wide count of live exports. Query-admitted LIST, ARRAY, STRUCT, MAP and UNION columns export with recursive complete child schemas: list (+l), fixed-size list (+w:<size>), struct (+s), map (+m of a non-nullable entries struct of a non-nullable KEY and a nullable VALUE), and dense union (+ud:0..n-1, nullable field, no validity buffer, a null union as type 0 with a null member value, each row's stored tag as its type ID, a recorded divergence for same-typed members), nested STRING children as utf8, nested DECIMAL and UINT128 leaves without an export, and zero-copy descendant buffers of the one materialized result; a map with a null key fails its batch with native's conversion text, earlier batches staying valid. Top-level NODE and REL values export as struct (+s) of their fields in type order, with the field metadata entry ladybug4j.graph_value = node or rel that native does not export; a top-level graph list as list (+l) of such a value field, and a top-level RECURSIVE_REL path as struct (+s) of its _NODES and _RELS graph lists with ladybug4j.graph_value = path, all borrowing the result buffers"
       },
       {
         "area": "main",
@@ -2131,7 +2147,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "parameter-set handles in the session table, validated like result handles, with setters for untyped null, BOOL, every integer width from INT8 to UINT64 (range-checked; UINT64 as its 64 bits), INT128 as its two 64-bit words, DECIMAL(p, s) as the two words of its scaled integer with its precision and scale (checked against 10^p), DOUBLE and FLOAT (bit for bit), DATE days since the epoch, each timestamp type as its type name and its count since the epoch in the type's unit (other type names rejected) and STRING; prepare consumes a set whether it succeeds or fails, and session close drops open sets"
+        "supportedScope": "parameter-set handles in the session table, validated like result handles, with setters for untyped null, BOOL, every integer width from INT8 to UINT64 (range-checked; UINT64 as its 64 bits), INT128 as its two 64-bit words, DECIMAL(p, s) as the two words of its scaled integer with its precision and scale (checked against 10^p), DOUBLE and FLOAT (bit for bit), DATE days since the epoch, each timestamp type as its type name and its count since the epoch in the type's unit (other type names rejected), INTERVAL as its months, days and microseconds, and STRING; prepare consumes a set whether it succeeds or fails, and session close drops open sets"
       },
       {
         "area": "main",
@@ -2216,7 +2232,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-main-query-parameters",
         "ownership": [],
-        "supportedScope": "immutable values by name: untyped null, BOOL, every integer width from INT8 to UINT64 (range-checked; UINT64 as its 64 bits), DATE, TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS and TIMESTAMP_NS from a LocalDateTime and TIMESTAMP_TZ from an Instant (digits below the unit and counts outside INT64 rejected, never rounded), each timestamp type from its raw count, and STRING (valid UTF-16)"
+        "supportedScope": "immutable values by name: untyped null, BOOL, every integer width from INT8 to UINT64 (range-checked; UINT64 as its 64 bits), DATE, TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS and TIMESTAMP_NS from a LocalDateTime and TIMESTAMP_TZ from an Instant (digits below the unit and counts outside INT64 rejected, never rounded), each timestamp type from its raw count, INTERVAL from its months, days and microseconds, and STRING (valid UTF-16)"
       },
       {
         "area": "main",
@@ -4667,7 +4683,7 @@
           "level": "A0",
           "format": "+s",
           "copy": "ZERO_COPY",
-          "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; a top-level value, the element of a top-level graph list (list of l), or the element of a path's list, as a struct of its fields in type order (_ID, _LABEL, properties for a node; _SRC, _DST, _LABEL, _ID, properties for a relationship), with the field metadata entry ladybug4j.graph_value = node or rel"
+          "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; an INTERVAL leaf's value buffer as a counted month_day_nano (tin) conversion; a top-level value, the element of a top-level graph list (list of l), or the element of a path's list, as a struct of its fields in type order (_ID, _LABEL, properties for a node; _SRC, _DST, _LABEL, _ID, properties for a relationship), with the field metadata entry ladybug4j.graph_value = node or rel"
         },
         "support": "QUERY",
         "status": "IMPLEMENTED",
@@ -4685,7 +4701,7 @@
           "level": "A0",
           "format": "+s",
           "copy": "ZERO_COPY",
-          "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; a top-level value, the element of a top-level graph list (list of l), or the element of a path's list, as a struct of its fields in type order (_ID, _LABEL, properties for a node; _SRC, _DST, _LABEL, _ID, properties for a relationship), with the field metadata entry ladybug4j.graph_value = node or rel"
+          "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; an INTERVAL leaf's value buffer as a counted month_day_nano (tin) conversion; a top-level value, the element of a top-level graph list (list of l), or the element of a path's list, as a struct of its fields in type order (_ID, _LABEL, properties for a node; _SRC, _DST, _LABEL, _ID, properties for a relationship), with the field metadata entry ladybug4j.graph_value = node or rel"
         },
         "support": "QUERY",
         "status": "IMPLEMENTED",
@@ -4703,7 +4719,7 @@
           "level": "A0",
           "format": "+s",
           "copy": "ZERO_COPY",
-          "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; a top-level path value only, as a struct of the _NODES and _RELS lists (each a list of l, whose element is a node or relationship value), with the field metadata entry ladybug4j.graph_value = path"
+          "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; an INTERVAL leaf's value buffer as a counted month_day_nano (tin) conversion; a top-level path value only, as a struct of the _NODES and _RELS lists (each a list of l, whose element is a node or relationship value), with the field metadata entry ladybug4j.graph_value = path"
         },
         "support": "QUERY",
         "status": "IMPLEMENTED",
@@ -5040,11 +5056,15 @@
         "width": 16,
         "alignment": 1,
         "arrowFormat": "DURATION_MICRO",
-        "arrowExport": null,
-        "support": "CATALOG",
-        "status": "PARTIAL",
-        "since": "06",
-        "scope": "declared in catalog metadata; values are not read"
+        "arrowExport": {
+          "level": "A0",
+          "format": "tin",
+          "copy": "INTERVAL_NANOS"
+        },
+        "support": "QUERY",
+        "status": "IMPLEMENTED",
+        "since": "144",
+        "scope": "bound, evaluated, and returned within the Q1 subset"
       },
       {
         "name": "DECIMAL",
@@ -5134,7 +5154,7 @@
           "level": "A0",
           "format": "+l",
           "copy": "ZERO_COPY",
-          "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed"
+          "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; an INTERVAL leaf's value buffer as a counted month_day_nano (tin) conversion"
         },
         "support": "QUERY",
         "status": "IMPLEMENTED",
@@ -5152,7 +5172,7 @@
           "level": "A0",
           "format": "+w:<size>",
           "copy": "ZERO_COPY",
-          "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed"
+          "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; an INTERVAL leaf's value buffer as a counted month_day_nano (tin) conversion"
         },
         "support": "QUERY",
         "status": "IMPLEMENTED",
@@ -5170,7 +5190,7 @@
           "level": "A0",
           "format": "+s",
           "copy": "ZERO_COPY",
-          "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed"
+          "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; an INTERVAL leaf's value buffer as a counted month_day_nano (tin) conversion"
         },
         "support": "QUERY",
         "status": "IMPLEMENTED",
@@ -5188,7 +5208,7 @@
           "level": "A0",
           "format": "+m",
           "copy": "ZERO_COPY",
-          "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; a non-nullable entries struct of a non-nullable KEY and a nullable VALUE over the list storage; a null key fails its batch"
+          "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; an INTERVAL leaf's value buffer as a counted month_day_nano (tin) conversion; a non-nullable entries struct of a non-nullable KEY and a nullable VALUE over the list storage; a null key fails its batch"
         },
         "support": "QUERY",
         "status": "IMPLEMENTED",
@@ -5206,7 +5226,7 @@
           "level": "A0",
           "format": "+ud:0..n-1",
           "copy": "ZERO_COPY",
-          "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; members without the tag and without a validity buffer, each row's stored tag as its type ID, a null union as type 0 over a null member value"
+          "children": "query-admitted shapes only: recursive complete child mappings with zero-copy offsets, validity, and child buffers; STRING children as utf8 (u), BOOL children bit-packed; an INTERVAL leaf's value buffer as a counted month_day_nano (tin) conversion; members without the tag and without a validity buffer, each row's stored tag as its type ID, a null union as type 0 over a null member value"
         },
         "support": "QUERY",
         "status": "IMPLEMENTED",

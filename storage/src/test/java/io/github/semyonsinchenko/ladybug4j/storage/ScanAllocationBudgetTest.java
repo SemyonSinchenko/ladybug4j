@@ -442,6 +442,40 @@ class ScanAllocationBudgetTest {
   @Tag("allocation")
   @Test
   @Timeout(300)
+  void intervalBatchesStayWithinTheBudget() {
+    // interval-db N: the uncompressed top-level INTERVAL column with nulls; every batch decodes
+    // the whole 640-row group.
+    int vector = Limits.DEFAULT_VECTOR_CAPACITY;
+    MemoryMetrics metrics = new MemoryMetrics();
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+    List<Integer> projection = List.of(1);
+    try (NodeScanFixtures.Opened opened = NodeScanFixtures.open("interval-db", "N");
+        MemoryScope scope = MemoryScope.create("interval-budget", ScopeRole.WORKER);
+        NodeTableScanState scan =
+            opened.table().scan(opened.file().acquireReadSnapshot(), projection, governor, scope);
+        DataChunkPool pool = DataChunkPool.create("interval", 1, vector, governor, scope)) {
+      assertEquals(LogicalTypeId.INTERVAL, opened.table().columnType(1).type().id());
+      pool.defineShape(scan.vectorLayouts());
+      RangeBatch batch = new RangeBatch(scan, pool, 0, opened.table().cardinality());
+      for (int i = 0; i < AllocationBudget.DEFAULT_WARMUP; i++) {
+        batch.run();
+      }
+      MemoryMetrics.Snapshot before = metrics.snapshot();
+      long bytes = AllocationBudget.bytesPerIteration(batch);
+      MemoryMetrics.Snapshot after = metrics.snapshot();
+      assertEquals(before.ownersAllocated(), after.ownersAllocated(), "interval native allocation");
+      assertEquals(before.arenasCreated(), after.arenasCreated(), "interval arena creation");
+      long budget =
+          DataChunkPool.borrowShellBudgetBytes(projection.size())
+              + NodeTableScanState.SCAN_STATE_BUDGET_BYTES;
+      assertTrue(bytes <= budget, "interval batch allocated " + bytes + " bytes; budget " + budget);
+      assertTrue(batch.rows > 0);
+    }
+  }
+
+  @Tag("allocation")
+  @Test
+  @Timeout(300)
   void sparseStringReferenceBatchesStayWithinTheBudget(@TempDir Path dir) throws Exception {
     // Every row holds its own dictionary entry, and the mask keeps every seventh row, so each
     // morsel references about 293 entries scattered over a 2,048-entry span: the sparse path.

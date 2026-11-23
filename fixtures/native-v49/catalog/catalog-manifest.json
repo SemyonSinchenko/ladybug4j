@@ -8297,6 +8297,18 @@
     "temporal-types-schema-only-db/native-table-info-T.csv": {
       "sha256": "1b1bfeb6ff8f64393ce8e25eb943e80ecc1d0ba6230e00868854c52c51a525ea",
       "size": 143
+    },
+    "interval-types-schema-only-db/catalog.bin": {
+      "sha256": "c1b7d124f8adf30de200a35051c2d27e5f80326cc7b26fc8cf46a362833b9f1a",
+      "size": 4096
+    },
+    "interval-types-schema-only-db/metadata.bin": {
+      "sha256": "c0054abf924c278685ee3e4b713a207e4b6e13c8df901d4e6c605734c025f1ed",
+      "size": 8192
+    },
+    "interval-types-schema-only-db/native-table-info-T.csv": {
+      "sha256": "0536a9df79d54de6778883b4bbdf03b41691e7c3fd0ba4ffd1a342f2e8723070",
+      "size": 257
     }
   },
   "notes": [
@@ -8745,6 +8757,63 @@
       ],
       "exitCode": 0,
       "file": "temporal-types-schema-only-db/native-table-info-T.csv"
+    }
+  },
+  "intervalTypes": {
+    "database": "interval-types-schema-only-db",
+    "description": "the interval binder schema: one node table T with a SERIAL primary key, INTERVAL properties at the top level and in every nested shape, DATE, every timestamp type, and INT64 and STRING properties, with no rows",
+    "statements": [
+      "CREATE NODE TABLE T(id SERIAL, i64 INT64, s STRING, d DATE, ts TIMESTAMP, sec TIMESTAMP_SEC, ms TIMESTAMP_MS, ns TIMESTAMP_NS, tz TIMESTAMP_TZ, i INTERVAL, j INTERVAL, li INTERVAL[], ai INTERVAL[2], si STRUCT(a INTERVAL), mi MAP(STRING, INTERVAL), ui UNION(x INT64, y INTERVAL), PRIMARY KEY(id));"
+    ],
+    "header": {
+      "storageVersion": 49,
+      "catalogStart": 1,
+      "catalogNumPages": 1,
+      "metadataStart": 2,
+      "metadataNumPages": 2,
+      "databaseId": "f69bfc2a51a0e7a26f47243dfefcf648",
+      "headerFormatVersion": 2,
+      "dataFileNumPages": 4,
+      "fileSize": 16384,
+      "filePages": 4,
+      "trailingStalePages": 0,
+      "dataFileNumPagesField": "u32 at offset 45; page-zero bytes 49+ are stale uninitialized bytes and must not be decoded"
+    },
+    "dbFile": {
+      "size": 16384,
+      "sha256": "c3eb63f8ead48c199f2c99a6a5b95e0c1455b0ff00db4f053b89be4bfc42874d"
+    },
+    "walOrShadowFiles": [],
+    "table": "T",
+    "nativeTypeNames": {
+      "id": "SERIAL",
+      "i64": "INT64",
+      "s": "STRING",
+      "d": "DATE",
+      "ts": "TIMESTAMP",
+      "sec": "TIMESTAMP_SEC",
+      "ms": "TIMESTAMP_MS",
+      "ns": "TIMESTAMP_NS",
+      "tz": "TIMESTAMP_TZ",
+      "i": "INTERVAL",
+      "j": "INTERVAL",
+      "li": "INTERVAL[]",
+      "ai": "INTERVAL[2]",
+      "si": "STRUCT(a INTERVAL)",
+      "mi": "MAP(STRING, INTERVAL)",
+      "ui": "UNION(x INT64, y INTERVAL)"
+    },
+    "nativeCapture": {
+      "statement": "CALL table_info('T') RETURN name, type;",
+      "cliFlags": [
+        "-m",
+        "csv",
+        "-s",
+        "-b",
+        "-r"
+      ],
+      "exitCode": 0,
+      "file": "interval-types-schema-only-db/native-table-info-T.csv"
     }
   }
 }

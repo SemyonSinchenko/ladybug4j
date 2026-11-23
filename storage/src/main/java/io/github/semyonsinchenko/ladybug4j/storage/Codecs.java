@@ -6,6 +6,8 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CodecSupport;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
+import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import java.lang.foreign.MemorySegment;
@@ -206,6 +208,40 @@ public final class Codecs {
           throw new FormatException(
               sourceLocation + ": " + type.name() + " is not a codec of a 16-byte column");
     };
+  }
+
+  /**
+   * Prepares the codec of one {@code INTERVAL} segment. Native writes value-bearing segments
+   * uncompressed at 16 bytes, and an empty nested child chunk as {@code CONSTANT} with zero values
+   * and zero pages (column_chunk_data.cpp:360, column_chunk_metadata.cpp:62); the statistics of
+   * either are placeholders and are never read. Anything else is refused with {@code support}'s
+   * stable diagnostic before any page read.
+   *
+   * @throws UnsupportedFeatureException for another codec or a {@code CONSTANT} segment that
+   *     declares values or pages
+   */
+  static Codec openInterval(
+      int compressionCode,
+      StorageMetadata.ColumnChunkMetadata metadata,
+      SupportEntry support,
+      String sourceLocation) {
+    if (compressionCode == CompressionType.UNCOMPRESSED.nativeCode()) {
+      return new Uncompressed(WIDE_WIDTH, sourceLocation);
+    }
+    PageRange range = metadata.pageRange();
+    if (compressionCode == CompressionType.CONSTANT.nativeCode()
+        && metadata.numValues() == 0
+        && (range.isAbsent() || range.numPages() == 0)) {
+      return new WideConstant(metadata.compression().min());
+    }
+    throw new UnsupportedFeatureException(
+        support,
+        sourceLocation
+            + ": INTERVAL segment uses "
+            + name(compressionCode)
+            + " with "
+            + metadata.numValues()
+            + " values; native writes UNCOMPRESSED, or CONSTANT for an empty chunk");
   }
 
   /** The value width of 16-byte bodies. */

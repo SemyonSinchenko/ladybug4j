@@ -462,6 +462,16 @@ public final class PipelineFixture implements AutoCloseable {
       case BOOL -> table.getBoolean(row, column);
       case DOUBLE, FLOAT -> table.getDouble(row, column);
       case INT128 -> table.getBigInteger(row, column);
+      // Change 144: the three raw fields, so a spelling difference fails.
+      case INTERVAL -> {
+        java.math.BigInteger words = table.getBigInteger(row, column);
+        long word0 = words.longValue();
+        yield new io.github.semyonsinchenko.ladybug4j.processor.testing.RowReferenceEvaluator
+            .Interval(
+            io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath.months(word0),
+            io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath.days(word0),
+            words.shiftRight(64).longValue());
+      }
       // Change 123: UINT128 as its unsigned value, a decimal at its scale.
       case UINT128 -> {
         java.math.BigInteger words = table.getBigInteger(row, column);

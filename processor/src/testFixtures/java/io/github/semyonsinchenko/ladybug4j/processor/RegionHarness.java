@@ -492,7 +492,7 @@ public final class RegionHarness {
       case INT8, UINT8 -> VectorLayout.fixedWidth(1, true);
       case DOUBLE -> VectorLayout.fixedWidth(8, true);
       case FLOAT -> VectorLayout.fixedWidth(4, true);
-      case INT128, UINT128 -> VectorLayout.fixedWidth(16, true);
+      case INT128, UINT128, INTERVAL -> VectorLayout.fixedWidth(16, true);
       case STRING -> VectorLayout.utf8(true);
       case INTERNAL_ID -> VectorLayout.internalId(true);
       default -> throw new IllegalArgumentException("no harness layout for " + type);

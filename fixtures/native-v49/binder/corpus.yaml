@@ -1985,9 +1985,9 @@
   query: "MATCH (p:Person) RETURN p.birthday + 1"
   feature: LBJ-function-unsupported-builtin
 - id: arith-date-minus-date-unsupported
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) RETURN p.birthday - p.birthday"
-  feature: LBJ-function-unsupported-builtin
+  note: "bound since change 144; the id keeps its pre-144 name"
 - id: arith-power-unsupported
   intent: bound
   query: "MATCH (p:Person) RETURN p.ID ^ 2"
@@ -3346,3 +3346,178 @@
   parameters: {"t": {"TIMESTAMP": 5}}
   schema: temporal-types
   span: "$t + 1"
+
+# Change 144: INTERVAL over the interval schema.
+- id: interval-type-columns
+  intent: bound
+  query: "MATCH (n:T) RETURN n.i, n.li, n.ai, n.si, n.mi, n.ui"
+  schema: interval-types
+- id: interval-type-node
+  intent: bound
+  query: "MATCH (n:T) RETURN n"
+  schema: interval-types
+- id: interval-literal-spellings
+  intent: bound
+  query: "RETURN interval('1 year 2 mons 3 days 04:05:06.5'), duration('1 day 2 hours'), to_interval('2 hours')"
+  schema: interval-types
+- id: interval-literal-null
+  intent: bound
+  query: "RETURN interval(NULL)"
+  schema: interval-types
+- id: interval-literal-negative
+  intent: conversion-error
+  query: "RETURN interval('-1 day')"
+  schema: interval-types
+  span: "interval('-1 day')"
+- id: interval-literal-ago
+  intent: conversion-error
+  query: "RETURN interval('1 day ago')"
+  schema: interval-types
+  span: "interval('1 day ago')"
+- id: interval-literal-malformed
+  intent: conversion-error
+  query: "RETURN duration('x')"
+  schema: interval-types
+  span: "duration('x')"
+- id: interval-literal-empty
+  intent: conversion-error
+  query: "RETURN interval('')"
+  schema: interval-types
+  span: "interval('')"
+- id: interval-cast-constants
+  intent: bound
+  query: "RETURN CAST('1 day' AS INTERVAL), CAST(interval('1 day') AS STRING), CAST('2 hours', 'DURATION')"
+  schema: interval-types
+- id: interval-cast-from-int
+  intent: conversion-error
+  query: "RETURN CAST(1 AS INTERVAL)"
+  schema: interval-types
+  span: "CAST(1 AS INTERVAL)"
+- id: interval-cast-from-date
+  intent: conversion-error
+  query: "RETURN CAST(date('2020-01-01') AS INTERVAL)"
+  schema: interval-types
+  span: "CAST(date('2020-01-01') AS INTERVAL)"
+- id: interval-cast-to-int
+  intent: conversion-error
+  query: "RETURN CAST(interval('1 day') AS INT64)"
+  schema: interval-types
+  span: "CAST(interval('1 day') AS INT64)"
+- id: interval-cast-column-from-string
+  intent: unsupported
+  query: "MATCH (n:T) RETURN CAST(n.s AS INTERVAL)"
+  feature: LBJ-binder-unsupported-casts
+  schema: interval-types
+- id: interval-cast-column-to-string
+  intent: unsupported
+  query: "MATCH (n:T) RETURN CAST(n.i AS STRING)"
+  feature: LBJ-binder-unsupported-casts
+  schema: interval-types
+- id: interval-compare-normalized
+  intent: beyond-native
+  native-failure: defect
+  query: "RETURN interval('1 month') = interval('30 days')"
+  schema: interval-types
+  note: "native compares the three fields, so this is false; Ladybug4j compares by the normalized rule, true (change 144, D1)"
+- id: interval-compare-text
+  intent: beyond-native
+  native-failure: defect
+  query: "RETURN interval('1 day') = '24 hours'"
+  schema: interval-types
+  note: "native answers false; Ladybug4j folds the text and compares by the normalized rule, true (change 144, D1)"
+- id: interval-compare-text-invalid
+  intent: conversion-error
+  query: "RETURN interval('1 day') = 'x'"
+  schema: interval-types
+  span: "'x'"
+- id: interval-compare-columns
+  intent: bound
+  query: "MATCH (n:T) WHERE n.i < n.j RETURN n.i = n.j, n.i <> n.j, n.i >= n.j"
+  schema: interval-types
+- id: interval-overload-result-types
+  intent: bound
+  query: "MATCH (n:T) RETURN n.d + n.i, n.i + n.d, n.d - n.i, n.ts + n.i, n.i + n.ts, n.ts - n.i, n.i + n.j, n.i - n.j, n.ts - n.ts, n.d - n.d, n.i / 2"
+  schema: interval-types
+- id: interval-overload-units
+  intent: bound
+  query: "MATCH (n:T) RETURN n.ns + n.i, n.ms + n.i, n.sec + n.i, n.tz + n.i, n.i + n.ns, n.ns - n.i, n.ns - n.ms, n.sec - n.tz"
+  schema: interval-types
+- id: interval-overload-constants
+  intent: bound
+  query: "RETURN date('2020-01-31') + interval('1 month'), timestamp('2020-01-01 00:00:00') - interval('1 us'), date('2020-03-01') - date('2020-01-01'), timestamp('2020-01-02') - timestamp('2020-01-01'), interval('1 month 1 day') / 2"
+  schema: interval-types
+- id: interval-overload-interval-minus-date
+  intent: binder-error
+  query: "RETURN interval('1 day') - date('2020-01-01')"
+  schema: interval-types
+  span: "interval('1 day') - date('2020-01-01')"
+- id: interval-overload-date-plus-date
+  intent: binder-error
+  query: "RETURN date('2020-01-01') + date('2020-01-01')"
+  schema: interval-types
+  span: "date('2020-01-01') + date('2020-01-01')"
+- id: interval-overload-divide-double
+  intent: binder-error
+  query: "RETURN interval('1 day') / 1.5"
+  schema: interval-types
+  span: "interval('1 day') / 1.5"
+- id: interval-overload-modulo
+  intent: binder-error
+  query: "RETURN interval('1 day') % 2"
+  schema: interval-types
+  span: "interval('1 day') % 2"
+- id: interval-overload-negate
+  intent: binder-error
+  query: "RETURN -interval('1 day')"
+  schema: interval-types
+  span: "-interval('1 day')"
+- id: interval-overload-date-plus-int
+  intent: unsupported
+  query: "RETURN date('2020-01-01') + 1"
+  feature: LBJ-function-unsupported-builtin
+  schema: interval-types
+- id: interval-overload-multiply
+  intent: beyond-native
+  native-failure: binder-error
+  query: "RETURN interval('1 day') * 2"
+  schema: interval-types
+  note: "native has no INTERVAL * INT64; Ladybug4j registers it after native's overloads (change 144, D4)"
+- id: interval-overload-multiply-left
+  intent: beyond-native
+  native-failure: binder-error
+  query: "RETURN 2 * interval('1 day')"
+  schema: interval-types
+  note: "native has no INT64 * INTERVAL; Ladybug4j registers it after native's overloads (change 144, D4)"
+- id: interval-overload-null-times-two
+  intent: bound
+  query: "RETURN NULL * 2"
+  schema: interval-types
+- id: interval-aggregate-min-max-count
+  intent: bound
+  query: "MATCH (n:T) RETURN MIN(n.i), MAX(DISTINCT n.i), COUNT(n.i)"
+  schema: interval-types
+- id: interval-aggregate-sum
+  intent: binder-error
+  query: "MATCH (n:T) RETURN SUM(n.i)"
+  schema: interval-types
+  span: "SUM(n.i)"
+- id: interval-aggregate-avg
+  intent: binder-error
+  query: "MATCH (n:T) RETURN AVG(n.i)"
+  schema: interval-types
+  span: "AVG(n.i)"
+- id: interval-param-typed
+  intent: bound
+  query: "RETURN $p"
+  parameters: {"p": {"INTERVAL": [1, -2, 3]}}
+  schema: interval-types
+- id: interval-param-compare
+  intent: bound
+  query: "MATCH (n:T) WHERE n.i > $p RETURN n.id"
+  parameters: {"p": {"INTERVAL": [0, 1, 0]}}
+  schema: interval-types
+- id: interval-param-date-plus
+  intent: bound
+  query: "MATCH (n:T) RETURN n.d + $p"
+  parameters: {"p": {"INTERVAL": [1, 0, 0]}}
+  schema: interval-types

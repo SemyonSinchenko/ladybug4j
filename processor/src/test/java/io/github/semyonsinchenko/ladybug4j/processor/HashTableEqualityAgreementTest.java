@@ -5,12 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorKeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.IntervalDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import java.lang.foreign.Arena;
@@ -134,6 +136,17 @@ class HashTableEqualityAgreementTest {
             {new long[] {0, 0}},
             {new long[] {1, 0}}
           };
+      // Change 144: equal values of different spelling, and one that differs only in the raw bytes
+      // of a sub-day carry.
+      case INTERVAL ->
+          new Object[][] {
+            {new long[] {IntervalMath.word0(1, 0), 0}},
+            {new long[] {IntervalMath.word0(0, 30), 0}},
+            {new long[] {IntervalMath.word0(0, 31), 0}},
+            {null},
+            {new long[] {0, 720 * 3_600_000_000L}},
+            {new long[] {IntervalMath.word0(0, 29), 86_400_000_000L}}
+          };
       case FLOAT, DOUBLE ->
           new Object[][] {
             {-0.0d}, {0.0d}, {1.5d}, {null}, {Double.NaN}, {NEGATIVE_NAN}, {PAYLOAD_NAN}
@@ -175,6 +188,9 @@ class HashTableEqualityAgreementTest {
       case INT64, UINT64 -> ComparisonDefinitions.equalsInt64((Long) left, (Long) right);
       case INT128, UINT128 ->
           Int128Definitions.equalsInt128(
+              ((long[]) left)[0], ((long[]) left)[1], ((long[]) right)[0], ((long[]) right)[1]);
+      case INTERVAL ->
+          IntervalDefinitions.equalsInterval(
               ((long[]) left)[0], ((long[]) left)[1], ((long[]) right)[0], ((long[]) right)[1]);
       case FLOAT ->
           ComparisonDefinitions.equalsFloat(

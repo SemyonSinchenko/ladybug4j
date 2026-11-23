@@ -167,7 +167,7 @@ public final class CommonContracts {
               + " INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL, INT128 and UINT128,"
               + " DECIMAL, DOUBLE, FLOAT,"
               + " STRING, DATE, TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ,"
-              + " and BOOL, and LIST, ARRAY, STRUCT, MAP and UNION types whose every"
+              + " INTERVAL and BOOL, and LIST, ARRAY, STRUCT, MAP and UNION types whose every"
               + " descendant is one"
               + " of them, where a NODE or REL must be a complete top-level value, the element of a"
               + " top-level graph list, or the element of a path's list, and a RECURSIVE_REL a"
@@ -184,6 +184,17 @@ public final class CommonContracts {
               + " scaled signed and unsigned values, checked addition,"
               + " subtraction and multiplication, division and remainder over two 64-bit words,"
               + " powers of ten up to 10^38, and native integer and decimal text");
+
+  /** The one INTERVAL value library. */
+  public static final SupportEntry INTERVAL_MATH =
+      implemented(
+          "common",
+          "IntervalMath",
+          "LBJ-common-interval-math",
+          Set.of(),
+          "allocation-free INTERVAL steps over two 64-bit words: the normalized key, comparison,"
+              + " canonical spelling, checked field-wise addition, subtraction, multiplication and"
+              + " division, and the DATE and TIMESTAMP steps");
 
   /** The one shared serialized native logical-type vocabulary. */
   public static final SupportEntry SERIALIZED_LOGICAL_TYPE =
@@ -826,6 +837,7 @@ public final class CommonContracts {
         LOGICAL_TYPE_UTILS,
         LOGICAL_TYPE,
         INT128_MATH,
+        INTERVAL_MATH,
         FORMAT_READER,
         FORMAT_EXCEPTION,
         UNSUPPORTED_FORMAT_EXCEPTION,

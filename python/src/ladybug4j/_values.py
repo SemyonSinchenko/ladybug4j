@@ -70,32 +70,84 @@ def _date_text(days: int) -> str:
     return f"{year:04d}-{month:02d}-{day:02d}"
 
 
-def _has_timestamp(arrow_type: pa.DataType) -> bool:
-    if pa.types.is_timestamp(arrow_type):
+def interval_text(months: int, days: int, micros: int) -> str:
+    """Native Ladybug's text of an interval's three fields, such as
+    ``1 year 2 months 3 days 04:05:06.5``.
+
+    Years and months truncate toward zero, each part keeps its own sign, and a zero interval
+    prints as ``00:00:00``::
+
+        >>> interval_text(1, -2, 3)
+        '1 month -2 days 00:00:00.000003'
+    """
+    parts = []
+    if months != 0:
+        years = abs(months) // 12 * (1 if months > 0 else -1)
+        _append_part(parts, years, "year")
+        _append_part(parts, months - years * 12, "month")
+    _append_part(parts, days, "day")
+    if micros != 0:
+        parts.append(_time_text(micros))
+    return " ".join(parts) if parts else "00:00:00"
+
+
+def _append_part(parts: list[str], value: int, name: str) -> None:
+    if value != 0:
+        parts.append(f"{value} {name}" if value == 1 else f"{value} {name}s")
+
+
+def _time_text(micros: int) -> str:
+    minutes, rest = divmod(abs(micros), 60_000_000)
+    hours, minutes = divmod(minutes, 60)
+    seconds, fraction = divmod(rest, 1_000_000)
+    text = f"{'-' if micros < 0 else ''}{hours:02d}:{minutes:02d}:{seconds:02d}"
+    if fraction:
+        text += "." + f"{fraction:06d}".rstrip("0")
+    return text
+
+
+def _micros(nanoseconds: int) -> int:
+    """Whole microseconds of an Arrow interval's nanoseconds, truncated toward zero."""
+    return abs(nanoseconds) // 1000 * (1 if nanoseconds >= 0 else -1)
+
+
+def _holds(arrow_type: pa.DataType, is_leaf) -> bool:
+    if is_leaf(arrow_type):
         return True
-    return any(_has_timestamp(arrow_type.field(index).type) for index in range(arrow_type.num_fields))
+    return any(_holds(arrow_type.field(index).type, is_leaf) for index in range(arrow_type.num_fields))
+
+
+def _is_text_leaf(arrow_type: pa.DataType) -> bool:
+    return pa.types.is_timestamp(arrow_type) or pa.types.is_interval(arrow_type)
 
 
 def python_values(array: pa.Array | pa.ChunkedArray) -> list[object]:
     """The values of ``array`` as Python objects, like ``array.to_pylist()``, but with every
-    timestamp, also inside lists, structs and nodes, as Ladybug's own text.
+    timestamp and interval, also inside lists, structs and nodes, as Ladybug's own text.
 
     Unlike ``to_pylist()``, this works for every stored timestamp, including years before 1 or
     after 9999 and nanoseconds, which ``datetime`` cannot hold::
 
         >>> python_values(table.column("t"))
         ['2020-01-01 00:00:00.5', '0001-01-01 (BC) 00:00:00', None]
+        >>> python_values(table.column("i"))
+        ['1 year 2 months 3 days 04:05:06.5', None]
     """
     if isinstance(array, pa.ChunkedArray):
         return [value for chunk in array.chunks for value in python_values(chunk)]
     arrow_type = array.type
-    if not _has_timestamp(arrow_type):
+    if not _holds(arrow_type, _is_text_leaf):
         return array.to_pylist()
+    if pa.types.is_interval(arrow_type):
+        return [
+            None if value is None else interval_text(value.months, value.days, _micros(value.nanoseconds))
+            for value in array.to_pylist()
+        ]
     if pa.types.is_timestamp(arrow_type):
         counts = array.view(pa.int64()).to_pylist()
         return [None if count is None else timestamp_text(count, arrow_type) for count in counts]
     if pa.types.is_union(arrow_type):
-        return _union_values(array)
+        return _union_values(array, [python_values(array.field(index)) for index in range(arrow_type.num_fields)])
     valid = array.is_valid().to_pylist()
     if pa.types.is_struct(arrow_type):
         names = [arrow_type.field(index).name for index in range(arrow_type.num_fields)]
@@ -119,15 +171,96 @@ def python_values(array: pa.Array | pa.ChunkedArray) -> list[object]:
     ]
 
 
-def _union_values(array: pa.UnionArray) -> list[object]:
-    """Each row's member value; a dense union addresses its member through its offsets, a sparse
-    one by row."""
+def interval_value_texts(array: pa.Array | pa.ChunkedArray, field: pa.Field | None = None) -> list[str | None] | None:
+    """Each value of a column that holds intervals as Ladybug's own text, with nulls as ``None``;
+    ``None`` for a column without intervals. ``field`` is the column's schema field::
+
+        >>> interval_value_texts(table.column("li"), table.schema.field("li"))
+        ['[1 month,]', '[30 days,720:00:00]']
+    """
+    if not _holds(array.type, pa.types.is_interval):
+        return None
+    return _native_texts(array, field)
+
+
+def _native_texts(array: pa.Array | pa.ChunkedArray, field: pa.Field | None) -> list[str | None]:
+    """The native shell text of each value, read by the Arrow type, so an empty map prints as
+    ``{}`` and not as an empty list."""
+    if isinstance(array, pa.ChunkedArray):
+        return [text for chunk in array.chunks for text in _native_texts(chunk, field)]
+    kind = graph_kind(field)
+    if kind is not None:
+        return [None if value is None else graph_text(value, kind) for value in python_values(array)]
+    arrow_type = array.type
+    if not pa.types.is_nested(arrow_type):
+        return [None if value is None else _text(value) for value in python_values(array)]
+    if pa.types.is_union(arrow_type):
+        return _union_values(
+            array,
+            [_native_texts(array.field(index), arrow_type.field(index)) for index in range(arrow_type.num_fields)],
+        )
+    valid = array.is_valid().to_pylist()
+    if pa.types.is_struct(arrow_type):
+        return _struct_texts(array, valid)
+    if pa.types.is_fixed_size_list(arrow_type):
+        size = arrow_type.list_size
+        elements = _native_texts(array.values.slice(array.offset * size, len(array) * size), arrow_type.value_field)
+        return [
+            _list_text(elements[row * size : (row + 1) * size]) if valid[row] else None for row in range(len(array))
+        ]
+    offsets = array.offsets.to_pylist()
+    children = array.values.slice(offsets[0], offsets[-1] - offsets[0])
+    if pa.types.is_map(arrow_type):
+        keys = _native_texts(children.field(0), arrow_type.key_field)
+        items = _native_texts(children.field(1), arrow_type.item_field)
+        elements = [f"{_empty_if_null(key)}={_empty_if_null(item)}" for key, item in zip(keys, items)]
+        opening, separator, closing = "{", ", ", "}"
+    else:
+        elements = _native_texts(children, arrow_type.value_field)
+        opening, separator, closing = "[", ",", "]"
+    base = offsets[0]
+    return [
+        opening
+        + separator.join(_empty_if_null(element) for element in elements[offsets[row] - base : offsets[row + 1] - base])
+        + closing
+        if valid[row]
+        else None
+        for row in range(len(array))
+    ]
+
+
+def _struct_texts(array: pa.StructArray, valid: list[bool]) -> list[str | None]:
+    arrow_type = array.type
+    fields = [arrow_type.field(index) for index in range(arrow_type.num_fields)]
+    children = [_native_texts(array.field(index), fields[index]) for index in range(len(fields))]
+    if [field.name for field in fields] == ["offset", "table"]:
+        return [f"{children[1][row]}:{children[0][row]}" if valid[row] else None for row in range(len(array))]
+    return [
+        "{"
+        + ", ".join(f"{field.name}: {_empty_if_null(child[row])}" for field, child in zip(fields, children))
+        + "}"
+        if valid[row]
+        else None
+        for row in range(len(array))
+    ]
+
+
+def _list_text(elements: list[str | None]) -> str:
+    return "[" + ",".join(_empty_if_null(element) for element in elements) + "]"
+
+
+def _empty_if_null(text: str | None) -> str:
+    return "" if text is None else text
+
+
+def _union_values(array: pa.UnionArray, members: list[list]) -> list[object]:
+    """Each row's value from ``members``, the converted values of each union child; a dense union
+    addresses its member through its offsets, a sparse one by row."""
     # pyarrow's type_codes and offsets ignore a slice's offset; read the buffers from their start.
     start, end = array.offset, array.offset + len(array)
     buffers = array.buffers()
     codes = pa.Array.from_buffers(pa.int8(), end, [None, buffers[1]]).to_pylist()[start:]
     child_of = {code: index for index, code in enumerate(array.type.type_codes)}
-    members = [python_values(array.field(index)) for index in range(array.type.num_fields)]
     if array.type.mode == "dense":
         positions = pa.Array.from_buffers(pa.int32(), end, [None, buffers[2]]).to_pylist()[start:]
     else:
@@ -229,6 +362,9 @@ def _text(value: object) -> str:
         return timestamp_text((value - _UTC_EPOCH) // _MICROSECOND, pa.timestamp("us", "UTC"))
     if isinstance(value, datetime.date):
         return value.isoformat()
+    if isinstance(value, pa.MonthDayNano):
+        # An interval read through to_pylist(); python_values gives every interval as text.
+        return interval_text(value.months, value.days, _micros(value.nanoseconds))
     if isinstance(value, float):
         return _fixed(value)
     return str(value)
