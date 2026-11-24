@@ -304,6 +304,51 @@ class PipelineExecutionTest {
     }
   }
 
+  /**
+   * Over the native benchmark database (change 145.1): an extend that owns a conjunct over the
+   * bound node's property and its relationship's evaluates it per served parent inside the native
+   * relationship scan, and returns, in every mode, the rows of the same conjunct kept in a filter
+   * above the extend (a CASE over the IDs the extend cannot own).
+   */
+  @Test
+  void anOwnedBoundSideConjunctReturnsTheRowsOfItsFilter() {
+    try (PipelineFixture fixture = PipelineFixture.benchmark()) {
+      PhysicalPlan fused =
+          fixture.map(
+              "MATCH (a:Person)-[s:studyAt]->(o:Organisation)"
+                  + " WHERE s.classYear > 2000 + a.ID % 13 RETURN a.ID, o.ID, s.classYear");
+      PhysicalPlan filtered =
+          fixture.map(
+              "MATCH (a:Person)-[s:studyAt]->(o:Organisation) WHERE CASE WHEN id(s) <> id(a)"
+                  + " THEN s.classYear - a.ID % 13 ELSE 0 END > 2000"
+                  + " RETURN a.ID, o.ID, s.classYear");
+      assertTrue(fused.explain().contains(" predicates=["), fused.explain());
+      assertTrue(filtered.explain().contains("FILTER predicate="), filtered.explain());
+      List<List<Object>> expected = sorted(fixture.execute(filtered, 1).rows());
+      assertTrue(!expected.isEmpty(), "the conjunct keeps rows");
+      assertTrue(
+          expected.size()
+              < sorted(
+                      fixture
+                          .execute(
+                              fixture.map(
+                                  "MATCH (a:Person)-[s:studyAt]->(o:Organisation) RETURN a.ID,"
+                                      + " o.ID, s.classYear"),
+                              1)
+                          .rows())
+                  .size(),
+          "the conjunct drops rows");
+      assertEquals(expected, sorted(fixture.executeInAllModes(fused, 1).rows()));
+      assertEquals(expected, sorted(fixture.execute(fused, 4).rows()));
+    }
+  }
+
+  private static List<List<Object>> sorted(List<List<Object>> rows) {
+    List<List<Object>> copy = new ArrayList<>(rows);
+    copy.sort(java.util.Comparator.comparing(Object::toString));
+    return copy;
+  }
+
   @Test
   void profileCountersMatchTheWorkAndDoNotDependOnWorkerCount() {
     try (PipelineFixture fixture = PipelineFixture.benchmark()) {

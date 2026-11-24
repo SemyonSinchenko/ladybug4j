@@ -37,6 +37,8 @@ final class GeneratedScanPredicate implements ScanPredicateStage {
   private final CompiledStage stage;
   private final StageFrame frame;
   private final int[] vectorPositions;
+  // Per column, the chunk of a flat (bound-side) input, or null for a column of the scan's rows.
+  private final DataChunk[] flatChunks;
   private final int capacity;
 
   private final MemoryOwner scratchOwner;
@@ -63,14 +65,19 @@ final class GeneratedScanPredicate implements ScanPredicateStage {
     this.stage = plan.stageFor(slotValues);
     int columns = ir.columns().size();
     vectorPositions = new int[columns];
+    flatChunks = new DataChunk[columns];
     int domain = ir.domains().getFirst();
     for (int i = 0; i < columns; i++) {
       StageIR.Column column = ir.columns().get(i);
-      if (column.encoding() == StageIR.Encoding.FLAT
-          || column.position().chunkPosition() != domain) {
-        throw new IllegalStateException("a predicate stage reads only the scan's own rows");
+      boolean flat = column.encoding() == StageIR.Encoding.FLAT;
+      if (flat == (column.position().chunkPosition() == domain)) {
+        throw new IllegalStateException(
+            "a predicate stage reads the scan's own rows and flat bound-side values only");
       }
       vectorPositions[i] = column.position().vectorPosition();
+      if (flat) {
+        flatChunks[i] = worker.chunk(column.position().chunkPosition());
+      }
     }
     capacity = Math.max(64, worker.chunk(domain).capacity());
     frame =
@@ -144,12 +151,18 @@ final class GeneratedScanPredicate implements ScanPredicateStage {
         : words;
   }
 
+  /**
+   * Runs the stage over rows {@code [start, start + count)} of the scan chunk as the rows {@code
+   * [0, count)} of its domain: the scan chunk's columns are bound with their base shifted by {@code
+   * start}, so the mask, the kept rows and an error row are shifted back. Flat inputs are read at
+   * their chunk's selected position, the served parent of a bound-side stage (change 145.1).
+   */
   @Override
-  public int filter(DataChunk chunk, int count, int[] kept) {
+  public int filter(DataChunk chunk, int start, int count, int[] kept, int keptOffset) {
     if (closed) {
       throw new IllegalStateException("predicate kernel is closed");
     }
-    if (count < 0 || count > capacity) {
+    if (start < 0 || count < 0 || count > capacity) {
       throw new IllegalStateException(
           "a window of " + count + " rows exceeds the kernel's " + capacity + " rows");
     }
@@ -161,17 +174,27 @@ final class GeneratedScanPredicate implements ScanPredicateStage {
     long[] mask = frame.mask[0];
     int words = (count + 63) >>> 6;
     for (int i = 0; i < vectorPositions.length; i++) {
-      VectorView view = chunk.vector(vectorPositions[i]).view();
-      if (count > view.count()) {
-        throw new IllegalStateException(
-            "row " + (count - 1) + " is outside the input's " + view.count() + " rows");
+      DataChunk flat = flatChunks[i];
+      VectorView view = (flat == null ? chunk : flat).vector(vectorPositions[i]).view();
+      if (flat == null) {
+        if (start + count > view.count()) {
+          throw new IllegalStateException(
+              "row " + (start + count - 1) + " is outside the input's " + view.count() + " rows");
+        }
+        frame.base[i] = view.base() + start;
+      } else {
+        int row = flat.state().selection().lastPosition();
+        if (row < 0 || row >= flat.capacity() - view.base()) {
+          throw new IllegalStateException("a flat input selects no row of its vector");
+        }
+        frame.flatRow[i] = row;
+        frame.base[i] = view.base();
       }
       frame.data[i] = view.data();
       frame.validity[i] = view.validity();
       frame.offsets[i] = view.offsets();
       frame.tableIds[i] = view.tableIds();
       frame.idOffsets[i] = view.idOffsets();
-      frame.base[i] = view.base();
       frame.mayHaveNulls[i] = view.mayHaveNulls();
     }
     frame.resetResults();
@@ -182,20 +205,20 @@ final class GeneratedScanPredicate implements ScanPredicateStage {
       int row = frame.errorRow[failed];
       FunctionValueException failure = frame.errorFailure[failed];
       frame.resetErrors();
-      throw new ExpressionEvaluationException(node.source(), row, failure);
+      throw new ExpressionEvaluationException(node.source(), start + row, failure);
     }
     if (!passed) {
       return 0;
     }
-    int passing = 0;
+    int passing = keptOffset;
     for (int w = 0; w < words; w++) {
       long word = mask[w];
       while (word != 0) {
-        kept[passing++] = (w << 6) + Long.numberOfTrailingZeros(word);
+        kept[passing++] = start + (w << 6) + Long.numberOfTrailingZeros(word);
         word &= word - 1;
       }
     }
-    return passing;
+    return passing - keptOffset;
   }
 
   @Override

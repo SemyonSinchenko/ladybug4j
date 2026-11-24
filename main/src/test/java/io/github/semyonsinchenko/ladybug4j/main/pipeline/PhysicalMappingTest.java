@@ -829,8 +829,8 @@ class PhysicalMappingTest {
     PhysicalPlan plan =
         fixture.map(
             "MATCH (a:Person)-[s:studyAt]->(o:Organisation) "
-                // The conjunct reads the bound node, so the extend cannot own it.
-                + "WHERE a.firstName = 'First002' AND s.classYear + a.ID > 2001 "
+                // The conjunct reads the neighbour's ID, so the extend cannot own it.
+                + "WHERE a.firstName = 'First002' AND id(o) <> id(a) "
                 + "RETURN a.ID, s.classYear");
     assertEquals(1, plan.pipelines().size(), plan.explain());
     Pipeline pipeline = plan.pipelines().getFirst();

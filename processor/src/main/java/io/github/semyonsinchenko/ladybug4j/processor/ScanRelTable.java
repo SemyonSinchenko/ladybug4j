@@ -200,7 +200,8 @@ public final class ScanRelTable implements PhysicalOperator {
    * expression-stage regions and binds the results as {@link StageBindings#predicateKernelsAt} of
    * this operator. They replace no operator and are not part of the pipeline's expression stages.
    * The extend's chunk is the row domain: the scan evaluates a stage over rows {@code [0, count)}
-   * of its decoded window.
+   * of its decoded window, or, for a stage over bound-side values, over each served parent's rows
+   * with that parent selected (change 145.1).
    */
   public List<ExpressionStageRegion> predicateStages() {
     List<ExpressionStageRegion> regions = new ArrayList<>();
@@ -213,6 +214,8 @@ public final class ScanRelTable implements PhysicalOperator {
       for (int slot : candidate.slots()) {
         inputs.add(new DataPos(chunkPosition, slot));
       }
+      // Bound-side values (change 145.1) are in flat chunks, so the stage reads them as flat.
+      inputs.addAll(candidate.boundInputs());
       regions.add(
           new ExpressionStageRegion(
               List.of(id),
@@ -303,7 +306,8 @@ public final class ScanRelTable implements PhysicalOperator {
         boundChunk.setCount(1);
       }
       MaskBindings masks = (MaskBindings) worker.execution().sharedState(id);
-      this.predicateFilter = scanPredicates.newFilter(true);
+      this.predicateFilter =
+          scanPredicates.newFilter(true, flattensBound ? bound.chunkPosition() : -1);
       try {
         for (int i = 0; i < states.length; i++) {
           RelScan scan = scans.get(i);

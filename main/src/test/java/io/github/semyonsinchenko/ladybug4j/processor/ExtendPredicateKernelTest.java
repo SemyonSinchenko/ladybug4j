@@ -65,7 +65,33 @@ class ExtendPredicateKernelTest {
               .withAdaptiveBatchThreshold(1));
 
   /** One relationship: endpoints and properties, null for a null property. */
-  private record Edge(long src, long dst, Long w, Double x, String s) {}
+  private record Edge(long src, long dst, Long w, Double x, String s, Long ts) {}
+
+  private static final long HOUR = 3_600_000_000L;
+  private static final long DAY = 24 * HOUR;
+  private static final long EPOCH_2024 = 1_704_067_200_000_000L;
+
+  /**
+   * Bound-side node properties (change 145.1), derived from the node ID so the seeded edges stay as
+   * they were: {@code k} null at every 7th node, {@code z} zero at every 11th, and the timestamp
+   * {@code c} null at every 13th.
+   */
+  private static Long k(long node) {
+    return node % 7 == 0 ? null : (node * 37) % 1000;
+  }
+
+  private static long z(long node) {
+    return node % 11 == 0 ? 0 : 1 + node % 5;
+  }
+
+  private static Long c(long node) {
+    return node % 13 == 0 ? null : EPOCH_2024 + node * HOUR;
+  }
+
+  /** The relationship timestamp: null at every 10th edge, else up to 14 days after {@code c}. */
+  private static Long ts(long src, int edge) {
+    return edge % 10 == 0 ? null : EPOCH_2024 + src * HOUR + ((edge * 7919L) % (14 * 24)) * HOUR;
+  }
 
   @BeforeAll
   static void build() {
@@ -81,19 +107,37 @@ class ExtendPredicateKernelTest {
     Random random = new Random(seed);
     TestCatalog schema =
         new TestCatalog()
-            .node("N", "id", property("id", LogicalTypeId.INT64))
+            .node(
+                "N",
+                "id",
+                property("id", LogicalTypeId.INT64),
+                property("k", LogicalTypeId.INT64),
+                property("z", LogicalTypeId.INT64),
+                property("c", LogicalTypeId.TIMESTAMP))
             .rel(
                 "R",
                 "N",
                 "N",
                 property("w", LogicalTypeId.INT64),
                 property("x", LogicalTypeId.DOUBLE),
-                property("s", LogicalTypeId.STRING));
+                property("s", LogicalTypeId.STRING),
+                property("ts", LogicalTypeId.TIMESTAMP));
     Object[] ids = new Object[nodes];
+    Object[] ks = new Object[nodes];
+    Object[] zs = new Object[nodes];
+    Object[] cs = new Object[nodes];
     for (int i = 0; i < nodes; i++) {
       ids[i] = (long) i;
+      ks[i] = k(i);
+      zs[i] = z(i);
+      cs[i] = c(i);
     }
-    InMemoryTables.Builder builder = InMemoryTables.builder(schema).column("N", "id", ids);
+    InMemoryTables.Builder builder =
+        InMemoryTables.builder(schema)
+            .column("N", "id", ids)
+            .column("N", "k", ks)
+            .column("N", "z", zs)
+            .column("N", "c", cs);
     String[] channels = {"api", "web", "branch"};
     int edge = 0;
     for (int src = 0; src < nodes; src++) {
@@ -120,9 +164,10 @@ class ExtendPredicateKernelTest {
         }
         String s = channels[random.nextInt(channels.length)];
         long dst = random.nextInt(nodes);
-        builder.edge("R", src, dst, w, x, s);
+        Long ts = ts(src, edge);
+        builder.edge("R", src, dst, w, x, s, ts);
         if (record) {
-          EDGES.add(new Edge(src, dst, w, x, s));
+          EDGES.add(new Edge(src, dst, w, x, s, ts));
         }
       }
     }
@@ -215,6 +260,57 @@ class ExtendPredicateKernelTest {
               e -> false,
               "To Decimal Cast Failed"));
 
+  /**
+   * Conjuncts over bound-side values (change 145.1), evaluated per served parent: the bound node's
+   * nullable {@code k}, zero-or-positive {@code z} and timestamp {@code c} against the
+   * relationship; the a05 shape ({@code e.ts - a.c < INTERVAL}); a flat subexpression computed once
+   * per parent; a CASE and an OR over a null bound value; divisions guarded by a bound-side
+   * conjunct; and failures at kept rows, one of them in the flat subexpression alone.
+   */
+  private static final List<Case> BOUND_SIDE =
+      List.of(
+          new Case(
+              "e.w > a.k", e -> e.w() != null && k(e.src()) != null && e.w() > k(e.src()), null),
+          new Case(
+              "e.w + a.k < 600 AND e.w > 10",
+              e -> e.w() != null && k(e.src()) != null && e.w() + k(e.src()) < 600 && e.w() > 10,
+              null),
+          new Case(
+              "e.ts - a.c < INTERVAL('7 days')",
+              e -> e.ts() != null && c(e.src()) != null && e.ts() - c(e.src()) < 7 * DAY,
+              null),
+          new Case(
+              "e.ts > a.c + INTERVAL('3 days') AND e.w < 900",
+              e ->
+                  e.ts() != null
+                      && c(e.src()) != null
+                      && e.ts() > c(e.src()) + 3 * DAY
+                      && e.w() != null
+                      && e.w() < 900,
+              null),
+          new Case(
+              "CASE WHEN a.k IS NULL THEN e.w > 500 ELSE e.w < a.k END",
+              e -> e.w() != null && (k(e.src()) == null ? e.w() > 500 : e.w() < k(e.src())),
+              null),
+          new Case(
+              "e.w > a.k OR a.k IS NULL",
+              e -> k(e.src()) == null || (e.w() != null && e.w() > k(e.src())),
+              null),
+          new Case(
+              "e.w > a.k AND 1000 / (e.w - a.k) > 1",
+              e ->
+                  e.w() != null
+                      && k(e.src()) != null
+                      && e.w() > k(e.src())
+                      && 1000 / (e.w() - k(e.src())) > 1,
+              null),
+          new Case(
+              "e.w * a.z > 100 AND e.w / a.z > 1",
+              e -> e.w() != null && e.w() * z(e.src()) > 100 && e.w() / z(e.src()) > 1,
+              null),
+          new Case("e.w >= 0 AND e.w / a.z > 1", e -> false, "Divide by zero"),
+          new Case("e.w > 1000 / a.z", e -> false, "Divide by zero"));
+
   private static Boolean and(Boolean left, Boolean right) {
     if (Boolean.FALSE.equals(left) || Boolean.FALSE.equals(right)) {
       return false;
@@ -233,6 +329,150 @@ class ExtendPredicateKernelTest {
   void everyModeReturnsTheReferenceRowsForErrorFreePredicates() {
     for (Case c : ERROR_FREE) {
       assertModesAgree(c);
+    }
+  }
+
+  /**
+   * Temporal a05's shape over this graph: the extend owns the relation predicate against the bound
+   * node's timestamp, no filter stays, and the counts equal the reference's in every mode.
+   */
+  @Test
+  void aRelationPredicateOverTheBoundNodeIsOwned() {
+    String query =
+        "MATCH (a:N)-[t:R]->(:N) WHERE t.ts - a.c < INTERVAL('7 days')"
+            + " RETURN count(*) AS transfers, count(DISTINCT a) AS accounts;";
+    PhysicalPlan plan = InMemoryQueries.map(storage, InMemoryStatistics.of(storage), query);
+    String explain = plan.explain();
+    assertTrue(
+        explain.contains("predicates=[LESS_THAN(-(t.ts,a.c),TO_INTERVAL(7 days))]"), explain);
+    assertFalse(explain.contains("FILTER"), explain);
+    long transfers = 0;
+    java.util.Set<Long> accounts = new java.util.HashSet<>();
+    for (Edge edge : EDGES) {
+      Long c = c(edge.src());
+      if (edge.ts() != null && c != null && edge.ts() - c < 7 * DAY) {
+        transfers++;
+        accounts.add(edge.src());
+      }
+    }
+    for (CodegenBackend backend : List.of(INTERPRETED, EAGER, ADAPTIVE)) {
+      Outcome outcome = executeIn(plan, backend);
+      assertNull(outcome.error(), backend.options().mode().name());
+      assertEquals(
+          List.of(Arrays.asList(transfers, (long) accounts.size())),
+          outcome.rows(),
+          backend.options().mode().name());
+    }
+  }
+
+  /**
+   * A chain whose first relationship is flattened before the second extends: {@code t1.w} is a
+   * bound-side value of the second extend, which owns {@code t2.w > t1.w} and evaluates it per
+   * served {@code (b, t1)} parent.
+   */
+  @Test
+  void aFlatEarlierRelationshipIsABoundSideValue() {
+    String query =
+        "MATCH (a:N)-[t1:R]->(b:N)-[t2:R]->(c:N) WHERE a.id < 40 AND t2.w > t1.w"
+            + " RETURN a.id, b.id, c.id, t2.w;";
+    PhysicalPlan plan = InMemoryQueries.map(storage, InMemoryStatistics.of(storage), query);
+    String explain = plan.explain();
+    assertTrue(explain.contains("predicates=[GREATER_THAN(t2.w,t1.w)]"), explain);
+    assertFalse(explain.contains("FILTER predicate=GREATER_THAN(t2.w,t1.w)"), explain);
+    java.util.Map<Long, List<Edge>> out = new java.util.HashMap<>();
+    for (Edge edge : EDGES) {
+      out.computeIfAbsent(edge.src(), ignored -> new ArrayList<>()).add(edge);
+    }
+    List<List<Object>> expected = new ArrayList<>();
+    for (Edge first : EDGES) {
+      if (first.src() >= 40 || first.w() == null) {
+        continue;
+      }
+      for (Edge second : out.getOrDefault(first.dst(), List.of())) {
+        if (second.w() != null && second.w() > first.w()) {
+          expected.add(Arrays.asList(first.src(), first.dst(), second.dst(), second.w()));
+        }
+      }
+    }
+    for (CodegenBackend backend : List.of(INTERPRETED, EAGER, ADAPTIVE)) {
+      Outcome outcome = executeIn(plan, backend);
+      assertNull(outcome.error(), backend.options().mode().name());
+      assertEquals(sorted(expected), outcome.rows(), backend.options().mode().name());
+    }
+  }
+
+  /**
+   * Temporal b01's shape: the plan extends {@code t1} and {@code t2} from the same bound node, so
+   * {@code t1} is a sibling unflat list, not a bound-side value, and the relating conjuncts stay in
+   * filters (change 159 takes that shape up).
+   */
+  @Test
+  void aSiblingExtendsListIsNotABoundSideValue() {
+    String query =
+        "MATCH (a:N)-[t1:R]->(b:N)-[t2:R]->(c:N) WHERE t2.ts > t1.ts"
+            + " AND t2.ts - t1.ts < INTERVAL('6 hours') AND t2.w < t1.w RETURN count(*) AS pairs;";
+    PhysicalPlan plan = InMemoryQueries.map(storage, InMemoryStatistics.of(storage), query);
+    String explain = plan.explain();
+    assertTrue(explain.contains("FILTER predicate=GREATER_THAN(t2.ts,t1.ts)"), explain);
+    assertTrue(
+        explain.contains("FILTER predicate=LESS_THAN(-(t2.ts,t1.ts),TO_INTERVAL(6 hours))"),
+        explain);
+    assertTrue(explain.contains("FILTER predicate=LESS_THAN(t2.w,t1.w)"), explain);
+    assertFalse(explain.contains("predicates=["), explain);
+    java.util.Map<Long, List<Edge>> out = new java.util.HashMap<>();
+    for (Edge edge : EDGES) {
+      out.computeIfAbsent(edge.src(), ignored -> new ArrayList<>()).add(edge);
+    }
+    long pairs = 0;
+    for (Edge first : EDGES) {
+      for (Edge second : out.getOrDefault(first.dst(), List.of())) {
+        if (first.ts() != null
+            && second.ts() != null
+            && second.ts() > first.ts()
+            && second.ts() - first.ts() < 6 * HOUR
+            && first.w() != null
+            && second.w() != null
+            && second.w() < first.w()) {
+          pairs++;
+        }
+      }
+    }
+    Outcome outcome = executeIn(plan, INTERPRETED);
+    assertNull(outcome.error());
+    assertEquals(List.of(List.of(pairs)), outcome.rows());
+  }
+
+  @Test
+  void boundSideConjunctsAreOwnedAndEveryModeReturnsTheReference() {
+    for (Case c : BOUND_SIDE) {
+      assertModesAgree(c);
+    }
+  }
+
+  /**
+   * The other direction: the bound node is the relationship's destination, so the plan extends
+   * backward from {@code a} (a selective {@code a.id} range starts the plan there) and the
+   * bound-side value is the destination's {@code k}.
+   */
+  @Test
+  void aBackwardExtendOwnsBoundSideConjuncts() {
+    String query =
+        "MATCH (a:N)<-[e:R]-(b:N) WHERE a.id < 1200 AND e.w < a.k RETURN a.id, b.id, e.w;";
+    PhysicalPlan plan = InMemoryQueries.map(storage, InMemoryStatistics.of(storage), query);
+    String explain = plan.explain();
+    assertTrue(explain.contains("direction=BWD"), explain);
+    assertTrue(explain.contains("predicates=[LESS_THAN(e.w,a.k)]"), explain);
+    List<List<Object>> expected = new ArrayList<>();
+    for (Edge edge : EDGES) {
+      Long k = k(edge.dst());
+      if (edge.dst() < 1200 && edge.w() != null && k != null && edge.w() < k) {
+        expected.add(Arrays.asList(edge.dst(), edge.src(), edge.w()));
+      }
+    }
+    for (CodegenBackend backend : List.of(INTERPRETED, EAGER, ADAPTIVE)) {
+      Outcome outcome = executeIn(plan, backend);
+      assertNull(outcome.error(), backend.options().mode().name());
+      assertEquals(sorted(expected), outcome.rows(), backend.options().mode().name());
     }
   }
 
@@ -286,21 +526,51 @@ class ExtendPredicateKernelTest {
   @Test
   void aConjunctThatMayRaiseStaysAFilterBehindAGuardTheExtendCannotTake() {
     String query =
-        "MATCH (a:N)-[e:R]->(b:N) WHERE a.id < 50 AND e.w > a.id AND 1000 / e.w > 1"
+        "MATCH (a:N)-[e:R]->(b:N) WHERE a.id < 50"
+            + " AND CASE WHEN id(e) <> id(a) THEN e.w ELSE 0 END > 0 AND 1000 / e.w > 1"
             + " AND e.x > 10.0 RETURN a.id, b.id, e.w;";
     PhysicalPlan plan = InMemoryQueries.map(storage, InMemoryStatistics.of(storage), query);
     String explain = plan.explain();
     assertTrue(explain.contains("FILTER predicate=GREATER_THAN(/(1000,e.w),1)"), explain);
-    assertTrue(explain.contains("FILTER predicate=GREATER_THAN(e.w,a.id)"), explain);
+    assertTrue(explain.contains("FILTER predicate=GREATER_THAN(CASE"), explain);
     assertTrue(explain.contains("predicates=[GREATER_THAN(e.x,10.000000)]"), explain);
     List<List<Object>> expected = new ArrayList<>();
     for (Edge edge : EDGES) {
       if (edge.src() < 50
           && edge.w() != null
-          && edge.w() > edge.src()
+          && edge.w() > 0
           && 1000 / edge.w() > 1
           && edge.x() != null
           && edge.x() > 10.0) {
+        expected.add(Arrays.asList(edge.src(), edge.dst(), edge.w()));
+      }
+    }
+    for (CodegenBackend backend : List.of(INTERPRETED, EAGER, ADAPTIVE)) {
+      Outcome outcome = executeIn(plan, backend);
+      assertNull(outcome.error(), backend.options().mode().name());
+      assertEquals(sorted(expected), outcome.rows(), backend.options().mode().name());
+    }
+  }
+
+  /**
+   * A guard over the bound node is a bound-side value (change 145.1): the extend owns it and the
+   * division behind it, and the division runs only at the rows it kept, so no {@code w = 0} row
+   * (which never exceeds a node ID) raises.
+   */
+  @Test
+  void aBoundSideGuardIsOwnedWithTheDivisionItGuards() {
+    String query =
+        "MATCH (a:N)-[e:R]->(b:N) WHERE a.id < 50 AND e.w > a.id AND 1000 / e.w > 1"
+            + " RETURN a.id, b.id, e.w;";
+    PhysicalPlan plan = InMemoryQueries.map(storage, InMemoryStatistics.of(storage), query);
+    String explain = plan.explain();
+    assertTrue(
+        explain.contains("predicates=[GREATER_THAN(e.w,a.id), GREATER_THAN(/(1000,e.w),1)]"),
+        explain);
+    assertFalse(explain.contains("FILTER predicate=GREATER_THAN(/(1000,e.w),1)"), explain);
+    List<List<Object>> expected = new ArrayList<>();
+    for (Edge edge : EDGES) {
+      if (edge.src() < 50 && edge.w() != null && edge.w() > edge.src() && 1000 / edge.w() > 1) {
         expected.add(Arrays.asList(edge.src(), edge.dst(), edge.w()));
       }
     }
@@ -367,7 +637,15 @@ class ExtendPredicateKernelTest {
 
   @Test
   void eagerModeBindsAGeneratedKernelPerOwnedStage() {
-    for (Case c : List.of(ERROR_FREE.get(1), ERROR_FREE.get(4), RAISING.get(0), RAISING.get(3))) {
+    for (Case c :
+        List.of(
+            ERROR_FREE.get(1),
+            ERROR_FREE.get(4),
+            RAISING.get(0),
+            RAISING.get(3),
+            BOUND_SIDE.get(2),
+            BOUND_SIDE.get(3),
+            BOUND_SIDE.get(6))) {
       PhysicalPlan plan = InMemoryQueries.map(storage, InMemoryStatistics.of(storage), c.query());
       int extend = extendOf(plan).id();
       int stages = extendOf(plan).scanPredicates().ordered().size();
@@ -400,7 +678,11 @@ class ExtendPredicateKernelTest {
             "MATCH (a:N)-[e:R]->(b:N) WHERE e.x * 2.0 + 1.0 > 150.0 RETURN count(*);",
             "MATCH (a:N)-[e:R]->(b:N) WHERE e.x > 0.0 AND 1000 / e.w > 1 RETURN count(*);",
             "MATCH (a:N)-[e:R]->(b:N) WHERE CASE WHEN e.x > 0.0 THEN e.w * 1000000000000000"
-                + " ELSE 0 END > 5 RETURN count(*);");
+                + " ELSE 0 END > 5 RETURN count(*);",
+            // Bound-side stages (change 145.1), evaluated per served parent.
+            "MATCH (a:N)-[e:R]->(b:N) WHERE e.ts - a.c < INTERVAL('7 days') RETURN count(*);",
+            "MATCH (a:N)-[e:R]->(b:N) WHERE e.w > a.k AND 1000 / (e.w - a.k) > 1"
+                + " RETURN count(*);");
     for (String query : queries) {
       for (CodegenBackend backend : List.of(EAGER, INTERPRETED)) {
         assertBudget(query, backend, small, large);

@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -27,18 +28,34 @@ final class ScanPredicates {
 
   /**
    * One candidate: the conjunct over the scan's chunk, the output slots it reads, its estimated
-   * pass fraction (NaN without one) and its range group (-1 for none).
+   * pass fraction (NaN without one), its range group (-1 for none), and the positions of the
+   * bound-side values it reads outside the scan's chunk (an extend's, change 145.1: flat groups of
+   * its input, one value per served parent).
    */
   record Candidate(
-      ExpressionDescription expression, List<Integer> slots, double passFraction, int rangeGroup) {
+      ExpressionDescription expression,
+      List<Integer> slots,
+      double passFraction,
+      int rangeGroup,
+      List<DataPos> boundInputs) {
 
     Candidate {
       slots = List.copyOf(slots);
+      boundInputs = List.copyOf(boundInputs);
+    }
+
+    /** A candidate that reads only the scan's own slots. */
+    Candidate(
+        ExpressionDescription expression,
+        List<Integer> slots,
+        double passFraction,
+        int rangeGroup) {
+      this(expression, slots, passFraction, rangeGroup, List.of());
     }
 
     /** A candidate without an estimate, which keeps application order. */
     Candidate(ExpressionDescription expression, List<Integer> slots) {
-      this(expression, slots, Double.NaN, -1);
+      this(expression, slots, Double.NaN, -1, List.of());
     }
   }
 
@@ -166,21 +183,29 @@ final class ScanPredicates {
   /**
    * The worker's filter, or {@code null} without predicates; {@link ScanPredicateFilter#open} binds
    * its evaluators once the worker's scan chunk carries its vectors. An {@code owned} filter
-   * applies its predicates to every batch: no filter above applies them again.
+   * applies its predicates to every batch: no filter above applies them again. {@code parentChunk}
+   * is the chunk an extend flattens in place, one served parent at a time, or -1: a stage that
+   * reads it evaluates per served parent (change 145.1).
    */
-  ScanPredicateFilter newFilter(boolean owned) {
+  ScanPredicateFilter newFilter(boolean owned, int parentChunk) {
     if (ordered.isEmpty()) {
       return null;
     }
     List<ExpressionDescription> expressions = new ArrayList<>(ordered.size());
     boolean[][] stageSlots = new boolean[ordered.size()][readSlots.length];
+    boolean[] readsParents = new boolean[ordered.size()];
     for (int stage = 0; stage < ordered.size(); stage++) {
-      expressions.add(ordered.get(stage).expression());
-      for (int slot : ordered.get(stage).slots()) {
+      Candidate candidate = ordered.get(stage);
+      expressions.add(candidate.expression());
+      for (int slot : candidate.slots()) {
         stageSlots[stage][slot] = true;
       }
+      for (DataPos input : candidate.boundInputs()) {
+        readsParents[stage] |= input.chunkPosition() == parentChunk;
+      }
     }
-    return new ScanPredicateFilter(readSlots, stageSlots, expressions, owned);
+    return new ScanPredicateFilter(
+        readSlots, stageSlots, expressions, owned, readsParents, parentChunk);
   }
 
   private static boolean fixedWidth(Candidate candidate, List<VectorLayout> layouts) {
@@ -192,7 +217,8 @@ final class ScanPredicates {
     return true;
   }
 
-  private static boolean scalar(VectorLayout layout) {
+  /** Whether a slot or value of {@code layout} may be read by a scan predicate. */
+  static boolean scalar(VectorLayout layout) {
     return switch (layout.form()) {
       case BOOLEAN, FIXED_WIDTH, UTF8 -> true;
       case INTERNAL_ID, LIST, FIXED_LIST, STRUCT, DENSE_UNION, UNSUPPORTED -> false;

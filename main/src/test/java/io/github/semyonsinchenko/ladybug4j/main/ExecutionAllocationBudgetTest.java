@@ -173,8 +173,18 @@ class ExecutionAllocationBudgetTest {
   @Test
   @Timeout(300)
   void anExtendWithOwnedPredicatesAllocatesNoHeapPerBatch() {
-    String query =
-        "MATCH (a:Person)-[s:studyAt]->(o:Organisation) WHERE s.classYear > 2005 RETURN count(*)";
+    // The second conjunct reads the bound node, evaluated per served parent (change 145.1).
+    for (String query :
+        List.of(
+            "MATCH (a:Person)-[s:studyAt]->(o:Organisation) WHERE s.classYear > 2005"
+                + " RETURN count(*)",
+            "MATCH (a:Person)-[s:studyAt]->(o:Organisation) WHERE s.classYear > 2000 + a.ID % 13"
+                + " RETURN count(*)")) {
+      assertOwnedPredicatesAllocateNoHeapPerBatch(query);
+    }
+  }
+
+  private static void assertOwnedPredicatesAllocateNoHeapPerBatch(String query) {
     try (PipelineFixture fixture = PipelineFixture.benchmark()) {
       PhysicalPlan plan = fixture.map(query);
       assertTrue(plan.explain().contains(" predicates=["), plan.explain());

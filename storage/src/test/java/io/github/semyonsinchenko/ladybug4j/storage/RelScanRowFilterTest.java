@@ -262,6 +262,105 @@ class RelScanRowFilterTest {
     }
   }
 
+  /**
+   * Two stages over slot 2: one keeps odd values, the other reads the served parent (change 145.1)
+   * and keeps a row when its value plus its parent's position is not a multiple of three. {@code
+   * parentStage} is the stage that reads the parent. The parent stage checks that its runs ascend,
+   * are not empty, cover every row and name distinct ascending parents.
+   */
+  private record ParentFilter(int parentStage) implements ScanRowFilter {
+
+    @Override
+    public boolean active() {
+      return true;
+    }
+
+    @Override
+    public int stages() {
+      return 2;
+    }
+
+    @Override
+    public boolean reads(int stage, int slot) {
+      return reads(slot);
+    }
+
+    @Override
+    public boolean reads(int slot) {
+      return slot == 2;
+    }
+
+    @Override
+    public boolean readsParents(int stage) {
+      return stage == parentStage;
+    }
+
+    @Override
+    public int filter(int stage, DataChunk output, int count, int[] kept) {
+      VectorView view = output.vector(2).view();
+      int passing = 0;
+      for (int row = 0; row < count; row++) {
+        if (view.isValid(row) && view.getLong(row) % 2 == 1) {
+          kept[passing++] = row;
+        }
+      }
+      return passing;
+    }
+
+    @Override
+    public int filter(
+        int stage, DataChunk output, int count, int[] kept, ServedParentRuns parents) {
+      VectorView view = output.vector(2).view();
+      int passing = 0;
+      int previous = -1;
+      for (int run = 0; run < parents.count(); run++) {
+        assertEquals(run == 0 ? 0 : parents.end(run - 1), parents.start(run));
+        assertTrue(parents.end(run) > parents.start(run), "a run is not empty");
+        assertTrue(parents.position(run) > previous, "runs name ascending parents");
+        previous = parents.position(run);
+        for (int row = parents.start(run); row < parents.end(run); row++) {
+          if (view.isValid(row) && (view.getLong(row) + parents.position(run)) % 3 != 0) {
+            kept[passing++] = row;
+          }
+        }
+      }
+      assertEquals(count, parents.count() == 0 ? 0 : parents.end(parents.count() - 1));
+      return passing;
+    }
+  }
+
+  @Test
+  void aStageThatReadsParentsSeesItsRowsGroupedByServedParent(@TempDir Path tempDir) {
+    try (MemoryScope scope = MemoryScope.create("rel-row-filter-parents", ScopeRole.QUERY);
+        SyntheticCsrTable.Built built =
+            SyntheticCsrTable.relationship("rowfilter3", 18, 2, 3)
+                .direction(RelDirection.FWD, lists())
+                .rows(5, DST_ROWS)
+                .property("w", SyntheticScanTable.INT64_TYPE)
+                .nextRelOffset(3007)
+                .build(tempDir)) {
+      MemoryGovernor governor = new MemoryGovernor(256L * 1024 * 1024, new MemoryMetrics());
+      RelTable table = built.open().tables().get(0);
+      List<String> all = scan(table, governor, scope, null);
+      List<String> expected = new ArrayList<>();
+      for (String row : all) {
+        String[] fields = row.split(" ");
+        long parent = Long.parseLong(fields[0]);
+        long value = Long.parseLong(fields[2]);
+        if (value % 2 == 1 && (value + parent) % 3 != 0) {
+          expected.add(row);
+        }
+      }
+      assertTrue(expected.size() > 100 && expected.size() < all.size(), "a selective fixture");
+      for (int parentStage : new int[] {0, 1}) {
+        assertEquals(
+            expected,
+            scan(table, governor, scope, new ParentFilter(parentStage)),
+            "parent stage " + parentStage);
+      }
+    }
+  }
+
   /** Stage 0 keeps nulls and values passing {@code keep}; stage 1 keeps every row. */
   private record NullKeepingFilter(LongPredicate keep) implements ScanRowFilter {
 

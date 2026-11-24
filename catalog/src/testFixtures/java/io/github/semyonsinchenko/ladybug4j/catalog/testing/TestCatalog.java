@@ -71,6 +71,11 @@ public final class TestCatalog {
           LogicalTypeId.DOUBLE,
           LogicalTypeId.FLOAT,
           LogicalTypeId.DATE,
+          LogicalTypeId.TIMESTAMP,
+          LogicalTypeId.TIMESTAMP_SEC,
+          LogicalTypeId.TIMESTAMP_MS,
+          LogicalTypeId.TIMESTAMP_NS,
+          LogicalTypeId.TIMESTAMP_TZ,
           LogicalTypeId.BOOL,
           LogicalTypeId.STRING);
 

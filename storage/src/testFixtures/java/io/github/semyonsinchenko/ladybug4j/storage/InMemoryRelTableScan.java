@@ -49,6 +49,7 @@ final class InMemoryRelTableScan implements RelTableScan {
 
   private int[] servedParents = new int[Limits.DEFAULT_VECTOR_CAPACITY];
   private long[] prefixOffsets = new long[Limits.DEFAULT_VECTOR_CAPACITY + 1];
+  private final ServedParentRuns stageParents = new ServedParentRuns();
   private int[] edgeScratch = new int[Limits.DEFAULT_VECTOR_CAPACITY];
   private int batchCapacity;
   private int servedCount;
@@ -359,7 +360,13 @@ final class InMemoryRelTableScan implements RelTableScan {
         }
       }
       output.selectAll(count);
-      int passing = rowFilter.filter(stage, output, count, keptScratch);
+      int passing;
+      if (rowFilter.readsParents(stage)) {
+        stageParents.fill(count, null, servedCount, servedParents, prefixOffsets);
+        passing = rowFilter.filter(stage, output, count, keptScratch, stageParents);
+      } else {
+        passing = rowFilter.filter(stage, output, count, keptScratch);
+      }
       if (passing < 0 || passing > count) {
         throw new IllegalStateException(
             "scan predicates kept " + passing + " of " + count + " rows");

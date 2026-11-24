@@ -212,7 +212,7 @@ public class ExtendPredicateBenchmark {
     chunk.vector(0).setBaseAndCount(0, window);
     chunk.vector(1).setBaseAndCount(0, window);
     if (kernel != null) {
-      return kernel.filter(chunk, window, kept);
+      return kernel.filter(chunk, 0, window, kept, 0);
     }
     int passing = 0;
     if (evaluator.select(chunk)) {

@@ -4,13 +4,12 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 
 /**
  * A generated kernel for one stage of an extend's owned predicates (change 135.16, re-implementing
- * change 135.2's step 3): it evaluates the stage's conjunct over rows {@code [0, count)} of the
- * extend's scan chunk, whose read slots hold the rows' values (base 0) under an {@code ALL}
- * selection, and writes the ascending indices of the rows whose predicate is a valid {@code true}
- * into {@code kept[0, result)}. It agrees with the stage's interpreted evaluator on every row,
- * including the error: a conjunct that may raise fails with the {@code
- * ExpressionEvaluationException} the interpreted evaluator throws for the same rows (node, row in
- * the scan chunk, message), and then reports no kept row.
+ * change 135.2's step 3): it evaluates the stage's conjunct over a range of rows of the extend's
+ * scan chunk, whose read slots hold the rows' values (base 0), and writes the ascending indices of
+ * the rows whose predicate is a valid {@code true} into {@code kept}. It agrees with the stage's
+ * interpreted evaluator on every row, including the error: a conjunct that may raise fails with the
+ * {@code ExpressionEvaluationException} the interpreted evaluator throws for the same rows (node,
+ * row in the scan chunk, message), and then reports no kept row.
  *
  * <p>Native counterpart: JVM-specific (no native counterpart).
  *
@@ -27,8 +26,13 @@ public interface ScanPredicateStage extends AutoCloseable {
     ScanPredicateStage create(WorkerContext worker);
   }
 
-  /** Evaluates the stage; see the interface description. */
-  int filter(DataChunk chunk, int count, int[] kept);
+  /**
+   * Evaluates the stage over rows {@code [start, start + count)} and writes the ascending indices
+   * of the kept rows into {@code kept} from {@code keptOffset} on; returns how many it wrote. A
+   * stage over the extend's bound side runs once per served parent's rows (change 145.1) with that
+   * parent as its flat inputs' selected position; any other stage runs once over the window.
+   */
+  int filter(DataChunk chunk, int start, int count, int[] kept, int keptOffset);
 
   @Override
   void close();

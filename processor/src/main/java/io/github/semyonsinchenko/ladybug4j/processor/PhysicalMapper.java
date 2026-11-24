@@ -2685,10 +2685,11 @@ public final class PhysicalMapper {
    * the chain is taken too, so it stays behind its guards (change 135.15, D2.3; for extends change
    * 135.16). Conjuncts applied below the scan's operator hold for every row it sees and guard
    * nothing here. An extend also takes {@code CASE} conjuncts over its relationship properties (the
-   * scores of change 135.16). An extend owns the conjuncts its scan takes, and their filters are
-   * not mapped (change 135.2). A node scan does not: its filters stay, so they remain fusable into
-   * generated stages, and the scan samples (change 135.15 keeps that default; {@link ScanNodeTable}
-   * can own them).
+   * scores of change 135.16) and, with them, bound-side values: properties of groups flat at the
+   * extend other than its own (change 145.1). An extend owns the conjuncts its scan takes, and
+   * their filters are not mapped (change 135.2). A node scan does not: its filters stay, so they
+   * remain fusable into generated stages, and the scan samples (change 135.15 keeps that default;
+   * {@link ScanNodeTable} can own them).
    */
   private void collectScanPredicates(LogicalOperator.Filter top, PipelineLayout layout) {
     List<LogicalOperator.Filter> chain = new ArrayList<>();
@@ -2713,13 +2714,20 @@ public final class PhysicalMapper {
       return;
     }
     boolean extend = current instanceof LogicalOperator.Extend;
+    BoundSide boundSide =
+        extend && !projected.isEmpty()
+            ? new BoundSide(scanSchema, scanSchema.groupPos(projected.getFirst()), layout)
+            : null;
     List<ScanPredicates.Candidate> found = new ArrayList<>();
     boolean guardsTaken = true;
     for (int i = chain.size() - 1; i >= 0; i--) {
       BoundExpression predicate = chain.get(i).predicate();
       boolean errorFree = PredicateForms.errorFree(predicate);
       java.util.TreeSet<Integer> slots = new java.util.TreeSet<>();
-      boolean readable = readsOnly(predicate, projected, extend, slots) && !slots.isEmpty();
+      java.util.LinkedHashSet<DataPos> boundInputs = new java.util.LinkedHashSet<>();
+      boolean readable =
+          readsOnly(predicate, projected, extend, boundSide, slots, boundInputs)
+              && !slots.isEmpty();
       if (!readable || (!errorFree && !guardsTaken)) {
         guardsTaken = false;
         continue;
@@ -2731,7 +2739,8 @@ public final class PhysicalMapper {
               ExpressionMapper.map(predicate, layout.inputs(scanSchema)),
               new ArrayList<>(slots),
               estimate == null ? Double.NaN : estimate.passFraction(),
-              estimate == null ? -1 : estimate.rangeGroup());
+              estimate == null ? -1 : estimate.rangeGroup(),
+              new ArrayList<>(boundInputs));
       found.add(candidate);
       candidateFilters.put(candidate, chain.get(i));
     }
@@ -2739,28 +2748,62 @@ public final class PhysicalMapper {
   }
 
   /**
+   * The bound side of an extend (change 145.1): the groups of its schema other than its own that
+   * are flat or single-state there, whose values are one per served parent, and where they live.
+   */
+  private record BoundSide(Schema schema, int ownGroup, PipelineLayout layout) {
+
+    /** The position of {@code property} when it is a scalar bound-side value, else null. */
+    DataPos position(PropertyExpression property) {
+      int group = schema.groupPos(property);
+      if (group < 0 || group == ownGroup) {
+        return null;
+      }
+      FactorizationGroup factorization = schema.group(group);
+      if (!factorization.flat() && !factorization.singleState()) {
+        return null;
+      }
+      if (!ScanPredicates.scalar(VectorLayouts.of(property.type()))) {
+        return null;
+      }
+      return layout.inputs(schema).apply(property.uniqueName()).orElse(null);
+    }
+  }
+
+  /**
    * Whether {@code expression} reads nothing but {@code properties} (a scan's projection),
-   * literals, and parameters, through functions and, with {@code cases}, {@code CASE} expressions;
-   * adds the output slot of every property it reads to {@code slots}.
+   * literals, parameters and, with a {@code boundSide}, scalar bound-side values of an extend,
+   * through functions and, with {@code cases}, {@code CASE} expressions; adds the output slot of
+   * every property it reads to {@code slots} and the position of every bound-side value to {@code
+   * boundInputs}.
    */
   private static boolean readsOnly(
       BoundExpression expression,
       List<PropertyExpression> properties,
       boolean cases,
-      java.util.Set<Integer> slots) {
+      BoundSide boundSide,
+      java.util.Set<Integer> slots,
+      java.util.Set<DataPos> boundInputs) {
     return switch (expression) {
       case PropertyExpression property -> {
         int index = indexOf(properties, property);
         if (index >= 0) {
           slots.add(1 + index);
+          yield true;
         }
-        yield index >= 0;
+        DataPos bound = boundSide == null ? null : boundSide.position(property);
+        if (bound != null) {
+          boundInputs.add(bound);
+        }
+        yield bound != null;
       }
       case LiteralExpression _, BoundExpression.ParameterExpression _ -> true;
       case ScalarFunctionExpression function ->
-          allReadOnly(function.children(), properties, cases, slots);
+          allReadOnly(function.children(), properties, cases, boundSide, slots, boundInputs);
       case BoundExpression.CaseExpression caseExpression ->
-          cases && allReadOnly(caseExpression.children(), properties, true, slots);
+          cases
+              && allReadOnly(
+                  caseExpression.children(), properties, true, boundSide, slots, boundInputs);
       case BoundExpression.NodeExpression _,
           BoundExpression.RelExpression _,
           BoundExpression.PathExpression _,
@@ -2776,9 +2819,11 @@ public final class PhysicalMapper {
       List<BoundExpression> expressions,
       List<PropertyExpression> properties,
       boolean cases,
-      java.util.Set<Integer> slots) {
+      BoundSide boundSide,
+      java.util.Set<Integer> slots,
+      java.util.Set<DataPos> boundInputs) {
     for (BoundExpression child : expressions) {
-      if (!readsOnly(child, properties, cases, slots)) {
+      if (!readsOnly(child, properties, cases, boundSide, slots, boundInputs)) {
         return false;
       }
     }

@@ -4481,6 +4481,16 @@
       },
       {
         "area": "storage",
+        "contract": "ServedParentRuns",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-served-parent-runs",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "the runs of one predicate stage's rows per served parent, for stages over an extend's bound-side values"
+      },
+      {
+        "area": "storage",
         "contract": "Spilling",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-storage-spilling",

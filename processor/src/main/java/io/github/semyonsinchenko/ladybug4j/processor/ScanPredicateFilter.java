@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluators;
 import io.github.semyonsinchenko.ladybug4j.storage.ScanRowFilter;
+import io.github.semyonsinchenko.ladybug4j.storage.ServedParentRuns;
 import java.lang.foreign.MemorySegment;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +32,10 @@ import java.util.Map;
  * owned stage, change 135.16) evaluates through that kernel; every other stage through its
  * interpreted evaluator. Both give the same kept rows and the same error.
  *
+ * <p>A stage that reads the bound group an extend flattens in place (change 145.1) evaluates once
+ * per served parent of the window, with that parent as the group's flat position; stages over the
+ * scan's own slots and groups flat for the whole bound batch evaluate once per window.
+ *
  * <p>While the {@code ladybug4j.ScanPredicateWindows} JFR event is enabled at open, the filter
  * counts the windows each stage evaluates (worker-local primitives) and commits one event per stage
  * when it closes; otherwise the count is one null check per call.
@@ -47,6 +52,10 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   private final ScanPredicateStage[] kernels;
   private final SelectionCursor cursor = new SelectionCursor();
   private final boolean owned;
+  private final boolean[] readsParents;
+  private final int parentChunkPosition;
+  // The chunk the extend flattens in place, while open, when a stage reads it.
+  private DataChunk parentChunk;
 
   /** The kept share of sampled rows above which the scan stops applying the predicates. */
   static final double KEEP_LIMIT = 0.5;
@@ -76,8 +85,12 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
       boolean[] reads,
       boolean[][] stageReads,
       List<ExpressionDescription> expressions,
-      boolean owned) {
+      boolean owned,
+      boolean[] readsParents,
+      int parentChunkPosition) {
     this.owned = owned;
+    this.readsParents = readsParents;
+    this.parentChunkPosition = parentChunkPosition;
     this.reads = reads;
     this.stageReads = stageReads;
     this.expressions = List.copyOf(expressions);
@@ -102,6 +115,11 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
         this.executionId = worker.execution().executionId();
         this.pipelineId = worker.pipeline().id();
         this.operatorId = operatorId;
+      }
+      for (boolean reads : readsParents) {
+        if (reads) {
+          parentChunk = worker.chunk(parentChunkPosition);
+        }
       }
       for (int i = 0; i < kernels.length; i++) {
         ScanPredicateStage.Factory factory = generated.get(i);
@@ -150,7 +168,56 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   }
 
   @Override
+  public boolean readsParents(int stage) {
+    return readsParents[stage];
+  }
+
+  @Override
   public int filter(int stage, DataChunk output, int count, int[] kept) {
+    countRowsIn(stage, count);
+    int passing = 0;
+    ScanPredicateStage kernel = kernels[stage];
+    if (kernel != null) {
+      passing = kernel.filter(output, 0, count, kept, 0);
+    } else if (evaluators[stage].select(output)) {
+      passing = keptRows(output.state().selection(), kept, 0);
+    }
+    countRowsKept(stage, count, passing);
+    return passing;
+  }
+
+  /**
+   * A stage that reads the extend's bound side (change 145.1), one served parent at a time: each
+   * run exposes its parent as the flat position of the chunk the extend flattens, the state the
+   * extend serves the parent in afterwards, and the stage evaluates the run's rows {@code
+   * ALL(start, length)}. Runs ascend, so kept rows ascend and the first failing row is the unfused
+   * plan's.
+   */
+  @Override
+  public int filter(int stage, DataChunk output, int count, int[] kept, ServedParentRuns parents) {
+    countRowsIn(stage, count);
+    int passing = 0;
+    ScanPredicateStage kernel = kernels[stage];
+    ExpressionEvaluator evaluator = evaluators[stage];
+    for (int run = 0; run < parents.count(); run++) {
+      int start = parents.start(run);
+      int length = parents.end(run) - start;
+      parentChunk.setFlatSingleValue(parents.position(run));
+      parentChunk.setCount(1);
+      if (kernel != null) {
+        passing += kernel.filter(output, start, length, kept, passing);
+      } else {
+        output.selectRange(start, length);
+        if (evaluator.select(output)) {
+          passing += keptRows(output.state().selection(), kept, passing);
+        }
+      }
+    }
+    countRowsKept(stage, count, passing);
+    return passing;
+  }
+
+  private void countRowsIn(int stage, int count) {
     if (stage == 0) {
       if (rowsIn > DECAY_ROWS) {
         rowsIn >>= 1;
@@ -158,37 +225,34 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
       }
       rowsIn += count;
     }
-    int passing = 0;
-    ScanPredicateStage kernel = kernels[stage];
-    if (kernel != null) {
-      passing = kernel.filter(output, count, kept);
-    } else if (evaluators[stage].select(output)) {
-      passing = keptRows(output.state().selection(), kept);
-    }
+  }
+
+  private void countRowsKept(int stage, int count, int passing) {
     if (passing == 0 || stage == evaluators.length - 1) {
       rowsKept += passing;
     }
     if (windows != null) {
       recordWindow(stage, count, passing);
     }
-    return passing;
   }
 
   /**
-   * Copies the positions of the selection a stage's evaluator published into {@code kept}: an
-   * {@code INDEXED} selection (what a filter kernel writes over the scan's {@code ALL} window) in
-   * one bulk copy of its little-endian positions, any other form through the cursor.
+   * Copies the positions of the selection a stage's evaluator published into {@code kept} from
+   * {@code offset} on: an {@code INDEXED} selection (what a filter kernel writes over the scan's
+   * {@code ALL} window) in one bulk copy of its little-endian positions, any other form through the
+   * cursor.
    */
-  private int keptRows(SelectionVector selection, int[] kept) {
+  private int keptRows(SelectionVector selection, int[] kept, int offset) {
     if (selection.form() == SelectionForm.INDEXED) {
       int count = (int) selection.selectedCount();
-      MemorySegment.copy(selection.positionsSegment(), NativeLayouts.LE_INT, 0, kept, 0, count);
+      MemorySegment.copy(
+          selection.positionsSegment(), NativeLayouts.LE_INT, 0, kept, offset, count);
       return count;
     }
     int passing = 0;
     cursor.reset(selection);
     for (int position = cursor.next(); position >= 0; position = cursor.next()) {
-      kept[passing++] = position;
+      kept[offset + passing++] = position;
     }
     return passing;
   }
@@ -243,6 +307,7 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   @Override
   public void close() {
     RuntimeException failure = null;
+    parentChunk = null;
     if (windows != null) {
       commitWindows();
     }

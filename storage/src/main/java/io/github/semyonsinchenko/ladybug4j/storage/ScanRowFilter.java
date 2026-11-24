@@ -41,4 +41,21 @@ public interface ScanRowFilter {
    * it.
    */
   int filter(int stage, DataChunk output, int count, int[] kept);
+
+  /**
+   * Whether stage {@code stage} reads values of the extend's bound side that differ per served
+   * parent (change 145.1); a relationship scan then evaluates it through {@link #filter(int,
+   * DataChunk, int, int[], ServedParentRuns)}. A node scan never asks.
+   */
+  default boolean readsParents(int stage) {
+    return false;
+  }
+
+  /**
+   * {@link #filter(int, DataChunk, int, int[])} for a stage that {@link #readsParents reads
+   * parents}: {@code parents} groups rows {@code [0, count)} by their served parent.
+   */
+  default int filter(int stage, DataChunk output, int count, int[] kept, ServedParentRuns parents) {
+    throw new UnsupportedOperationException("stage " + stage + " reads no served parent");
+  }
 }

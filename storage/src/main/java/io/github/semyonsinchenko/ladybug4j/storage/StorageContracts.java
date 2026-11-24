@@ -290,6 +290,16 @@ public final class StorageContracts {
               + "predicate columns first; the other projected columns decode only for the rows "
               + "that pass, and the filters above re-apply every predicate");
 
+  /** The rows of a relationship scan predicate stage grouped by served parent (change 145.1). */
+  public static final SupportEntry SERVED_PARENT_RUNS =
+      implemented(
+          "storage",
+          "ServedParentRuns",
+          "LBJ-storage-served-parent-runs",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "the runs of one predicate stage's rows per served parent, for stages over an extend's "
+              + "bound-side values");
+
   /** The node-offset semi mask a scan intersects with. */
   public static final SupportEntry SEMI_MASK =
       implemented(
@@ -787,6 +797,7 @@ public final class StorageContracts {
         COLUMN_PREDICATE,
         COLUMN_PREDICATE_SET,
         SCAN_ROW_FILTER,
+        SERVED_PARENT_RUNS,
         SEMI_MASK,
         COMMITTED_VISIBILITY,
         SCAN_METRICS,

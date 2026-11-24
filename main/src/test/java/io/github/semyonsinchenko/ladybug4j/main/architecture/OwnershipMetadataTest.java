@@ -247,6 +247,7 @@ class OwnershipMetadataTest {
           owns("LBJ-storage-node-group-scan-state", WORKER_LOCAL),
           owns("LBJ-storage-scan-metrics", WORKER_LOCAL),
           owns("LBJ-storage-scan-row-filter", WORKER_LOCAL),
+          owns("LBJ-storage-served-parent-runs", WORKER_LOCAL),
           owns("LBJ-storage-semi-mask", EXECUTION_GLOBAL),
           owns("LBJ-storage-database-header", IMMUTABLE_PLAN),
           owns("LBJ-storage-format-inspector", EXECUTION_GLOBAL),

@@ -125,6 +125,8 @@ public final class RelTableScanState implements RelTableScan {
   // A staged pass's surviving data rows, their batch row indices, and the slots holding them.
   private long[] stageRows;
   private int[] stageOrigins;
+  // The stage rows grouped by served parent, for a stage that reads the bound side (change 145.1).
+  private final ServedParentRuns stageParents = new ServedParentRuns();
   // The children of one batch: the capacity of the output chunk of the batch in flight.
   private int batchCapacity;
   private final boolean[] currentSlots;
@@ -1023,7 +1025,13 @@ public final class RelTableScanState implements RelTableScan {
           output.vector(slot).setBaseAndCount(0, count);
         }
       }
-      int passing = rowFilter.filter(stage, output, count, keptScratch);
+      int passing;
+      if (rowFilter.readsParents(stage)) {
+        stageParents.fill(count, stageOrigins, servedCount, servedParents, prefixOffsets);
+        passing = rowFilter.filter(stage, output, count, keptScratch, stageParents);
+      } else {
+        passing = rowFilter.filter(stage, output, count, keptScratch);
+      }
       if (passing < 0 || passing > count) {
         throw new IllegalStateException(
             "scan predicates kept " + passing + " of " + count + " rows");
