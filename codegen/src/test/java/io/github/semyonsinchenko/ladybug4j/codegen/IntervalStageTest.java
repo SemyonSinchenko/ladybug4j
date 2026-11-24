@@ -58,6 +58,9 @@ class IntervalStageTest {
 
   /** Whether the descriptor is one of this change's interval or difference kernels. */
   static boolean covers(KernelDescriptor descriptor) {
+    if (descriptor.definition().owner().equals("TemporalDefinitions")) {
+      return false;
+    }
     return descriptor.inputTypes().contains(PhysicalTypeId.INTERVAL)
         || descriptor.outputType() == PhysicalTypeId.INTERVAL
         || descriptor.implementation() == ScalarImplementation.DATE_DIFF

@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
+import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedParameterExpression;
@@ -53,6 +54,21 @@ public final class Binder {
       FunctionRegistry registry,
       ConstantEvaluator constants,
       ParameterValues parameters) {
+    return bind(statement, snapshot, registry, constants, parameters, "UTC");
+  }
+
+  /**
+   * Binds {@code statement} as {@link #bind(Statement, CatalogSnapshot, FunctionRegistry,
+   * ConstantEvaluator, ParameterValues)} under the session time zone {@code timeZone}, a valid zone
+   * name, which zone-dependent casts and functions fix into the bound statement.
+   */
+  public static BoundStatement bind(
+      Statement statement,
+      CatalogSnapshot snapshot,
+      FunctionRegistry registry,
+      ConstantEvaluator constants,
+      ParameterValues parameters,
+      String timeZone) {
     Objects.requireNonNull(statement, "statement");
     Objects.requireNonNull(snapshot, "snapshot");
     Objects.requireNonNull(registry, "registry");
@@ -66,6 +82,8 @@ public final class Binder {
     BindingState state =
         new BindingState(
             snapshot.catalog(), registry, constants, query.parameterNames(), parameters);
+    state.timeZoneId = timeZone;
+    state.timeZone = TimeZones.resolve(timeZone);
     try {
       return new QueryBinder(state).bind(query, snapshot);
     } finally {

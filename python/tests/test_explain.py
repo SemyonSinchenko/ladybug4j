@@ -15,10 +15,12 @@ def java_lines(monkeypatch) -> list[list[str]]:
     recorded: list[list[str]] = []
     real_explain = _bridge.explain
 
-    def recording_explain(session, query, mode, address):
-        copy = _stream.import_filled(lambda copy_address: real_explain(session, query, mode, copy_address)).read_all()
+    def recording_explain(session, query, mode, address, time_zone="UTC"):
+        copy = _stream.import_filled(
+            lambda copy_address: real_explain(session, query, mode, copy_address, time_zone)
+        ).read_all()
         recorded.append(copy.column("line").to_pylist())
-        real_explain(session, query, mode, address)
+        real_explain(session, query, mode, address, time_zone)
 
     monkeypatch.setattr(_bridge, "explain", recording_explain)
     return recorded

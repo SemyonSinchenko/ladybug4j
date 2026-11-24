@@ -17,10 +17,13 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.types.TemporalMath;
+import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
@@ -171,10 +174,13 @@ class KernelCoverageTest {
       List<PhysicalTypeId> inputs = descriptor.inputTypes();
       // A parameter as the only input would make the predicate flat; another test covers that.
       // The temporal casts have one input each.
-      if (inputs.size() < 2) {
+      if (inputs.size() < 2 || columnOperands(descriptor) < 2) {
         continue;
       }
-      LogicalTypeId last = inputLogicals(descriptor).getLast();
+      LogicalTypeId last =
+          isTemporalFunction(descriptor)
+              ? (LogicalTypeId) temporalOperands(descriptor.definition().method()).getLast()
+              : inputLogicals(descriptor).getLast();
       Object value =
           switch (last) {
             case INT64, TIMESTAMP -> 3L;
@@ -345,7 +351,7 @@ class KernelCoverageTest {
    * among {@code DATE} and the timestamp types, and change 135.17's 12 exact comparisons between
    * {@code INT128} and {@code UINT128} (D5), and change 144's 19 interval kernels.
    */
-  private static final int NON_DECIMAL_FUSABLE = 371;
+  private static final int NON_DECIMAL_FUSABLE = 401;
 
   /** {@code DATE} and the timestamp types, the sources and targets of the temporal casts. */
   private static final List<LogicalTypeId> TEMPORAL =
@@ -654,6 +660,10 @@ class KernelCoverageTest {
    */
   private static ExpressionStageRegion filterRegion(
       KernelDescriptor descriptor, boolean flat, LogicalTypeId parameter) {
+    if (isTemporalFunction(descriptor)) {
+      ExpressionDescription call = temporalCall(descriptor, flat, parameter);
+      return region(Set.of(1), filter(1, call("IS_NOT_NULL", call), flat ? -1 : 0));
+    }
     if (descriptor.implementation().isTemporalCast()) {
       // A temporal cast's kernel takes its logical types: CAST(x AS target) > 0 over the source.
       LogicalTypeId[] pair = temporalPair(descriptor);
@@ -699,6 +709,105 @@ class KernelCoverageTest {
       return region(Set.of(1), filter(1, predicate, -1));
     }
     return region(Set.of(1), filter(1, predicate, 0));
+  }
+
+  /** The operands that are columns: a temporal kernel's unit, zone and width are constants. */
+  private static long columnOperands(KernelDescriptor descriptor) {
+    return isTemporalFunction(descriptor)
+        ? temporalOperands(descriptor.definition().method()).stream()
+            .filter(LogicalTypeId.class::isInstance)
+            .count()
+        : descriptor.inputTypes().size();
+  }
+
+  private static boolean isTemporalFunction(KernelDescriptor descriptor) {
+    return !descriptor.definition().isNone()
+        && descriptor.definition().owner().equals("TemporalDefinitions");
+  }
+
+  /**
+   * The operands of a temporal kernel: {@code U} a bound unit, {@code Z} a zone, {@code W} a width.
+   */
+  private static List<Object> temporalOperands(String method) {
+    LogicalTypeId date = LogicalTypeId.DATE;
+    LogicalTypeId timestamp = LogicalTypeId.TIMESTAMP;
+    LogicalTypeId instant = LogicalTypeId.TIMESTAMP_TZ;
+    LogicalTypeId interval = LogicalTypeId.INTERVAL;
+    LogicalTypeId int64 = LogicalTypeId.INT64;
+    LogicalTypeId real = LogicalTypeId.DOUBLE;
+    LogicalTypeId text = LogicalTypeId.STRING;
+    return switch (method) {
+      case "datePart", "truncateDate" -> List.of("U", date);
+      case "timestampPart", "truncateTimestamp" -> List.of("U", timestamp);
+      case "timestampSeconds", "lastDayOfTimestamp" -> List.of(timestamp);
+      case "intervalPart" -> List.of("U", interval);
+      case "intervalSeconds" -> List.of(interval);
+      case "lastDayOfDate", "dateToEpochDay" -> List.of(date);
+      case "makeDate" -> List.of(int64, int64, int64);
+      case "fromEpoch", "intervalOf" -> List.of("U", int64);
+      case "toEpoch" -> List.of("U", instant);
+      case "dateFromEpochDay" -> List.of(int64);
+      case "timeBucket" -> List.of("W", timestamp);
+      case "timeBucketDate" -> List.of("W", date);
+      case "instantToLocal" -> List.of("Z", instant);
+      case "localToInstant" -> List.of("Z", timestamp);
+      case "instantAddInterval", "instantSubtractInterval" -> List.of("Z", instant, interval);
+      case "truncateInstant" -> List.of("U", "Z", instant);
+      case "isNotFinite", "fromEpochSeconds" -> List.of(real);
+      case "addDateDays", "subtractDateDays" -> List.of(date, int64);
+      case "addDaysDate" -> List.of(int64, date);
+      case "parseDateDefault", "parseTimestampText" -> List.of(text);
+      case "parseInstantDefault" -> List.of(text, "Z");
+      default -> throw new IllegalArgumentException("no operands for " + method);
+    };
+  }
+
+  /** The kernel's call, with constants in their slots and a parameter as its last column. */
+  private static ExpressionDescription temporalCall(
+      KernelDescriptor descriptor, boolean flat, LogicalTypeId parameter) {
+    List<Object> operands = temporalOperands(descriptor.definition().method());
+    List<ExpressionDescription> children = new ArrayList<>();
+    List<LogicalTypeId> types = new ArrayList<>();
+    for (int i = 0; i < operands.size(); i++) {
+      Object operand = operands.get(i);
+      if (operand.equals("U")) {
+        children.add(TestRegions.literal(LogicalTypeId.INT32, TemporalMath.YEAR));
+        types.add(LogicalTypeId.INT32);
+      } else if (operand.equals("Z")) {
+        children.add(TestRegions.literal(LogicalTypeId.INT64, TimeZones.resolve("Asia/Kolkata")));
+        types.add(LogicalTypeId.INT64);
+      } else if (operand.equals("W")) {
+        children.add(
+            TestRegions.literal(LogicalTypeId.INTERVAL, new Int128(IntervalMath.word0(0, 1), 0L)));
+        types.add(LogicalTypeId.INTERVAL);
+      } else {
+        LogicalTypeId logical = (LogicalTypeId) operand;
+        types.add(logical);
+        boolean asParameter = parameter != null && i == operands.size() - 1;
+        children.add(
+            asParameter
+                ? new ExpressionDescription.Parameter(
+                    LogicalType.of(logical), 0, TestRegions.source("$p"))
+                : ref(logical, flat ? 1 : 0, slot(logical)));
+      }
+    }
+    String name =
+        switch (descriptor.implementation()) {
+          case ADD -> "+";
+          case SUBTRACT -> "-";
+          default -> "_" + descriptor.implementation().name();
+        };
+    FunctionOverload overload =
+        TestRegions.REGISTRY.lookup(name).orElseThrow().overloads().stream()
+            .filter(candidate -> candidate.parameterTypes().equals(types))
+            .findFirst()
+            .orElseThrow();
+    LogicalType result =
+        overload.returnType() == LogicalTypeId.DECIMAL
+            ? LogicalType.decimal(8, 6)
+            : LogicalType.of(overload.returnType());
+    return new ExpressionDescription.Function(
+        overload, descriptor, children, result, TestRegions.source(name));
   }
 
   /**
@@ -807,6 +916,26 @@ class KernelCoverageTest {
     return batch;
   }
 
+  /** Instants, seconds and text that no temporal kernel rejects. */
+  private static void withSafeTemporalOperands(RegionHarness.Batch batch) {
+    for (RegionHarness.ChunkBatch chunk : batch.chunks()) {
+      Object[] instants = chunk.values()[slot(LogicalTypeId.TIMESTAMP_TZ)];
+      Object[] reals = chunk.values()[slot(LogicalTypeId.DOUBLE)];
+      Object[] strings = chunk.values()[slot(LogicalTypeId.STRING)];
+      for (int row = 0; row < instants.length; row++) {
+        if (instants[row] != null) {
+          instants[row] = 1_600_000_000_000_000L + row * 1_000_003L;
+        }
+        if (reals[row] != null) {
+          reals[row] = row + 0.5;
+        }
+        if (strings[row] != null) {
+          strings[row] = "2010-01-0" + (row % 9 + 1);
+        }
+      }
+    }
+  }
+
   private static RegionHarness.Batch batch(KernelDescriptor descriptor, boolean flat) {
     RegionHarness.Batch batch =
         TestStages.batch(
@@ -817,7 +946,8 @@ class KernelCoverageTest {
             SelectionForm.ALL,
             100,
             15);
-    if (IntervalStageTest.covers(descriptor)) {
+    if (IntervalStageTest.covers(descriptor) || isTemporalFunction(descriptor)) {
+      withSafeTemporalOperands(batch);
       return withSafeIntervalOperands(batch);
     }
     // Arithmetic over one column computes x op x: keep the values non-zero and small, so this
@@ -934,6 +1064,38 @@ class KernelCoverageTest {
           throw new AssertionError(
               "temporal casts are built by their logical types: " + implementation);
       case POWER -> "^";
+      case TEMPORAL_PART,
+          TEMPORAL_SECOND_PART,
+          INTERVAL_PART,
+          INTERVAL_SECOND_PART,
+          TEMPORAL_TRUNC,
+          LAST_DAY,
+          MAKE_DATE,
+          FROM_EPOCH,
+          TO_EPOCH,
+          UNIX_DATE,
+          DATE_FROM_UNIX_DATE,
+          INTERVAL_OF,
+          TIME_BUCKET,
+          INSTANT_TO_LOCAL,
+          LOCAL_TO_INSTANT,
+          INSTANT_ADD_INTERVAL,
+          INSTANT_SUBTRACT_INTERVAL,
+          INSTANT_TRUNC,
+          IS_NOT_FINITE,
+          FROM_EPOCH_SECONDS,
+          DAY_NAME,
+          MONTH_NAME,
+          INTERVAL_TO_TEXT,
+          TEXT_TO_INTERVAL,
+          FORMAT_LOCAL,
+          FORMAT_INSTANT,
+          PARSE_DATE_PATTERN,
+          PARSE_INSTANT_PATTERN,
+          PARSE_DATE_DEFAULT,
+          PARSE_INSTANT_DEFAULT,
+          PARSE_TIMESTAMP_TEXT ->
+          "_" + implementation.name();
       case EQUALS,
           NOT_EQUALS,
           LESS_THAN,

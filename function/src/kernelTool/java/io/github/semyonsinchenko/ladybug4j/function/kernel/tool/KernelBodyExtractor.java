@@ -80,6 +80,7 @@ public final class KernelBodyExtractor {
           "ValueAccess",
           "ArgumentAccess",
           "ListWriter",
+          "PatternCache",
           "ValueWriter",
           "PathWriter",
           "StructWriter",

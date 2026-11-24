@@ -329,6 +329,10 @@ public final class KernelDescriptors {
     exactDescriptors(table, comparisons);
     temporalDescriptors(table);
     intervalDescriptors(table, comparisons);
+    temporalFunctionDescriptors(table);
+    temporalBuilderDescriptors(table);
+    temporalTextDescriptors(table);
+    table.add(parseTimestampText());
     return List.copyOf(table);
   }
 
@@ -528,6 +532,290 @@ public final class KernelDescriptors {
             PhysicalTypeId.LIST,
             READS_MAP,
             "src/include/function/map/functions/map_extract_function.h"));
+  }
+
+  /** The fixed-width temporal functions of change 145 and {@code DATE} with {@code INT64} days. */
+  private static void temporalFunctionDescriptors(List<KernelDescriptor> table) {
+    PhysicalTypeId i32 = PhysicalTypeId.INT32;
+    PhysicalTypeId i64 = PhysicalTypeId.INT64;
+    PhysicalTypeId interval = PhysicalTypeId.INTERVAL;
+    ErrorBehavior never = ErrorBehavior.NEVER;
+    ErrorBehavior overflow = ErrorBehavior.OVERFLOW;
+    ErrorBehavior runtime = ErrorBehavior.RUNTIME;
+    table.add(temporal(ScalarImplementation.ADD, "addDateDays", List.of(i32, i64), i32, overflow));
+    table.add(temporal(ScalarImplementation.ADD, "addDaysDate", List.of(i64, i32), i32, overflow));
+    table.add(
+        temporal(
+            ScalarImplementation.SUBTRACT, "subtractDateDays", List.of(i32, i64), i32, overflow));
+    table.add(
+        temporal(ScalarImplementation.TEMPORAL_PART, "datePart", List.of(i32, i32), i32, never));
+    table.add(
+        temporal(
+            ScalarImplementation.TEMPORAL_PART, "timestampPart", List.of(i32, i64), i32, never));
+    table.add(
+        temporal(
+            ScalarImplementation.TEMPORAL_SECOND_PART,
+            "timestampSeconds",
+            List.of(i64),
+            i32,
+            never));
+    table.add(
+        temporal(
+            ScalarImplementation.INTERVAL_PART,
+            "intervalPart",
+            List.of(i32, interval),
+            i32,
+            overflow));
+    table.add(
+        temporal(
+            ScalarImplementation.INTERVAL_SECOND_PART,
+            "intervalSeconds",
+            List.of(interval),
+            i32,
+            never));
+    table.add(
+        temporal(
+            ScalarImplementation.TEMPORAL_TRUNC, "truncateDate", List.of(i32, i32), i32, overflow));
+    table.add(
+        temporal(
+            ScalarImplementation.TEMPORAL_TRUNC,
+            "truncateTimestamp",
+            List.of(i32, i64),
+            i64,
+            overflow));
+    table.add(
+        temporal(ScalarImplementation.LAST_DAY, "lastDayOfDate", List.of(i32), i32, overflow));
+    table.add(
+        temporal(ScalarImplementation.LAST_DAY, "lastDayOfTimestamp", List.of(i64), i32, overflow));
+    table.add(
+        temporal(ScalarImplementation.MAKE_DATE, "makeDate", List.of(i64, i64, i64), i32, runtime));
+    table.add(
+        temporal(ScalarImplementation.FROM_EPOCH, "fromEpoch", List.of(i32, i64), i64, overflow));
+    table.add(temporal(ScalarImplementation.TO_EPOCH, "toEpoch", List.of(i32, i64), i64, never));
+    table.add(temporal(ScalarImplementation.UNIX_DATE, "dateToEpochDay", List.of(i32), i64, never));
+    table.add(
+        temporal(
+            ScalarImplementation.DATE_FROM_UNIX_DATE,
+            "dateFromEpochDay",
+            List.of(i64),
+            i32,
+            overflow));
+  }
+
+  private static void temporalBuilderDescriptors(List<KernelDescriptor> table) {
+    PhysicalTypeId i32 = PhysicalTypeId.INT32;
+    PhysicalTypeId i64 = PhysicalTypeId.INT64;
+    PhysicalTypeId interval = PhysicalTypeId.INTERVAL;
+    ErrorBehavior overflow = ErrorBehavior.OVERFLOW;
+    table.add(
+        temporal(
+            ScalarImplementation.INTERVAL_OF, "intervalOf", List.of(i32, i64), interval, overflow));
+    table.add(
+        temporal(
+            ScalarImplementation.TIME_BUCKET, "timeBucket", List.of(interval, i64), i64, overflow));
+    table.add(
+        temporal(
+            ScalarImplementation.TIME_BUCKET,
+            "timeBucketDate",
+            List.of(interval, i32),
+            i32,
+            overflow));
+    table.add(
+        temporal(
+            ScalarImplementation.INSTANT_TRUNC,
+            "truncateInstant",
+            List.of(i32, i64, i64),
+            i64,
+            overflow));
+    table.add(
+        temporal(
+            ScalarImplementation.IS_NOT_FINITE,
+            "isNotFinite",
+            List.of(PhysicalTypeId.DOUBLE),
+            PhysicalTypeId.BOOL,
+            ErrorBehavior.NEVER));
+    table.add(
+        temporal(
+            ScalarImplementation.FROM_EPOCH_SECONDS,
+            "fromEpochSeconds",
+            List.of(PhysicalTypeId.DOUBLE),
+            i64,
+            ErrorBehavior.RUNTIME));
+    table.add(
+        temporal(
+            ScalarImplementation.INSTANT_TO_LOCAL,
+            "instantToLocal",
+            List.of(i64, i64),
+            i64,
+            overflow));
+    table.add(
+        temporal(
+            ScalarImplementation.LOCAL_TO_INSTANT,
+            "localToInstant",
+            List.of(i64, i64),
+            i64,
+            overflow));
+    table.add(
+        temporal(
+            ScalarImplementation.INSTANT_ADD_INTERVAL,
+            "instantAddInterval",
+            List.of(i64, i64, interval),
+            i64,
+            overflow));
+    table.add(
+        temporal(
+            ScalarImplementation.INSTANT_SUBTRACT_INTERVAL,
+            "instantSubtractInterval",
+            List.of(i64, i64, interval),
+            i64,
+            overflow));
+  }
+
+  /** The kernels of design D9: a computed string or a compiled pattern, never fused. */
+  private static void temporalTextDescriptors(List<KernelDescriptor> table) {
+    PhysicalTypeId i32 = PhysicalTypeId.INT32;
+    PhysicalTypeId i64 = PhysicalTypeId.INT64;
+    PhysicalTypeId text = PhysicalTypeId.STRING;
+    PhysicalTypeId interval = PhysicalTypeId.INTERVAL;
+    ErrorBehavior never = ErrorBehavior.NEVER;
+    ErrorBehavior runtime = ErrorBehavior.RUNTIME;
+    String computed = "computes a string, and the fused stage ABI has no string output";
+    String compiled = "uses a compiled pattern, and the fused stage ABI has no borrowed state";
+    table.add(
+        temporalText(
+            ScalarImplementation.DAY_NAME, "dayNameDate", List.of(i32), text, never, computed));
+    table.add(
+        temporalText(
+            ScalarImplementation.DAY_NAME,
+            "dayNameTimestamp",
+            List.of(i64),
+            text,
+            never,
+            computed));
+    table.add(
+        temporalText(
+            ScalarImplementation.MONTH_NAME, "monthNameDate", List.of(i32), text, never, computed));
+    table.add(
+        temporalText(
+            ScalarImplementation.MONTH_NAME,
+            "monthNameTimestamp",
+            List.of(i64),
+            text,
+            never,
+            computed));
+    table.add(
+        temporalText(
+            ScalarImplementation.INTERVAL_TO_TEXT,
+            "intervalToText",
+            List.of(interval),
+            text,
+            never,
+            computed));
+    table.add(
+        temporalText(
+            ScalarImplementation.TEXT_TO_INTERVAL,
+            "textToInterval",
+            List.of(text),
+            interval,
+            runtime,
+            compiled));
+    table.add(
+        temporalText(
+            ScalarImplementation.FORMAT_LOCAL,
+            "formatLocal",
+            List.of(i64, i64, text),
+            text,
+            runtime,
+            computed));
+    table.add(
+        temporalText(
+            ScalarImplementation.FORMAT_INSTANT,
+            "formatInstant",
+            List.of(i64, i64, text),
+            text,
+            runtime,
+            computed));
+    table.add(
+        temporalText(
+            ScalarImplementation.PARSE_DATE_PATTERN,
+            "parseDatePattern",
+            List.of(text, text, i64),
+            i32,
+            runtime,
+            compiled));
+    table.add(
+        temporalText(
+            ScalarImplementation.PARSE_INSTANT_PATTERN,
+            "parseInstantPattern",
+            List.of(text, text, i64),
+            i64,
+            runtime,
+            compiled));
+    table.add(
+        temporal(
+            ScalarImplementation.PARSE_DATE_DEFAULT,
+            "parseDateDefault",
+            List.of(text),
+            i32,
+            runtime));
+    table.add(
+        temporal(
+            ScalarImplementation.PARSE_INSTANT_DEFAULT,
+            "parseInstantDefault",
+            List.of(text, i64),
+            i64,
+            runtime));
+  }
+
+  private static KernelDescriptor parseTimestampText() {
+    return temporal(
+        ScalarImplementation.PARSE_TIMESTAMP_TEXT,
+        "parseTimestampText",
+        List.of(PhysicalTypeId.STRING),
+        PhysicalTypeId.INT64,
+        ErrorBehavior.RUNTIME);
+  }
+
+  private static KernelDescriptor temporalText(
+      ScalarImplementation implementation,
+      String method,
+      List<PhysicalTypeId> inputs,
+      PhysicalTypeId output,
+      ErrorBehavior errorBehavior,
+      String unfusableReason) {
+    return new KernelDescriptor(
+        implementation,
+        new KernelMethod("TemporalDefinitions", method),
+        inputs,
+        output,
+        NullRule.PROPAGATE,
+        errorBehavior,
+        SideEffect.NONE,
+        VectorCapability.STRUCTURAL,
+        32,
+        1,
+        FunctionOverload.CODEGEN_ABI_VERSION,
+        unfusableReason,
+        "src/function/vector_date_functions.cpp",
+        List.of());
+  }
+
+  private static KernelDescriptor temporal(
+      ScalarImplementation implementation,
+      String method,
+      List<PhysicalTypeId> inputs,
+      PhysicalTypeId output,
+      ErrorBehavior errorBehavior) {
+    return descriptor(
+        implementation,
+        new KernelMethod("TemporalDefinitions", method),
+        inputs,
+        output,
+        NullRule.PROPAGATE,
+        errorBehavior,
+        VectorCapability.PRIMITIVE_LANES,
+        4,
+        "src/function/vector_date_functions.cpp");
   }
 
   private static KernelDescriptor intervalOperator(
@@ -2257,6 +2545,37 @@ public final class KernelDescriptors {
           DECIMAL_SUBTRACT,
           DATE_DIFF,
           TIMESTAMP_DIFF,
+          TEMPORAL_PART,
+          TEMPORAL_SECOND_PART,
+          INTERVAL_PART,
+          INTERVAL_SECOND_PART,
+          TEMPORAL_TRUNC,
+          LAST_DAY,
+          MAKE_DATE,
+          FROM_EPOCH,
+          TO_EPOCH,
+          UNIX_DATE,
+          DATE_FROM_UNIX_DATE,
+          INTERVAL_OF,
+          TIME_BUCKET,
+          INSTANT_TO_LOCAL,
+          LOCAL_TO_INSTANT,
+          INSTANT_ADD_INTERVAL,
+          INSTANT_SUBTRACT_INTERVAL,
+          INSTANT_TRUNC,
+          IS_NOT_FINITE,
+          FROM_EPOCH_SECONDS,
+          DAY_NAME,
+          MONTH_NAME,
+          INTERVAL_TO_TEXT,
+          TEXT_TO_INTERVAL,
+          FORMAT_LOCAL,
+          FORMAT_INSTANT,
+          PARSE_DATE_PATTERN,
+          PARSE_INSTANT_PATTERN,
+          PARSE_DATE_DEFAULT,
+          PARSE_INSTANT_DEFAULT,
+          PARSE_TIMESTAMP_TEXT,
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
           CAST_TO_DECIMAL,

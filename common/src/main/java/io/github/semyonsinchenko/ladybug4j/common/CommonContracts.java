@@ -196,6 +196,28 @@ public final class CommonContracts {
               + " canonical spelling, checked field-wise addition, subtraction, multiplication and"
               + " division, and the DATE and TIMESTAMP steps");
 
+  /** The one calendar library of the temporal functions. */
+  public static final SupportEntry TEMPORAL_MATH =
+      implemented(
+          "common",
+          "TemporalMath",
+          "LBJ-common-temporal-math",
+          Set.of(),
+          "allocation-free proleptic Gregorian calendar steps: Spark 4.0.1 date parts and"
+              + " truncation units, plus decade, century and millennium, epoch conversions,"
+              + " interval construction, epoch-anchored buckets, and instant steps in a zone");
+
+  /** Session time zones as handles. */
+  public static final SupportEntry TIME_ZONES =
+      implemented(
+          "common",
+          "TimeZones",
+          "LBJ-common-time-zones",
+          Set.of(),
+          "UTC offsets of a region or fixed zone without allocation per value, exact for every"
+              + " instant through a 400-year cycle of the zone's recurring rules; a value in a"
+              + " daylight-saving gap or overlap takes the offset before the transition");
+
   /** The one shared serialized native logical-type vocabulary. */
   public static final SupportEntry SERIALIZED_LOGICAL_TYPE =
       implemented(
@@ -838,6 +860,8 @@ public final class CommonContracts {
         LOGICAL_TYPE,
         INT128_MATH,
         INTERVAL_MATH,
+        TEMPORAL_MATH,
+        TIME_ZONES,
         FORMAT_READER,
         FORMAT_EXCEPTION,
         UNSUPPORTED_FORMAT_EXCEPTION,

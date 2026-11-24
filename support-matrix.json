@@ -907,6 +907,22 @@
     },
     {
       "area": "common",
+      "contract": "TemporalMath",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-common-temporal-math",
+      "ownership": [],
+      "supportedScope": "allocation-free proleptic Gregorian calendar steps: Spark 4.0.1 date parts and truncation units, plus decade, century and millennium, epoch conversions, interval construction, epoch-anchored buckets, and instant steps in a zone"
+    },
+    {
+      "area": "common",
+      "contract": "TimeZones",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-common-time-zones",
+      "ownership": [],
+      "supportedScope": "UTC offsets of a region or fixed zone without allocation per value, exact for every instant through a 400-year cycle of the zone's recurring rules; a value in a daylight-saving gap or overlap takes the offset before the transition"
+    },
+    {
+      "area": "common",
       "contract": "TypeAdmission",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-type-admission",
@@ -1200,6 +1216,14 @@
       "diagnosticId": "LBJ-function-date-parser",
       "ownership": [],
       "supportedScope": "v0.22.1 Date::fromCString/tryConvertDate over byte arrays and segment ranges, isValid, and toString with native conversion messages"
+    },
+    {
+      "area": "function",
+      "contract": "DatetimePattern",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-datetime-pattern",
+      "ownership": [],
+      "supportedScope": "Spark 4.0.1 datetime patterns for formatting and parsing, without allocation per value, rejecting the letters Spark rejects, and Spark's cast grammar for text to DATE and to a timestamp"
     },
     {
       "area": "function",

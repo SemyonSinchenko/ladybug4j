@@ -4,6 +4,8 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Ports of {@code Interval::fromCString} and {@code IntervalToStringCast} of Ladybug {@code
@@ -27,6 +29,13 @@ public final class IntervalText {
   private static final int DAYS_PER_WEEK = 7;
   private static final int MAX_HOUR_DIGITS = 9;
 
+  /** The positions of the fields {@link #parseInto} writes. */
+  public static final int MONTHS = 0;
+
+  public static final int DAYS = 1;
+  public static final int MICROS = 2;
+  public static final int FIELD_COUNT = 3;
+
   /** A parsed interval's three fields. */
   public record Parsed(int months, int days, long micros) {}
 
@@ -48,6 +57,20 @@ public final class IntervalText {
     DAY_OF_WEEK
   }
 
+  private static final byte[][] UNIT_NAMES;
+  private static final Unit[] UNIT_VALUES;
+
+  static {
+    TreeMap<String, Unit> names = unitNames();
+    UNIT_NAMES = new byte[names.size()][];
+    UNIT_VALUES = new Unit[names.size()];
+    int next = 0;
+    for (Map.Entry<String, Unit> entry : names.entrySet()) {
+      UNIT_NAMES[next] = entry.getKey().getBytes(StandardCharsets.US_ASCII);
+      UNIT_VALUES[next++] = entry.getValue();
+    }
+  }
+
   private IntervalText() {}
 
   /**
@@ -56,107 +79,120 @@ public final class IntervalText {
    * @throws FunctionValueException with native's message and exception class
    */
   public static Parsed parse(byte[] text) {
-    if (text.length == 0) {
+    long[] fields = new long[FIELD_COUNT];
+    parseInto(text, text.length, fields);
+    return new Parsed((int) fields[MONTHS], (int) fields[DAYS], fields[MICROS]);
+  }
+
+  /**
+   * {@link #parse} over the first {@code length} bytes of {@code text}, without allocation unless
+   * it fails. {@code fields} receives the months, days and micros at {@link #MONTHS}, {@link #DAYS}
+   * and {@link #MICROS}.
+   *
+   * @throws FunctionValueException with native's message and exception class
+   */
+  public static void parseInto(byte[] text, int length, long[] fields) {
+    if (length == 0) {
       throw new FunctionValueException(
           "Error occurred during parsing interval. Given empty string.");
     }
-    Fields fields = new Fields();
+    fields[MONTHS] = 0;
+    fields[DAYS] = 0;
+    fields[MICROS] = 0;
     int position = text[0] == '@' ? 1 : 0;
     boolean found = false;
     while (true) {
-      while (position < text.length && isSpace(text[position])) {
+      while (position < length && isSpace(text[position])) {
         position++;
       }
-      if (position >= text.length) {
+      if (position >= length) {
         break;
       }
       if (!isDigit(text[position])) {
-        throw malformed(text);
+        throw malformed(text, length);
       }
       int start = position;
-      while (position < text.length && isDigit(text[position])) {
+      while (position < length && isDigit(text[position])) {
         position++;
       }
-      if (position < text.length && text[position] == ':') {
-        fields.micros += parseTime(text, start);
+      if (position < length && text[position] == ':') {
+        fields[MICROS] += parseTime(text, length, start);
         found = true;
         break;
       }
       // Digits that run to the end have no unit, and native reports that before reading them.
-      if (position >= text.length) {
+      if (position >= length) {
         throw missingField();
       }
       long number = parseNumber(text, start, position);
       long fraction = 0;
       if (text[position] == '.') {
         int scale = 100_000;
-        for (position++; position < text.length && isDigit(text[position]); position++) {
+        for (position++; position < length && isDigit(text[position]); position++) {
           fraction += (text[position] - '0') * (long) scale;
           scale /= 10;
         }
       }
-      while (position < text.length && isSpace(text[position])) {
+      while (position < length && isSpace(text[position])) {
         position++;
       }
       int unitStart = position;
-      while (position < text.length && !isSpace(text[position])) {
+      while (position < length && !isSpace(text[position])) {
         position++;
       }
       if (unitStart == position) {
         throw missingField();
       }
-      String specifier = new String(text, unitStart, position - unitStart, StandardCharsets.UTF_8);
-      apply(fields, unitOf(specifier), specifier, number, fraction);
+      Unit unit = unitOf(text, unitStart, position);
+      apply(fields, unit, text, unitStart, position, number, fraction);
       found = true;
     }
     if (!found) {
-      throw malformed(text);
+      throw malformed(text, length);
     }
-    return new Parsed(fields.months, fields.days, fields.micros);
   }
 
-  /** The running fields of one parse. */
-  private static final class Fields {
-    private int months;
-    private int days;
-    private long micros;
-  }
-
-  private static void apply(Fields fields, Unit unit, String text, long number, long fraction) {
+  private static void apply(
+      long[] fields, Unit unit, byte[] text, int start, int end, long number, long fraction) {
     switch (unit) {
       case MILLENNIUM ->
-          fields.months = addInt(fields.months, number, MONTHS_PER_MILLENNIUM, fraction);
-      case CENTURY -> fields.months = addInt(fields.months, number, MONTHS_PER_CENTURY, fraction);
-      case DECADE -> fields.months = addInt(fields.months, number, MONTHS_PER_DECADE, fraction);
-      case YEAR -> fields.months = addInt(fields.months, number, MONTHS_PER_YEAR, fraction);
+          fields[MONTHS] = addInt((int) fields[MONTHS], number, MONTHS_PER_MILLENNIUM, fraction);
+      case CENTURY ->
+          fields[MONTHS] = addInt((int) fields[MONTHS], number, MONTHS_PER_CENTURY, fraction);
+      case DECADE ->
+          fields[MONTHS] = addInt((int) fields[MONTHS], number, MONTHS_PER_DECADE, fraction);
+      case YEAR -> fields[MONTHS] = addInt((int) fields[MONTHS], number, MONTHS_PER_YEAR, fraction);
       case QUARTER -> {
-        fields.months = addInt(fields.months, number, MONTHS_PER_QUARTER, fraction);
+        fields[MONTHS] = addInt((int) fields[MONTHS], number, MONTHS_PER_QUARTER, fraction);
         long monthFraction = fraction * MONTHS_PER_QUARTER % MICROS_PER_SECOND;
-        fields.days = addInt(fields.days, 0, DAYS_PER_MONTH, monthFraction);
+        fields[DAYS] = addInt((int) fields[DAYS], 0, DAYS_PER_MONTH, monthFraction);
       }
       case MONTH -> {
-        fields.months = addInt(fields.months, number, 1, 0);
-        fields.days = addInt(fields.days, 0, DAYS_PER_MONTH, fraction);
+        fields[MONTHS] = addInt((int) fields[MONTHS], number, 1, 0);
+        fields[DAYS] = addInt((int) fields[DAYS], 0, DAYS_PER_MONTH, fraction);
       }
       case DAY -> {
-        fields.days = addInt(fields.days, number, 1, 0);
-        fields.micros = addLong(fields.micros, 0, MICROS_PER_DAY, fraction);
+        fields[DAYS] = addInt((int) fields[DAYS], number, 1, 0);
+        fields[MICROS] = addLong(fields[MICROS], 0, MICROS_PER_DAY, fraction);
       }
       case WEEK -> {
-        fields.days = addInt(fields.days, number, DAYS_PER_WEEK, fraction);
+        fields[DAYS] = addInt((int) fields[DAYS], number, DAYS_PER_WEEK, fraction);
         long dayFraction = fraction * DAYS_PER_WEEK % MICROS_PER_SECOND;
-        fields.micros = addLong(fields.micros, 0, MICROS_PER_DAY, dayFraction);
+        fields[MICROS] = addLong(fields[MICROS], 0, MICROS_PER_DAY, dayFraction);
       }
-      case HOUR -> fields.micros = addLong(fields.micros, number, MICROS_PER_HOUR, fraction);
-      case MINUTE -> fields.micros = addLong(fields.micros, number, MICROS_PER_MINUTE, fraction);
-      case SECOND -> fields.micros = addLong(fields.micros, number, MICROS_PER_SECOND, fraction);
+      case HOUR -> fields[MICROS] = addLong(fields[MICROS], number, MICROS_PER_HOUR, fraction);
+      case MINUTE -> fields[MICROS] = addLong(fields[MICROS], number, MICROS_PER_MINUTE, fraction);
+      case SECOND -> fields[MICROS] = addLong(fields[MICROS], number, MICROS_PER_SECOND, fraction);
       case MILLISECOND ->
-          fields.micros = addLong(fields.micros, number, MICROS_PER_MILLI, fraction);
+          fields[MICROS] = addLong(fields[MICROS], number, MICROS_PER_MILLI, fraction);
       // Native rounds the fraction with a plain int64 addition.
       case MICROSECOND ->
-          fields.micros = addLong(fields.micros, number + fraction * 2 / MICROS_PER_SECOND, 1, 0);
+          fields[MICROS] = addLong(fields[MICROS], number + fraction * 2 / MICROS_PER_SECOND, 1, 0);
       case DAY_OF_WEEK ->
-          throw new FunctionValueException("Unrecognized interval specifier string: " + text + ".");
+          throw new FunctionValueException(
+              "Unrecognized interval specifier string: "
+                  + new String(text, start, end - start, StandardCharsets.UTF_8)
+                  + ".");
     }
   }
 
@@ -221,56 +257,56 @@ public final class IntervalText {
   }
 
   /** Native {@code Time::tryConvertInterval} over the text from {@code start}. */
-  private static long parseTime(byte[] text, int start) {
+  private static long parseTime(byte[] text, int length, int start) {
     int position = start;
     long hours = 0;
-    while (position < text.length && isDigit(text[position])) {
+    while (position < length && isDigit(text[position])) {
       if (position - start >= MAX_HOUR_DIGITS) {
-        throw malformedTime(text, start);
+        throw malformedTime(text, length, start);
       }
       hours = hours * 10 + (text[position++] - '0');
     }
-    if (position >= text.length || text[position++] != ':') {
-      throw malformedTime(text, start);
+    if (position >= length || text[position++] != ':') {
+      throw malformedTime(text, length, start);
     }
-    int minuteEnd = twoDigitEnd(text, position);
+    int minuteEnd = twoDigitEnd(text, length, position);
     if (minuteEnd == position) {
-      throw malformedTime(text, start);
+      throw malformedTime(text, length, start);
     }
     int minutes = twoDigitValue(text, position, minuteEnd);
     position = minuteEnd;
-    if (minutes >= 60 || position >= text.length || text[position++] != ':') {
-      throw malformedTime(text, start);
+    if (minutes >= 60 || position >= length || text[position++] != ':') {
+      throw malformedTime(text, length, start);
     }
-    int secondEnd = twoDigitEnd(text, position);
+    int secondEnd = twoDigitEnd(text, length, position);
     if (secondEnd == position) {
-      throw malformedTime(text, start);
+      throw malformedTime(text, length, start);
     }
     int seconds = twoDigitValue(text, position, secondEnd);
     position = secondEnd;
     if (seconds >= 60) {
-      throw malformedTime(text, start);
+      throw malformedTime(text, length, start);
     }
     long fraction = 0;
-    if (position < text.length && text[position] == '.') {
+    if (position < length && text[position] == '.') {
       int scale = 100_000;
-      for (position++; position < text.length && isDigit(text[position]); position++) {
+      for (position++; position < length && isDigit(text[position]); position++) {
         fraction += (text[position] - '0') * (long) scale;
         scale /= 10;
       }
     }
-    while (position < text.length && isSpace(text[position])) {
+    while (position < length && isSpace(text[position])) {
       position++;
     }
-    if (position < text.length) {
-      throw malformedTime(text, start);
+    if (position < length) {
+      throw malformedTime(text, length, start);
     }
     return ((hours * 60 + minutes) * 60 + seconds) * MICROS_PER_SECOND + fraction;
   }
 
-  private static int twoDigitEnd(byte[] text, int position) {
+  private static int twoDigitEnd(byte[] text, int length, int position) {
     int end = position;
-    while (end < text.length && end < position + 2 && isDigit(text[end])) {
+    while (end < length && end < position + 2 && isDigit(text[end])) {
       end++;
     }
     return end;
@@ -284,36 +320,96 @@ public final class IntervalText {
     return value;
   }
 
-  private static Unit unitOf(String specifier) {
-    String lower = specifier.toLowerCase(Locale.ROOT);
-    return switch (lower) {
-      case "year", "yr", "y", "years", "yrs" -> Unit.YEAR;
-      case "month", "mon", "months", "mons" -> Unit.MONTH;
-      case "day", "days", "d", "dayofmonth" -> Unit.DAY;
-      case "decade", "dec", "decades", "decs" -> Unit.DECADE;
-      case "century", "cent", "centuries", "c" -> Unit.CENTURY;
-      case "millennium", "mil", "millenniums", "millennia", "mils", "millenium", "milleniums" ->
-          Unit.MILLENNIUM;
-      case "microseconds", "microsecond", "us", "usec", "usecs", "usecond", "useconds" ->
-          Unit.MICROSECOND;
-      case "milliseconds", "millisecond", "ms", "msec", "msecs", "msecond", "mseconds" ->
-          Unit.MILLISECOND;
-      case "second", "sec", "seconds", "secs", "s" -> Unit.SECOND;
-      case "minute", "min", "minutes", "mins", "m" -> Unit.MINUTE;
-      case "hour", "hr", "hours", "hrs", "h" -> Unit.HOUR;
-      case "week", "weeks", "w", "weekofyear" -> Unit.WEEK;
-      case "dow", "dayofweek" -> Unit.DAY_OF_WEEK;
-      case "quarter", "quarters" -> Unit.QUARTER;
-      default ->
-          throw new FunctionValueException(
-              "Unrecognized interval specifier string: " + lower + ".");
-    };
+  /** The unit of the bytes, in ASCII case-insensitive order, as native's lower-casing reads it. */
+  private static Unit unitOf(byte[] text, int start, int end) {
+    int low = 0;
+    int high = UNIT_NAMES.length - 1;
+    while (low <= high) {
+      int middle = (low + high) >>> 1;
+      int order = compareLower(text, start, end, UNIT_NAMES[middle]);
+      if (order == 0) {
+        return UNIT_VALUES[middle];
+      }
+      if (order < 0) {
+        high = middle - 1;
+      } else {
+        low = middle + 1;
+      }
+    }
+    throw new FunctionValueException(
+        "Unrecognized interval specifier string: "
+            + new String(text, start, end - start, StandardCharsets.UTF_8).toLowerCase(Locale.ROOT)
+            + ".");
   }
 
-  private static FunctionValueException malformed(byte[] text) {
+  private static int compareLower(byte[] text, int start, int end, byte[] name) {
+    int length = end - start;
+    for (int i = 0; i < Math.min(length, name.length); i++) {
+      byte value = text[start + i];
+      int lower = value >= 'A' && value <= 'Z' ? value + 32 : value & 0xFF;
+      if (lower != name[i]) {
+        return lower - name[i];
+      }
+    }
+    return length - name.length;
+  }
+
+  private static TreeMap<String, Unit> unitNames() {
+    TreeMap<String, Unit> names = new TreeMap<>();
+    addUnit(names, Unit.YEAR, "year", "yr", "y", "years", "yrs");
+    addUnit(names, Unit.MONTH, "month", "mon", "months", "mons");
+    addUnit(names, Unit.DAY, "day", "days", "d", "dayofmonth");
+    addUnit(names, Unit.DECADE, "decade", "dec", "decades", "decs");
+    addUnit(names, Unit.CENTURY, "century", "cent", "centuries", "c");
+    addUnit(
+        names,
+        Unit.MILLENNIUM,
+        "millennium",
+        "mil",
+        "millenniums",
+        "millennia",
+        "mils",
+        "millenium",
+        "milleniums");
+    addUnit(
+        names,
+        Unit.MICROSECOND,
+        "microseconds",
+        "microsecond",
+        "us",
+        "usec",
+        "usecs",
+        "usecond",
+        "useconds");
+    addUnit(
+        names,
+        Unit.MILLISECOND,
+        "milliseconds",
+        "millisecond",
+        "ms",
+        "msec",
+        "msecs",
+        "msecond",
+        "mseconds");
+    addUnit(names, Unit.SECOND, "second", "sec", "seconds", "secs", "s");
+    addUnit(names, Unit.MINUTE, "minute", "min", "minutes", "mins", "m");
+    addUnit(names, Unit.HOUR, "hour", "hr", "hours", "hrs", "h");
+    addUnit(names, Unit.WEEK, "week", "weeks", "w", "weekofyear");
+    addUnit(names, Unit.DAY_OF_WEEK, "dow", "dayofweek");
+    addUnit(names, Unit.QUARTER, "quarter", "quarters");
+    return names;
+  }
+
+  private static void addUnit(TreeMap<String, Unit> names, Unit unit, String... spellings) {
+    for (String spelling : spellings) {
+      names.put(spelling, unit);
+    }
+  }
+
+  private static FunctionValueException malformed(byte[] text, int length) {
     return new FunctionValueException(
         "Error occurred during parsing interval. Given: \""
-            + new String(text, StandardCharsets.UTF_8)
+            + new String(text, 0, length, StandardCharsets.UTF_8)
             + "\".");
   }
 
@@ -322,10 +418,10 @@ public final class IntervalText {
         "Error occurred during parsing interval. Field name is missing.");
   }
 
-  private static FunctionValueException malformedTime(byte[] text, int start) {
+  private static FunctionValueException malformedTime(byte[] text, int length, int start) {
     return new FunctionValueException(
         "Error occurred during parsing time. Given: \""
-            + new String(text, start, text.length - start, StandardCharsets.UTF_8)
+            + new String(text, start, length - start, StandardCharsets.UTF_8)
             + "\".");
   }
 
@@ -336,6 +432,11 @@ public final class IntervalText {
   private static boolean isSpace(byte value) {
     return value == ' ' || (value >= '\t' && value <= '\r');
   }
+
+  private static final byte[] YEAR_NAME = " year".getBytes(StandardCharsets.US_ASCII);
+  private static final byte[] MONTH_NAME = " month".getBytes(StandardCharsets.US_ASCII);
+  private static final byte[] DAY_NAME = " day".getBytes(StandardCharsets.US_ASCII);
+  private static final byte[] ZERO_TIME = "00:00:00".getBytes(StandardCharsets.US_ASCII);
 
   /** The text of a {@code TIMESTAMP} operand in an error message. */
   public static String formatTimestamp(long micros) {
@@ -394,6 +495,96 @@ public final class IntervalText {
       out.append("00:00:00");
     }
     return out.toString();
+  }
+
+  /** Native's text of a value into {@code out}, of at least 96 bytes; returns its length. */
+  public static int formatTo(long word0, long micros, byte[] out) {
+    int months = IntervalMath.months(word0);
+    int days = IntervalMath.days(word0);
+    int at = 0;
+    if (months != 0) {
+      int years = months / MONTHS_PER_YEAR;
+      at = partTo(out, at, years, YEAR_NAME);
+      at = partTo(out, at, months - years * MONTHS_PER_YEAR, MONTH_NAME);
+    }
+    at = partTo(out, at, days, DAY_NAME);
+    if (micros != 0) {
+      if (at != 0) {
+        out[at++] = ' ';
+      }
+      at = timeTo(out, at, micros);
+    } else if (at == 0) {
+      System.arraycopy(ZERO_TIME, 0, out, 0, ZERO_TIME.length);
+      at = ZERO_TIME.length;
+    }
+    return at;
+  }
+
+  private static int partTo(byte[] out, int at, int value, byte[] name) {
+    if (value == 0) {
+      return at;
+    }
+    if (at != 0) {
+      out[at++] = ' ';
+    }
+    at = longTo(out, at, value);
+    System.arraycopy(name, 0, out, at, name.length);
+    at += name.length;
+    if (value != 1) {
+      out[at++] = 's';
+    }
+    return at;
+  }
+
+  private static int timeTo(byte[] out, int at, long micros) {
+    if (micros < 0) {
+      out[at++] = '-';
+    }
+    long magnitude = micros < 0 ? -micros : micros;
+    long hours = Long.divideUnsigned(magnitude, MICROS_PER_HOUR);
+    long rest = Long.remainderUnsigned(magnitude, MICROS_PER_HOUR);
+    if (hours < 10) {
+      out[at++] = '0';
+    }
+    at = longTo(out, at, hours);
+    out[at++] = ':';
+    at = twoDigitsTo(out, at, rest / MICROS_PER_MINUTE);
+    out[at++] = ':';
+    rest %= MICROS_PER_MINUTE;
+    at = twoDigitsTo(out, at, rest / MICROS_PER_SECOND);
+    long fraction = rest % MICROS_PER_SECOND;
+    if (fraction != 0) {
+      out[at++] = '.';
+      long divisor = MICROS_PER_SECOND / 10;
+      while (fraction != 0) {
+        out[at++] = (byte) ('0' + fraction / divisor);
+        fraction %= divisor;
+        divisor /= 10;
+      }
+    }
+    return at;
+  }
+
+  private static int twoDigitsTo(byte[] out, int at, long value) {
+    out[at] = (byte) ('0' + value / 10);
+    out[at + 1] = (byte) ('0' + value % 10);
+    return at + 2;
+  }
+
+  private static int longTo(byte[] out, int at, long value) {
+    if (value < 0) {
+      out[at++] = '-';
+    }
+    int digits = 1;
+    for (long rest = value / 10; rest != 0; rest /= 10) {
+      digits++;
+    }
+    long rest = value;
+    for (int i = digits - 1; i >= 0; i--) {
+      out[at + i] = (byte) ('0' + Math.abs(rest % 10));
+      rest /= 10;
+    }
+    return at + digits;
   }
 
   private static void appendPart(StringBuilder out, int value, String name) {

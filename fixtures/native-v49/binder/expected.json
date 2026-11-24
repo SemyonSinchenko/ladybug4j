@@ -5445,9 +5445,8 @@
     },
     {
       "id": "unsupported-cast-string-property-to-date",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) WHERE p.birthday = p.firstName RETURN p.ID",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -5499,9 +5498,8 @@
     },
     {
       "id": "unsupported-date-non-constant",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN DATE(p.firstName)",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -10497,9 +10495,8 @@
     },
     {
       "id": "arith-date-plus-int-unsupported",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN p.birthday + 1",
-      "feature": "LBJ-function-unsupported-builtin",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -18206,10 +18203,9 @@
     },
     {
       "id": "temporal-cast-string-column",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (n:T) RETURN CAST(n.str AS TIMESTAMP)",
       "schema": "temporal-types",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -18225,10 +18221,9 @@
     },
     {
       "id": "temporal-cast-string-function",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (n:T) RETURN timestamp(n.str)",
       "schema": "temporal-types",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -18848,10 +18843,9 @@
     },
     {
       "id": "interval-cast-column-from-string",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (n:T) RETURN CAST(n.s AS INTERVAL)",
       "schema": "interval-types",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -18867,10 +18861,9 @@
     },
     {
       "id": "interval-cast-column-to-string",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (n:T) RETURN CAST(n.i AS STRING)",
       "schema": "interval-types",
-      "feature": "LBJ-binder-unsupported-casts",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -19033,9 +19026,10 @@
     },
     {
       "id": "interval-overload-units",
-      "intent": "bound",
+      "intent": "beyond-native",
       "query": "MATCH (n:T) RETURN n.ns + n.i, n.ms + n.i, n.sec + n.i, n.tz + n.i, n.i + n.ns, n.ns - n.i, n.ns - n.ms, n.sec - n.tz",
       "schema": "interval-types",
+      "nativeFailure": "defect",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -19206,10 +19200,9 @@
     },
     {
       "id": "interval-overload-date-plus-int",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "RETURN date('2020-01-01') + 1",
       "schema": "interval-types",
-      "feature": "LBJ-function-unsupported-builtin",
       "oracle": {
         "outcome": "bound",
         "phase": null,

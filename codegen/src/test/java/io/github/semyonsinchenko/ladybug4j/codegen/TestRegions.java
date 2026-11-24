@@ -19,7 +19,7 @@ import java.util.Set;
 /** Hand-built expression-stage regions for codegen unit tests. */
 final class TestRegions {
 
-  private static final FunctionRegistry REGISTRY = FunctionRegistry.builtIn();
+  static final FunctionRegistry REGISTRY = FunctionRegistry.builtIn();
   private static final Utf8ConstantPool STRINGS = new Utf8ConstantPool();
 
   private TestRegions() {}

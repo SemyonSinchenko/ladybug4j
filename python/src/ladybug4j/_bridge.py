@@ -169,7 +169,16 @@ def open_session(path: str, memory_budget: int, threads: int, codegen: str) -> S
     return Session(call(lambda: _client_session().open(path, memory_budget, threads, codegen)))
 
 
-def prepare(session: Session, query: str, parameters: list[tuple[str, str, object]] | None = None) -> int:
+def validate_time_zone(session: Session, zone: str) -> None:
+    call(lambda: session._java.validateTimeZone(zone))
+
+
+def prepare(
+    session: Session,
+    query: str,
+    parameters: list[tuple[str, str, object]] | None = None,
+    time_zone: str = "UTC",
+) -> int:
     """Prepares ``query`` with ``parameters``, ``(kind, name, value)`` triples of the kinds
     ``null``, ``bool``, ``int64``, ``date`` (days since 1970-01-01), ``interval`` (months, days,
     microseconds) and ``string``.
@@ -178,7 +187,7 @@ def prepare(session: Session, query: str, parameters: list[tuple[str, str, objec
     succeeds or fails; the set is closed here if anything fails before that.
     """
     if not parameters:
-        return int(call(lambda: session._java.prepare(query, 0)))
+        return int(call(lambda: session._java.prepare(query, 0, time_zone)))
     handle = int(call(lambda: session._java.createParameters()))
     try:
         for kind, name, value in parameters:
@@ -189,7 +198,7 @@ def prepare(session: Session, query: str, parameters: list[tuple[str, str, objec
         except Exception:  # noqa: BLE001 - the original failure is the one to report
             pass
         raise
-    return int(call(lambda: session._java.prepare(query, handle)))
+    return int(call(lambda: session._java.prepare(query, handle, time_zone)))
 
 
 def _set_parameter(session: Session, handle: int, kind: str, name: str, value: object) -> None:
@@ -265,9 +274,11 @@ def completions(session: Session, text: str, cursor: int, stream_address: int) -
     call(lambda: session._java.completions(text, cursor, stream_address))
 
 
-def explain(session: Session, query: str, mode: int, stream_address: int) -> None:
+def explain(
+    session: Session, query: str, mode: int, stream_address: int, time_zone: str = "UTC"
+) -> None:
     """Mode ``0`` is the physical plan, ``1`` the code generation report."""
-    call(lambda: session._java.explain(query, mode, stream_address))
+    call(lambda: session._java.explain(query, mode, stream_address, time_zone))
 
 
 def profile(session: Session, handle: int, stream_address: int) -> None:

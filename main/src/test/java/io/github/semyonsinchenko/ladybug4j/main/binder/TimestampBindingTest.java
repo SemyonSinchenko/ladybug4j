@@ -410,12 +410,7 @@ class TimestampBindingTest {
 
   @Test
   void timestampCastsThatStayUnsupported() {
-    for (String query :
-        List.of(
-            "MATCH (p:Person) RETURN CAST(p.firstName AS TIMESTAMP)",
-            "MATCH (p:Person) RETURN timestamp(p.firstName)",
-            "MATCH (p:Person) RETURN CAST(p.creationDate AS STRING)",
-            "MATCH (p:Person) WHERE p.creationDate > p.firstName RETURN p.ID")) {
+    for (String query : List.of("MATCH (p:Person) RETURN CAST(p.creationDate AS STRING)")) {
       assertEquals(
           "LBJ-binder-unsupported-casts",
           assertThrows(UnsupportedFeatureException.class, () -> bind(query), query).diagnosticId());

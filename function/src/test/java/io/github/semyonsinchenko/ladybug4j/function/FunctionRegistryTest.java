@@ -133,7 +133,12 @@ class FunctionRegistryTest {
             "UNION_TAG",
             "UNION_VALUE",
             "^"),
-        registry.descriptors().stream().map(FunctionDescriptor::name).toList());
+        // The underscore names are change 145's internal kernels, which no query can call.
+        registry.descriptors().stream()
+            .map(FunctionDescriptor::name)
+            .filter(name -> !name.startsWith("_"))
+            .toList());
+    assertEquals(Optional.empty(), registry.nativeEntryKind("_TEMPORAL_PART"));
     assertEquals(registry.lookup("contains"), registry.lookup("CONTAINS"));
     assertEquals(registry.lookup("Count_Star"), registry.lookup("COUNT_STAR"));
     assertEquals(Optional.empty(), registry.lookup("LOWER"));
@@ -162,8 +167,8 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.22.1-change144",
-            "7eb10c78e3b01797ed92f2e5aad2cfcdc1015527af373b3b5c9323e22ab8240c"),
+            "ladybug4j-functions-v0.22.1-change145",
+            "16a4e32b6829c8beb696bade8f7dca832abcc08a9c7d5d1c3b50d7ef4b1c747b"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }

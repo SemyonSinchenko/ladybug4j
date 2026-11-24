@@ -4,14 +4,18 @@ import static io.github.semyonsinchenko.ladybug4j.main.expression.Shapes.column;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.types.TemporalMath;
+import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionKind;
@@ -153,8 +157,10 @@ class KernelLoopDifferentialTest {
 
   private static List<Shape> shapes() {
     List<Shape> shapes = new ArrayList<>();
+    temporalShapes(shapes);
     for (FunctionDescriptor function : REGISTRY.descriptors()) {
-      if (function.kind() != FunctionKind.SCALAR) {
+      // An internal temporal kernel takes a bound unit or zone, which temporalShapes supplies.
+      if (function.kind() != FunctionKind.SCALAR || function.name().startsWith("_")) {
         continue;
       }
       for (FunctionOverload overload : function.overloads()) {
@@ -193,6 +199,155 @@ class KernelLoopDifferentialTest {
       }
     }
     return shapes;
+  }
+
+  /** Every unit and zone of the internal temporal kernels, as bound constants over a column. */
+  private static void temporalShapes(List<Shape> shapes) {
+    int[] parts = {
+      TemporalMath.YEAR, TemporalMath.YEAR_OF_WEEK, TemporalMath.QUARTER, TemporalMath.MONTH,
+      TemporalMath.WEEK, TemporalMath.DAY, TemporalMath.DAY_OF_WEEK, TemporalMath.DAY_OF_WEEK_ISO,
+      TemporalMath.DAY_OF_YEAR, TemporalMath.WEEKDAY, TemporalMath.HOUR, TemporalMath.MINUTE,
+      TemporalMath.SECOND, TemporalMath.DECADE, TemporalMath.CENTURY, TemporalMath.MILLENNIUM
+    };
+    int[] truncations = {
+      TemporalMath.YEAR, TemporalMath.QUARTER, TemporalMath.MONTH, TemporalMath.WEEK,
+      TemporalMath.DAY, TemporalMath.HOUR, TemporalMath.MINUTE, TemporalMath.SECOND,
+      TemporalMath.MILLISECOND, TemporalMath.MICROSECOND, TemporalMath.DECADE, TemporalMath.CENTURY,
+      TemporalMath.MILLENNIUM
+    };
+    int[] epochs = {
+      TemporalMath.EPOCH_SECONDS, TemporalMath.EPOCH_MILLIS, TemporalMath.EPOCH_MICROS
+    };
+    long[] zones = {
+      TimeZones.UTC, TimeZones.resolve("America/New_York"), TimeZones.resolve("Asia/Kolkata")
+    };
+    for (LogicalTypeId type : List.of(LogicalTypeId.DATE, LogicalTypeId.TIMESTAMP)) {
+      for (int unit : parts) {
+        shape(shapes, "_TEMPORAL_PART", type, int32(unit));
+      }
+      for (int unit : truncations) {
+        shape(shapes, "_TEMPORAL_TRUNC", type, int32(unit));
+      }
+      shape(shapes, "_LAST_DAY", type);
+      shape(shapes, "_DAY_NAME", type);
+      shape(shapes, "_MONTH_NAME", type);
+    }
+    shape(shapes, "_TEMPORAL_SECOND_PART", LogicalTypeId.TIMESTAMP);
+    shape(shapes, "_UNIX_DATE", LogicalTypeId.DATE);
+    shape(shapes, "_DATE_FROM_UNIX_DATE", LogicalTypeId.INT64);
+    shape(shapes, "_IS_NOT_FINITE", LogicalTypeId.DOUBLE);
+    shape(shapes, "_FROM_EPOCH_SECONDS", LogicalTypeId.DOUBLE);
+    for (int unit : epochs) {
+      shape(shapes, "_FROM_EPOCH", LogicalTypeId.INT64, int32(unit));
+      shape(shapes, "_TO_EPOCH", LogicalTypeId.TIMESTAMP_TZ, int32(unit));
+    }
+    for (int unit :
+        new int[] {
+          TemporalMath.YEAR,
+          TemporalMath.MONTH,
+          TemporalMath.DAY,
+          TemporalMath.HOUR,
+          TemporalMath.MINUTE
+        }) {
+      shape(shapes, "_INTERVAL_PART", LogicalTypeId.INTERVAL, int32(unit));
+    }
+    shape(shapes, "_INTERVAL_SECOND_PART", LogicalTypeId.INTERVAL);
+    for (int unit :
+        new int[] {
+          TemporalMath.YEAR, TemporalMath.MONTH, TemporalMath.DAY, TemporalMath.HOUR,
+          TemporalMath.MINUTE, TemporalMath.SECOND, TemporalMath.MILLISECOND,
+              TemporalMath.MICROSECOND
+        }) {
+      shape(shapes, "_INTERVAL_OF", LogicalTypeId.INT64, int32(unit));
+    }
+    for (BoundValue.IntervalValue width :
+        List.of(
+            new BoundValue.IntervalValue(0, 1, 0),
+            new BoundValue.IntervalValue(0, 7, 0),
+            new BoundValue.IntervalValue(1, 0, 0),
+            new BoundValue.IntervalValue(1, 1, 0),
+            new BoundValue.IntervalValue(3, 0, 0))) {
+      LiteralExpression literal =
+          new LiteralExpression(
+              "_lit_width_" + width.render(),
+              width,
+              LogicalType.of(LogicalTypeId.INTERVAL),
+              null,
+              new SourceSpan(0, 1, 1, 0));
+      shape(shapes, "_TIME_BUCKET", LogicalTypeId.DATE, literal);
+      shape(shapes, "_TIME_BUCKET", LogicalTypeId.TIMESTAMP, literal);
+      shape(shapes, "_TIME_BUCKET", LogicalTypeId.TIMESTAMP_TZ, literal);
+    }
+    for (String name : List.of("_INSTANT_ADD_INTERVAL", "_INSTANT_SUBTRACT_INTERVAL")) {
+      for (long zone : zones) {
+        FunctionDescriptor function = REGISTRY.lookup(name).orElseThrow();
+        PropertyExpression instant = Shapes.column("u", "a", LogicalTypeId.TIMESTAMP_TZ);
+        PropertyExpression step = Shapes.column("u", "b", LogicalTypeId.INTERVAL);
+        shapes.add(
+            new Shape(
+                name.substring(1) + "(zone " + zone + ")",
+                call(function, function.overloads().getFirst(), Shapes.int64(zone), instant, step),
+                List.of(instant, step),
+                List.of()));
+      }
+    }
+    for (long zone : zones) {
+      shape(shapes, "_INSTANT_TO_LOCAL", LogicalTypeId.TIMESTAMP_TZ, Shapes.int64(zone));
+      shape(shapes, "_LOCAL_TO_INSTANT", LogicalTypeId.TIMESTAMP, Shapes.int64(zone));
+      for (int unit : truncations) {
+        shape(
+            shapes, "_INSTANT_TRUNC", LogicalTypeId.TIMESTAMP_TZ, int32(unit), Shapes.int64(zone));
+      }
+    }
+  }
+
+  private static LiteralExpression int32(int value) {
+    return new LiteralExpression(
+        "_lit_i32_" + value,
+        new BoundValue.IntegerValue(LogicalTypeId.INT32, value),
+        LogicalType.of(LogicalTypeId.INT32),
+        null,
+        new SourceSpan(0, 1, 1, 0));
+  }
+
+  /** One unflat shape: the bound constants, then a generated column of {@code type}. */
+  private static void shape(
+      List<Shape> shapes, String name, LogicalTypeId type, LiteralExpression... constants) {
+    FunctionDescriptor function = REGISTRY.lookup(name).orElseThrow();
+    List<LogicalTypeId> parameters = new ArrayList<>();
+    for (LiteralExpression constant : constants) {
+      parameters.add(constant.type().id());
+    }
+    parameters.add(type);
+    FunctionOverload overload =
+        function.overloads().stream()
+            .filter(candidate -> candidate.parameterTypes().equals(parameters))
+            .findFirst()
+            .orElseThrow();
+    PropertyExpression column = Shapes.column("u", "a", type);
+    List<BoundExpression> children = new ArrayList<>(List.of(constants));
+    children.add(column);
+    LogicalType result =
+        overload.returnType() == LogicalTypeId.DECIMAL
+            ? LogicalType.decimal(8, 6)
+            : LogicalType.of(overload.returnType());
+    StringBuilder label = new StringBuilder(overload.scalarImplementation() + "(" + type);
+    for (LiteralExpression constant : constants) {
+      label.append(",").append(constant.value().render());
+    }
+    shapes.add(
+        new Shape(
+            label + ")",
+            new ScalarFunctionExpression(
+                ExpressionType.FUNCTION,
+                overload,
+                children,
+                result,
+                true,
+                null,
+                new SourceSpan(0, 1, 1, 0)),
+            List.of(column),
+            List.of()));
   }
 
   private static ScalarFunctionExpression call(

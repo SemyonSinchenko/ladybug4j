@@ -400,7 +400,21 @@ class KernelDescriptorsTest {
   @Test
   void kernelVersionsArePinned() {
     StringBuilder actual = new StringBuilder();
+    StringBuilder temporal = new StringBuilder();
     for (KernelDescriptor descriptor : KernelDescriptors.all()) {
+      // Change 145: pinned as one block, with the definition, since several share inputs.
+      if (!descriptor.definition().isNone()
+          && descriptor.definition().owner().equals("TemporalDefinitions")) {
+        temporal
+            .append(descriptor.implementation())
+            .append(descriptor.inputTypes())
+            .append(" -> v")
+            .append(descriptor.kernelVersion())
+            .append(' ')
+            .append(descriptor.definition().method())
+            .append('\n');
+        continue;
+      }
       actual
           .append(descriptor.implementation())
           .append(descriptor.inputTypes())
@@ -417,6 +431,50 @@ class KernelDescriptorsTest {
       }
       actual.append('\n');
     }
+    assertEquals(
+        """
+        ADD[INT32, INT64] -> v1 addDateDays
+        ADD[INT64, INT32] -> v1 addDaysDate
+        SUBTRACT[INT32, INT64] -> v1 subtractDateDays
+        TEMPORAL_PART[INT32, INT32] -> v1 datePart
+        TEMPORAL_PART[INT32, INT64] -> v1 timestampPart
+        TEMPORAL_SECOND_PART[INT64] -> v1 timestampSeconds
+        INTERVAL_PART[INT32, INTERVAL] -> v1 intervalPart
+        INTERVAL_SECOND_PART[INTERVAL] -> v1 intervalSeconds
+        TEMPORAL_TRUNC[INT32, INT32] -> v1 truncateDate
+        TEMPORAL_TRUNC[INT32, INT64] -> v1 truncateTimestamp
+        LAST_DAY[INT32] -> v1 lastDayOfDate
+        LAST_DAY[INT64] -> v1 lastDayOfTimestamp
+        MAKE_DATE[INT64, INT64, INT64] -> v1 makeDate
+        FROM_EPOCH[INT32, INT64] -> v1 fromEpoch
+        TO_EPOCH[INT32, INT64] -> v1 toEpoch
+        UNIX_DATE[INT32] -> v1 dateToEpochDay
+        DATE_FROM_UNIX_DATE[INT64] -> v1 dateFromEpochDay
+        INTERVAL_OF[INT32, INT64] -> v1 intervalOf
+        TIME_BUCKET[INTERVAL, INT64] -> v1 timeBucket
+        TIME_BUCKET[INTERVAL, INT32] -> v1 timeBucketDate
+        INSTANT_TRUNC[INT32, INT64, INT64] -> v1 truncateInstant
+        IS_NOT_FINITE[DOUBLE] -> v1 isNotFinite
+        FROM_EPOCH_SECONDS[DOUBLE] -> v1 fromEpochSeconds
+        INSTANT_TO_LOCAL[INT64, INT64] -> v1 instantToLocal
+        LOCAL_TO_INSTANT[INT64, INT64] -> v1 localToInstant
+        INSTANT_ADD_INTERVAL[INT64, INT64, INTERVAL] -> v1 instantAddInterval
+        INSTANT_SUBTRACT_INTERVAL[INT64, INT64, INTERVAL] -> v1 instantSubtractInterval
+        DAY_NAME[INT32] -> v1 dayNameDate
+        DAY_NAME[INT64] -> v1 dayNameTimestamp
+        MONTH_NAME[INT32] -> v1 monthNameDate
+        MONTH_NAME[INT64] -> v1 monthNameTimestamp
+        INTERVAL_TO_TEXT[INTERVAL] -> v1 intervalToText
+        TEXT_TO_INTERVAL[STRING] -> v1 textToInterval
+        FORMAT_LOCAL[INT64, INT64, STRING] -> v1 formatLocal
+        FORMAT_INSTANT[INT64, INT64, STRING] -> v1 formatInstant
+        PARSE_DATE_PATTERN[STRING, STRING, INT64] -> v1 parseDatePattern
+        PARSE_INSTANT_PATTERN[STRING, STRING, INT64] -> v1 parseInstantPattern
+        PARSE_DATE_DEFAULT[STRING] -> v1 parseDateDefault
+        PARSE_INSTANT_DEFAULT[STRING, INT64] -> v1 parseInstantDefault
+        PARSE_TIMESTAMP_TEXT[STRING] -> v1 parseTimestampText
+        """,
+        temporal.toString());
     StringBuilder expected = new StringBuilder();
     for (String comparison :
         List.of(
@@ -802,7 +860,7 @@ class KernelDescriptorsTest {
     // Change 135.17 D2 and D3: the grouping equality, canonical NaN hash and total-order floating
     // order-key bodies have no descriptor. D5 adds the exact mixed comparison bodies; D10 and D11
     // change the versioned bodies above. Change 144 adds the interval bodies.
-    expected.append("bodies=8e98f8c3cf71c3da598f44102df8edd1fee10e7b82e89ecf82133fa4e0bbcafe\n");
+    expected.append("bodies=ecb469b5c8c43ed8fcdec5ac9fdef3d60cc545b44c3ac9135eaaa03544434963\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }
@@ -821,9 +879,12 @@ class KernelDescriptorsTest {
       if (descriptor.capability() == VectorCapability.STRUCTURAL) {
         // A structural definition takes borrowed accesses and output cursors: it exists once by
         // name, with the parameter types its extracted body records.
+        // A two-word result is a Low and High pair; the High method carries the sink.
+        String methodName =
+            descriptor.definition().method() + (descriptor.wideOutput() ? "High" : "");
         List<Method> named =
             java.util.Arrays.stream(owner.getMethods())
-                .filter(m -> m.getName().equals(descriptor.definition().method()))
+                .filter(m -> m.getName().equals(methodName))
                 .filter(m -> Modifier.isStatic(m.getModifiers()))
                 .toList();
         assertEquals(1, named.size(), descriptor.toString());
@@ -834,8 +895,7 @@ class KernelDescriptorsTest {
           types.add(type.getSimpleName());
         }
         assertEquals(
-            KernelBodies.body(descriptor.definition().owner(), descriptor.definition().method())
-                .parameterTypes(),
+            KernelBodies.body(descriptor.definition().owner(), methodName).parameterTypes(),
             types,
             descriptor.toString());
         continue;

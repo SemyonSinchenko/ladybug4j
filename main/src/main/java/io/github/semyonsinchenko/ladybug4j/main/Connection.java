@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
+import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.client.ArrowExport;
@@ -37,6 +38,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.ResultStream;
 import io.github.semyonsinchenko.ladybug4j.processor.RetainedChunks;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
 import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
+import java.time.DateTimeException;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CancellationException;
@@ -81,9 +83,31 @@ public final class Connection implements AutoCloseable {
   private final AtomicBoolean executing = new AtomicBoolean();
   private final AtomicReference<ExecutionContext> running = new AtomicReference<>();
   private volatile boolean closed;
+  private volatile String timeZone = "UTC";
 
   Connection(Database database) {
     this.database = database;
+  }
+
+  /** The session time zone, {@code UTC} unless {@link #setTimeZone} changed it. */
+  public String timeZone() {
+    return timeZone;
+  }
+
+  /**
+   * Sets the session time zone that later executions use; a prepared statement re-binds under it.
+   *
+   * @throws IllegalArgumentException when {@code zone} is not a region ID or an offset, leaving the
+   *     zone unchanged
+   */
+  public void setTimeZone(String zone) {
+    requireOpen();
+    try {
+      TimeZones.resolve(zone);
+    } catch (DateTimeException invalid) {
+      throw new IllegalArgumentException("Invalid time zone: " + zone, invalid);
+    }
+    timeZone = zone;
   }
 
   /** Prepares {@code query} without parameter values. */
@@ -141,6 +165,7 @@ public final class Connection implements AutoCloseable {
       RegularQuery parsed,
       ParameterValues values,
       PreparePhaseEvent.Recorder phases) {
+    String zone = timeZone;
     try {
       phases.begin(PreparePhaseEvent.Phase.BIND);
       BoundStatement bound;
@@ -156,7 +181,8 @@ public final class Connection implements AutoCloseable {
                       0,
                       new MemoryMetrics()))) {
         bound =
-            Binder.bind(parsed, database.catalog(), FunctionRegistry.builtIn(), constants, values);
+            Binder.bind(
+                parsed, database.catalog(), FunctionRegistry.builtIn(), constants, values, zone);
       }
       phases.begin(PreparePhaseEvent.Phase.STATISTICS);
       PlannerStatistics statistics = database.statistics().collect(bound);
@@ -173,7 +199,7 @@ public final class Connection implements AutoCloseable {
       StatementStages stages = database.codegen().prepare(physical);
       phases.end(false);
       return new PreparedStatement.Planned(
-          bound.parameterSignature(), bound.valueDependent(), physical, stages);
+          bound.parameterSignature(), bound.valueDependent(), physical, stages, zone);
     } catch (CancellationException cancelled) {
       phases.end(true);
       // A caller interrupted while preparation reads pages, such as planner statistics, fails
@@ -200,7 +226,11 @@ public final class Connection implements AutoCloseable {
         null,
         QueryParameters.empty(),
         new PreparedStatement.Planned(
-            ParameterSignature.NONE, false, physical, database.codegen().prepare(physical)));
+            ParameterSignature.NONE,
+            false,
+            physical,
+            database.codegen().prepare(physical),
+            timeZone));
   }
 
   /** Prepares and executes {@code query}. */
@@ -236,7 +266,10 @@ public final class Connection implements AutoCloseable {
     }
     Binder.requireParameterValues(parsed, values);
     ParameterSignature signature = ParameterSignature.of(parsed.parameterNames(), values);
-    if (newest != null && newest.signature().equals(signature) && !newest.valueDependent()) {
+    if (newest != null
+        && newest.signature().equals(signature)
+        && !newest.valueDependent()
+        && newest.timeZone().equals(timeZone)) {
       return newest;
     }
     PreparedStatement.Planned planned =

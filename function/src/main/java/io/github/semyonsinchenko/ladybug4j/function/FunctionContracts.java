@@ -402,6 +402,17 @@ public final class FunctionContracts {
           "v0.22.1 Interval::fromCString and IntervalToStringCast with native's messages; the"
               + " text of micros at INT64_MIN is defined (beyond native, which cannot negate it)");
 
+  /** Spark datetime patterns. */
+  public static final SupportEntry DATETIME_PATTERN =
+      implemented(
+          "function",
+          "DatetimePattern",
+          "LBJ-function-datetime-pattern",
+          Set.of(),
+          "Spark 4.0.1 datetime patterns for formatting and parsing, without allocation per value,"
+              + " rejecting the letters Spark rejects, and Spark's cast grammar for text to DATE"
+              + " and to a timestamp");
+
   /** Bind-time folding of the casts among DATE and the timestamp types (change 124). */
   public static final SupportEntry TIMESTAMP_SCALARS =
       implemented(
@@ -664,6 +675,7 @@ public final class FunctionContracts {
         DATE_PARSER,
         TIMESTAMP_TEXT,
         INTERVAL_TEXT,
+        DATETIME_PATTERN,
         TIMESTAMP_SCALARS,
         FUNCTION_CONVERSION_EXCEPTION,
         KERNEL_DESCRIPTOR,

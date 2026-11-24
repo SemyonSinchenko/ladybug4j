@@ -18,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.common.types.TypeAdmission;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionDescriptor;
@@ -629,6 +630,9 @@ final class ExpressionBinder {
     if (name.equals("CAST")) {
       return bindCast(parsed);
     }
+    if (TemporalFunctionBinder.handles(name)) {
+      return new TemporalFunctionBinder(this, state).bind(name, parsed, bindChildren(parsed));
+    }
     Optional<String> kind = state.registry.nativeEntryKind(name);
     if (kind.isEmpty()) {
       if (state.catalog.macros().entryByName(name) != null) {
@@ -877,7 +881,9 @@ final class ExpressionBinder {
     if (descriptor.isEmpty()) {
       UnsupportedBuiltin.reject(name);
     }
-    FunctionOverload overload = matchScalar(descriptor.get(), children, parsed.span());
+    FunctionOverload overload =
+        instantOverload(name, children)
+            .orElseGet(() -> matchScalar(descriptor.get(), children, parsed.span()));
     if (children.size() == 2 && children.get(1) instanceof LambdaExpression lambda) {
       if (!overload.scalarImplementation().isListLambda()) {
         throw new BinderException(BINDER + name + " does not support lambda input.", parsed.span());
@@ -934,18 +940,15 @@ final class ExpressionBinder {
     for (int i = 0; i < children.size(); i++) {
       casted.add(implicitCast(children.get(i), parameterTypes.get(i)));
     }
-    if (overload.scalarImplementation() == ScalarImplementation.TO_DATE
-        && !(casted.get(0) instanceof LiteralExpression)) {
-      UnsupportedCasts.reject("TO_DATE over a non-constant argument: " + parsed.rawName());
-    }
-    return new ScalarFunctionExpression(
-        ExpressionType.FUNCTION,
-        overload,
-        casted,
-        resultType,
-        nullable(overload, casted),
-        null,
-        parsed.span());
+    return zonedArithmetic(
+        new ScalarFunctionExpression(
+            ExpressionType.FUNCTION,
+            overload,
+            casted,
+            resultType,
+            nullable(overload, casted),
+            null,
+            parsed.span()));
   }
 
   /**
@@ -958,7 +961,8 @@ final class ExpressionBinder {
       FunctionOverload overload, List<BoundExpression> children, ParsedFunctionExpression parsed) {
     BoundExpression argument = implicitCast(children.getFirst(), LogicalType.STRING);
     if (!(argument instanceof LiteralExpression literal)) {
-      throw UnsupportedCasts.reject("TIMESTAMP over a non-constant argument: " + parsed.rawName());
+      return castTo(argument, LogicalType.of(LogicalTypeId.TIMESTAMP), parsed.span())
+          .withAlias("TIMESTAMP(" + argument.render() + ")");
     }
     BoundExpression call =
         new ScalarFunctionExpression(
@@ -987,8 +991,8 @@ final class ExpressionBinder {
       FunctionOverload overload, List<BoundExpression> children, ParsedFunctionExpression parsed) {
     BoundExpression argument = implicitCast(children.getFirst(), LogicalType.STRING);
     if (!(argument instanceof LiteralExpression literal)) {
-      throw UnsupportedCasts.reject(
-          "TO_INTERVAL over a non-constant argument: " + parsed.rawName());
+      return castTo(argument, LogicalType.of(LogicalTypeId.INTERVAL), parsed.span())
+          .withAlias("TO_INTERVAL(" + argument.render() + ")");
     }
     LogicalType interval = LogicalType.of(LogicalTypeId.INTERVAL);
     BoundExpression call =
@@ -1698,6 +1702,217 @@ final class ExpressionBinder {
   }
 
   /**
+   * A non-constant cast between {@code STRING} and {@code INTERVAL}, or from {@code STRING} to
+   * {@code DATE} or a timestamp type, by the parsers constants fold with; {@code null} for any
+   * other cast. A timestamp unit goes through {@code TIMESTAMP}.
+   */
+  private BoundExpression runTimeTextCast(
+      BoundExpression expression, LogicalType target, SourceSpan span) {
+    LogicalTypeId source = expression.type().id();
+    String kernel;
+    LogicalType result = target;
+    if (source == LogicalTypeId.INTERVAL && target.id() == LogicalTypeId.STRING) {
+      kernel = "_INTERVAL_TO_TEXT";
+    } else if (source != LogicalTypeId.STRING) {
+      return null;
+    } else if (target.id() == LogicalTypeId.INTERVAL) {
+      kernel = "_TEXT_TO_INTERVAL";
+    } else if (target.id() == LogicalTypeId.DATE) {
+      kernel = "TO_DATE";
+    } else if (TimestampText.isTimestamp(target.id())) {
+      kernel = "_PARSE_TIMESTAMP_TEXT";
+      result = LogicalType.of(LogicalTypeId.TIMESTAMP);
+    } else {
+      return null;
+    }
+    FunctionOverload overload = state.registry.lookup(kernel).orElseThrow().overloads().getFirst();
+    BoundExpression cast =
+        new ScalarFunctionExpression(
+            ExpressionType.FUNCTION,
+            overload,
+            List.of(expression),
+            result,
+            expression.nullable(),
+            null,
+            span,
+            "CAST(" + expression.uniqueName() + ", " + target + ")",
+            "CAST(" + expression.render() + ", " + target + ")");
+    return result.equals(target) ? cast : castTo(cast, target, span);
+  }
+
+  /**
+   * The overload of {@code +} or {@code -} that keeps a {@code TIMESTAMP_TZ} operand an instant.
+   */
+  private Optional<FunctionOverload> instantOverload(String name, List<BoundExpression> children) {
+    if (children.size() != 2 || (!name.equals("+") && !name.equals("-"))) {
+      return Optional.empty();
+    }
+    List<LogicalTypeId> types = List.of(children.get(0).type().id(), children.get(1).type().id());
+    if (!types.contains(LogicalTypeId.TIMESTAMP_TZ)) {
+      return Optional.empty();
+    }
+    String internal = name.equals("+") ? "_INSTANT_PLUS" : "_INSTANT_MINUS";
+    return state.registry.lookup(internal).orElseThrow().overloads().stream()
+        .filter(overload -> overload.parameterTypes().equals(types))
+        .findFirst();
+  }
+
+  /** {@code CASE WHEN condition THEN NULL ELSE value END}, of the type of {@code value}. */
+  BoundExpression nullWhen(BoundExpression condition, BoundExpression value, SourceSpan span) {
+    BoundExpression nullValue =
+        implicitCast(
+            new LiteralExpression(
+                state.uniqueName("NULL"), new BoundValue.NullValue(), LogicalType.ANY, null, span),
+            value.type());
+    String rendering = value.render();
+    return new CaseExpression(
+        state.uniqueName(rendering),
+        List.of(new CaseExpression.Alternative(condition, nullValue)),
+        value,
+        value.type(),
+        rendering,
+        span);
+  }
+
+  /** Whether a cast between an instant and a wall-clock type depends on a non-UTC session zone. */
+  private boolean crossesSessionZone(LogicalTypeId source, LogicalTypeId target) {
+    return state.timeZone != TimeZones.UTC
+        && (source == LogicalTypeId.TIMESTAMP_TZ) != (target == LogicalTypeId.TIMESTAMP_TZ);
+  }
+
+  /**
+   * A cast between {@code TIMESTAMP_TZ} and {@code DATE} or a wall-clock timestamp through the
+   * session zone, as Spark converts between {@code TIMESTAMP} and {@code TIMESTAMP_NTZ}: the other
+   * units go through {@code TIMESTAMP}.
+   */
+  private BoundExpression zonedCast(
+      BoundExpression expression, LogicalType target, SourceSpan span) {
+    LogicalType wallClock = LogicalType.of(LogicalTypeId.TIMESTAMP);
+    LogicalType instant = LogicalType.of(LogicalTypeId.TIMESTAMP_TZ);
+    BoundExpression zone =
+        literal(
+            new BoundValue.IntegerValue(LogicalTypeId.INT64, state.timeZone),
+            LogicalType.INT64,
+            span);
+    boolean fromInstant = expression.type().id() == LogicalTypeId.TIMESTAMP_TZ;
+    BoundExpression operand = fromInstant ? expression : castTo(expression, wallClock, span);
+    String kernel = fromInstant ? "_INSTANT_TO_LOCAL" : "_LOCAL_TO_INSTANT";
+    FunctionOverload overload = state.registry.lookup(kernel).orElseThrow().overloads().getFirst();
+    String name = "CAST(" + expression.render() + ", " + target + ")";
+    BoundExpression converted =
+        new ScalarFunctionExpression(
+            ExpressionType.FUNCTION,
+            overload,
+            List.of(zone, operand),
+            fromInstant ? wallClock : instant,
+            expression.nullable(),
+            null,
+            span,
+            "CAST(" + expression.uniqueName() + ", " + target + ")",
+            name);
+    BoundExpression result = isConstant(converted) ? fold(converted) : converted;
+    return fromInstant ? castTo(result, target, span) : result;
+  }
+
+  /**
+   * {@code TIMESTAMP_TZ} plus or minus an {@code INTERVAL} in a non-UTC session zone, where days
+   * and months keep the wall clock. At UTC the plain timestamp kernels give the same value.
+   */
+  private BoundExpression zonedArithmetic(ScalarFunctionExpression function) {
+    ScalarImplementation implementation = function.overload().scalarImplementation();
+    if (state.timeZone == TimeZones.UTC
+        || function.type().id() != LogicalTypeId.TIMESTAMP_TZ
+        || (implementation != ScalarImplementation.ADD
+            && implementation != ScalarImplementation.SUBTRACT)) {
+      return function;
+    }
+    boolean instantFirst = function.children().get(0).type().id() == LogicalTypeId.TIMESTAMP_TZ;
+    BoundExpression instant = function.children().get(instantFirst ? 0 : 1);
+    BoundExpression interval = function.children().get(instantFirst ? 1 : 0);
+    String kernel =
+        implementation == ScalarImplementation.ADD
+            ? "_INSTANT_ADD_INTERVAL"
+            : "_INSTANT_SUBTRACT_INTERVAL";
+    BoundExpression zone =
+        literal(
+            new BoundValue.IntegerValue(LogicalTypeId.INT64, state.timeZone),
+            LogicalType.INT64,
+            function.span());
+    BoundExpression zoned =
+        new ScalarFunctionExpression(
+            function.expressionType(),
+            state.registry.lookup(kernel).orElseThrow().overloads().getFirst(),
+            List.of(zone, instant, interval),
+            function.type(),
+            function.nullable(),
+            function.alias(),
+            function.span(),
+            function.uniqueName(),
+            function.render());
+    return isConstant(zoned) ? fold(zoned) : zoned;
+  }
+
+  /**
+   * {@code GREATEST} or {@code LEAST} of two or more arguments, as Spark: NULLs are skipped and the
+   * result is NULL only when every argument is. It is a flat CASE over the existing comparisons, so
+   * each operand is evaluated at most once per comparison and no new kernel is needed: the first
+   * non-null argument that compares {@code comparison} to every other non-null argument wins.
+   */
+  BoundExpression bindExtremum(
+      ExpressionType comparison,
+      String name,
+      List<BoundExpression> arguments,
+      ParsedFunctionExpression parsed) {
+    if (arguments.size() < 2) {
+      throw new BinderException(
+          BINDER + "Function " + name + " needs at least two arguments.", parsed.span());
+    }
+    LogicalType common = ListFunctionBinder.tryCombineDataType(arguments);
+    if (common == null) {
+      throw new BinderException(
+          BINDER + "Function " + name + " needs arguments of one comparable type.", parsed.span());
+    }
+    if (common.id() == LogicalTypeId.ANY) {
+      return literal(new BoundValue.NullValue(), LogicalType.ANY, parsed.span());
+    }
+    List<BoundExpression> values = new ArrayList<>();
+    for (BoundExpression argument : arguments) {
+      values.add(implicitCast(argument, common));
+    }
+    List<CaseExpression.Alternative> alternatives = new ArrayList<>();
+    for (int i = 0; i < values.size() - 1; i++) {
+      BoundExpression when = bindNullTest(ExpressionType.IS_NOT_NULL, values.get(i), parsed.span());
+      for (int j = 0; j < values.size(); j++) {
+        if (j == i) {
+          continue;
+        }
+        BoundExpression wins =
+            bindBoolean(
+                ExpressionType.OR,
+                List.of(
+                    bindNullTest(ExpressionType.IS_NULL, values.get(j), parsed.span()),
+                    bindComparison(
+                        comparison, List.of(values.get(i), values.get(j)), parsed.span())),
+                parsed.span());
+        when = bindBoolean(ExpressionType.AND, List.of(when, wins), parsed.span());
+      }
+      alternatives.add(new CaseExpression.Alternative(when, values.get(i)));
+    }
+    String rendering =
+        name
+            + "("
+            + String.join(",", arguments.stream().map(BoundExpression::render).toList())
+            + ")";
+    return new CaseExpression(
+        state.uniqueName(rendering),
+        alternatives,
+        values.getLast(),
+        common,
+        rendering,
+        parsed.span());
+  }
+
+  /**
    * Native {@code implicitCastIfNecessary}: equal types pass, null literals take the target type
    * statically, implicitly castable types become a runtime cast (unsupported), others fail.
    */
@@ -1783,6 +1998,9 @@ final class ExpressionBinder {
                 && FunctionRegistry.isTemporal(target.id())
             ? state.registry.integerCast(expression.type().id(), target.id())
             : Optional.empty();
+    if (temporalCast.isPresent() && crossesSessionZone(expression.type().id(), target.id())) {
+      return zonedCast(expression, target, span);
+    }
     if (temporalCast.isPresent()) {
       BoundExpression cast =
           new ScalarFunctionExpression(
@@ -1825,6 +2043,10 @@ final class ExpressionBinder {
               target,
               expression.span())
           .withAlias("CAST(" + expression.render() + ", " + target + ")");
+    }
+    BoundExpression runTime = runTimeTextCast(expression, target, span);
+    if (runTime != null) {
+      return runTime;
     }
     if ((expression.type().id() == LogicalTypeId.INTERVAL && target.id() != LogicalTypeId.STRING)
         || (target.id() == LogicalTypeId.INTERVAL

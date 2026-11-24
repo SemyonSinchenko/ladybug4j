@@ -34,6 +34,13 @@ public final class FunctionValueException extends RuntimeException {
     this.kind = java.util.Objects.requireNonNull(kind, "kind");
   }
 
+  /**
+   * A native {@code ConversionException}, for definitions, whose shape rule forbids {@code new}.
+   */
+  public static FunctionValueException conversion(String message) {
+    return new FunctionValueException(message);
+  }
+
   /** A native {@code RuntimeException}. */
   public static FunctionValueException runtime(String message) {
     return new FunctionValueException(Kind.RUNTIME, message);

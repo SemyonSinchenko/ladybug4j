@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
+import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
@@ -18,6 +19,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import java.math.BigInteger;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
@@ -228,6 +230,31 @@ public final class ClientSession implements AutoCloseable {
           ClientErrorCodes.INTERNAL, "client session identifiers are exhausted");
     }
     return id;
+  }
+
+  /**
+   * Checks a time zone name for {@link #prepare(String, long, String)}.
+   *
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a null or invalid zone
+   */
+  public void validateTimeZone(String zone) {
+    requireOpen();
+    if (zone == null) {
+      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "time zone is null");
+    }
+    try {
+      TimeZones.resolve(zone);
+    } catch (DateTimeException invalid) {
+      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "Invalid time zone: " + zone);
+    }
+  }
+
+  /** A connection under {@code zone}: one session serves several client connections. */
+  private Connection connect(String zone) {
+    validateTimeZone(zone);
+    Connection connection = database.connect();
+    connection.setTimeZone(zone);
+    return connection;
   }
 
   /**
@@ -455,6 +482,11 @@ public final class ClientSession implements AutoCloseable {
    *     fails
    */
   public long prepare(String query, long parameters) {
+    return prepare(query, parameters, "UTC");
+  }
+
+  /** {@link #prepare(String, long)} under the session time zone {@code zone}. */
+  public long prepare(String query, long parameters, String zone) {
     requireOpen();
     QueryParameters values = QueryParameters.empty();
     if (parameters != 0) {
@@ -470,7 +502,7 @@ public final class ClientSession implements AutoCloseable {
     Connection connection = null;
     try {
       prepareStep(PrepareStep.PLANNING);
-      connection = database.connect();
+      connection = connect(zone);
       PreparedStatement statement = connection.prepare(query, values);
       Entry entry = new Entry(nextHandle(), connection, statement);
       entries.put(entry.handle, entry);
@@ -828,6 +860,11 @@ public final class ClientSession implements AutoCloseable {
    *     zero, or a preparation failure as for {@link #prepare}
    */
   public void explain(String query, int mode, long arrowArrayStreamAddress) {
+    explain(query, mode, arrowArrayStreamAddress, "UTC");
+  }
+
+  /** {@link #explain(String, int, long)} under the session time zone {@code zone}. */
+  public void explain(String query, int mode, long arrowArrayStreamAddress, String zone) {
     requireOpen();
     requireAddress(arrowArrayStreamAddress);
     if (mode != 0 && mode != 1) {
@@ -837,7 +874,7 @@ public final class ClientSession implements AutoCloseable {
     if (query == null) {
       throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "query is null");
     }
-    try (Connection connection = database.connect()) {
+    try (Connection connection = connect(zone)) {
       PreparedStatement statement = connection.prepare(query);
       exportTable(
           ClientTables.lines(mode == 0 ? statement.explain() : statement.explainCodegen()),

@@ -1,0 +1,69 @@
+package io.github.semyonsinchenko.ladybug4j.function.scalar;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
+import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
+import io.github.semyonsinchenko.ladybug4j.common.types.TemporalMath;
+import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
+import java.nio.charset.StandardCharsets;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+/** The per-value temporal paths of change 145 allocate nothing after warm-up. */
+@Tag(AllocationBudget.TAG)
+class TemporalAllocationBudgetTest {
+
+  private static final long VALUE = 1_710_674_553_456_789L;
+  private static long sink;
+
+  @Test
+  void calendarAndZoneSteps() {
+    long zone = TimeZones.resolve("America/New_York");
+    AllocationBudget.assertAtMost(
+        "calendar and zone steps",
+        0,
+        () -> {
+          int days = TemporalMath.dateOfMicros(VALUE);
+          sink += TemporalMath.part(TemporalMath.WEEK, days);
+          sink += TemporalMath.partOfTimestamp(TemporalMath.HOUR, VALUE);
+          sink += TemporalMath.truncTimestamp(TemporalMath.QUARTER, VALUE);
+          sink += TemporalMath.instantTrunc(TemporalMath.DAY, zone, VALUE);
+          sink += TemporalMath.instantAdd(zone, VALUE, IntervalMath.word0(1, 1), 5);
+          sink += TemporalMath.localToInstant(zone, VALUE);
+        });
+  }
+
+  @Test
+  void patternFormatAndParse() {
+    DatetimePattern pattern =
+        DatetimePattern.compile("yyyy-MM-dd HH:mm:ss.SSS EEE z XXX", "Asia/Kolkata");
+    DatetimePattern parser = DatetimePattern.compile("yyyy-MM-dd HH:mm:ss", "UTC");
+    byte[] out = new byte[DatetimePattern.MAX_FORMATTED_BYTES];
+    byte[] text = "2024-03-17 11:22:33".getBytes(StandardCharsets.UTF_8);
+    AllocationBudget.assertAtMost(
+        "pattern format and parse",
+        0,
+        () -> {
+          sink += pattern.format(VALUE, 19_800, out);
+          sink += parser.parse(text, 0, text.length);
+        });
+  }
+
+  @Test
+  void intervalTextBothWays() {
+    byte[] text = "1 year 2 months 3 days 04:05:06.5".getBytes(StandardCharsets.UTF_8);
+    byte[] out = new byte[96];
+    long[] fields = new long[IntervalText.FIELD_COUNT];
+    AllocationBudget.assertAtMost(
+        "interval text",
+        0,
+        () -> {
+          IntervalText.parseInto(text, text.length, fields);
+          sink +=
+              IntervalText.formatTo(IntervalMath.word0(14, 3), fields[IntervalText.MICROS], out);
+        });
+    assertEquals(14, fields[IntervalText.MONTHS]);
+    assertEquals(3, fields[IntervalText.DAYS]);
+  }
+}

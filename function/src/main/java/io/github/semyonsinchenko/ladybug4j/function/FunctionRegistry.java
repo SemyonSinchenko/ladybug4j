@@ -58,7 +58,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change144";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change145";
 
   /**
    * The internal {@code LABEL} rewrite overload over {@code (_ID, labels)}. It is not in the
@@ -453,6 +453,10 @@ public final class FunctionRegistry {
     register(descriptors, new FunctionDescriptor("COST", FunctionKind.REWRITE, List.of(cost)));
     rewriteSets.put(
         "COST", new RewriteFunctionSet("COST", List.of(List.of(LogicalTypeId.RECURSIVE_REL))));
+    temporalKernelFunctions(descriptors);
+    temporalBuilderFunctions(descriptors);
+    temporalTextFunctions(descriptors);
+    temporalCastFunctions(descriptors);
     return new FunctionRegistry(
         Map.copyOf(descriptors),
         java.util.Collections.unmodifiableMap(new LinkedHashMap<>(rewriteSets)),
@@ -527,8 +531,8 @@ public final class FunctionRegistry {
     add.add(unimplemented("+", List.of(LogicalTypeId.LIST, LogicalTypeId.LIST)));
     add.add(unimplemented("+", List.of(LogicalTypeId.STRING, LogicalTypeId.STRING)));
     add.add(intervalOperator("+", ScalarImplementation.ADD, interval, interval, interval));
-    add.add(unimplemented("+", List.of(date, int64), date));
-    add.add(unimplemented("+", List.of(int64, date), date));
+    add.add(intervalOperator("+", ScalarImplementation.ADD, date, int64, date));
+    add.add(intervalOperator("+", ScalarImplementation.ADD, int64, date, date));
     add.add(intervalOperator("+", ScalarImplementation.ADD, date, interval, date));
     add.add(intervalOperator("+", ScalarImplementation.ADD, interval, date, date));
     add.add(intervalOperator("+", ScalarImplementation.ADD, timestamp, interval, timestamp));
@@ -537,7 +541,7 @@ public final class FunctionRegistry {
     List<FunctionOverload> subtract = numerical("-", ScalarImplementation.SUBTRACT, 2);
     subtract.add(decimal("-", ScalarImplementation.SUBTRACT, 2, ErrorBehavior.OVERFLOW));
     subtract.add(intervalOperator("-", ScalarImplementation.DATE_DIFF, date, date, int64));
-    subtract.add(unimplemented("-", List.of(date, int64), date));
+    subtract.add(intervalOperator("-", ScalarImplementation.SUBTRACT, date, int64, date));
     subtract.add(intervalOperator("-", ScalarImplementation.SUBTRACT, date, interval, date));
     subtract.add(
         intervalOperator("-", ScalarImplementation.TIMESTAMP_DIFF, timestamp, timestamp, interval));
@@ -546,6 +550,26 @@ public final class FunctionRegistry {
     subtract.add(
         intervalOperator("-", ScalarImplementation.SUBTRACT, interval, interval, interval));
     register(descriptors, new FunctionDescriptor("-", FunctionKind.SCALAR, subtract));
+    // Change 145: an instant keeps its type. The binder selects these before native's matching,
+    // so native's overload lists in mismatch messages stay as they are.
+    LogicalTypeId instant = LogicalTypeId.TIMESTAMP_TZ;
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "_INSTANT_PLUS",
+            FunctionKind.SCALAR,
+            List.of(
+                intervalOperator("+", ScalarImplementation.ADD, instant, interval, instant),
+                intervalOperator("+", ScalarImplementation.ADD, interval, instant, instant))));
+    register(
+        descriptors,
+        new FunctionDescriptor(
+            "_INSTANT_MINUS",
+            FunctionKind.SCALAR,
+            List.of(
+                intervalOperator("-", ScalarImplementation.SUBTRACT, instant, interval, instant),
+                intervalOperator(
+                    "-", ScalarImplementation.TIMESTAMP_DIFF, instant, instant, interval))));
     List<FunctionOverload> multiply = numerical("*", ScalarImplementation.MULTIPLY, 2);
     // The product's precision p1 + p2 + 1 holds every product, so it cannot overflow.
     multiply.add(decimal("*", ScalarImplementation.MULTIPLY, 2, ErrorBehavior.NEVER));
@@ -656,6 +680,349 @@ public final class FunctionRegistry {
     return scalar(
         name,
         List.of(left, right),
+        result,
+        NullRule.PROPAGATE,
+        errors,
+        implementation,
+        VectorCapability.PRIMITIVE_LANES);
+  }
+
+  /**
+   * The internal kernel functions of change 145, which only the temporal binder reaches: their
+   * names start with an underscore and are not in the native name list, so a query cannot call
+   * them. A unit is their first {@code INT32} argument.
+   */
+  private static void temporalKernelFunctions(Map<String, FunctionDescriptor> descriptors) {
+    LogicalTypeId i32 = LogicalTypeId.INT32;
+    LogicalTypeId i64 = LogicalTypeId.INT64;
+    LogicalTypeId date = LogicalTypeId.DATE;
+    LogicalTypeId timestamp = LogicalTypeId.TIMESTAMP;
+    LogicalTypeId tz = LogicalTypeId.TIMESTAMP_TZ;
+    LogicalTypeId interval = LogicalTypeId.INTERVAL;
+    ErrorBehavior never = ErrorBehavior.NEVER;
+    ErrorBehavior overflow = ErrorBehavior.OVERFLOW;
+    ScalarImplementation part = ScalarImplementation.TEMPORAL_PART;
+    ScalarImplementation trunc = ScalarImplementation.TEMPORAL_TRUNC;
+    temporalKernel(
+        descriptors,
+        "_TEMPORAL_PART",
+        temporalOverload("_TEMPORAL_PART", List.of(i32, date), i32, never, part),
+        temporalOverload("_TEMPORAL_PART", List.of(i32, timestamp), i32, never, part));
+    temporalKernel(
+        descriptors,
+        "_TEMPORAL_SECOND_PART",
+        temporalOverload(
+            "_TEMPORAL_SECOND_PART",
+            List.of(timestamp),
+            LogicalTypeId.DECIMAL,
+            never,
+            ScalarImplementation.TEMPORAL_SECOND_PART));
+    temporalKernel(
+        descriptors,
+        "_INTERVAL_PART",
+        temporalOverload(
+            "_INTERVAL_PART",
+            List.of(i32, interval),
+            i32,
+            overflow,
+            ScalarImplementation.INTERVAL_PART));
+    temporalKernel(
+        descriptors,
+        "_INTERVAL_SECOND_PART",
+        temporalOverload(
+            "_INTERVAL_SECOND_PART",
+            List.of(interval),
+            LogicalTypeId.DECIMAL,
+            never,
+            ScalarImplementation.INTERVAL_SECOND_PART));
+    temporalKernel(
+        descriptors,
+        "_TEMPORAL_TRUNC",
+        temporalOverload("_TEMPORAL_TRUNC", List.of(i32, date), date, overflow, trunc),
+        temporalOverload("_TEMPORAL_TRUNC", List.of(i32, timestamp), timestamp, overflow, trunc));
+    temporalKernel(
+        descriptors,
+        "_LAST_DAY",
+        temporalOverload("_LAST_DAY", List.of(date), date, overflow, ScalarImplementation.LAST_DAY),
+        temporalOverload(
+            "_LAST_DAY", List.of(timestamp), date, overflow, ScalarImplementation.LAST_DAY));
+    temporalKernel(
+        descriptors,
+        "_MAKE_DATE",
+        temporalOverload(
+            "_MAKE_DATE",
+            List.of(i64, i64, i64),
+            date,
+            ErrorBehavior.RUNTIME,
+            ScalarImplementation.MAKE_DATE));
+    temporalKernel(
+        descriptors,
+        "_FROM_EPOCH",
+        temporalOverload(
+            "_FROM_EPOCH", List.of(i32, i64), tz, overflow, ScalarImplementation.FROM_EPOCH));
+    temporalKernel(
+        descriptors,
+        "_TO_EPOCH",
+        temporalOverload("_TO_EPOCH", List.of(i32, tz), i64, never, ScalarImplementation.TO_EPOCH));
+    temporalKernel(
+        descriptors,
+        "_UNIX_DATE",
+        temporalOverload("_UNIX_DATE", List.of(date), i64, never, ScalarImplementation.UNIX_DATE));
+    temporalKernel(
+        descriptors,
+        "_DATE_FROM_UNIX_DATE",
+        temporalOverload(
+            "_DATE_FROM_UNIX_DATE",
+            List.of(i64),
+            date,
+            overflow,
+            ScalarImplementation.DATE_FROM_UNIX_DATE));
+  }
+
+  private static void temporalBuilderFunctions(Map<String, FunctionDescriptor> descriptors) {
+    LogicalTypeId interval = LogicalTypeId.INTERVAL;
+    ScalarImplementation bucket = ScalarImplementation.TIME_BUCKET;
+    LogicalTypeId tz = LogicalTypeId.TIMESTAMP_TZ;
+    LogicalTypeId timestamp = LogicalTypeId.TIMESTAMP;
+    LogicalTypeId i64 = LogicalTypeId.INT64;
+    ErrorBehavior overflow = ErrorBehavior.OVERFLOW;
+    temporalKernel(
+        descriptors,
+        "_INSTANT_TRUNC",
+        temporalOverload(
+            "_INSTANT_TRUNC",
+            List.of(LogicalTypeId.INT32, i64, tz),
+            tz,
+            overflow,
+            ScalarImplementation.INSTANT_TRUNC));
+    temporalKernel(
+        descriptors,
+        "_IS_NOT_FINITE",
+        temporalOverload(
+            "_IS_NOT_FINITE",
+            List.of(LogicalTypeId.DOUBLE),
+            LogicalTypeId.BOOL,
+            ErrorBehavior.NEVER,
+            ScalarImplementation.IS_NOT_FINITE));
+    temporalKernel(
+        descriptors,
+        "_FROM_EPOCH_SECONDS",
+        temporalOverload(
+            "_FROM_EPOCH_SECONDS",
+            List.of(LogicalTypeId.DOUBLE),
+            tz,
+            ErrorBehavior.RUNTIME,
+            ScalarImplementation.FROM_EPOCH_SECONDS));
+    temporalKernel(
+        descriptors,
+        "_INSTANT_TO_LOCAL",
+        temporalOverload(
+            "_INSTANT_TO_LOCAL",
+            List.of(i64, tz),
+            timestamp,
+            overflow,
+            ScalarImplementation.INSTANT_TO_LOCAL));
+    temporalKernel(
+        descriptors,
+        "_LOCAL_TO_INSTANT",
+        temporalOverload(
+            "_LOCAL_TO_INSTANT",
+            List.of(i64, timestamp),
+            tz,
+            overflow,
+            ScalarImplementation.LOCAL_TO_INSTANT),
+        temporalOverload(
+            "_LOCAL_TO_INSTANT",
+            List.of(i64, tz),
+            tz,
+            overflow,
+            ScalarImplementation.LOCAL_TO_INSTANT));
+    temporalKernel(
+        descriptors,
+        "_INSTANT_ADD_INTERVAL",
+        temporalOverload(
+            "_INSTANT_ADD_INTERVAL",
+            List.of(i64, tz, interval),
+            tz,
+            overflow,
+            ScalarImplementation.INSTANT_ADD_INTERVAL));
+    temporalKernel(
+        descriptors,
+        "_INSTANT_SUBTRACT_INTERVAL",
+        temporalOverload(
+            "_INSTANT_SUBTRACT_INTERVAL",
+            List.of(i64, tz, interval),
+            tz,
+            overflow,
+            ScalarImplementation.INSTANT_SUBTRACT_INTERVAL));
+    temporalKernel(
+        descriptors,
+        "_INTERVAL_OF",
+        temporalOverload(
+            "_INTERVAL_OF",
+            List.of(LogicalTypeId.INT32, LogicalTypeId.INT64),
+            interval,
+            ErrorBehavior.OVERFLOW,
+            ScalarImplementation.INTERVAL_OF));
+    temporalKernel(
+        descriptors,
+        "_TIME_BUCKET",
+        temporalOverload(
+            "_TIME_BUCKET",
+            List.of(interval, LogicalTypeId.DATE),
+            LogicalTypeId.DATE,
+            ErrorBehavior.OVERFLOW,
+            bucket),
+        temporalOverload(
+            "_TIME_BUCKET",
+            List.of(interval, LogicalTypeId.TIMESTAMP),
+            LogicalTypeId.TIMESTAMP,
+            ErrorBehavior.OVERFLOW,
+            bucket),
+        temporalOverload(
+            "_TIME_BUCKET",
+            List.of(interval, LogicalTypeId.TIMESTAMP_TZ),
+            LogicalTypeId.TIMESTAMP_TZ,
+            ErrorBehavior.OVERFLOW,
+            bucket));
+  }
+
+  private static void temporalTextFunctions(Map<String, FunctionDescriptor> descriptors) {
+    LogicalTypeId i64 = LogicalTypeId.INT64;
+    LogicalTypeId text = LogicalTypeId.STRING;
+    LogicalTypeId date = LogicalTypeId.DATE;
+    LogicalTypeId timestamp = LogicalTypeId.TIMESTAMP;
+    LogicalTypeId tz = LogicalTypeId.TIMESTAMP_TZ;
+    LogicalTypeId interval = LogicalTypeId.INTERVAL;
+    ErrorBehavior never = ErrorBehavior.NEVER;
+    ErrorBehavior runtime = ErrorBehavior.RUNTIME;
+    textKernel(
+        descriptors,
+        "_DAY_NAME",
+        ScalarImplementation.DAY_NAME,
+        never,
+        text,
+        List.of(date),
+        List.of(timestamp));
+    textKernel(
+        descriptors,
+        "_MONTH_NAME",
+        ScalarImplementation.MONTH_NAME,
+        never,
+        text,
+        List.of(date),
+        List.of(timestamp));
+    textKernel(
+        descriptors,
+        "_INTERVAL_TO_TEXT",
+        ScalarImplementation.INTERVAL_TO_TEXT,
+        never,
+        text,
+        List.of(interval));
+    textKernel(
+        descriptors,
+        "_TEXT_TO_INTERVAL",
+        ScalarImplementation.TEXT_TO_INTERVAL,
+        runtime,
+        interval,
+        List.of(text));
+    textKernel(
+        descriptors,
+        "_FORMAT_LOCAL",
+        ScalarImplementation.FORMAT_LOCAL,
+        runtime,
+        text,
+        List.of(i64, timestamp, text));
+    textKernel(
+        descriptors,
+        "_FORMAT_INSTANT",
+        ScalarImplementation.FORMAT_INSTANT,
+        runtime,
+        text,
+        List.of(i64, tz, text));
+    textKernel(
+        descriptors,
+        "_PARSE_DATE_PATTERN",
+        ScalarImplementation.PARSE_DATE_PATTERN,
+        runtime,
+        date,
+        List.of(text, text, i64));
+    textKernel(
+        descriptors,
+        "_PARSE_INSTANT_PATTERN",
+        ScalarImplementation.PARSE_INSTANT_PATTERN,
+        runtime,
+        tz,
+        List.of(text, text, i64));
+    temporalKernel(
+        descriptors,
+        "_PARSE_DATE_DEFAULT",
+        temporalOverload(
+            "_PARSE_DATE_DEFAULT",
+            List.of(text),
+            date,
+            runtime,
+            ScalarImplementation.PARSE_DATE_DEFAULT));
+    temporalKernel(
+        descriptors,
+        "_PARSE_INSTANT_DEFAULT",
+        temporalOverload(
+            "_PARSE_INSTANT_DEFAULT",
+            List.of(text, i64),
+            tz,
+            runtime,
+            ScalarImplementation.PARSE_INSTANT_DEFAULT));
+  }
+
+  private static void temporalCastFunctions(Map<String, FunctionDescriptor> descriptors) {
+    temporalKernel(
+        descriptors,
+        "_PARSE_TIMESTAMP_TEXT",
+        temporalOverload(
+            "_PARSE_TIMESTAMP_TEXT",
+            List.of(LogicalTypeId.STRING),
+            LogicalTypeId.TIMESTAMP,
+            ErrorBehavior.RUNTIME,
+            ScalarImplementation.PARSE_TIMESTAMP_TEXT));
+  }
+
+  @SafeVarargs
+  private static void textKernel(
+      Map<String, FunctionDescriptor> descriptors,
+      String name,
+      ScalarImplementation implementation,
+      ErrorBehavior errors,
+      LogicalTypeId result,
+      List<LogicalTypeId>... parameters) {
+    List<FunctionOverload> overloads = new ArrayList<>();
+    for (List<LogicalTypeId> types : parameters) {
+      overloads.add(
+          scalar(
+              name,
+              types,
+              result,
+              NullRule.PROPAGATE,
+              errors,
+              implementation,
+              VectorCapability.STRUCTURAL));
+    }
+    register(descriptors, new FunctionDescriptor(name, FunctionKind.SCALAR, overloads));
+  }
+
+  private static void temporalKernel(
+      Map<String, FunctionDescriptor> descriptors, String name, FunctionOverload... overloads) {
+    register(descriptors, new FunctionDescriptor(name, FunctionKind.SCALAR, List.of(overloads)));
+  }
+
+  private static FunctionOverload temporalOverload(
+      String name,
+      List<LogicalTypeId> parameters,
+      LogicalTypeId result,
+      ErrorBehavior errors,
+      ScalarImplementation implementation) {
+    return scalar(
+        name,
+        parameters,
         result,
         NullRule.PROPAGATE,
         errors,

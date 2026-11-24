@@ -128,6 +128,7 @@ class Connection:
         self._executing: set[int] = set()
         self._interrupted: set[int] = set()
         self._closed = False
+        self._time_zone = "UTC"
         self._session = database._add_connection(self)
 
     def execute(
@@ -148,7 +149,7 @@ class Connection:
         if not isinstance(query, str):
             raise Ladybug4jError("LBJ-python-invalid-argument", f"query must be a str, got {type(query).__name__}")
         session = self._require_open()
-        handle = _bridge.prepare(session, query, values)
+        handle = _bridge.prepare(session, query, values, self._time_zone)
         with self._lock:
             self._executing.add(handle)
         try:
@@ -201,9 +202,30 @@ class Connection:
         session = self._require_open()
         # Preparing is not cancellable through a handle, so this calls Java directly, as execute's prepare does.
         table = _stream.import_filled(
-            lambda address: _bridge.explain(session, query, 1 if codegen else 0, address)
+            lambda address: _bridge.explain(
+                session, query, 1 if codegen else 0, address, self._time_zone
+            )
         ).read_all()
         return "\n".join(table.column("line").to_pylist())
+
+    @property
+    def time_zone(self) -> str:
+        """The time zone of this connection's queries, ``"UTC"`` by default.
+
+        Set it to a region such as ``"Europe/Amsterdam"`` or an offset such as ``"+05:30"``.
+        An invalid zone raises an error and leaves the current one in place.
+        """
+        self._require_open()
+        return self._time_zone
+
+    @time_zone.setter
+    def time_zone(self, zone: str) -> None:
+        if not isinstance(zone, str):
+            raise Ladybug4jError(
+                "LBJ-python-invalid-argument", f"expected a time zone name, got {type(zone).__name__}"
+            )
+        _bridge.validate_time_zone(self._require_open(), zone)
+        self._time_zone = zone
 
     def interrupt(self) -> None:
         """Cancels every query of the connection that is still running or whose result was

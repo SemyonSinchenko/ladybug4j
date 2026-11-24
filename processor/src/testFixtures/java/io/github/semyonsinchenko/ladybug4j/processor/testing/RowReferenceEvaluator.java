@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.DateDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ListDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.StringDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.TemporalDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingText;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
@@ -471,6 +472,28 @@ public final class RowReferenceEvaluator {
     return out;
   }
 
+  /** {@code DATE} with {@code INT64} days, exact, failing outside the {@code DATE} range. */
+  private static Object dateDays(ScalarFunctionExpression function, Map<String, Object> row) {
+    Object left = evaluate(function.children().get(0), row);
+    Object right = evaluate(function.children().get(1), row);
+    if (left == null || right == null) {
+      return null;
+    }
+    boolean add = function.overload().scalarImplementation() == ScalarImplementation.ADD;
+    int days = left instanceof Date date ? date.days() : ((Date) right).days();
+    long delta = left instanceof Date ? (Long) right : (Long) left;
+    BigInteger exact =
+        add
+            ? BigInteger.valueOf(days).add(BigInteger.valueOf(delta))
+            : BigInteger.valueOf(days).subtract(BigInteger.valueOf(delta));
+    if (exact.bitLength() >= Integer.SIZE) {
+      throw add
+          ? TemporalDefinitions.addDateDaysFailure(days, delta)
+          : TemporalDefinitions.subtractDateDaysFailure(days, delta);
+    }
+    return new Date(exact.intValue());
+  }
+
   private static Object function(ScalarFunctionExpression function, Map<String, Object> row) {
     ScalarImplementation implementation = function.overload().scalarImplementation();
     if (implementation.isListLambda()) {
@@ -482,6 +505,23 @@ public final class RowReferenceEvaluator {
         arguments.add(evaluate(child, row));
       }
       return ListReference.evaluate(function, arguments);
+    }
+    if (TemporalFunctionReference.handles(implementation)) {
+      List<Object> arguments = new ArrayList<>();
+      for (BoundExpression child : function.children()) {
+        Object argument = evaluate(child, row);
+        if (argument == null) {
+          return null;
+        }
+        arguments.add(argument);
+      }
+      return TemporalFunctionReference.evaluate(implementation, arguments, function.type().id());
+    }
+    if ((implementation == ScalarImplementation.ADD
+            || implementation == ScalarImplementation.SUBTRACT)
+        && function.type().id() == LogicalTypeId.DATE
+        && function.children().stream().noneMatch(c -> c.type().id() == LogicalTypeId.INTERVAL)) {
+      return dateDays(function, row);
     }
     switch (implementation) {
       case LABEL -> {

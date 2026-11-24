@@ -34,12 +34,13 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class PreparedStatement {
 
-  /** One physical plan with its code generation state, for one parameter signature. */
+  /** One physical plan with its code generation state, for one parameter signature and zone. */
   record Planned(
       ParameterSignature signature,
       boolean valueDependent,
       PhysicalPlan plan,
-      StatementStages stages) {}
+      StatementStages stages,
+      String timeZone) {}
 
   private final long statementId;
   private final String query;

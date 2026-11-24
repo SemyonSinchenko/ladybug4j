@@ -346,7 +346,9 @@ class BinderOracleCorpusTest {
       }
     }
     for (var descriptor : REGISTRY.descriptors()) {
-      if (descriptor.overloads().stream().anyMatch(o -> o.isImplemented())) {
+      // The underscore names are change 145's kernels, covered by its differential tests.
+      if (!descriptor.name().startsWith("_")
+          && descriptor.overloads().stream().anyMatch(o -> o.isImplemented())) {
         // An alias entry binds to its function's overloads, e.g. DATE to TO_DATE and
         // ARRAY_APPEND to LIST_APPEND, so the bound name is the overloads' name.
         String name = descriptor.overloads().getFirst().name();

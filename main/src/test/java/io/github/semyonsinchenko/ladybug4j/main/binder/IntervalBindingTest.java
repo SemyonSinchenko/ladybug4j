@@ -117,7 +117,7 @@ class IntervalBindingTest {
   }
 
   @Test
-  void castsNativeDoesNotDefineFailAndRunTimeStringCastsStayUnsupported() {
+  void castsNativeDoesNotDefineFailAndRunTimeStringCastsBind() {
     assertEquals(
         "Conversion exception: Unsupported casting function from INT64 to INTERVAL.",
         failure("RETURN CAST(1 AS INTERVAL)"));
@@ -127,11 +127,10 @@ class IntervalBindingTest {
     assertEquals(
         "Conversion exception: Unsupported casting function from INTERVAL to INT64.",
         failure("RETURN CAST(interval('1 day') AS INT64)"));
+    assertEquals(INTERVAL, items("MATCH (n:T) RETURN CAST(n.s AS INTERVAL)").getFirst().type());
     assertEquals(
-        "LBJ-binder-unsupported-casts", unsupported("MATCH (n:T) RETURN CAST(n.s AS INTERVAL)"));
-    assertEquals(
-        "LBJ-binder-unsupported-casts", unsupported("MATCH (n:T) RETURN CAST(n.i AS STRING)"));
-    assertEquals("LBJ-binder-unsupported-casts", unsupported("MATCH (n:T) RETURN interval(n.s)"));
+        LogicalType.STRING, items("MATCH (n:T) RETURN CAST(n.i AS STRING)").getFirst().type());
+    assertEquals(INTERVAL, items("MATCH (n:T) RETURN interval(n.s)").getFirst().type());
   }
 
   @Test
@@ -175,8 +174,8 @@ class IntervalBindingTest {
   }
 
   @Test
-  void dateAndInt64StayUnimplemented() {
-    assertEquals("LBJ-function-unsupported-builtin", unsupported("RETURN date('2020-01-01') + 1"));
+  void dateAndInt64Bind() {
+    assertEquals(LogicalType.DATE, items("RETURN date('2020-01-01') + 1").getFirst().type());
   }
 
   @Test

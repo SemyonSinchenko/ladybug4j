@@ -16,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.ArgumentAccess;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ListWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.NestedComparator;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.PathWriter;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.PatternCache;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.StructWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.UnionWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ValueAccess;
@@ -43,7 +44,7 @@ final class StructuralContext implements AutoCloseable {
 
   /** The context of a kernel without structural operands. */
   static final StructuralContext NONE =
-      new StructuralContext(null, null, null, null, null, null, null, null, null);
+      new StructuralContext(null, null, null, null, null, null, null, null, null, null);
 
   final ValueAccess[] accesses;
   final ArgumentAccess arguments;
@@ -53,6 +54,7 @@ final class StructuralContext implements AutoCloseable {
   final UnionWriter unions;
   final PathWriter paths;
   final NestedComparator comparator;
+  final PatternCache patterns;
   private final MemoryMetrics metrics;
 
   private StructuralContext(
@@ -64,6 +66,7 @@ final class StructuralContext implements AutoCloseable {
       UnionWriter unions,
       PathWriter paths,
       NestedComparator comparator,
+      PatternCache patterns,
       MemoryMetrics metrics) {
     this.metrics = metrics;
     this.accesses = accesses;
@@ -74,6 +77,7 @@ final class StructuralContext implements AutoCloseable {
     this.unions = unions;
     this.paths = paths;
     this.comparator = comparator;
+    this.patterns = patterns;
   }
 
   /**
@@ -186,7 +190,16 @@ final class StructuralContext implements AutoCloseable {
       throw failure;
     }
     return new StructuralContext(
-        accesses, arguments, lists, values, structs, unions, paths, comparator, governor.metrics());
+        accesses,
+        arguments,
+        lists,
+        values,
+        structs,
+        unions,
+        paths,
+        comparator,
+        usesPatterns(implementation) ? new PatternCache() : null,
+        governor.metrics());
   }
 
   /**
@@ -241,7 +254,22 @@ final class StructuralContext implements AutoCloseable {
         || implementation == ScalarImplementation.UNION_EXTRACT
         || implementation == ScalarImplementation.UNION_TAG
         || implementation == ScalarImplementation.PATH_NODES
-        || implementation == ScalarImplementation.PATH_RELS;
+        || implementation == ScalarImplementation.PATH_RELS
+        || implementation == ScalarImplementation.DAY_NAME
+        || implementation == ScalarImplementation.MONTH_NAME
+        || implementation == ScalarImplementation.INTERVAL_TO_TEXT
+        || implementation == ScalarImplementation.FORMAT_LOCAL
+        || implementation == ScalarImplementation.FORMAT_INSTANT;
+  }
+
+  /** Whether the kernel keeps a compiled datetime pattern or text scratch per evaluator. */
+  private static boolean usesPatterns(ScalarImplementation implementation) {
+    return implementation == ScalarImplementation.INTERVAL_TO_TEXT
+        || implementation == ScalarImplementation.TEXT_TO_INTERVAL
+        || implementation == ScalarImplementation.FORMAT_LOCAL
+        || implementation == ScalarImplementation.FORMAT_INSTANT
+        || implementation == ScalarImplementation.PARSE_DATE_PATTERN
+        || implementation == ScalarImplementation.PARSE_INSTANT_PATTERN;
   }
 
   private static boolean isComparison(ScalarImplementation implementation) {
@@ -313,6 +341,37 @@ final class StructuralContext implements AutoCloseable {
           DECIMAL_SUBTRACT,
           DATE_DIFF,
           TIMESTAMP_DIFF,
+          TEMPORAL_PART,
+          TEMPORAL_SECOND_PART,
+          INTERVAL_PART,
+          INTERVAL_SECOND_PART,
+          TEMPORAL_TRUNC,
+          LAST_DAY,
+          MAKE_DATE,
+          FROM_EPOCH,
+          TO_EPOCH,
+          UNIX_DATE,
+          DATE_FROM_UNIX_DATE,
+          INTERVAL_OF,
+          TIME_BUCKET,
+          INSTANT_TO_LOCAL,
+          LOCAL_TO_INSTANT,
+          INSTANT_ADD_INTERVAL,
+          INSTANT_SUBTRACT_INTERVAL,
+          INSTANT_TRUNC,
+          IS_NOT_FINITE,
+          FROM_EPOCH_SECONDS,
+          DAY_NAME,
+          MONTH_NAME,
+          INTERVAL_TO_TEXT,
+          TEXT_TO_INTERVAL,
+          FORMAT_LOCAL,
+          FORMAT_INSTANT,
+          PARSE_DATE_PATTERN,
+          PARSE_INSTANT_PATTERN,
+          PARSE_DATE_DEFAULT,
+          PARSE_INSTANT_DEFAULT,
+          PARSE_TIMESTAMP_TEXT,
           DECIMAL_MULTIPLY,
           DECIMAL_MULTIPLY_CAPPED,
           CAST_TO_DECIMAL,

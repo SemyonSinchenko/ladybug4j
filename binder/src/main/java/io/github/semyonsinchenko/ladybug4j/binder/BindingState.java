@@ -2,8 +2,10 @@ package io.github.semyonsinchenko.ladybug4j.binder;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,6 +24,28 @@ final class BindingState {
   final ConstantEvaluator constantEvaluator;
   final Utf8ConstantPool constants = new Utf8ConstantPool();
   final BinderScope scope = new BinderScope();
+
+  /** The session time zone this statement binds under, by name and {@code TimeZones} handle. */
+  String timeZoneId = "UTC";
+
+  long timeZone = TimeZones.UTC;
+
+  /** The instant of this binding in microseconds, read once, so a query sees one current time. */
+  private long currentMicros = Long.MIN_VALUE;
+
+  /**
+   * The current instant; the first read marks the statement value-dependent, so each execution
+   * binds again and no plan keeps an old time.
+   */
+  long currentMicros() {
+    valueDependent = true;
+    if (currentMicros == Long.MIN_VALUE) {
+      Instant now = Instant.now();
+      currentMicros = now.getEpochSecond() * 1_000_000L + now.getNano() / 1_000;
+    }
+    return currentMicros;
+  }
+
   final Map<String, NodeState> nodes = new LinkedHashMap<>();
   final Map<String, RelState> rels = new LinkedHashMap<>();
 

@@ -1038,9 +1038,8 @@
   query: "MATCH (p:Person) WHERE p.firstName = 1 RETURN p.ID"
   feature: LBJ-binder-unsupported-casts
 - id: unsupported-cast-string-property-to-date
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) WHERE p.birthday = p.firstName RETURN p.ID"
-  feature: LBJ-binder-unsupported-casts
 - id: unsupported-cast-contains-int64
   intent: unsupported
   query: "MATCH (p:Person) WHERE p.ID CONTAINS \"1\" RETURN p.ID"
@@ -1050,9 +1049,8 @@
   query: "MATCH (p:Person {ID: \"1\"}) RETURN p.firstName"
   feature: LBJ-binder-unsupported-casts
 - id: unsupported-date-non-constant
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) RETURN DATE(p.firstName)"
-  feature: LBJ-binder-unsupported-casts
 - id: unsupported-timestamp-compare
   intent: bound
   query: "MATCH (p:Person) WHERE p.creationDate > p.creationDate RETURN p.ID"
@@ -1981,9 +1979,8 @@
   query: "MATCH (p:Person) RETURN p.firstName + \"x\""
   feature: LBJ-function-unsupported-builtin
 - id: arith-date-plus-int-unsupported
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) RETURN p.birthday + 1"
-  feature: LBJ-function-unsupported-builtin
 - id: arith-date-minus-date-unsupported
   intent: bound
   query: "MATCH (p:Person) RETURN p.birthday - p.birthday"
@@ -3279,13 +3276,11 @@
   schema: temporal-types
   span: "CAST(DATE('2020-01-02') AS INT64)"
 - id: temporal-cast-string-column
-  intent: unsupported
-  feature: LBJ-binder-unsupported-casts
+  intent: bound
   query: "MATCH (n:T) RETURN CAST(n.str AS TIMESTAMP)"
   schema: temporal-types
 - id: temporal-cast-string-function
-  intent: unsupported
-  feature: LBJ-binder-unsupported-casts
+  intent: bound
   query: "MATCH (n:T) RETURN timestamp(n.str)"
   schema: temporal-types
 - id: temporal-cast-to-string
@@ -3404,14 +3399,12 @@
   schema: interval-types
   span: "CAST(interval('1 day') AS INT64)"
 - id: interval-cast-column-from-string
-  intent: unsupported
+  intent: bound
   query: "MATCH (n:T) RETURN CAST(n.s AS INTERVAL)"
-  feature: LBJ-binder-unsupported-casts
   schema: interval-types
 - id: interval-cast-column-to-string
-  intent: unsupported
+  intent: bound
   query: "MATCH (n:T) RETURN CAST(n.i AS STRING)"
-  feature: LBJ-binder-unsupported-casts
   schema: interval-types
 - id: interval-compare-normalized
   intent: beyond-native
@@ -3439,7 +3432,9 @@
   query: "MATCH (n:T) RETURN n.d + n.i, n.i + n.d, n.d - n.i, n.ts + n.i, n.i + n.ts, n.ts - n.i, n.i + n.j, n.i - n.j, n.ts - n.ts, n.d - n.d, n.i / 2"
   schema: interval-types
 - id: interval-overload-units
-  intent: bound
+  intent: beyond-native
+  native-failure: defect
+  note: "native casts TIMESTAMP_TZ to TIMESTAMP before interval arithmetic and loses the instant; TIMESTAMP_TZ keeps its type (change 145, design D1)"
   query: "MATCH (n:T) RETURN n.ns + n.i, n.ms + n.i, n.sec + n.i, n.tz + n.i, n.i + n.ns, n.ns - n.i, n.ns - n.ms, n.sec - n.tz"
   schema: interval-types
 - id: interval-overload-constants
@@ -3472,9 +3467,8 @@
   schema: interval-types
   span: "-interval('1 day')"
 - id: interval-overload-date-plus-int
-  intent: unsupported
+  intent: bound
   query: "RETURN date('2020-01-01') + 1"
-  feature: LBJ-function-unsupported-builtin
   schema: interval-types
 - id: interval-overload-multiply
   intent: beyond-native

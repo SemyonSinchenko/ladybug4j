@@ -115,6 +115,46 @@ final class ConstantFolder {
           anyNull
               ? new BoundValue.NullValue()
               : difference(implementation, arguments.get(0), arguments.get(1));
+      case TEMPORAL_PART,
+          TEMPORAL_SECOND_PART,
+          INTERVAL_PART,
+          INTERVAL_SECOND_PART,
+          TEMPORAL_TRUNC,
+          LAST_DAY,
+          MAKE_DATE,
+          FROM_EPOCH,
+          TO_EPOCH,
+          UNIX_DATE,
+          DATE_FROM_UNIX_DATE,
+          INTERVAL_OF,
+          TIME_BUCKET,
+          INSTANT_TO_LOCAL,
+          LOCAL_TO_INSTANT,
+          INSTANT_ADD_INTERVAL,
+          INSTANT_SUBTRACT_INTERVAL,
+          INSTANT_TRUNC,
+          IS_NOT_FINITE,
+          FROM_EPOCH_SECONDS,
+          DAY_NAME,
+          MONTH_NAME,
+          INTERVAL_TO_TEXT,
+          TEXT_TO_INTERVAL,
+          FORMAT_LOCAL,
+          FORMAT_INSTANT,
+          PARSE_DATE_PATTERN,
+          PARSE_INSTANT_PATTERN,
+          PARSE_DATE_DEFAULT,
+          PARSE_INSTANT_DEFAULT,
+          PARSE_TIMESTAMP_TEXT -> {
+        if (anyNull) {
+          yield new BoundValue.NullValue();
+        }
+        try {
+          yield TemporalFolder.evaluate(implementation, arguments, function.type());
+        } catch (FunctionValueException e) {
+          throw new BinderException(e.nativeMessage(), function.span());
+        }
+      }
       case CONTAINS ->
           anyNull
               ? new BoundValue.NullValue()
@@ -190,9 +230,20 @@ final class ConstantFolder {
       ScalarImplementation implementation,
       BoundValue left,
       BoundValue right) {
+    if (left instanceof BoundValue.DateValue != right instanceof BoundValue.DateValue
+        && !isIntervalArithmetic(left, right)) {
+      try {
+        return TemporalFolder.dateDays(implementation, left, right);
+      } catch (FunctionValueException e) {
+        throw new BinderException(e.nativeMessage(), function.span());
+      }
+    }
     if (isIntervalArithmetic(left, right)) {
       try {
-        return intervalArithmetic(implementation, left, right);
+        BoundValue folded = intervalArithmetic(implementation, left, right);
+        return folded instanceof BoundValue.TimestampValue timestamp
+            ? new BoundValue.TimestampValue(function.type().id(), timestamp.value())
+            : folded;
       } catch (FunctionValueException e) {
         throw new BinderException(e.nativeMessage(), function.span());
       }

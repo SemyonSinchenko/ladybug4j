@@ -783,8 +783,7 @@ public final class InterpreterKernelGenerator {
     if (descriptor.capability() != VectorCapability.STRUCTURAL) {
       return null;
     }
-    KernelBody body =
-        KernelBodies.body(descriptor.definition().owner(), descriptor.definition().method());
+    KernelBody body = structuralBody(descriptor);
     for (String type : body.parameterTypes()) {
       if (type.endsWith("Writer")) {
         return contextArgument(type, descriptor);
@@ -859,8 +858,7 @@ public final class InterpreterKernelGenerator {
       arguments.addAll(validities);
     }
     if (structural) {
-      KernelBody body =
-          KernelBodies.body(descriptor.definition().owner(), descriptor.definition().method());
+      KernelBody body = structuralBody(descriptor);
       int parameters = body.parameterTypes().size() - (body.fallible() ? 1 : 0);
       for (int p = arguments.size(); p < parameters; p++) {
         arguments.add(contextArgument(body.parameterTypes().get(p), descriptor));
@@ -943,6 +941,13 @@ public final class InterpreterKernelGenerator {
     return out.toString();
   }
 
+  /** A structural definition's body; a two-word result reads the parameters of its low word. */
+  private static KernelBody structuralBody(KernelDescriptor descriptor) {
+    String suffix = descriptor.wideOutput() ? "Low" : "";
+    return KernelBodies.body(
+        descriptor.definition().owner(), descriptor.definition().method() + suffix);
+  }
+
   /** The borrowed structural types a structural definition takes, imported by its kernel. */
   private static final List<String> STRUCTURAL_TYPES =
       List.of(
@@ -950,6 +955,7 @@ public final class InterpreterKernelGenerator {
           "ListWriter",
           "NestedComparator",
           "PathWriter",
+          "PatternCache",
           "StructWriter",
           "UnionWriter",
           "ValueAccess",
@@ -975,6 +981,7 @@ public final class InterpreterKernelGenerator {
       case "ValueWriter" -> "context.values";
       case "StructWriter" -> "context.structs";
       case "PathWriter" -> "context.paths";
+      case "PatternCache" -> "context.patterns";
       case "UnionWriter" -> "context.unions";
       case "NestedComparator" -> "context.comparator";
       case "int" -> "position";

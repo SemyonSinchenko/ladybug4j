@@ -107,6 +107,17 @@ public final class TimestampText {
     return micros;
   }
 
+  /** {@link #tryParse} for {@code TIMESTAMP}, for definitions, which cannot name the type. */
+  public static long tryParseMicros(MemorySegment bytes, long offset, int length) {
+    return tryParse(LogicalTypeId.TIMESTAMP, bytes, offset, length);
+  }
+
+  /** {@link #parseFailure} for {@code TIMESTAMP}. */
+  public static FunctionValueException microsParseFailure(
+      MemorySegment bytes, long offset, int length) {
+    return parseFailure(LogicalTypeId.TIMESTAMP, bytes, offset, length);
+  }
+
   /**
    * The error {@link #tryParse} reported for these bytes: native's conversion message naming the
    * type, or, for a TIMESTAMP_NS value whose scaling overflows, native's multiplication message

@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 
 /**
  * The borrowed output cursor of a structural kernel that produces one value of any query-admitted
@@ -30,7 +31,9 @@ public final class ValueWriter implements AutoCloseable {
   private final long[] starts;
   private final int[] lengths;
   private final int[] slots;
-  private final long accountedBytes;
+  private long accountedBytes;
+  private byte[] computed = new byte[0];
+  private int computedLength;
   private final MemorySegment[] strings;
   private ValueVector target;
   private VectorView out;
@@ -97,6 +100,7 @@ public final class ValueWriter implements AutoCloseable {
     out = result.openWriteView(0, result.count());
     java.util.Arrays.fill(strings, null);
     next = 0;
+    computedLength = 0;
     pendingBytes = 0;
     copiedBytes = 0;
     copiedBits = 0;
@@ -174,6 +178,32 @@ public final class ValueWriter implements AutoCloseable {
     }
     starts[position] = start;
     lengths[position] = length;
+    pendingBytes += length;
+    out.setValid(position);
+  }
+
+  /**
+   * Writes the first {@code length} bytes of {@code text} as the computed valid string at {@code
+   * position} of a {@code STRING} output. The bytes are copied at once into a reused buffer
+   * accounted under the governor, so {@code text} may be scratch. A batch either computes its
+   * strings or copies them from a source segment.
+   */
+  public void writeText(byte[] text, int length, int position) {
+    int end = computedLength + length;
+    if (end > computed.length) {
+      int grown = Math.max(end, Math.max(256, computed.length * 2));
+      long added = (long) grown - computed.length;
+      governor.reserve(added);
+      governor.commitReservation(added);
+      accountedBytes += added;
+      computed = java.util.Arrays.copyOf(computed, grown);
+    }
+    System.arraycopy(text, 0, computed, computedLength, length);
+    clearRangesTo(position);
+    next = position + 1;
+    starts[position] = computedLength;
+    lengths[position] = length;
+    computedLength = end;
     pendingBytes += length;
     out.setValid(position);
   }
@@ -277,8 +307,13 @@ public final class ValueWriter implements AutoCloseable {
     for (int position = 0; position < rows; position++) {
       long length = position < next ? lengths[position] : 0;
       if (length > 0) {
-        MemorySegment source = strings[slots == null ? 0 : slots[position]];
-        MemorySegment.copy(source, starts[position], bytes, cursor, length);
+        if (computedLength > 0) {
+          MemorySegment.copy(
+              computed, (int) starts[position], bytes, ValueLayout.JAVA_BYTE, cursor, (int) length);
+        } else {
+          MemorySegment source = strings[slots == null ? 0 : slots[position]];
+          MemorySegment.copy(source, starts[position], bytes, cursor, length);
+        }
         cursor += length;
       }
       ends.set(NativeLayouts.LE_INT, ((long) position + 1) << 2, (int) cursor);

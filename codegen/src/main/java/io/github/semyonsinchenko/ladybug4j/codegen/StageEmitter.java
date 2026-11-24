@@ -46,6 +46,12 @@ final class StageEmitter {
           "io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath",
           "io.github.semyonsinchenko.ladybug4j.function.scalar.IntervalText");
 
+  /** Imported only for bodies of {@code TemporalDefinitions}, for the same reason. */
+  private static final Set<String> TEMPORAL_BODY_IMPORTS =
+      Set.of(
+          "io.github.semyonsinchenko.ladybug4j.common.types.TemporalMath",
+          "io.github.semyonsinchenko.ladybug4j.function.scalar.DatetimePattern");
+
   /** The guarded CASE that emits a node inside its branch, or -1. */
   private final int[] guardOwner;
 
@@ -122,9 +128,11 @@ final class StageEmitter {
           .append(";\n");
     }
     boolean fusesInterval = owners.contains("IntervalDefinitions");
+    boolean fusesTemporal = owners.contains("TemporalDefinitions");
     for (String imported : KernelBodies.IMPORTS) {
       if (!imported.equals("java.lang.foreign.MemorySegment")
-          && (fusesInterval || !INTERVAL_BODY_IMPORTS.contains(imported))) {
+          && (fusesInterval || !INTERVAL_BODY_IMPORTS.contains(imported))
+          && (fusesTemporal || !TEMPORAL_BODY_IMPORTS.contains(imported))) {
         out.append("import ").append(imported).append(";\n");
       }
     }
