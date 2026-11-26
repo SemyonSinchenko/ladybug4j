@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
@@ -41,7 +42,7 @@ class WithPlanningTest {
     return (BoundRegularQuery)
         Binder.bind(
             BinderFixtures.parse(query),
-            BinderFixtures.benchmarkSnapshot(),
+            TestSchemas.benchmark(),
             FunctionRegistry.builtIn(),
             TestConstants.evaluator());
   }
@@ -133,6 +134,127 @@ class WithPlanningTest {
     List<BoundExpression> grouping = new ArrayList<>(aggregate.keys());
     grouping.addAll(aggregate.payloads());
     assertEquals(List.of("a._ID", "a.ID"), names(grouping));
+  }
+
+  private static BoundExpression withPredicate(String query) {
+    return bind(query)
+        .singleQueries()
+        .getFirst()
+        .queryParts()
+        .getFirst()
+        .projectionBodyPredicate()
+        .orElseThrow();
+  }
+
+  /**
+   * The WITH predicate filters the rows the limit kept, as native {@code planQueryPart} appends it
+   * after {@code planProjectionBody} (change 149.1).
+   */
+  @Test
+  void predicateAfterOrderedLimit() {
+    String query = "MATCH (a:Person) WITH a ORDER BY a.ID LIMIT 10 WHERE a.ID > 5 RETURN a.ID";
+    List<LogicalOperator> spine = spine(plan(query).root());
+    assertEquals(
+        List.of(
+            "Projection",
+            "Filter",
+            "Limit",
+            "MultiplicityReducer",
+            "Projection",
+            "OrderBy",
+            "Projection",
+            "ScanNodeTable"),
+        kinds(spine));
+    assertEquals(
+        withPredicate(query).uniqueName(), ((Filter) spine.get(1)).predicate().uniqueName());
+    assertEquals(OptionalLong.of(10), ((Limit) spine.get(2)).limit());
+  }
+
+  @Test
+  void predicateAfterSkip() {
+    List<LogicalOperator> spine =
+        spine(plan("MATCH (a:Person) WITH a SKIP 3 WHERE a.ID > 5 RETURN a.ID").root());
+    assertEquals(
+        List.of(
+            "Projection", "Filter", "Limit", "MultiplicityReducer", "Projection", "ScanNodeTable"),
+        kinds(spine));
+    assertEquals(OptionalLong.of(3), ((Limit) spine.get(2)).skip());
+  }
+
+  @Test
+  void predicateAfterDistinctOrAggregateLimit() {
+    for (String query :
+        List.of(
+            "MATCH (a:Person)-[:knows]->(b:Person) WITH DISTINCT b LIMIT 4 WHERE b.ID > 2 RETURN"
+                + " b.ID",
+            "MATCH (a:Person)-[:knows]->(b:Person) WITH a, COUNT(*) AS c ORDER BY c DESC LIMIT 3"
+                + " WHERE c > 1 RETURN a.ID, c")) {
+      List<LogicalOperator> spine = spine(plan(query).root());
+      assertEquals(List.of("Projection", "Filter", "Limit"), kinds(spine.subList(0, 3)), query);
+      assertEquals(
+          withPredicate(query).uniqueName(), ((Filter) spine.get(1)).predicate().uniqueName());
+    }
+  }
+
+  /** Native appends the WITH predicate above a distinct that ends the projection body. */
+  @Test
+  void predicateAfterDistinct() {
+    String query =
+        "MATCH (a:Person)-[:knows]->(b:Person) WITH DISTINCT b WHERE b.ID > 2 RETURN b.ID";
+    List<LogicalOperator> spine = spine(plan(query).root());
+    assertEquals(List.of("Projection", "Filter", "Distinct"), kinds(spine.subList(0, 3)));
+    assertEquals(
+        withPredicate(query).uniqueName(), ((Filter) spine.get(1)).predicate().uniqueName());
+  }
+
+  /** No rewrite moves the WITH predicate below the limit, which would change the rows. */
+  @Test
+  void optimizationKeepsThePredicateAboveTheLimit() {
+    for (String query :
+        List.of(
+            "MATCH (a:Person) WITH a ORDER BY a.ID LIMIT 10 WHERE a.ID > 5 RETURN a.ID",
+            "MATCH (a:Person) WITH a LIMIT 10 WHERE a.ID > 5 RETURN a.ID",
+            "MATCH (a:Person)-[:knows]->(b:Person) WITH a, COUNT(*) AS c LIMIT 3 WHERE c > 1"
+                + " RETURN a.ID, c")) {
+      String predicate = withPredicate(query).uniqueName();
+      LogicalOperator optimized =
+          Optimizer.optimize(bind(query), Optional.empty(), 1L).plan().root();
+      List<Filter> filters =
+          collect(optimized, Filter.class).stream()
+              .filter(filter -> filter.predicate().uniqueName().equals(predicate))
+              .toList();
+      assertEquals(1, filters.size(), optimized.toString());
+      LogicalOperator below = filters.getFirst().child();
+      boolean limited =
+          !collect(below, Limit.class).isEmpty()
+              || collect(below, OrderBy.class).stream()
+                  .anyMatch(orderBy -> orderBy.limit().isPresent());
+      assertTrue(limited, optimized.toString());
+    }
+  }
+
+  /** A hand-built plan whose WITH predicate sits below the limit fails validation. */
+  @Test
+  void aPredicateBelowTheLimitFailsValidation() {
+    String query = "MATCH (a:Person) WITH a LIMIT 10 WHERE a.ID > 5 RETURN a.ID";
+    BoundRegularQuery statement = bind(query);
+    LogicalPlan planned = plan(query);
+    LogicalOperator root = planned.root();
+    Filter filter = collect(root, Filter.class).getFirst();
+    Limit limit = assertInstanceOf(Limit.class, belowFlattens(filter.child()));
+    LogicalOperator reducer = belowFlattens(limit.child());
+    LogicalOperator projection = belowFlattens(reducer.children().getFirst());
+    LogicalOperator moved =
+        limit.withChildren(
+            List.of(reducer.withChildren(List.of(filter.withChildren(List.of(projection))))));
+    LogicalOperator top = belowFlattens(root);
+    LogicalPlan broken = new LogicalPlan(top.withChildren(List.of(moved)), planned.result());
+    PlannerInvariantException error =
+        assertThrows(
+            PlannerInvariantException.class,
+            () ->
+                PlanValidator.validate(broken, statement, PlanValidator.Checkpoint.PLANNER_OUTPUT));
+    assertTrue(error.getMessage().contains("is not applied directly above"), error.getMessage());
   }
 
   @Test

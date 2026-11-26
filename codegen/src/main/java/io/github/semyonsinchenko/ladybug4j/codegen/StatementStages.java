@@ -273,8 +273,8 @@ public final class StatementStages {
    * The code generation report (design D11): per pipeline and region, the covered operators, the
    * barriers before and after it, row domains, every run with its kind, domain, nodes, and
    * materialized values, and the status, cache status ({@code HIT}, {@code MISS}, {@code TIMEOUT},
-   * {@code FAILED}, or {@code NOT_COMPILED}), source size, and this statement's render and compile
-   * times. Timing fields are on lines of their own starting with {@code time}.
+   * {@code FAILED}, or {@code NOT_COMPILED}), class size in bytes, and this statement's render and
+   * compile times. Timing fields are on lines of their own starting with {@code time}.
    *
    * @throws IllegalStateException if a compilation of the statement holds its lock for longer than
    *     the compile timeout
@@ -419,13 +419,9 @@ public final class StatementStages {
           .append(region.key.className())
           .append(" cache ")
           .append(cacheStatus(region))
-          .append(" source ")
-          .append(region.sourceChars)
-          .append(" chars");
-      if (region.form() != null) {
-        out.append(" class form ").append(region.form().name());
-      }
-      out.append('\n');
+          .append(" class ")
+          .append(region.classBytes)
+          .append(" bytes\n");
       boolean hit = region.cacheStatus == StageCache.Status.HIT;
       out.append("    time render ")
           .append(millis(region.renderNanos))
@@ -472,7 +468,7 @@ public final class StatementStages {
 
   private static String cacheStatus(RegionCompilation region) {
     if (region.compileFailure == FallbackReason.COMPILE_FAILED
-        || region.compileFailure == FallbackReason.SOURCE_BUDGET) {
+        || region.compileFailure == FallbackReason.BYTECODE_BUDGET) {
       return "FAILED";
     }
     return region.cacheStatus == null ? "NOT_COMPILED" : region.cacheStatus.name();

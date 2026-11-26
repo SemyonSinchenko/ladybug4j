@@ -147,19 +147,10 @@ class ExactComparisonQueriesTest {
     List<TestCatalog.Property> properties = new ArrayList<>();
     properties.add(property("id", LogicalTypeId.INT64));
     for (Map.Entry<String, LogicalType> column : COLUMNS.entrySet()) {
-      LogicalType type = column.getValue();
-      properties.add(
-          property(
-              column.getKey(),
-              type.id() == LogicalTypeId.DECIMAL ? LogicalTypeId.INT64 : type.id()));
+      properties.add(property(column.getKey(), column.getValue()));
     }
     CatalogSnapshot catalog =
         builder.node("T", "id", properties.toArray(TestCatalog.Property[]::new)).build();
-    for (Map.Entry<String, LogicalType> column : COLUMNS.entrySet()) {
-      if (column.getValue().id() == LogicalTypeId.DECIMAL) {
-        catalog = InMemoryTables.withPropertyType(catalog, "T", column.getKey(), column.getValue());
-      }
-    }
     InMemoryTables.Builder tableBuilder = InMemoryTables.builder(catalog);
     Object[] ids = new Object[ROWS];
     for (int row = 0; row < ROWS; row++) {

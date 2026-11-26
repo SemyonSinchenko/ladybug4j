@@ -161,13 +161,12 @@ class ScalarFunctionsTest {
   }
 
   @Test
-  void stringEqualityAndContainsAgreeWithTheStageEightOracle() throws IOException {
+  void stringEqualityIsByteEqualityAndEveryEdgeValueContainsTheEmptyNeedle() throws IOException {
     Path root =
         Path.of(System.getProperty("ladybug4j.rootDir", ".."))
             .toAbsolutePath()
             .normalize()
             .resolve("fixtures/native-v49/string-kernels");
-    List<String> equals = Files.readAllLines(root.resolve("oracle-equals.jsonl"));
     List<String> contains = Files.readAllLines(root.resolve("oracle-contains.jsonl"));
     try (Utf8ConstantPool pool = new Utf8ConstantPool()) {
       Utf8Constant ascii = pool.encode("ascii");
@@ -175,7 +174,7 @@ class ScalarFunctionsTest {
       for (int id = 0; id < EDGE_VALUES.length; id++) {
         Utf8Constant value = pool.encode(EDGE_VALUES[id]);
         assertEquals(
-            equals.get(id).contains("\"eq\":true"),
+            EDGE_VALUES[id].equals("ascii"),
             ScalarFunctions.compareStrings(ScalarImplementation.EQUALS, value, ascii),
             "equals row " + id);
         // Native's empty-needle result is false; every value contains it here (135.17, D4).
@@ -192,8 +191,7 @@ class ScalarFunctionsTest {
   }
 
   @Test
-  void foldedConstantRowsOfTheBinderOracleMatch() {
-    List<String> andRow = BinderOracleRecords.entry("fold-and-truth-table").rows().get(0);
+  void foldedAndFollowsTheThreeValuedTruthTable() {
     byte[][] inputs = {
       {TRUE, TRUE},
       {TRUE, FALSE},
@@ -203,10 +201,15 @@ class ScalarFunctionsTest {
       {NULL, NULL},
       {FALSE, NULL}
     };
+    String[] expected = {"True", "False", "False", "False", null, null, "False"};
     for (int i = 0; i < inputs.length; i++) {
       assertEquals(
-          render(ScalarFunctions.and(inputs[i][0], inputs[i][1])), andRow.get(i), "AND " + i);
+          expected[i], render(ScalarFunctions.and(inputs[i][0], inputs[i][1])), "AND " + i);
     }
+  }
+
+  @Test
+  void foldedEmptyNeedleDivergesFromTheBinderOracle() {
     try (Utf8ConstantPool pool = new Utf8ConstantPool()) {
       // Native folds the empty needle to False (a beyond-native entry, change 135.17 D4);
       // Ladybug4j to True.

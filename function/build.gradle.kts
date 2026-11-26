@@ -13,7 +13,6 @@ dependencies {
     testFixturesImplementation(project(":common"))
     testImplementation(libs.arrow.memory.core)
     testImplementation(libs.arrow.memory.unsafe)
-    testImplementation(libs.janino)
 }
 
 // The definition bodies are extracted at build time by a JDK-only tool, so the committed

@@ -34,7 +34,7 @@ final class RegionCompilation {
   long renderNanos;
   long compileNanos;
   long queueWaitNanos;
-  int sourceChars;
+  int classBytes;
 
   private RegionCompilation(
       Pipeline pipeline,
@@ -142,6 +142,7 @@ final class RegionCompilation {
         event.fallbackReason = fallback() == null ? null : fallback().name();
         event.renderNanos = renderNanos;
         event.compileNanos = compileNanos;
+        event.classBytes = classBytes;
         event.commit();
       }
     }
@@ -150,7 +151,7 @@ final class RegionCompilation {
   private void lookUpAndBind(StageCache cache, CodegenOptions options) {
     key = StageCacheKey.of(ir, options);
     StageCache.Lookup lookup =
-        cache.getOrCompile(key, () -> renderAndCompile(options), options.compileTimeout());
+        cache.getOrCompile(key, () -> emitAndDefine(options), options.compileTimeout());
     cacheStatus = lookup.status();
     if (lookup.status() == StageCache.Status.TIMEOUT) {
       compileFailure = FallbackReason.COMPILE_TIMEOUT;
@@ -158,7 +159,7 @@ final class RegionCompilation {
       return;
     }
     StageCompiler.Outcome outcome = lookup.outcome();
-    sourceChars = outcome.sourceChars();
+    classBytes = outcome.classBytes();
     if (lookup.status() == StageCache.Status.MISS) {
       renderNanos = outcome.renderNanos();
       compileNanos = outcome.compileNanos();
@@ -177,11 +178,6 @@ final class RegionCompilation {
     }
   }
 
-  /** The class form of the bound factory, or {@code null} before one is bound. */
-  CompiledStageFactory.Form form() {
-    return factory == null ? null : factory.form();
-  }
-
   /**
    * Binds an outcome a background compilation produced, as {@link #compile} does for a synchronous
    * one. Returns whether a generated stage is bound; any failure is recorded and leaves the region
@@ -194,7 +190,7 @@ final class RegionCompilation {
       long queueWaitNanos) {
     this.queueWaitNanos = queueWaitNanos;
     this.cacheStatus = lookupStatus;
-    this.sourceChars = outcome.sourceChars();
+    this.classBytes = outcome.classBytes();
     this.renderNanos = outcome.renderNanos();
     this.compileNanos = outcome.compileNanos();
     if (outcome.factory() == null) {
@@ -213,33 +209,15 @@ final class RegionCompilation {
     }
   }
 
-  /** The cache-miss work: renders the source and compiles it, or injects a compile failure. */
-  StageCompiler.Outcome renderAndCompile(CodegenOptions options) {
-    String className = key.className();
-    long renderStart = System.nanoTime();
-    String source;
-    try {
-      source = StageEmitter.render(ir, partition, className);
-      if (source.length() > options.maxSourceChars()) {
-        // Over budget with both rows-loop forms: keep only the set-bit loop.
-        source = StageEmitter.render(ir, partition, className, false);
-      }
-    } catch (RuntimeException failure) {
-      return StageCompiler.Outcome.failed(
-          FallbackReason.COMPILE_FAILED,
-          "rendering failed: " + failure,
-          0,
-          System.nanoTime() - renderStart,
-          0);
-    }
-    long rendered = System.nanoTime() - renderStart;
+  /** The cache-miss work: emits and defines the class, or injects a compile failure. */
+  StageCompiler.Outcome emitAndDefine(CodegenOptions options) {
     StageCompiler.Outcome outcome =
-        StageCompiler.compile(source, className, options.maxSourceChars(), rendered);
+        StageCompiler.compile(ir, partition, key.className(), options.maxMethodBytes());
     if (options.fault() == CodegenOptions.Fault.COMPILE_FAILURE) {
       return StageCompiler.Outcome.failed(
           FallbackReason.COMPILE_FAILED,
           "injected compile failure",
-          outcome.sourceChars(),
+          outcome.classBytes(),
           outcome.renderNanos(),
           outcome.compileNanos());
     }

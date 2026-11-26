@@ -7,6 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.main.planner.BenchmarkFragmentEquivalenceTest;
+import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryGraph;
+import io.github.semyonsinchenko.ladybug4j.main.planner.LogicalPlanInterpreter;
+import io.github.semyonsinchenko.ladybug4j.main.planner.StorageGraphLoader;
+import io.github.semyonsinchenko.ladybug4j.main.testing.BenchmarkData;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
@@ -31,12 +35,13 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * ID-keyed hash joins and semi masks through the mapper and the runtime on the benchmark fixture
- * database (tasks 3.2, 4.3, and 4.4): the build sink as a dependency pipeline of the probe for the
- * neighbour-property, multi-key, and stacked shapes; mask edges for build-to-probe and
+ * ID-keyed hash joins and semi masks through the mapper and the runtime on the in-memory {@link
+ * BenchmarkData} (tasks 3.2, 4.3, and 4.4): the build sink as a dependency pipeline of the probe
+ * for the neighbour-property, multi-key, and stacked shapes; mask edges for build-to-probe and
  * probe-to-build SIP; explain goldens; equal results and counters with one and four workers; and,
  * for every benchmark fragment with a semi masker, equal results with and without its masks and
- * strictly less work on its targets wherever a masker leaves part of its key domain unset.
+ * strictly less work on its targets wherever a masker leaves part of its key domain unset. The page
+ * reads of masked scans are in {@link HashJoinMaskedPagesTest}.
  */
 class HashJoinPipelineTest {
 
@@ -66,8 +71,15 @@ class HashJoinPipelineTest {
 
   @BeforeAll
   static void open() {
-    fixture = PipelineFixture.benchmark();
+    fixture = PipelineFixture.inMemory(BenchmarkData.standard());
+    InMemoryGraph graph = StorageGraphLoader.load(fixture.memory, fixture.governor);
+    placeSevenPersons =
+        LogicalPlanInterpreter.rows(fixture.optimize(NEIGHBOUR).root(), graph).size();
+    assertTrue(placeSevenPersons > 1, "Place_7 has persons: " + placeSevenPersons);
   }
+
+  /** The persons located in Place_7, by the row reference interpreter over the same data. */
+  private static int placeSevenPersons;
 
   @AfterAll
   static void close() {
@@ -265,7 +277,7 @@ class HashJoinPipelineTest {
     for (int threads : new int[] {1, 4}) {
       PipelineFixture.Run run = fixture.executeInAllModes(plan, threads);
       QueryProfile profile = run.profile();
-      assertEquals(6, run.rows().size());
+      assertEquals(placeSevenPersons, run.rows().size());
       long[] counters = {
         profile.get(QueryProfile.Metric.BUILD_ROWS, build.id()),
         profile.get(QueryProfile.Metric.PROBE_ROWS, probe.id()),
@@ -280,7 +292,7 @@ class HashJoinPipelineTest {
           "the build rows equal the build side's output rows");
       assertEquals(run.rows().size(), counters[2], "every match is a result row");
       assertEquals(counters[2], counters[3], "a flat key emits one flattened row per match");
-      assertEquals(6, counters[4], "the six persons of Place_7 are masked");
+      assertEquals(placeSevenPersons, counters[4], "the persons of Place_7 are masked");
       assertTrue(profile.maskDensity(masker.id()) > 0 && profile.maskDensity(masker.id()) < 1);
       assertNotNull(profile.joinVariant(build.id()));
       if (reference == null) {
@@ -559,24 +571,5 @@ class HashJoinPipelineTest {
     }
     assertTrue(fragmentsWithMasks >= 25, "SIP fragments: " + fragmentsWithMasks);
     assertTrue(filteringMaskers >= 25, "maskers that did strictly less: " + filteringMaskers);
-  }
-
-  @Test
-  void maskedScansReadNoPageOfASkippedGroupAndAnEmptyMaskEmitsNothing() {
-    PhysicalPlan plan =
-        fixture.map(
-            "MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'NoSuchPlace' "
-                + "AND p.ID > 0 RETURN p.ID, pl.name");
-    SemiMasker masker = (SemiMasker) operators(plan, PhysicalOperatorType.SEMI_MASKER).getFirst();
-    int scan = masker.targetIds().getFirst();
-    for (int threads : new int[] {1, 4}) {
-      PipelineFixture.Run run = fixture.executeInAllModes(plan, threads);
-      assertEquals(List.of(), run.rows());
-      QueryProfile profile = run.profile();
-      assertEquals(0, profile.get(QueryProfile.Metric.MASK_SET_OFFSETS, masker.id()));
-      assertEquals(0, profile.get(QueryProfile.Metric.OUTPUT_ROWS, scan), "nothing emitted");
-      assertEquals(0, profile.get(QueryProfile.Metric.PAGES_READ, scan), "no page read");
-      assertTrue(profile.get(QueryProfile.Metric.MASK_GROUPS_SKIPPED, scan) > 0);
-    }
   }
 }

@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
@@ -51,7 +52,7 @@ class ExactNumericFixtureQueriesTest {
   @BeforeAll
   @SuppressWarnings("unchecked")
   static void readExpectedValues() {
-    Path root = BinderFixtures.repositoryRoot().resolve("fixtures/native-v49/node-scan/exact-db");
+    Path root = NativeFixtures.path("node-scan/exact-db");
     exact = root.resolve("exact-db");
     Map<String, Object> document =
         (Map<String, Object>) BinderFixtures.MiniJson.parse(root.resolve("expected-values.json"));

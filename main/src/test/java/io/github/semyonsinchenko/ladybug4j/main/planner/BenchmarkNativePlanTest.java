@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.optimizer.CardinalityEstimator;
 import io.github.semyonsinchenko.ladybug4j.optimizer.NativeCostModel;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
@@ -111,7 +112,7 @@ class BenchmarkNativePlanTest {
   Stream<DynamicTest> chosenPlansHaveNativeJoinShapes() {
     List<Map<String, Object>> plans =
         (List<Map<String, Object>>)
-            OptimizerFixtureDatabase.object(OptimizerFixtureDatabase.manifest(), "database")
+            OptimizerFixtureDatabase.object(NativeFixtures.optimizerManifest(), "database")
                 .get("benchmarkPlans");
     assertEquals(30, plans.size());
     return plans.stream()
@@ -138,7 +139,7 @@ class BenchmarkNativePlanTest {
   Stream<DynamicTest> chosenPlansHaveNativeJoinShapesForRecordedWorkloadShapes() {
     List<Map<String, Object>> plans =
         (List<Map<String, Object>>)
-            OptimizerFixtureDatabase.object(OptimizerFixtureDatabase.manifest(), "database")
+            OptimizerFixtureDatabase.object(NativeFixtures.optimizerManifest(), "database")
                 .get("shapePlans");
     assertEquals(
         List.of("lsqb-q3", "lsqb-q6", "temporal-b02"),
@@ -166,7 +167,7 @@ class BenchmarkNativePlanTest {
   private static void assertNativeShape(String name, String query, List<String> expected) {
     MemoryGovernor governor = new MemoryGovernor(256L << 20, new MemoryMetrics());
     try (MemoryScope scope = MemoryScope.create("benchmark-native-plan", ScopeRole.QUERY);
-        OptimizerFixtureDatabase database = OptimizerFixtureDatabase.open(governor, scope)) {
+        OptimizerFixtureDatabase database = NativeFixtures.optimizerDatabase(governor, scope)) {
       BoundStatement statement = database.bind(query);
       PlannerStatistics statistics = database.collector.collect(statement);
       PassSequence passes = PassSequence.nativeOrder().replace("ExistenceRewriter", IDENTITY);
@@ -213,7 +214,7 @@ class BenchmarkNativePlanTest {
   private static void assertNoKnowsOnlyBuild(String name, String query) {
     MemoryGovernor governor = new MemoryGovernor(256L << 20, new MemoryMetrics());
     try (MemoryScope scope = MemoryScope.create("benchmark-native-plan", ScopeRole.QUERY);
-        OptimizerFixtureDatabase database = OptimizerFixtureDatabase.open(governor, scope)) {
+        OptimizerFixtureDatabase database = NativeFixtures.optimizerDatabase(governor, scope)) {
       BoundStatement statement = database.bind(query);
       PlannerStatistics statistics = database.collector.collect(statement);
       LogicalPlan chosen =

@@ -16,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.binder.QueryGraphCollection;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClauseType;
@@ -44,7 +45,7 @@ class MultiPartPlanningTest {
     return (BoundRegularQuery)
         Binder.bind(
             BinderFixtures.parse(query),
-            BinderFixtures.benchmarkSnapshot(),
+            TestSchemas.benchmark(),
             FunctionRegistry.builtIn(),
             TestConstants.evaluator());
   }

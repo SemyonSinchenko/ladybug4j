@@ -165,7 +165,6 @@ val checkAttributionFiles = tasks.register("checkAttributionFiles") {
             "licenses/CC-BY-4.0.txt",
             "licenses/antlr4-runtime-BSD-3-Clause.txt",
             "licenses/flatbuffers-Apache-2.0.txt",
-            "licenses/janino-BSD-3-Clause.txt",
             "benchmark/harness/workload/schema-generation/LICENSE",
             "parser/provenance/grammar.yaml",
             "parser/provenance/checksums.json",
@@ -319,63 +318,110 @@ val checkDependencyEdges = tasks.register("checkDependencyEdges") {
     }
 }
 
-// Design D11 of change 101: semantic-module tests read no native fixtures, except the classes of
-// the committed exception list, each with the native fact it needs.
+// Design D11 of change 101 and design D1/D6 of change 146: semantic-module tests read native
+// fixtures only as listed exceptions with their open-question categories, and main tests only as
+// listed readers with their permanent-suite area or storage reason.
 val checkSemanticFixtureReaders = tasks.register("checkSemanticFixtureReaders") {
     group = "verification"
-    description = "Fails when a semantic-module test reads native fixtures outside the committed exception list."
+    description = "Fails when a test reads native fixtures outside the committed reader lists."
     doLast {
         val listFile = file("gradle/semantic-fixture-readers.json")
         val config = groovy.json.JsonSlurper().parse(listFile) as Map<*, *>
         @Suppress("UNCHECKED_CAST")
-        val projects = config["projects"] as List<String>
+        fun strings(key: String) = config[key] as List<String>
         @Suppress("UNCHECKED_CAST")
-        val markers = config["markers"] as List<String>
-        @Suppress("UNCHECKED_CAST")
-        val exceptions = (config["exceptions"] as List<Map<String, String>>)
-            .associate { it.getValue("class") to it.getValue("reason") }
-        val markerPatterns = markers.map { Regex("(?<![A-Za-z0-9_])" + Regex.escape(it) + "(?![A-Za-z0-9_])") }
+        fun entries(key: String) = config[key] as List<Map<String, Any>>
         val fixturePath = Regex("""[A-Za-z0-9_./-]*native-v49[A-Za-z0-9_./-]*""")
-        val readers = sortedMapOf<String, String>()
-        for (projectName in projects) {
-            for (sourceSet in listOf("test", "testFixtures")) {
-                val root = file("$projectName/src/$sourceSet/java")
+
+        // Class name -> where and what, for every source under roots naming one of the markers.
+        fun readersUnder(roots: List<Pair<String, File>>, markers: List<String>): Map<String, String> {
+            val patterns = markers.map { Regex("(?<![A-Za-z0-9_])" + Regex.escape(it) + "(?![A-Za-z0-9_])") }
+            val readers = sortedMapOf<String, String>()
+            for ((label, root) in roots) {
                 if (!root.isDirectory) {
                     continue
                 }
                 root.walkTopDown().filter { it.isFile && it.name.endsWith(".java") }.forEach { source ->
                     val text = source.readText()
-                    val found = markers.filterIndexed { i, _ -> markerPatterns[i].containsMatchIn(text) }
+                    val found = markers.filterIndexed { i, _ -> patterns[i].containsMatchIn(text) }
                     if (found.isNotEmpty()) {
                         val className = source.relativeTo(root).path.removeSuffix(".java").replace(File.separatorChar, '.')
                         val paths = fixturePath.findAll(text).map { it.value }.toSortedSet()
                         val what = (paths + found.filter { it != "native-v49" }).joinToString(", ")
-                        readers[className] = "$projectName/src/$sourceSet: $what"
+                        readers[className] = "$label: $what"
                     }
                 }
             }
+            return readers
         }
+
         val failures = mutableListOf<String>()
-        for ((className, what) in readers) {
-            if (className !in exceptions) {
-                failures += "$className reads native fixtures and is not on the exception list ($what)"
+        fun compare(kind: String, readers: Map<String, String>, listed: Map<String, String>) {
+            for ((className, what) in readers) {
+                if (className !in listed) {
+                    failures += "$className reads native fixtures and is not on the $kind list ($what)"
+                }
+            }
+            for (className in listed.keys) {
+                if (className !in readers) {
+                    failures += "$className is on the $kind list but no longer reads a native fixture"
+                }
+            }
+            for ((className, reason) in listed.toSortedMap()) {
+                logger.lifecycle("native fixture reader $className: $reason")
             }
         }
-        for (className in exceptions.keys) {
-            if (className !in readers) {
-                failures += "$className is on the exception list but no longer reads a native fixture"
+
+        val categories = strings("categories").toSet()
+        val exceptions = sortedMapOf<String, String>()
+        for (entry in entries("exceptions")) {
+            val className = entry.getValue("class") as String
+            @Suppress("UNCHECKED_CAST")
+            val named = (entry["categories"] as List<String>?).orEmpty()
+            if (named.isEmpty() || !categories.containsAll(named)) {
+                failures += "$className names no category or an unknown one, $named; known are $categories"
             }
+            exceptions[className] = "${named.joinToString("/")}: ${entry.getValue("reason")}"
         }
-        for ((className, reason) in exceptions.toSortedMap()) {
-            logger.lifecycle("native fixture reader $className: $reason")
+        val semanticRoots = strings("projects").flatMap { projectName ->
+            listOf("test", "testFixtures").map { "$projectName/src/$it" to file("$projectName/src/$it/java") }
         }
+        val semanticReaders = readersUnder(semanticRoots, strings("markers"))
+        compare("exception", semanticReaders, exceptions)
+
+        val areas = strings("areas").toSet()
+        val storageReasons = strings("storageReasons").toSet()
+        val mainReaders = sortedMapOf<String, String>()
+        for (entry in entries("mainReaders")) {
+            val className = entry.getValue("class") as String
+            val area = entry["area"] as String?
+            val storage = entry["storage"] as String?
+            val label =
+                when {
+                    area != null && storage == null && area in areas -> "area $area"
+                    storage != null && area == null && storage in storageReasons -> "storage $storage"
+                    else -> {
+                        failures +=
+                            "$className names neither one permanent-suite area of $areas nor one storage reason of $storageReasons"
+                        "invalid"
+                    }
+                }
+            mainReaders[className] = "$label: ${entry.getValue("reason")}"
+        }
+        val mainTestReaders = readersUnder(listOf("main/src/test" to file("main/src/test/java")), strings("mainMarkers"))
+            .filterKeys { !it.endsWith(".main.testing.NativeFixtures") }
+        compare("main reader", mainTestReaders, mainReaders)
+
         if (failures.isNotEmpty()) {
             throw GradleException(
-                "semantic-module native fixture readers (see gradle/semantic-fixture-readers.json):\n  " +
+                "native fixture readers (see gradle/semantic-fixture-readers.json):\n  " +
                     failures.joinToString("\n  ")
             )
         }
-        logger.lifecycle("checked ${readers.size} native fixture readers against ${exceptions.size} exceptions")
+        logger.lifecycle(
+            "checked ${semanticReaders.size} semantic-module readers against ${exceptions.size} exceptions " +
+                "and ${mainTestReaders.size} main readers against ${mainReaders.size} entries"
+        )
     }
 }
 

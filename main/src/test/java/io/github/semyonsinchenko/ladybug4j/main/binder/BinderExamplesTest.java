@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
@@ -56,7 +57,7 @@ class BinderExamplesTest {
         () ->
             Binder.bind(
                 BinderFixtures.parse(query),
-                BinderFixtures.benchmarkSnapshot(),
+                TestSchemas.benchmark(),
                 FunctionRegistry.builtIn(),
                 TestConstants.evaluator());
     if (expectation.startsWith("bound ")) {
@@ -64,7 +65,7 @@ class BinderExamplesTest {
       for (BoundStatementResult.Column column :
           Binder.bind(
                   BinderFixtures.parse(query),
-                  BinderFixtures.benchmarkSnapshot(),
+                  TestSchemas.benchmark(),
                   FunctionRegistry.builtIn(),
                   TestConstants.evaluator())
               .statementResult()

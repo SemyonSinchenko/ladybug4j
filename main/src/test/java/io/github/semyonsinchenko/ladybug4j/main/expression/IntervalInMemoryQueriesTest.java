@@ -252,27 +252,19 @@ class IntervalInMemoryQueriesTest {
           table,
           "id",
           property("id", LogicalTypeId.INT64),
-          property("i", LogicalTypeId.INT64),
-          property("j", LogicalTypeId.INT64),
+          property("i", LogicalTypeId.INTERVAL),
+          property("j", LogicalTypeId.INTERVAL),
           property("d", LogicalTypeId.DATE),
           property("e", LogicalTypeId.DATE),
-          property("t", LogicalTypeId.INT64),
-          property("u", LogicalTypeId.INT64),
-          property("ns", LogicalTypeId.INT64),
-          property("ms", LogicalTypeId.INT64),
-          property("sec", LogicalTypeId.INT64),
-          property("tz", LogicalTypeId.INT64),
+          property("t", LogicalTypeId.TIMESTAMP),
+          property("u", LogicalTypeId.TIMESTAMP),
+          property("ns", LogicalTypeId.TIMESTAMP_NS),
+          property("ms", LogicalTypeId.TIMESTAMP_MS),
+          property("sec", LogicalTypeId.TIMESTAMP_SEC),
+          property("tz", LogicalTypeId.TIMESTAMP_TZ),
           property("f", LogicalTypeId.INT64));
     }
     CatalogSnapshot catalog = declared.build();
-    for (String table : List.of("T", "X")) {
-      for (PropertyExpression column : COLUMNS) {
-        if (column.type().id() != LogicalTypeId.DATE && column.type().id() != LogicalTypeId.INT64) {
-          catalog =
-              InMemoryTables.withPropertyType(catalog, table, column.propertyName(), column.type());
-        }
-      }
-    }
     InMemoryTables.Builder builder = InMemoryTables.builder(catalog);
     columns(builder, "T", safeRows);
     columns(builder, "X", extremeRows);

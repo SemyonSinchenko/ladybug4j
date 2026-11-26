@@ -39,12 +39,18 @@ final class RegionCompileEvent extends jdk.jfr.Event {
   String fallbackReason;
 
   @Label("Render Time")
+  @Description("Bytecode emission of the stage class; zero on a cache hit")
   @Timespan(Timespan.NANOSECONDS)
   long renderNanos;
 
   @Label("Compile Time")
+  @Description("Constant-pool check, hidden-class definition and audit; zero on a cache hit")
   @Timespan(Timespan.NANOSECONDS)
   long compileNanos;
+
+  @Label("Class Size")
+  @Description("The size of the generated class file in bytes; zero when none was emitted")
+  int classBytes;
 
   @Label("Queue Wait")
   @Description("Time from the background request to the compile starting; zero when synchronous")

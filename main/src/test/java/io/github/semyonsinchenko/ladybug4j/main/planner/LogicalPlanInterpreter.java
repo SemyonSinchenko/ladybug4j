@@ -79,7 +79,7 @@ import java.util.Set;
  * the resolved target scans and extensions of the other side. Pushed predicates are zone- map hints
  * and change nothing here; the filters above them still apply.
  */
-final class LogicalPlanInterpreter {
+public final class LogicalPlanInterpreter {
 
   /** The rows and counters of one run. */
   record Run(List<Map<String, Object>> rows, WorkCounters counters) {}
@@ -185,7 +185,7 @@ final class LogicalPlanInterpreter {
   }
 
   /** The rows one operator produces. */
-  static List<Map<String, Object>> rows(LogicalOperator operator, InMemoryGraph graph) {
+  public static List<Map<String, Object>> rows(LogicalOperator operator, InMemoryGraph graph) {
     return run(new LogicalPlan(operator, NO_RESULT), graph).rows();
   }
 

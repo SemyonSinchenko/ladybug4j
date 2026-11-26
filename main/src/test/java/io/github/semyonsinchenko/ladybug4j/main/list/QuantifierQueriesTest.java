@@ -12,20 +12,16 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
-import io.github.semyonsinchenko.ladybug4j.main.Connection;
-import io.github.semyonsinchenko.ladybug4j.main.Database;
-import io.github.semyonsinchenko.ladybug4j.main.QueryResults;
-import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
+import io.github.semyonsinchenko.ladybug4j.main.planner.CsrDeletesInMemory;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryQueries;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -38,26 +34,15 @@ import org.junit.jupiter.api.Timeout;
 @Timeout(120)
 class QuantifierQueriesTest {
 
-  private static Database database;
-  private static Connection connection;
+  /** The in-memory {@code del}/{@code dr} graph; constant queries read no table. */
+  private static final InMemoryStorage STORAGE = CsrDeletesInMemory.storage();
 
-  @BeforeAll
-  static void open() {
-    database = Database.open(PipelineFixture.fixture("csr-scan/csr-deletes-db/csr-deletes-db"));
-    connection = database.connect();
-  }
-
-  @AfterAll
-  static void close() {
-    connection.close();
-    database.close();
-  }
+  private static final PlannerStatistics STATISTICS = InMemoryStatistics.of(STORAGE);
 
   private static List<Object> row(String query) {
-    try (QueryResults.Rows rows = QueryResults.materialize(connection.query(query))) {
-      assertEquals(1, rows.rowCount(), query);
-      return Arrays.asList(rows.rows().getFirst());
-    }
+    List<List<Object>> rows = InMemoryQueries.execute(STORAGE, STATISTICS, query);
+    assertEquals(1, rows.size(), query);
+    return rows.getFirst();
   }
 
   @Test
@@ -87,19 +72,18 @@ class QuantifierQueriesTest {
 
   @Test
   void columnNamesFollowTheNativeFunctionNames() {
-    try (QueryResults.Rows rows =
-        QueryResults.materialize(
-            connection.query(
+    assertEquals(
+        List.of(
+            "ALL(LIST_CREATION(1),x->x > 0)",
+            "None(LIST_CREATION(1),x->x > 0)",
+            "Single(LIST_CREATION(1),x->x > 0)",
+            "ANY(LIST_CREATION(1),x->x > 0)"),
+        InMemoryQueries.map(
+                STORAGE,
+                STATISTICS,
                 "RETURN all(x IN [1] WHERE x > 0), none(x IN [1] WHERE x > 0),"
-                    + " single(x IN [1] WHERE x > 0), any(x IN [1] WHERE x > 0)"))) {
-      assertEquals(
-          List.of(
-              "ALL(LIST_CREATION(1),x->x > 0)",
-              "None(LIST_CREATION(1),x->x > 0)",
-              "Single(LIST_CREATION(1),x->x > 0)",
-              "ANY(LIST_CREATION(1),x->x > 0)"),
-          rows.names());
-    }
+                    + " single(x IN [1] WHERE x > 0), any(x IN [1] WHERE x > 0)")
+            .columnNames());
   }
 
   @Test
@@ -107,7 +91,9 @@ class QuantifierQueriesTest {
     UnsupportedFeatureException failure =
         assertThrows(
             UnsupportedFeatureException.class,
-            () -> connection.query("RETURN all(x IN [1, 2] WHERE 1 = 1)").close());
+            () ->
+                InMemoryQueries.execute(
+                    STORAGE, STATISTICS, "RETURN all(x IN [1, 2] WHERE 1 = 1)"));
     assertEquals("LBJ-binder-unsupported-expressions", failure.diagnosticId());
   }
 
@@ -123,11 +109,9 @@ class QuantifierQueriesTest {
                 "T",
                 "id",
                 property("id", LogicalTypeId.INT64),
-                property("v", LogicalTypeId.STRING),
+                property("v", LogicalType.list(LogicalType.INT64)),
                 property("t", LogicalTypeId.INT64))
             .build();
-    catalog =
-        InMemoryTables.withPropertyType(catalog, "T", "v", LogicalType.list(LogicalType.INT64));
     List<Object> longList = new ArrayList<>();
     for (long i = 0; i < LONG; i++) {
       longList.add(i % 7 == 0 ? null : i);

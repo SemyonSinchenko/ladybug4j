@@ -40,12 +40,9 @@ class MultiStringLeafScanTest {
   private static final LogicalType LONG_MAP = LogicalType.map(LogicalType.INT64, LogicalType.INT64);
 
   private static CatalogSnapshot catalog(LogicalType type) {
-    CatalogSnapshot catalog =
-        new TestCatalog()
-            .node(
-                "N", "id", property("id", LogicalTypeId.INT64), property("v", LogicalTypeId.STRING))
-            .build();
-    return InMemoryTables.withPropertyType(catalog, "N", "v", type);
+    return new TestCatalog()
+        .node("N", "id", property("id", LogicalTypeId.INT64), property("v", type))
+        .build();
   }
 
   private static InMemoryTables table(LogicalType type, List<Object> values) {

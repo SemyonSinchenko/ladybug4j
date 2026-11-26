@@ -28,7 +28,6 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
-import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -52,43 +51,26 @@ class TimestampBindingTest {
   private static final CatalogSnapshot CATALOG = catalog();
 
   private static CatalogSnapshot catalog() {
-    CatalogSnapshot catalog =
-        new TestCatalog()
-            .node(
-                "Person",
-                "ID",
-                property("ID", LogicalTypeId.INT64),
-                property("firstName", LogicalTypeId.STRING),
-                property("creationDate", LogicalTypeId.INT64))
-            .node(
-                "T",
-                "id",
-                property("id", LogicalTypeId.INT64),
-                property("i64", LogicalTypeId.INT64),
-                property("str", LogicalTypeId.STRING),
-                property("d", LogicalTypeId.DATE),
-                property("ts", LogicalTypeId.INT64),
-                property("sec", LogicalTypeId.INT64),
-                property("ms", LogicalTypeId.INT64),
-                property("ns", LogicalTypeId.INT64),
-                property("tz", LogicalTypeId.INT64))
-            .build();
-    catalog =
-        InMemoryTables.withPropertyType(
-            catalog, "Person", "creationDate", LogicalType.of(LogicalTypeId.TIMESTAMP));
-    for (Map.Entry<String, LogicalTypeId> timestamp :
-        Map.of(
-                "ts", LogicalTypeId.TIMESTAMP,
-                "sec", LogicalTypeId.TIMESTAMP_SEC,
-                "ms", LogicalTypeId.TIMESTAMP_MS,
-                "ns", LogicalTypeId.TIMESTAMP_NS,
-                "tz", LogicalTypeId.TIMESTAMP_TZ)
-            .entrySet()) {
-      catalog =
-          InMemoryTables.withPropertyType(
-              catalog, "T", timestamp.getKey(), LogicalType.of(timestamp.getValue()));
-    }
-    return catalog;
+    return new TestCatalog()
+        .node(
+            "Person",
+            "ID",
+            property("ID", LogicalTypeId.INT64),
+            property("firstName", LogicalTypeId.STRING),
+            property("creationDate", LogicalTypeId.TIMESTAMP))
+        .node(
+            "T",
+            "id",
+            property("id", LogicalTypeId.INT64),
+            property("i64", LogicalTypeId.INT64),
+            property("str", LogicalTypeId.STRING),
+            property("d", LogicalTypeId.DATE),
+            property("ts", LogicalTypeId.TIMESTAMP),
+            property("sec", LogicalTypeId.TIMESTAMP_SEC),
+            property("ms", LogicalTypeId.TIMESTAMP_MS),
+            property("ns", LogicalTypeId.TIMESTAMP_NS),
+            property("tz", LogicalTypeId.TIMESTAMP_TZ))
+        .build();
   }
 
   private static BoundRegularQuery bind(String query) {

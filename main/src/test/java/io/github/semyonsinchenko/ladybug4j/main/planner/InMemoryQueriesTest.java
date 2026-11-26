@@ -3,15 +3,21 @@ package io.github.semyonsinchenko.ladybug4j.main.planner;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
+import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
+import io.github.semyonsinchenko.ladybug4j.main.PreparedStatement;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResults;
-import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -34,7 +40,7 @@ class InMemoryQueriesTest {
   void inMemoryChainReturnsTheConnectionRows() {
     List<List<Object>> nativeRows = new ArrayList<>();
     try (Database database =
-            Database.open(PipelineFixture.fixture("csr-scan/csr-deletes-db/csr-deletes-db"));
+            Database.open(NativeFixtures.path("csr-scan/csr-deletes-db/csr-deletes-db"));
         Connection connection = database.connect();
         QueryResults.Rows result = QueryResults.materialize(connection.query(QUERY))) {
       for (Object[] row : result.rows()) {
@@ -59,5 +65,48 @@ class InMemoryQueriesTest {
                 List.of(6L, 607L, 7L),
                 List.of(6L, 608L, 8L))),
         sorted(memoryRows));
+  }
+
+  /**
+   * In every code generation mode the in-memory chain returns the rows and region statuses that
+   * {@code Connection} returns over the native fixture in that mode.
+   */
+  @Test
+  void inMemoryChainMatchesTheConnectionInEveryCodegenMode() {
+    InMemoryStorage storage = CsrDeletesInMemory.storage();
+    for (CodegenOptions.Mode mode : CodegenOptions.Mode.values()) {
+      CodegenOptions codegen = CodegenOptions.defaults().withMode(mode);
+      List<List<Object>> nativeRows = new ArrayList<>();
+      Map<Integer, String> nativeStatus;
+      QueryProfile nativeProfile;
+      try (Database database =
+              Database.open(
+                  NativeFixtures.path("csr-scan/csr-deletes-db/csr-deletes-db"),
+                  DatabaseOptions.defaults().withCodegen(codegen));
+          Connection connection = database.connect()) {
+        PreparedStatement statement = connection.prepare(QUERY);
+        nativeStatus = statement.codegenStatus();
+        try (QueryResults.Rows result = QueryResults.materialize(connection.execute(statement))) {
+          for (Object[] row : result.rows()) {
+            nativeRows.add(Arrays.asList(row));
+          }
+          nativeProfile = result.profile();
+        }
+      }
+      InMemoryQueries.Outcome memory =
+          InMemoryQueries.execute(
+              storage,
+              InMemoryStatistics.of(storage),
+              QUERY,
+              ExecutionOptions.withThreads(1),
+              codegen);
+      assertEquals(sorted(nativeRows), sorted(memory.rows()), mode.name());
+      assertEquals(nativeStatus, memory.codegenStatus(), mode.name());
+      for (QueryProfile.Metric metric :
+          List.of(QueryProfile.Metric.GENERATED_BATCHES, QueryProfile.Metric.INTERPRETED_BATCHES)) {
+        assertEquals(
+            nativeProfile.total(metric), memory.profile().total(metric), mode + " " + metric);
+      }
+    }
   }
 }

@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
@@ -42,7 +43,7 @@ class IntervalBindingTest {
     return (BoundRegularQuery)
         Binder.bind(
             BinderFixtures.parse(query),
-            BinderFixtures.intervalTypesSnapshot(),
+            TestSchemas.intervalTypes(),
             FunctionRegistry.builtIn(),
             TestConstants.evaluator(),
             parameters);

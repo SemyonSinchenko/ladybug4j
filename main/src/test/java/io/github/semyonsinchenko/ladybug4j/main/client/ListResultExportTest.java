@@ -9,7 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
-import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -48,10 +48,9 @@ import org.junit.jupiter.api.Timeout;
 @Timeout(120)
 class ListResultExportTest {
 
-  private static final Path LIST_DB =
-      PipelineFixture.fixture("node-scan/scan-list-db/scan-list-db");
+  private static final Path LIST_DB = NativeFixtures.path("node-scan/scan-list-db/scan-list-db");
   private static final Path EXPECTED =
-      PipelineFixture.fixture("node-scan/scan-list-db/expected-values.json");
+      NativeFixtures.path("node-scan/scan-list-db/expected-values.json");
 
   private BufferAllocator consumer;
   private long exportAllocatorBaseline;

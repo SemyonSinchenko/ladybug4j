@@ -1,27 +1,38 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.call;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.computed;
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.filter;
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.literal;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.projection;
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.ref;
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.region;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassTransform;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.util.function.Function;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** Budgets, method splitting, the filtering class loader, and the field audit (design D7). */
+/** The bytecode budget, method splitting, the constant-pool allowlist, and the field audit. */
 class StageCompilerTest {
 
   private static ExpressionStageRegion simpleRegion() {
@@ -32,32 +43,89 @@ class StageCompilerTest {
             0));
   }
 
-  private static String render(ExpressionStageRegion region, String name) {
-    StageIR ir = StageIRBuilder.build(region);
-    return StageEmitter.render(
-        ir, Partition.of(ir, Capabilities.classify(ir), CodegenOptions.MAX_NODES_PER_RUN), name);
+  private static RegionCompilation analyzed(ExpressionStageRegion region) {
+    RegionCompilation compilation = RegionCompilation.analyze(null, region);
+    assertTrue(compilation.eligible(), String.valueOf(compilation.analysisDetail));
+    return compilation;
+  }
+
+  private static byte[] emit(ExpressionStageRegion region, boolean denseLoops) {
+    RegionCompilation compilation = analyzed(region);
+    return StageBytecodeEmitter.emit(compilation.ir, compilation.partition, "Stage_t", denseLoops);
+  }
+
+  private static CodegenOptions withBudget(int maxMethodBytes) {
+    return new CodegenOptions(
+        CodegenOptions.Mode.EAGER,
+        2,
+        8,
+        maxMethodBytes,
+        Duration.ofSeconds(5),
+        false,
+        CodegenOptions.Fault.NONE,
+        10_000,
+        1,
+        16);
+  }
+
+  /**
+   * A projection of 64 checked {@code x * y + i} values over one row domain: 128 fallible nodes in
+   * two runs of the partition's node cap, so each run method holds 64 nodes.
+   */
+  private static ExpressionStageRegion oversizedRegion() {
+    List<ExpressionStageRegion.Computed> computed = new ArrayList<>();
+    for (int i = 0; i < 64; i++) {
+      computed.add(
+          computed(
+              call(
+                  "+",
+                  call("*", ref(LogicalTypeId.INT64, 0, 0), ref(LogicalTypeId.INT64, 0, 1)),
+                  literal(LogicalTypeId.INT64, (long) i)),
+              0,
+              2 + i,
+              false));
+    }
+    return region(projection(1, computed.toArray(ExpressionStageRegion.Computed[]::new)));
   }
 
   @Test
-  void aStageOverTheSourceBudgetFallsBackWithSourceBudget() {
-    String source = render(simpleRegion(), "Stage_budget");
-    StageCompiler.Outcome outcome = StageCompiler.compile(source, "Stage_budget", 100, 0);
-    assertEquals(FallbackReason.SOURCE_BUDGET, outcome.failure());
-    CodegenOptions tiny =
-        new CodegenOptions(
-            CodegenOptions.Mode.EAGER,
-            2,
-            8,
-            100,
-            java.time.Duration.ofSeconds(5),
-            false,
-            CodegenOptions.Fault.NONE,
-            10_000,
-            1,
-            16);
+  void aStageOverTheBytecodeBudgetFallsBackWithBytecodeBudget() {
+    RegionCompilation compilation = analyzed(simpleRegion());
+    StageCompiler.Outcome outcome =
+        StageCompiler.compile(compilation.ir, compilation.partition, "Stage_budget", 10);
+    assertEquals(FallbackReason.BYTECODE_BUDGET, outcome.failure());
+    assertTrue(outcome.detail().contains("set-bit loop only"), outcome.detail());
+    assertTrue(outcome.classBytes() > 0);
     RegionCompilation region = RegionCompilation.analyze(null, simpleRegion());
-    region.compile(new StageCache(4), tiny);
-    assertEquals(FallbackReason.SOURCE_BUDGET, region.fallback());
+    region.compile(new StageCache(4), withBudget(10));
+    assertEquals(FallbackReason.BYTECODE_BUDGET, region.fallback());
+  }
+
+  /** Spec scenario "Bytecode budget exceeded", under the default budget. */
+  @Test
+  void aDeliberatelyOversizedRegionFallsBackWithBytecodeBudgetByDefault() {
+    int setBit = StageCompiler.largestMethod(emit(oversizedRegion(), false));
+    assertTrue(setBit > CodegenOptions.HUGE_METHOD_LIMIT, setBit + " bytes");
+    RegionCompilation region = RegionCompilation.analyze(null, oversizedRegion());
+    region.compile(
+        new StageCache(4), CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
+    assertEquals(FallbackReason.BYTECODE_BUDGET, region.fallback(), region.compileDetail);
+    assertFalse(region.generated());
+  }
+
+  @Test
+  void aStageOverTheBudgetWithDenseLoopsKeepsOnlyItsSetBitLoop() {
+    int dense = StageCompiler.largestMethod(emit(simpleRegion(), true));
+    int setBit = StageCompiler.largestMethod(emit(simpleRegion(), false));
+    assertTrue(setBit < dense, setBit + " < " + dense);
+    RegionCompilation compilation = analyzed(simpleRegion());
+    StageCompiler.Outcome outcome =
+        StageCompiler.compile(compilation.ir, compilation.partition, "Stage_t", setBit);
+    assertNotNull(outcome.factory(), outcome::detail);
+    assertEquals(emit(simpleRegion(), false).length, outcome.classBytes());
+    StageCompiler.Outcome full =
+        StageCompiler.compile(compilation.ir, compilation.partition, "Stage_t", dense);
+    assertEquals(emit(simpleRegion(), true).length, full.classBytes());
   }
 
   @Test
@@ -74,80 +142,119 @@ class StageCompilerTest {
                   ref(LogicalTypeId.INT64, 0, 0),
                   literal(LogicalTypeId.INT64, (long) -i)));
     }
-    ExpressionStageRegion region = region(filter(1, predicate, 0));
-    StageIR ir = StageIRBuilder.build(region);
-    Partition partition =
-        Partition.of(ir, Capabilities.classify(ir), CodegenOptions.MAX_NODES_PER_RUN);
-    assertTrue(partition.runs().size() >= 3, partition.runs().size() + " runs");
-    String source = StageEmitter.render(ir, partition, "Stage_split");
-    assertNotNull(StageCompiler.compile(source, "Stage_split", 1_000_000, 0).factory());
+    RegionCompilation compilation = analyzed(region(filter(1, predicate, 0)));
+    assertTrue(compilation.partition.runs().size() >= 3, compilation.partition.runs().size() + "");
+    StageCompiler.Outcome outcome =
+        StageCompiler.compile(
+            compilation.ir, compilation.partition, "Stage_split", CodegenOptions.HUGE_METHOD_LIMIT);
+    assertNotNull(outcome.factory(), outcome::detail);
+    long runMethods =
+        ClassShapes.model(emit(region(filter(1, predicate, 0)), true)).methods().stream()
+            .filter(method -> method.methodName().stringValue().matches("run\\d+"))
+            .count();
+    assertEquals(compilation.partition.runs().size(), runMethods);
   }
 
+  /** Spec scenario "Forbidden reference". */
   @Test
-  void aReferenceToAStorageOrAdapterInternalFailsCompilation() {
+  void aReferenceToAStorageOrAdapterInternalFailsTheConstantPoolCheck() {
     for (String forbidden :
         new String[] {
           "io.github.semyonsinchenko.ladybug4j.common.memory.internal.ArrowSegments",
           "io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner",
-          "java.lang.reflect.Method"
+          "java.lang.reflect.Method",
+          "jdk.incubator.vector.LongVector"
         }) {
-      String source =
-          inject(
-              render(simpleRegion(), "Stage_forbidden"),
-              "  private static final " + forbidden + " LEAK = null;\n");
-      StageCompiler.Outcome outcome =
-          StageCompiler.compile(source, "Stage_forbidden", 1_000_000, 0);
+      byte[] bytes =
+          withField(
+              emit(simpleRegion(), true),
+              "LEAK",
+              ClassDesc.of(forbidden),
+              ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_FINAL);
+      StageCompiler.Outcome outcome = StageCompiler.define(bytes, "Stage_t", 0);
       assertEquals(FallbackReason.COMPILE_FAILED, outcome.failure(), forbidden);
-      assertTrue(outcome.detail().contains("CompileException"), outcome.detail());
+      assertTrue(
+          outcome.detail().contains("forbidden constant-pool class reference"), outcome.detail());
     }
   }
 
   @Test
-  void theFieldAuditRejectsMutableStaticState() {
-    String source =
-        inject(render(simpleRegion(), "Stage_mutable"), "  private static long batches;\n");
-    StageCompiler.Outcome outcome = StageCompiler.compile(source, "Stage_mutable", 1_000_000, 0);
+  void theFieldAuditRejectsMutableStaticStateAndHeldSegments() {
+    byte[] mutable =
+        withField(
+            emit(simpleRegion(), true),
+            "batches",
+            ConstantDescs.CD_long,
+            ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC);
+    StageCompiler.Outcome outcome = StageCompiler.define(mutable, "Stage_t", 0);
     assertEquals(FallbackReason.COMPILE_FAILED, outcome.failure());
     assertTrue(outcome.detail().contains("not final"), outcome.detail());
-    String instance =
-        inject(
-            render(simpleRegion(), "Stage_segment"),
-            "  private final java.lang.foreign.MemorySegment held = null;\n");
-    StageCompiler.Outcome held = StageCompiler.compile(instance, "Stage_segment", 1_000_000, 0);
+    byte[] segment =
+        withField(
+            emit(simpleRegion(), true),
+            "held",
+            ClassDesc.of("java.lang.foreign.MemorySegment"),
+            ClassFile.ACC_PRIVATE | ClassFile.ACC_FINAL);
+    StageCompiler.Outcome held = StageCompiler.define(segment, "Stage_t", 0);
     assertEquals(FallbackReason.COMPILE_FAILED, held.failure());
     assertTrue(held.detail().contains("MemorySegment"), held.detail());
   }
 
   @Test
-  void aGeneratedClassHasOnlyFinalPrimitiveStaticsAndTheConstants() throws Exception {
-    String source = render(simpleRegion(), "Stage_audit");
-    StageCompiler.Outcome outcome = StageCompiler.compile(source, "Stage_audit", 1_000_000, 42);
+  void aGeneratedClassHasOnlyFinalPrimitiveStaticsAndTheConstants() {
+    byte[] bytes = emit(simpleRegion(), true);
+    StageCompiler.Outcome outcome = StageCompiler.define(bytes, "Stage_t", 42);
     CompiledStageFactory factory = outcome.factory();
+    assertNotNull(factory, outcome::detail);
     assertTrue(factory.compileNanos() > 0);
     assertEquals(42, factory.renderNanos());
-    assertEquals(source.length(), factory.sourceChars());
+    assertEquals(bytes.length, factory.classBytes());
+    assertTrue(factory.type().isHidden());
     for (Field field : factory.type().getDeclaredFields()) {
       assertTrue(Modifier.isFinal(field.getModifiers()), field.getName());
     }
     assertThrows(IllegalStateException.class, () -> StageCompiler.audit(StageCompilerTest.class));
     assertTrue(
-        StageCompiler.GeneratedParentLoader.permitted(
-            "io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageFrame"));
-    assertTrue(StageCompiler.GeneratedParentLoader.permitted(ErrorSink.class.getName()));
-    assertTrue(
-        StageCompiler.GeneratedParentLoader.permitted(ComparisonDefinitions.class.getName()));
-    assertTrue(StageCompiler.GeneratedParentLoader.permitted(ScalarFunctions.class.getName()));
-    assertTrue(!StageCompiler.GeneratedParentLoader.permitted("jdk.incubator.vector.LongVector"));
-    assertTrue(!StageCompiler.GeneratedParentLoader.permitted("java.io.File"));
-    assertTrue(!StageCompiler.GeneratedParentLoader.permitted("java.lang.reflect.Field"));
+        StageCompiler.permitted("io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageFrame"));
+    assertTrue(StageCompiler.permitted(ErrorSink.class.getName()));
+    assertTrue(StageCompiler.permitted(FunctionValueException.class.getName()));
+    assertTrue(StageCompiler.permitted(ComparisonDefinitions.class.getName()));
+    assertTrue(StageCompiler.permitted("java.lang.foreign.MemorySegment"));
+    assertFalse(StageCompiler.permitted(ScalarFunctions.class.getName()));
+    assertFalse(StageCompiler.permitted("jdk.incubator.vector.LongVector"));
+    assertFalse(StageCompiler.permitted("java.io.File"));
+    assertFalse(StageCompiler.permitted("java.lang.reflect.Field"));
+    assertFalse(StageCompiler.permitted("java.util.HashMap"));
   }
 
-  private static String inject(String source, String member) {
-    Function<String, String> after =
-        s ->
-            s.replace(
-                "  private final StageConstants c$;",
-                "  private final StageConstants c$;\n" + member);
-    return after.apply(source);
+  /** A generated stage over a decimal multiplication names its definition class only. */
+  @Test
+  void aStageReferencesOnlyTheDefinitionClassesItCalls() {
+    LogicalType d92 = LogicalType.decimal(9, 2);
+    byte[] bytes =
+        emit(
+            region(
+                filter(
+                    1,
+                    TestRegions.call(
+                        "GREATER_THAN",
+                        LogicalType.BOOL,
+                        TestRegions.ref(d92, 0, 0),
+                        TestRegions.ref(d92, 0, 1)),
+                    0)),
+            true);
+    for (String text : ClassShapes.poolTexts(bytes)) {
+      if (text.startsWith("io/github/semyonsinchenko/ladybug4j/function/kernel/")
+          && !text.contains(";")) {
+        assertTrue(text.endsWith("Definitions") || text.endsWith("ErrorSink"), text);
+      }
+    }
+  }
+
+  private static byte[] withField(byte[] bytes, String name, ClassDesc type, int flags) {
+    return ClassFile.of()
+        .transformClass(
+            ClassFile.of().parse(bytes),
+            ClassTransform.endHandler(builder -> builder.withField(name, type, flags)));
   }
 }

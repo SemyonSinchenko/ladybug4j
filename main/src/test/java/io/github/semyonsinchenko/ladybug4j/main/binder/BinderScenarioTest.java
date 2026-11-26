@@ -30,6 +30,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.StaleBindingException;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
@@ -66,7 +67,7 @@ class BinderScenarioTest {
     return (BoundRegularQuery)
         Binder.bind(
             BinderFixtures.parse(query),
-            BinderFixtures.benchmarkSnapshot(),
+            TestSchemas.benchmark(),
             REGISTRY,
             TestConstants.evaluator());
   }
@@ -101,12 +102,7 @@ class BinderScenarioTest {
     UnsupportedSyntaxException unionFailure =
         assertThrows(
             UnsupportedSyntaxException.class,
-            () ->
-                Binder.bind(
-                    union,
-                    BinderFixtures.benchmarkSnapshot(),
-                    REGISTRY,
-                    TestConstants.evaluator()));
+            () -> Binder.bind(union, TestSchemas.benchmark(), REGISTRY, TestConstants.evaluator()));
     assertEquals(UnsupportedSyntax.UNION, unionFailure.feature());
     assertEquals(40, unionFailure.feature().stableCode());
 
@@ -139,8 +135,7 @@ class BinderScenarioTest {
             parsed.parameters(),
             parsed.span());
     BoundStatement bound =
-        Binder.bind(
-            handBuilt, BinderFixtures.benchmarkSnapshot(), REGISTRY, TestConstants.evaluator());
+        Binder.bind(handBuilt, TestSchemas.benchmark(), REGISTRY, TestConstants.evaluator());
     assertEquals(2, ((BoundRegularQuery) bound).singleQueries().getFirst().queryParts().size());
     assertEquals(BoundStatementRenderer.render(bind(text)), BoundStatementRenderer.render(bound));
   }
@@ -202,7 +197,7 @@ class BinderScenarioTest {
 
   @Test
   void parameterizedPropertiesBindButEveryUseIsRejected() {
-    var snapshot = BinderFixtures.typedDeclSnapshot();
+    var snapshot = TestSchemas.typedDecl();
     Binder.bind(
         BinderFixtures.parse("MATCH (t:T) RETURN t.id"),
         snapshot,
@@ -282,8 +277,8 @@ class BinderScenarioTest {
     // A binder error and an unsupported feature after part of the statement is bound.
     texts.add("MATCH (p:Person)-[:knows]->(f:Person) WHERE f.ID = 1 RETURN q.ID");
     texts.add("MATCH (p:Person)-[:knows]->(f:Person) WHERE f.ID = 1 OR f.ID = 2 RETURN p.ID");
-    CatalogSnapshot snapshot = BinderFixtures.benchmarkSnapshot();
-    CatalogSnapshot before = BinderFixtures.snapshot("bench-schema-only-db");
+    CatalogSnapshot snapshot = TestSchemas.benchmark();
+    CatalogSnapshot before = TestSchemas.benchmark();
     for (String text : texts) {
       Statement statement = BinderFixtures.parse(text);
       try {
@@ -903,21 +898,23 @@ class BinderScenarioTest {
   @Test
   void dependenciesRejectAnotherCatalogOrRegistry() {
     BindingDependencies dependencies = bind("MATCH (p:Person) RETURN p.ID").dependencies();
-    dependencies.requireCompatible(BinderFixtures.benchmarkSnapshot(), REGISTRY);
-    dependencies.requireCompatible(
-        BinderFixtures.snapshot("bench-schema-only-db"), FunctionRegistry.builtIn());
+    dependencies.requireCompatible(TestSchemas.benchmark(), REGISTRY);
+    dependencies.requireCompatible(TestSchemas.benchmark(), FunctionRegistry.builtIn());
     StaleBindingException catalog =
         assertThrows(
             StaleBindingException.class,
             () ->
                 dependencies.requireCompatible(
-                    BinderFixtures.snapshot("bench-index-db"), REGISTRY));
+                    new TestCatalog()
+                        .node("Person", "ID", TestCatalog.property("ID", LogicalTypeId.INT64))
+                        .build(),
+                    REGISTRY));
     assertEquals("LBJ-binder-stale-binding", catalog.diagnosticId());
     BindingDependencies otherRegistry =
         new BindingDependencies(dependencies.catalogVersion(), "another-registry");
     assertThrows(
         StaleBindingException.class,
-        () -> otherRegistry.requireCompatible(BinderFixtures.benchmarkSnapshot(), REGISTRY));
+        () -> otherRegistry.requireCompatible(TestSchemas.benchmark(), REGISTRY));
   }
 
   /**

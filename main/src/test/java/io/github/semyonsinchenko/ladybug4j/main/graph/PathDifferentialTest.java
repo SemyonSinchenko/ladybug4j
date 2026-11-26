@@ -74,7 +74,7 @@ class PathDifferentialTest {
                 property("id", LogicalTypeId.INT64),
                 property("k", LogicalTypeId.INT64),
                 property("name", LogicalTypeId.STRING),
-                property("tags", LogicalTypeId.STRING))
+                property("tags", LogicalType.list(LogicalType.STRING)))
             .rel(
                 "R",
                 "P",
@@ -82,8 +82,6 @@ class PathDifferentialTest {
                 property("w", LogicalTypeId.INT64),
                 property("note", LogicalTypeId.STRING))
             .build();
-    catalog =
-        InMemoryTables.withPropertyType(catalog, "P", "tags", LogicalType.list(LogicalType.STRING));
     InMemoryTables.Builder builder = InMemoryTables.builder(catalog);
     Object[] ids = new Object[NODES];
     Object[] ks = new Object[NODES];

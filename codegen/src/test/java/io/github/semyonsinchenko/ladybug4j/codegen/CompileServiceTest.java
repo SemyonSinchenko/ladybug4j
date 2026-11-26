@@ -29,7 +29,7 @@ class CompileServiceTest {
         CodegenOptions.Mode.ADAPTIVE,
         2,
         16,
-        200_000,
+        CodegenOptions.HUGE_METHOD_LIMIT,
         timeout,
         false,
         CodegenOptions.Fault.NONE,

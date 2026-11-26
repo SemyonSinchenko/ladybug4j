@@ -20,6 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.PathSemantic;
 import io.github.semyonsinchenko.ladybug4j.binder.RecursiveInfo;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
@@ -40,7 +41,7 @@ class RecursiveBindingTest {
     return (BoundRegularQuery)
         Binder.bind(
             BinderFixtures.parse(query),
-            BinderFixtures.benchmarkSnapshot(),
+            TestSchemas.benchmark(),
             REGISTRY,
             TestConstants.evaluator());
   }
@@ -435,7 +436,7 @@ class RecursiveBindingTest {
                     BinderFixtures.parse(
                         "MATCH (p:Person)-[e:studyAt*1..2 (r, n | WHERE r.classYear > 0"
                             + " AND size([1, 2]) > 0)]->(o) RETURN count(*)"),
-                    BinderFixtures.benchmarkSnapshot(),
+                    TestSchemas.benchmark(),
                     REGISTRY,
                     DECLINING_EVALUATOR));
     assertTrue(

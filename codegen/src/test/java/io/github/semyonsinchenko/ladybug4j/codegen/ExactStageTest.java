@@ -74,7 +74,7 @@ class ExactStageTest {
                 computed(TestRegions.call("NEGATE", D92, d), 0, 3, false)));
     RegionCompilation compiled = TestStages.compile(region);
     StageIR ir = compiled.ir;
-    String source = StageEmitter.render(ir, compiled.partition, "Probe");
+    byte[] bytes = ClassShapes.bytes(compiled, "Probe");
     for (StageIR.Node node : ir.nodes()) {
       assertFalse(
           node.physicalType()
@@ -90,7 +90,9 @@ class ExactStageTest {
     for (StageIR.Slot slot : ir.slots()) {
       assertNotEquals(StageIR.SlotType.INT128, slot.type());
     }
-    assertTrue(source.contains("100L"), source);
+    assertTrue(
+        ClassShapes.loadedIntegers(bytes).contains(100L),
+        "the rescaling factor 100 is a constant of the stage");
     List<RegionHarness.ChunkSpec> chunks =
         List.of(
             new RegionHarness.ChunkSpec(
@@ -243,11 +245,16 @@ class ExactStageTest {
     ExecutionParameters parameters = ExecutionParameters.of(new Object[] {twoTo100});
     assertArrayEquals(
         new Object[] {twoTo100, 12345}, compiled.stage.slotValues(parameters).toArray());
-    String source = StageEmitter.render(compiled.ir, compiled.partition, "Probe");
+    byte[] bytes = ClassShapes.bytes(compiled, "Probe");
     for (String text :
         List.of(
             "12345", "123.45", Long.toString(1L << 36), BigInteger.ONE.shiftLeft(100).toString())) {
-      assertFalse(source.contains(text), text + " in\n" + source);
+      assertFalse(ClassShapes.poolValues(bytes).contains(text), text + " in the constant pool");
+      assertFalse(
+          String.join("\n", ClassShapes.poolTexts(bytes)).contains(text), text + " in the class");
+    }
+    for (long value : List.of(12345L, 1L << 36)) {
+      assertFalse(ClassShapes.loadedIntegers(bytes).contains(value), value + " loaded");
     }
     List<RegionHarness.ChunkSpec> chunks =
         List.of(

@@ -58,7 +58,15 @@ final class RebuildMemory implements AutoCloseable {
     return allocate(length, IndexSizes.multiply(length, 1L, what), what);
   }
 
-  private Allocation allocate(int length, long bytes, String what) {
+  /**
+   * A fixed-size {@code long} array whose length may exceed the {@code int} range, for derived
+   * structures sized from an exact count (temporal adjacency entries); it never grows.
+   */
+  Allocation allocateLongArray(long length, String what) {
+    return allocate(length, IndexSizes.multiply(Math.max(1, length), 8L, what), what);
+  }
+
+  private Allocation allocate(long length, long bytes, String what) {
     ensureOpen();
     ScratchBuffers.Allocation scratch;
     try {
@@ -148,10 +156,10 @@ final class RebuildMemory implements AutoCloseable {
     private final MemoryOwner owner;
     private final BufferLease lease;
     private final MemorySegment segment;
-    private final int length;
+    private final long length;
     private final String what;
 
-    private Allocation(MemoryOwner owner, BufferLease lease, int length, String what) {
+    private Allocation(MemoryOwner owner, BufferLease lease, long length, String what) {
       this.owner = owner;
       this.lease = lease;
       this.segment = lease.segment();
@@ -163,9 +171,12 @@ final class RebuildMemory implements AutoCloseable {
       return segment;
     }
 
-    /** The logical element count the allocation was requested for. */
+    /**
+     * The logical element count the allocation was requested for; growable stores request {@code
+     * int} counts only.
+     */
     int length() {
-      return length;
+      return Math.toIntExact(length);
     }
 
     long bytes() {

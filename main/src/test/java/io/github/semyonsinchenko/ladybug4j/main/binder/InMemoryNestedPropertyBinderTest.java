@@ -31,17 +31,13 @@ class InMemoryNestedPropertyBinderTest {
   @Test
   void aQueryAdmittedInMemoryListPropertyBindsWithItsCompleteType() {
     CatalogSnapshot catalog =
-        InMemoryTables.withPropertyType(
-            new TestCatalog()
-                .node(
-                    "T",
-                    "id",
-                    property("id", LogicalTypeId.INT64),
-                    property("l", LogicalTypeId.STRING))
-                .build(),
-            "T",
-            "l",
-            LogicalType.list(LogicalType.INT64));
+        new TestCatalog()
+            .node(
+                "T",
+                "id",
+                property("id", LogicalTypeId.INT64),
+                property("l", LogicalType.list(LogicalType.INT64)))
+            .build();
     try (InMemoryTables tables =
         InMemoryTables.builder(catalog)
             .column("T", "id", 1L, 2L)
@@ -105,17 +101,9 @@ class InMemoryNestedPropertyBinderTest {
         LogicalType.struct(
             List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.UUID))));
     CatalogSnapshot catalog =
-        InMemoryTables.withPropertyType(
-            new TestCatalog()
-                .node(
-                    "T",
-                    "id",
-                    property("id", LogicalTypeId.INT64),
-                    property("s", LogicalTypeId.STRING))
-                .build(),
-            "T",
-            "s",
-            structInt64);
+        new TestCatalog()
+            .node("T", "id", property("id", LogicalTypeId.INT64), property("s", structInt64))
+            .build();
     // A query-admitted STRUCT binds with its complete type, also as an implicit grouping key.
     for (String query :
         List.of(
@@ -189,17 +177,9 @@ class InMemoryNestedPropertyBinderTest {
     }
     LogicalType wide = LogicalType.union(members);
     CatalogSnapshot catalog =
-        InMemoryTables.withPropertyType(
-            new TestCatalog()
-                .node(
-                    "T",
-                    "id",
-                    property("id", LogicalTypeId.INT64),
-                    property("u", LogicalTypeId.STRING))
-                .build(),
-            "T",
-            "u",
-            wide);
+        new TestCatalog()
+            .node("T", "id", property("id", LogicalTypeId.INT64), property("u", wide))
+            .build();
     Binder.bind(
         BinderFixtures.parse("MATCH (t:T) RETURN t.id"),
         catalog,
@@ -254,17 +234,9 @@ class InMemoryNestedPropertyBinderTest {
     LogicalType struct =
         LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.INT64)));
     CatalogSnapshot catalog =
-        InMemoryTables.withPropertyType(
-            new TestCatalog()
-                .node(
-                    "T",
-                    "id",
-                    property("id", LogicalTypeId.INT64),
-                    property("s", LogicalTypeId.STRING))
-                .build(),
-            "T",
-            "s",
-            struct);
+        new TestCatalog()
+            .node("T", "id", property("id", LogicalTypeId.INT64), property("s", struct))
+            .build();
     BinderException failure =
         assertThrows(
             BinderException.class,

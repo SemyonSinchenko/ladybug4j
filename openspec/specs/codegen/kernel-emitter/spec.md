@@ -76,17 +76,6 @@ Generated kernel sources and extracted definition bodies SHALL be build outputs 
 - **WHEN** the repository tree is listed
 - **THEN** no generated kernel source or extracted body file is tracked
 
-### Requirement: Fused stages inline the definition bodies
-A fused query stage SHALL compute each node by inlining the body of the node's definition, taken from the definition source by the build and never re-typed. It SHALL NOT call the definition method itself, and SHALL contain no per-operation code other than inlined definition bodies.
-
-#### Scenario: Body text comes from the definition
-- **WHEN** a fused stage for `p.id < 100` is rendered
-- **THEN** its source contains the body of the `INT64` less-than definition, and the emitter's own source files contain no comparison expression for that operation
-
-#### Scenario: Extracted body equals the source
-- **WHEN** the extracted body of every definition is compared with the body of its method in the definition source file
-- **THEN** the statements and the returned expression are textually equal
-
 ### Requirement: Null rules belong to the emitter
 The emitter SHALL apply each descriptor's null rule identically in both outputs. Propagating rules SHALL skip the definition for a row with a null input and produce null. The three-valued `AND` and `OR` rules SHALL derive validity from both inputs' values and validity. The null-sensitive rule SHALL pass input validity to the definition and produce a valid result.
 
@@ -124,17 +113,6 @@ A fused stage SHALL evaluate its rows without throwing. It SHALL evaluate each f
 #### Scenario: Error within one step
 - **WHEN** a projection's date conversion fails at rows 4 and 7 of a batch
 - **THEN** the error reports row 4
-
-### Requirement: Plain Java generated stages
-Fused stages and build-time kernels SHALL be plain Java: no Vector API type, species, or mask SHALL appear in their source. A generated stage SHALL be one class per region. Its loop flavour SHALL be chosen once per batch from exact facts of that batch: the flatness of each input, whether each input may hold nulls, the selection form, and the selection's exact count or density over the batch. A flavour SHALL NOT be chosen per row. A choice made from an estimate, such as a statistic or a predicted selectivity, rather than from an exact batch fact SHALL exist only with a decision record in `docs/not-for-humans/kernel-decisions.md` that shows its measured win over the exact-fact choice. A Vector API kernel SHALL be added only as a separate hand-written kernel with a decision record.
-
-#### Scenario: No Vector API in generated source
-- **WHEN** the fused stages of the codegen test regions and every build-time kernel source are scanned
-- **THEN** none references `jdk.incubator.vector`
-
-#### Scenario: One form per region
-- **WHEN** a fused filter region runs over a dense `ALL` batch and then over a sparse `BITMASK` batch
-- **THEN** both batches run loops of the same generated region class, each chosen from the batch's exact facts, which may include its exact selected count, and the results equal the scalar evaluators'
 
 ### Requirement: Generated-stage coverage rule
 Every implemented scalar overload SHALL be fusable unless its descriptor states a non-empty reason why not. A region with a node whose overload is not fusable, or that has no definition, SHALL run on the scalar evaluators with that reason recorded in the explain report and the profile.
@@ -185,7 +163,7 @@ A list, struct, map or union region requiring child traversal, output growth or 
 - **THEN** results equal interpreted mode, each structural region reports its specific fusion boundary, and the comparison region still compiles
 
 #### Scenario: No unsafe captured state
-- **WHEN** generated source and cache metadata for a query containing nested operands are inspected
+- **WHEN** generated classes and cache metadata for a query containing nested operands are inspected
 - **THEN** classes contain no retained views, segments, raw addresses or structural contexts, type-dependent keys distinguish child types and array sizes, and struct field names and union members are resolved per evaluator, so no generated class or cache key depends on them
 
 ### Requirement: Arithmetic definitions are checked and non-throwing
@@ -329,3 +307,31 @@ Each `INTERVAL` operation SHALL have one per-value definition over two `long` wo
 #### Scenario: Zero divisor is not thrown
 - **WHEN** an interval division receives a zero divisor
 - **THEN** neither body throws, and the failure companion returns `Runtime exception: Divide by zero.`
+
+### Requirement: Fused stages call the definition methods
+A fused query stage SHALL compute each node by an `invokestatic` of the node's definition method, the same static method the build-time kernels call. It SHALL contain no per-operation code other than those calls and the emitter's loop, null-rule and error skeleton, and SHALL NOT copy a definition's body.
+
+#### Scenario: Operation comes from the definition
+- **WHEN** a fused stage for `p.id < 100` is emitted
+- **THEN** its run method calls the `INT64` less-than definition method, and contains no comparison instruction of its own for that operation
+
+### Requirement: Definition methods resolve exactly
+The emitter SHALL resolve each definition method by its owner class, its name, and the parameter and return types of the node's physical types. A definition that does not resolve to exactly one public static method SHALL fail the region with the fallback reason `EMIT_FAILED`.
+
+#### Scenario: Unresolvable definition fails the region
+- **WHEN** a descriptor names a definition method that does not exist with the node's parameter types
+- **THEN** the region runs on the scalar evaluators with the reason `EMIT_FAILED`, and the result equals interpreted mode
+
+### Requirement: Plain Java generated stage classes
+Fused stages and build-time kernels SHALL be plain Java: no Vector API type, species, or mask SHALL appear in the build-time kernels' source or in the constant pool of a fused stage's class. A generated stage SHALL be one class per region. A Vector API kernel SHALL be added only as a separate hand-written kernel with a decision record.
+
+#### Scenario: No Vector API in generated code
+- **WHEN** the class bytes of the fused stages of the codegen test regions and every build-time kernel source are scanned
+- **THEN** none references `jdk.incubator.vector`
+
+### Requirement: Loop flavours from exact batch facts
+A generated stage's loop flavour SHALL be chosen once per batch from exact facts of that batch: the flatness of each input, whether each input may hold nulls, the selection form, and the selection's exact count or density over the batch. A flavour SHALL NOT be chosen per row. A choice made from an estimate rather than from an exact batch fact SHALL exist only with a decision record in `docs/not-for-humans/kernel-decisions.md` that shows its measured win over the exact-fact choice.
+
+#### Scenario: One form per region
+- **WHEN** a fused filter region runs over a dense `ALL` batch and then over a sparse `BITMASK` batch
+- **THEN** both batches run loops of the same generated region class, each chosen from the batch's exact facts, which may include its exact selected count, and the results equal the scalar evaluators'

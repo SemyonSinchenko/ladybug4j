@@ -157,7 +157,7 @@ native counterpart to claim.
 | `LBJ-catalog-version` | `catalog.CatalogVersion` | `src/include/storage/storage_version_info.h` database ID plus consumed catalog bytes | identity checked by bound-statement dependencies |
 | `LBJ-catalog-set` | `catalog.CatalogSet` | src/include/catalog/catalog_set.h, src/catalog/catalog_set.cpp | decoded set with next-OID, entries, and the internal boundary 2^63 |
 | `LBJ-catalog-transactions` | `catalog.CatalogTransactions` | native catalog transaction surface | deferred: catalog transactions placeholder |
-| `LBJ-codegen-backend` | `codegen.CodegenBackend` | JVM-specific (no native counterpart) | the kernel emitter's backend: lowers mapped regions, renders plain Java fused stages from the inlined kernel definitions, compiles them with Janino through the database's bounded single-flight stage cache, falls back to the build-time kernels with a recorded reason |
+| `LBJ-codegen-backend` | `codegen.CodegenBackend` | JVM-specific (no native counterpart) | the kernel emitter's backend: lowers mapped regions, emits plain Java fused stages as ClassFile API bytecode calling the kernel definition methods, defines them as hidden classes through the database's bounded single-flight stage cache, falls back to the build-time kernels with a recorded reason |
 | `LBJ-codegen-compiled-stage` | `codegen.CompiledStage` | JVM-specific (no native counterpart) | generated class ABI: one plain Java row loop per region shape evaluating a batch over a borrowed StageFrame; owns no state or buffer |
 | `LBJ-codegen-options` | `codegen.CodegenOptions` | JVM-specific (no native counterpart) | interpreted (default), eager, and tiered modes, cache bound, source budget, compile timeout, verification |
 | `LBJ-codegen-stage-constants` | `codegen.runtime.StageConstants` | JVM-specific (no native counterpart) | typed constant slots: literal values, UTF-8 constants, source references |
@@ -342,6 +342,7 @@ native counterpart to claim.
 | `LBJ-main-connection` | `main.Connection` | `src/include/main/connection.h` | per-session API |
 | `LBJ-main-database` | `main.Database` | `src/include/main/database.h` | opened read-only database entry |
 | `LBJ-main-database-options` | `main.DatabaseOptions` | `src/include/main/db_config.h` | execution limits and per-query memory limit |
+| `LBJ-main-temporal-adjacency-options` | `main.TemporalAdjacencyOptions` | JVM-specific (no native counterpart) | temporal adjacency OFF, AUTO or EAGER with a table.property list validated and built at open (change 149) |
 | `LBJ-main-ddl-execution` | `main.DdlExecution` | DDL surface of `src/main` | deferred: DDL placeholder |
 | `LBJ-main-planner-statistics-collector` | `main.PlannerStatisticsCollector` | `getPlannerStats`/`buildPlannerTableStats` in `src/planner/join_order/cardinality_estimator.cpp` and `src/storage/stats/planner_stats.cpp` | storage statistics to optimizer snapshot, cached per handle |
 | `LBJ-main-launcher` | `main.Launcher` | JVM-specific (native `c_api` is the closest surface) | CLI entry: version, support matrix, startup validation, F0 inspect, W0 wal inspect |
@@ -559,6 +560,11 @@ native counterpart to claim.
 | `LBJ-storage-rel-direction-statistics` | `storage.RelDirectionStatistics` | `computeRelDirectionStats` in `src/storage/stats/planner_stats.cpp`, `RelTable::getDegreeEntries` | per-direction rows, active bound nodes, maximum degree from CSR headers |
 | `LBJ-storage-planner-table-statistics` | `storage.PlannerTableStatistics` | `TableStats`/`ColumnStats` in `src/include/storage/stats`, `appendIndexStats` in `src/storage/stats/planner_stats.cpp` | node cardinality, distinct-value estimates, primary-key availability |
 | `LBJ-storage-index-store` | `storage.IndexStore` | `PrimaryKeyIndex::load`, `ArtPrimaryKeyIndex::load`, `NodeTable` index lookup surface | lazy native/rebuilt slot owner |
+| `LBJ-storage-temporal-adjacency` | `storage.TemporalAdjacency` | JVM-specific (no native counterpart; native CSR keeps insertion order) | derived per-node edges sorted by (value, native position), off-heap, with the per-node range search (change 149) |
+| `LBJ-storage-temporal-adjacency-bounds` | `storage.TemporalAdjacencyBounds` | JVM-specific (no native counterpart) | inclusive physical window of an owned range conjunct |
+| `LBJ-storage-temporal-adjacency-key` | `storage.TemporalAdjacencyKey` | JVM-specific (no native counterpart) | (inner relationship table, stored direction, property column) slot key |
+| `LBJ-storage-temporal-adjacency-store` | `storage.TemporalAdjacencyStore` | JVM-specific (no native counterpart) | lazy derived slot owner and DERIVED evictor of one database, never waited on |
+| `LBJ-storage-temporal-adjacency-window` | `storage.TemporalAdjacencyWindow` | JVM-specific (no native counterpart) | worker-local pin and in-range position scratch of one extend scan |
 | `LBJ-storage-index-read-context` | `storage.IndexReadContext` | JVM-specific (no native counterpart) | worker-local governed read scratch, per-read counters, and per-call truncation |
 | `LBJ-storage-index-metrics` | `storage.IndexMetrics` | hash/ART probe and rebuild work counters | one writer per slot load or read context |
 | `LBJ-storage-index-metadata-reader` | `storage.IndexMetadataReader` | index storage-info deserializers and catalog/table cross-check | metadata-only declaration validation |

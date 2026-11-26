@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.optimizer.CardinalityEstimator;
 import io.github.semyonsinchenko.ladybug4j.optimizer.NativeCostModel;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
@@ -103,7 +104,7 @@ class NativeEstimateParityTest {
   Stream<DynamicTest> estimatesEqualNativeExplainLogical() {
     List<Map<String, Object>> estimates =
         (List<Map<String, Object>>)
-            OptimizerFixtureDatabase.object(OptimizerFixtureDatabase.manifest(), "database")
+            OptimizerFixtureDatabase.object(NativeFixtures.optimizerManifest(), "database")
                 .get("estimates");
     return estimates.stream()
         .map(
@@ -155,7 +156,7 @@ class NativeEstimateParityTest {
   private static List<Step> optimizedSteps(String query, List<Step> expected) {
     MemoryGovernor governor = new MemoryGovernor(256L << 20, new MemoryMetrics());
     try (MemoryScope scope = MemoryScope.create("estimate-parity", ScopeRole.QUERY);
-        OptimizerFixtureDatabase database = OptimizerFixtureDatabase.open(governor, scope)) {
+        OptimizerFixtureDatabase database = NativeFixtures.optimizerDatabase(governor, scope)) {
       BoundStatement statement = database.bind(query);
       PlannerStatistics statistics = database.collector.collect(statement);
       List<Step> found = null;

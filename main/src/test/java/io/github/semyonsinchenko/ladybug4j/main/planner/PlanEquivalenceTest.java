@@ -17,8 +17,8 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
-import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryGraph.Planted;
 import io.github.semyonsinchenko.ladybug4j.planner.CanonicalRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.EnumeratedPlans;
@@ -47,7 +47,7 @@ class PlanEquivalenceTest {
   static final int SEEDS = 16;
 
   static Catalog catalog() {
-    return BinderFixtures.benchmarkSnapshot().catalog();
+    return TestSchemas.benchmark().catalog();
   }
 
   static BoundStatement bound(int query) {

@@ -172,6 +172,7 @@ final class InMemoryRelTable implements RelTableSource {
       List<Integer> columnIds,
       SemiMask mask,
       ScanRowFilter rowFilter,
+      TemporalAdjacencyWindow window,
       MemoryGovernor governor,
       MemoryScope scope) {
     if (snapshot == null) {
@@ -215,7 +216,13 @@ final class InMemoryRelTable implements RelTableSource {
         ids,
         java.util.Collections.unmodifiableList(scanVectorLayouts(ids)),
         mask,
-        rowFilter);
+        rowFilter,
+        window);
+  }
+
+  @Override
+  public long boundRowCount(RelDirection direction) {
+    return requireDirection(direction).boundRows;
   }
 
   @Override

@@ -18,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.lang.reflect.Method;
+import java.nio.ByteOrder;
 import java.util.List;
 import jdk.incubator.vector.FloatVector;
 import jdk.incubator.vector.VectorSpecies;
@@ -26,14 +27,13 @@ import org.apache.arrow.memory.BufferAllocator;
 import org.apache.arrow.memory.RootAllocator;
 import org.apache.arrow.vector.BigIntVector;
 import org.apache.arrow.vector.IntVector;
-import org.codehaus.janino.SimpleCompiler;
 import org.junit.jupiter.api.Test;
 
 /**
  * The stage-05 fixed-width acceptance (spec: "Fixed-width round trip" and "Tail and sliced round
  * trip"): one nullable fixed-width vector is viewed through FFM, modified through the Vector API
- * and a Janino-compiled borrow-only function, and exposed again as Arrow. Every boundary observes
- * identical buffer addresses and bytes, and the INTEROP copy counter stays zero.
+ * and borrow-only functions, and exposed again as Arrow. Every boundary observes identical buffer
+ * addresses and bytes, and the INTEROP copy counter stays zero.
  *
  * <p>Address identity is asserted through the view's diagnostics helpers, whose raw reads happen
  * inside the audited {@code common.memory.internal} package; the test verifies boundary identity
@@ -47,72 +47,55 @@ class ArrowInteropRoundTripTest {
   private static final VectorSpecies<Float> SPECIES = FloatVector.SPECIES_256;
   private static final float NULL_SENTINEL = Float.NaN;
 
-  private static final String GENERATED_SOURCE =
-      """
-      package gen;
+  /**
+   * The borrow-only functions the round trip runs over the borrowed segments. A stage emitted as a
+   * hidden class is proven against the same boundary by {@link ClassFileEmittedStageTest}.
+   */
+  private static final class RoundTripStage {
+    private RoundTripStage() {}
 
-      import java.lang.foreign.MemorySegment;
-      import java.lang.foreign.ValueLayout;
-      import java.nio.ByteOrder;
-
-      import jdk.incubator.vector.FloatVector;
-      import jdk.incubator.vector.VectorSpecies;
-
-      public final class GenRoundTripStage {
-          private static final VectorSpecies SPECIES = FloatVector.SPECIES_256;
-
-          private GenRoundTripStage() {
-          }
-
-          // Borrow-only fixed-width kernel: full Vector API lanes plus a scalar tail, so rows are
-          // never padded and every load and store stays inside the borrowed window.
-          public static void mulAdd(
-                  MemorySegment in, MemorySegment out, int rows, float factor, float bias) {
-              int lane = SPECIES.length();
-              int i = 0;
-              for (; i + lane <= rows; i += lane) {
-                  long offset = (long) i * 4L;
-                  FloatVector.fromMemorySegment(SPECIES, in, offset, ByteOrder.LITTLE_ENDIAN)
-                          .mul(factor)
-                          .add(bias)
-                          .intoMemorySegment(out, offset, ByteOrder.LITTLE_ENDIAN);
-              }
-              for (; i < rows; i++) {
-                  out.setAtIndex(
-                          ValueLayout.JAVA_FLOAT,
-                          i,
-                          in.getAtIndex(ValueLayout.JAVA_FLOAT, i) * factor + bias);
-              }
-          }
-
-          // Borrow-only validity pass: Arrow-polarity bit 1 is valid, so a zero bit writes the
-          // null sentinel over the kernel output.
-          public static void overrideNulls(
-                  MemorySegment validity, MemorySegment out, int rows, float sentinel) {
-              for (int i = 0; i < rows; i++) {
-                  int bit = (validity.get(ValueLayout.JAVA_BYTE, i >>> 3) >>> (i & 7)) & 1;
-                  if (bit == 0) {
-                      out.setAtIndex(ValueLayout.JAVA_FLOAT, i, sentinel);
-                  }
-              }
-          }
-
-          // Scalar byte path for intentionally unaligned slices.
-          public static void scaleBytes(
-                  MemorySegment data, long from, int rows, byte factor) {
-              for (int i = 0; i < rows; i++) {
-                  byte scaled =
-                          (byte) (data.getAtIndex(ValueLayout.JAVA_BYTE, from + i) * factor);
-                  data.setAtIndex(ValueLayout.JAVA_BYTE, from + i, scaled);
-              }
-          }
+    // Borrow-only fixed-width kernel: full Vector API lanes plus a scalar tail, so rows are never
+    // padded and every load and store stays inside the borrowed window.
+    static void mulAdd(MemorySegment in, MemorySegment out, int rows, float factor, float bias) {
+      int lane = SPECIES.length();
+      int i = 0;
+      for (; i + lane <= rows; i += lane) {
+        long offset = (long) i * 4L;
+        FloatVector.fromMemorySegment(SPECIES, in, offset, ByteOrder.LITTLE_ENDIAN)
+            .mul(factor)
+            .add(bias)
+            .intoMemorySegment(out, offset, ByteOrder.LITTLE_ENDIAN);
       }
-      """;
+      for (; i < rows; i++) {
+        out.setAtIndex(
+            ValueLayout.JAVA_FLOAT, i, in.getAtIndex(ValueLayout.JAVA_FLOAT, i) * factor + bias);
+      }
+    }
+
+    // Borrow-only validity pass: Arrow-polarity bit 1 is valid, so a zero bit writes the null
+    // sentinel over the kernel output.
+    static void overrideNulls(MemorySegment validity, MemorySegment out, int rows, float sentinel) {
+      for (int i = 0; i < rows; i++) {
+        int bit = (validity.get(ValueLayout.JAVA_BYTE, i >>> 3) >>> (i & 7)) & 1;
+        if (bit == 0) {
+          out.setAtIndex(ValueLayout.JAVA_FLOAT, i, sentinel);
+        }
+      }
+    }
+
+    // Scalar byte path for intentionally unaligned slices.
+    static void scaleBytes(MemorySegment data, long from, int rows, byte factor) {
+      for (int i = 0; i < rows; i++) {
+        byte scaled = (byte) (data.getAtIndex(ValueLayout.JAVA_BYTE, from + i) * factor);
+        data.setAtIndex(ValueLayout.JAVA_BYTE, from + i, scaled);
+      }
+    }
+  }
 
   @Test
   void nullableFloatRoundTripObservesIdenticalBuffersWithZeroInteropCopies() throws Exception {
-    Method mulAdd = cook("gen.GenRoundTripStage", "mulAdd");
-    Method overrideNulls = cook("gen.GenRoundTripStage", "overrideNulls");
+    Method mulAdd = stage("mulAdd");
+    Method overrideNulls = stage("overrideNulls");
     int rows = 70; // 8 full 256-bit lanes plus a 6-lane scalar tail
     float factor = 2.0f;
     float bias = 1.5f;
@@ -363,7 +346,7 @@ class ArrowInteropRoundTripTest {
 
   @Test
   void unalignedSlicesAndScalarByteTailsStayInBounds() throws Exception {
-    Method scaleBytes = cook("gen.GenRoundTripStage", "scaleBytes");
+    Method scaleBytes = stage("scaleBytes");
     try (MemoryScope scope = MemoryScope.create("round-trip-unaligned", ScopeRole.QUERY)) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
@@ -459,12 +442,8 @@ class ArrowInteropRoundTripTest {
     }
   }
 
-  private static Method cook(String className, String method) throws Exception {
-    SimpleCompiler compiler = new SimpleCompiler();
-    compiler.setParentClassLoader(ArrowInteropRoundTripTest.class.getClassLoader());
-    compiler.cook(GENERATED_SOURCE);
-    Class<?> generated = compiler.getClassLoader().loadClass(className);
-    return generated.getDeclaredMethod(
+  private static Method stage(String method) throws Exception {
+    return RoundTripStage.class.getDeclaredMethod(
         method,
         method.equals("mulAdd")
             ? new Class<?>[] {

@@ -3,9 +3,14 @@ package io.github.semyonsinchenko.ladybug4j.main;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryQueries;
+import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryStatistics;
+import io.github.semyonsinchenko.ladybug4j.main.testing.BenchmarkData;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -23,25 +28,21 @@ class WorkersFromSourceWorkTest {
   /** The workers of every pipeline whose source is of class {@code sourceClass}, and the rows. */
   private record Run(List<Integer> workers, long rows) {}
 
+  private static final InMemoryStorage STORAGE = BenchmarkData.standard();
+
   private static Run run(String query, String sourceClass, int rowsPerWorker) {
     ExecutionOptions execution =
         ExecutionOptions.withThreads(THREADS).withRowsPerWorker(rowsPerWorker);
-    try (Database database =
-            Database.open(
-                CodegenModesTest.database(), DatabaseOptions.defaults().withExecution(execution));
-        Connection connection = database.connect()) {
-      PreparedStatement statement = connection.prepare(query);
-      try (QueryResults.Rows result = QueryResults.materialize(connection.execute(statement))) {
-        QueryProfile profile = result.profile();
-        List<Integer> workers = new ArrayList<>();
-        for (Pipeline pipeline : statement.plan().pipelines()) {
-          if (pipeline.source().getClass().getSimpleName().equals(sourceClass)) {
-            workers.add(profile.pipelineWorkers(pipeline.id()));
-          }
-        }
-        return new Run(workers, result.rowCount());
+    PhysicalPlan plan = InMemoryQueries.map(STORAGE, InMemoryStatistics.of(STORAGE), query);
+    QueryProfile[] profile = new QueryProfile[1];
+    long rows = InMemoryQueries.execute(STORAGE, plan, execution, run -> profile[0] = run).size();
+    List<Integer> workers = new ArrayList<>();
+    for (Pipeline pipeline : plan.pipelines()) {
+      if (pipeline.source().getClass().getSimpleName().equals(sourceClass)) {
+        workers.add(profile[0].pipelineWorkers(pipeline.id()));
       }
     }
+    return new Run(workers, rows);
   }
 
   @Test

@@ -13,7 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
-import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -59,9 +59,9 @@ import org.junit.jupiter.api.Timeout;
 class StructMapUnionExportTest {
 
   private static final Path STRUCT_DB =
-      PipelineFixture.fixture("node-scan/scan-struct-db/scan-struct-db");
+      NativeFixtures.path("node-scan/scan-struct-db/scan-struct-db");
   private static final Path EXPECTED =
-      PipelineFixture.fixture("node-scan/scan-struct-db/expected-values.json");
+      NativeFixtures.path("node-scan/scan-struct-db/expected-values.json");
 
   private BufferAllocator consumer;
   private long exportAllocatorBaseline;

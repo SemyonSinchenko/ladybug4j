@@ -12,20 +12,17 @@ import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
-import io.github.semyonsinchenko.ladybug4j.main.Connection;
-import io.github.semyonsinchenko.ladybug4j.main.Database;
-import io.github.semyonsinchenko.ladybug4j.main.QueryResults;
-import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
+import io.github.semyonsinchenko.ladybug4j.main.planner.CsrDeletesInMemory;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryQueries;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -38,33 +35,22 @@ import org.junit.jupiter.api.Timeout;
 @Timeout(120)
 class ListQueriesTest {
 
-  private static Database database;
-  private static Connection connection;
+  /** The in-memory {@code del}/{@code dr} graph; constant queries read no table. */
+  private static final InMemoryStorage STORAGE = CsrDeletesInMemory.storage();
 
-  @BeforeAll
-  static void open() {
-    database = Database.open(PipelineFixture.fixture("csr-scan/csr-deletes-db/csr-deletes-db"));
-    connection = database.connect();
-  }
-
-  @AfterAll
-  static void close() {
-    connection.close();
-    database.close();
-  }
+  private static final PlannerStatistics STATISTICS = InMemoryStatistics.of(STORAGE);
 
   private static List<Object> row(String query) {
-    try (QueryResults.Rows rows = QueryResults.materialize(connection.query(query))) {
-      assertEquals(1, rows.rowCount(), query);
-      return Arrays.asList(rows.rows().getFirst());
-    }
+    List<List<Object>> rows = InMemoryQueries.execute(STORAGE, STATISTICS, query);
+    assertEquals(1, rows.size(), query);
+    return rows.getFirst();
   }
 
   private static String failure(String query) {
     RuntimeException failure =
         assertThrows(
             RuntimeException.class,
-            () -> QueryResults.materialize(connection.query(query)).close(),
+            () -> InMemoryQueries.execute(STORAGE, STATISTICS, query),
             query);
     for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
       if (cause instanceof ExpressionEvaluationException evaluation) {
@@ -84,13 +70,13 @@ class ListQueriesTest {
         List.of(
             list(), list((Object) null), list(1L, null), list(list(1L), list(2L)), list(1L, 2L)),
         row("RETURN [], [NULL], [1,NULL], [[1],[2]], array_value(1,2)"));
-    try (QueryResults.Rows rows =
-        QueryResults.materialize(connection.query("RETURN [1,,3], array_value('a', NULL)"))) {
-      assertEquals(List.of("LIST_CREATION(1,,3)", "ARRAY_VALUE(a,)"), rows.names());
-      assertEquals(List.of(LogicalTypeId.LIST, LogicalTypeId.ARRAY), rows.types());
-      assertEquals(list(1L, null, 3L), rows.rows().getFirst()[0]);
-      assertEquals(list("a", null), rows.rows().getFirst()[1]);
-    }
+    String query = "RETURN [1,,3], array_value('a', NULL)";
+    PhysicalPlan plan = InMemoryQueries.map(STORAGE, STATISTICS, query);
+    assertEquals(List.of("LIST_CREATION(1,,3)", "ARRAY_VALUE(a,)"), plan.columnNames());
+    assertEquals(List.of(LogicalTypeId.LIST, LogicalTypeId.ARRAY), plan.columnTypes());
+    List<Object> row = row(query);
+    assertEquals(list(1L, null, 3L), row.get(0));
+    assertEquals(list("a", null), row.get(1));
   }
 
   @Test
@@ -239,14 +225,10 @@ class ListQueriesTest {
                 "T",
                 "id",
                 property("id", LogicalTypeId.INT64),
-                property("v", LogicalTypeId.STRING),
+                property("v", LogicalType.list(LogicalType.INT64)),
                 property("t", LogicalTypeId.INT64),
-                property("s", LogicalTypeId.STRING))
+                property("s", LogicalType.list(LogicalType.STRING)))
             .build();
-    catalog =
-        InMemoryTables.withPropertyType(catalog, "T", "v", LogicalType.list(LogicalType.INT64));
-    catalog =
-        InMemoryTables.withPropertyType(catalog, "T", "s", LogicalType.list(LogicalType.STRING));
     List<Object> longList = new ArrayList<>();
     for (long i = 0; i < LONG; i++) {
       longList.add(i % 7 == 0 ? null : i);

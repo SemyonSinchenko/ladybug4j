@@ -100,6 +100,13 @@ public final class QueryProfile {
      * 126).
      */
     PREDICATE_ROWS_DROPPED,
+    /**
+     * Committed edges of served bound nodes an extend never read because a temporal adjacency
+     * proved them outside its owned window (change 149).
+     */
+    ADJACENCY_EDGES_SKIPPED,
+    /** Nanoseconds an extend spent building a temporal adjacency on first use (change 149). */
+    ADJACENCY_BUILD_NANOS,
     /** Factorized tuples an aggregate sink consumed, multiplicity included. */
     AGGREGATE_INPUT_ROWS,
     /** Entries an aggregate sink stored: one per group, worker, and directory run. */
@@ -245,6 +252,7 @@ public final class QueryProfile {
   private final int operatorCount;
   private final long[] counters;
   private final String[] indexModes;
+  private final String[] adjacencyModes;
   private final String[] joinVariants;
   private final String[] codegenStatus;
   private final long[] codegenCompileNanos;
@@ -264,6 +272,7 @@ public final class QueryProfile {
     this.operatorCount = operatorCount;
     this.counters = new long[METRICS * operatorCount];
     this.indexModes = new String[operatorCount];
+    this.adjacencyModes = new String[operatorCount];
     this.joinVariants = new String[operatorCount];
     this.codegenStatus = new String[operatorCount];
     this.codegenCompileNanos = new long[operatorCount];
@@ -286,6 +295,8 @@ public final class QueryProfile {
       if (mode != null) {
         indexModes[id] = mode;
       }
+      adjacencyModes[id] =
+          OperatorProfile.combineAdjacencyModes(adjacencyModes[id], worker.adjacencyMode(id));
       String switchFailure = worker.switchFailure(id);
       if (switchFailure != null && codegenSwitchFailure[id] == null) {
         codegenSwitchFailure[id] = switchFailure;
@@ -358,6 +369,16 @@ public final class QueryProfile {
   /** The index access mode an operator used ({@code NATIVE} or {@code REBUILT}), or null. */
   public String indexMode(int operatorId) {
     return indexModes[operatorId];
+  }
+
+  /**
+   * The adjacency access paths an extend's workers used (change 149): {@code REBUILT} when it read
+   * through a temporal adjacency, {@code SCAN(<reason>)} when it read every edge, several of them
+   * separated by {@code |} when its morsels differed; null for an extend without a planned temporal
+   * adjacency and for every other operator. Never {@code NATIVE}.
+   */
+  public String adjacencyMode(int operatorId) {
+    return adjacencyModes[operatorId];
   }
 
   /** The join table variant ({@code DIRECT}, {@code CHAINED}, or {@code EMPTY}), or null. */
@@ -550,6 +571,9 @@ public final class QueryProfile {
         }
         if (indexModes[op] != null) {
           line.append(" indexMode=").append(indexModes[op]);
+        }
+        if (adjacencyModes[op] != null) {
+          line.append(" adjacency=").append(adjacencyModes[op]);
         }
         if (joinVariants[op] != null) {
           line.append(" joinVariant=").append(joinVariants[op]);

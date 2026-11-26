@@ -13,7 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededExce
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
-import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
@@ -47,11 +47,11 @@ import org.junit.jupiter.params.provider.CsvSource;
 class PipelineExecutionTest {
 
   static Path nodeScanDatabase(String name) {
-    return PipelineFixture.fixture("node-scan/" + name + "/" + name);
+    return NativeFixtures.path("node-scan/" + name + "/" + name);
   }
 
   static Path csrDatabase() {
-    return PipelineFixture.fixture("csr-scan/csr-scan-db/csr-scan-db");
+    return NativeFixtures.path("csr-scan/csr-scan-db/csr-scan-db");
   }
 
   /** The scan subtree of {@code query}'s optimized plan, mapped with its scope as outputs. */
@@ -182,7 +182,7 @@ class PipelineExecutionTest {
 
   @Test
   void aPrimaryKeyScanEmitsAtMostOneRowAndReportsItsMode() {
-    try (PipelineFixture fixture = PipelineFixture.benchmark()) {
+    try (PipelineFixture fixture = NativeFixtures.benchmarkPipeline()) {
       PhysicalPlan hit = fixture.map("MATCH (p:Person) WHERE p.ID = 1000042 RETURN p.firstName");
       PhysicalOperator lookup = first(hit, PhysicalOperatorType.PRIMARY_KEY_SCAN_NODE_TABLE);
       assertEquals(1, lookup.maxParallelism(ExecutionOptions.withThreads(4)));
@@ -194,59 +194,6 @@ class PipelineExecutionTest {
       PipelineFixture.Run miss =
           fixture.execute(fixture.map("MATCH (p:Person) WHERE p.ID = 7 RETURN p.firstName"), 4);
       assertTrue(miss.rows().isEmpty());
-    }
-  }
-
-  @SuppressWarnings("unchecked")
-  private static List<String> expectedWeights(String direction, int node) {
-    Path file =
-        BinderFixtures.repositoryRoot()
-            .resolve(
-                "fixtures/native-v49/csr-scan/csr-scan-db/knows-"
-                    + direction
-                    + "-list-"
-                    + node
-                    + ".expected.json");
-    if (!java.nio.file.Files.isRegularFile(file)) {
-      return List.of();
-    }
-    Map<String, Object> capture = (Map<String, Object>) BinderFixtures.MiniJson.parse(file);
-    int column = ((List<Object>) capture.get("columns")).indexOf("e.w");
-    List<String> weights = new ArrayList<>();
-    for (Object row : (List<Object>) capture.get("rows")) {
-      weights.add((String) ((List<Object>) row).get(column));
-    }
-    return weights;
-  }
-
-  @ParameterizedTest
-  @CsvSource({"0", "1", "8", "10", "11", "3099"})
-  void highDegreeListsAreEmittedOnceInAdjacencyOrder(int node) {
-    try (PipelineFixture fixture = PipelineFixture.open(csrDatabase())) {
-      PhysicalPlan forward =
-          fixture.map(
-              "MATCH (a:person)-[e:knows]->(b:person) WHERE a.id = " + node + " RETURN e.w");
-      PipelineFixture.Run run = fixture.execute(forward, 1);
-      List<String> weights = new ArrayList<>();
-      for (List<Object> row : run.rows()) {
-        weights.add(row.get(0).toString());
-      }
-      assertEquals(expectedWeights("fwd", node), weights, "forward list of " + node);
-      int extend = first(forward, PhysicalOperatorType.SCAN_REL_TABLE).id();
-      assertEquals(weights.size(), run.profile().get(QueryProfile.Metric.EXPANSIONS, extend));
-      PhysicalPlan both =
-          fixture.map("MATCH (a:person)-[e:knows]-(b:person) WHERE a.id = " + node + " RETURN e.w");
-      List<String> expected = new ArrayList<>(expectedWeights("fwd", node));
-      expected.addAll(expectedWeights("bwd", node));
-      expected.sort(null);
-      for (int threads : new int[] {1, 4}) {
-        List<String> all = new ArrayList<>();
-        for (List<Object> row : fixture.execute(both, threads).rows()) {
-          all.add(row.get(0).toString());
-        }
-        all.sort(null);
-        assertEquals(expected, all, "both directions of " + node);
-      }
     }
   }
 
@@ -280,7 +227,7 @@ class PipelineExecutionTest {
 
   @Test
   void anExtendSkipsBoundNodesWithoutNeighboursInsteadOfEmittingEmptyBatches() {
-    try (PipelineFixture fixture = PipelineFixture.benchmark()) {
+    try (PipelineFixture fixture = NativeFixtures.benchmarkPipeline()) {
       PhysicalPlan plan =
           fixture.map("MATCH (p:Person)<-[:commentHasCreator]-(c:Comment) RETURN p.ID");
       PipelineFixture.Run run = fixture.execute(plan, 1);
@@ -312,7 +259,7 @@ class PipelineExecutionTest {
    */
   @Test
   void anOwnedBoundSideConjunctReturnsTheRowsOfItsFilter() {
-    try (PipelineFixture fixture = PipelineFixture.benchmark()) {
+    try (PipelineFixture fixture = NativeFixtures.benchmarkPipeline()) {
       PhysicalPlan fused =
           fixture.map(
               "MATCH (a:Person)-[s:studyAt]->(o:Organisation)"
@@ -351,7 +298,7 @@ class PipelineExecutionTest {
 
   @Test
   void profileCountersMatchTheWorkAndDoNotDependOnWorkerCount() {
-    try (PipelineFixture fixture = PipelineFixture.benchmark()) {
+    try (PipelineFixture fixture = NativeFixtures.benchmarkPipeline()) {
       PhysicalPlan plan = fixture.map("MATCH (a:Person)-[:knows]->(b:Person) RETURN a.ID");
       int scan = first(plan, PhysicalOperatorType.SCAN_NODE_TABLE).id();
       int extend = first(plan, PhysicalOperatorType.SCAN_REL_TABLE).id();
@@ -405,8 +352,7 @@ class PipelineExecutionTest {
 
   @SuppressWarnings("unchecked")
   private static long knowsEdges(PipelineFixture fixture) {
-    Map<String, Object> manifest =
-        io.github.semyonsinchenko.ladybug4j.main.planner.OptimizerFixtureDatabase.manifest();
+    Map<String, Object> manifest = NativeFixtures.optimizerManifest();
     Map<String, Object> knows =
         io.github.semyonsinchenko.ladybug4j.main.planner.OptimizerFixtureDatabase.object(
             manifest, "database", "relationships", "knows");
@@ -456,7 +402,7 @@ class PipelineExecutionTest {
    */
   @Test
   void anEarlyStoppedDistinctReleasesItsInputsResources() {
-    try (PipelineFixture fixture = PipelineFixture.benchmark()) {
+    try (PipelineFixture fixture = NativeFixtures.benchmarkPipeline()) {
       for (String query :
           List.of(
               "MATCH (p:Person) RETURN DISTINCT p.gender LIMIT 1",
@@ -497,7 +443,7 @@ class PipelineExecutionTest {
    */
   @Test
   void anExistenceCheckReturnsTheSameBooleanWithAndWithoutAMatch() {
-    try (PipelineFixture fixture = PipelineFixture.benchmark()) {
+    try (PipelineFixture fixture = NativeFixtures.benchmarkPipeline()) {
       for (boolean matches : new boolean[] {true, false}) {
         String name = matches ? "First000" : "NoSuchName";
         String query = "MATCH (p:Person) WHERE p.firstName = '" + name + "' RETURN COUNT(*) > 0";
@@ -658,7 +604,7 @@ class PipelineExecutionTest {
    */
   @Test
   void aLimitZeroTopKStopsAfterItsFirstBatchAndReleasesItsInputsResources() {
-    try (PipelineFixture fixture = PipelineFixture.benchmark()) {
+    try (PipelineFixture fixture = NativeFixtures.benchmarkPipeline()) {
       for (String query :
           List.of(
               "MATCH (p:Person) RETURN p.ID ORDER BY p.ID LIMIT 0",

@@ -69,8 +69,8 @@ class ExactNumericQueriesTest {
                 "T",
                 "id",
                 property("id", LogicalTypeId.INT64),
-                property("d", LogicalTypeId.INT64),
-                property("e", LogicalTypeId.INT64),
+                property("d", LogicalType.decimal(9, 2)),
+                property("e", LogicalType.decimal(9, 4)),
                 property("big", LogicalTypeId.INT128),
                 property("i64", LogicalTypeId.INT64),
                 property("u", LogicalTypeId.UINT128))
@@ -80,11 +80,8 @@ class ExactNumericQueriesTest {
                 property("id", LogicalTypeId.INT64),
                 property("h", LogicalTypeId.INT128),
                 property("u", LogicalTypeId.UINT128),
-                property("d", LogicalTypeId.INT64))
+                property("d", LogicalType.decimal(38, 2)))
             .build();
-    catalog = InMemoryTables.withPropertyType(catalog, "T", "d", LogicalType.decimal(9, 2));
-    catalog = InMemoryTables.withPropertyType(catalog, "T", "e", LogicalType.decimal(9, 4));
-    catalog = InMemoryTables.withPropertyType(catalog, "G", "d", LogicalType.decimal(38, 2));
     InMemoryTables.Builder builder = InMemoryTables.builder(catalog);
     Object[] ids = new Object[N];
     Object[] ds = new Object[N];

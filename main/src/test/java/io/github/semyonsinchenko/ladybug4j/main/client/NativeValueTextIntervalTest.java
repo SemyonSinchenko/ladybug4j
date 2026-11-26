@@ -19,6 +19,7 @@ import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -32,8 +33,7 @@ import org.junit.jupiter.api.Test;
  */
 class NativeValueTextIntervalTest {
 
-  private static final Path FIXTURE =
-      BinderFixtures.repositoryRoot().resolve("fixtures/native-v49/node-scan/interval-db");
+  private static final Path FIXTURE = NativeFixtures.path("node-scan/interval-db");
 
   @SuppressWarnings("unchecked")
   private static Map<String, Object> capture(String label) {

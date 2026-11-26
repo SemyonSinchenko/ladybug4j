@@ -11,7 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenVerificationException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
-import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
@@ -42,26 +42,17 @@ class CodegenModesTest {
       "MATCH (p:Person)<-[:hasModerator]-(f:Forum) WHERE p.birthday > DATE(\"1990-01-01\")"
           + " AND f.title CONTAINS \"e\" RETURN p.ID, f.ID";
 
-  static Path database() {
-    return BinderFixtures.repositoryRoot()
-        .resolve("fixtures/native-v49/optimizer/benchmark-small-db");
-  }
-
-  static Path midScale() {
-    return BinderFixtures.repositoryRoot().resolve("fixtures/native-v49/mid-scale/mid-scale-db");
-  }
-
-  static Database openMidScale(CodegenOptions codegen, int threads) {
+  static Database openMidScale(Path path, CodegenOptions codegen, int threads) {
     return Database.open(
-        midScale(),
+        path,
         DatabaseOptions.defaults()
             // One morsel per worker, so the mid-scale scans fan out to every thread.
             .withExecution(ExecutionOptions.withThreads(threads).withRowsPerWorker(1))
             .withCodegen(codegen));
   }
 
-  static Database open(CodegenOptions codegen) {
-    return Database.open(database(), DatabaseOptions.defaults().withCodegen(codegen));
+  static Database open(Path path, CodegenOptions codegen) {
+    return Database.open(path, DatabaseOptions.defaults().withCodegen(codegen));
   }
 
   /** The result rows rendered and sorted, with the profile. */
@@ -115,7 +106,9 @@ class CodegenModesTest {
 
   static List<String> scalarRows(String query) {
     try (Database database =
-            open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.INTERPRETED));
+            open(
+                NativeFixtures.benchmarkDatabase(),
+                CodegenOptions.defaults().withMode(CodegenOptions.Mode.INTERPRETED));
         Connection connection = database.connect()) {
       return run(connection, connection.prepare(query)).rows();
     }
@@ -136,7 +129,9 @@ class CodegenModesTest {
   @Test
   void interpretedModeNeverCompiles() {
     try (Database database =
-            open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.INTERPRETED));
+            open(
+                NativeFixtures.benchmarkDatabase(),
+                CodegenOptions.defaults().withMode(CodegenOptions.Mode.INTERPRETED));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTERS);
       assertFalse(statement.codegenStatus().isEmpty());
@@ -154,13 +149,16 @@ class CodegenModesTest {
   @Test
   void defaultOptionsNeverCompileAndEqualEagerMode() {
     List<String> eager;
-    try (Database database = open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
+    try (Database database =
+            open(
+                NativeFixtures.benchmarkDatabase(),
+                CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTERS);
       assertTrue(statement.codegenStatus().containsValue("GENERATED"), "FILTERS is eligible");
       eager = run(connection, statement).rows();
     }
-    try (Database database = Database.open(database());
+    try (Database database = Database.open(NativeFixtures.benchmarkDatabase());
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTERS);
       assertFalse(statement.codegenStatus().isEmpty());
@@ -184,7 +182,10 @@ class CodegenModesTest {
    */
   @Test
   void explicitEagerModeCompilesTheDefaultModeStatement() {
-    try (Database database = open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
+    try (Database database =
+            open(
+                NativeFixtures.benchmarkDatabase(),
+                CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTERS);
       assertTrue(statement.codegenStatus().containsValue("GENERATED"), statement.explainCodegen());
@@ -199,7 +200,10 @@ class CodegenModesTest {
   void eagerModeCompilesAtPrepareAndEqualsScalar() {
     for (String query : List.of(FILTERS, DATES)) {
       List<String> expected = scalarRows(query);
-      try (Database database = open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
+      try (Database database =
+              open(
+                  NativeFixtures.benchmarkDatabase(),
+                  CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
           Connection connection = database.connect()) {
         PreparedStatement statement = connection.prepare(query);
         assertTrue(
@@ -242,7 +246,7 @@ class CodegenModesTest {
   @Test
   void adaptiveShortQueryNeverCompiles() throws Exception {
     List<String> expected = scalarRows(FILTERS);
-    try (Database database = open(adaptive(10_000));
+    try (Database database = open(NativeFixtures.benchmarkDatabase(), adaptive(10_000));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTERS);
       for (String status : statement.codegenStatus().values()) {
@@ -265,8 +269,8 @@ class CodegenModesTest {
   @Test
   @Timeout(120)
   void adaptiveLongExecutionRequestsCompilationAndTheNextStartsGenerated() throws Exception {
-    List<String> expected = scalarRows(midScale(), MID_SCALE_FILTER);
-    try (Database database = openMidScale(adaptive(1), 1);
+    List<String> expected = scalarRows(NativeFixtures.midScaleDatabase(), MID_SCALE_FILTER);
+    try (Database database = openMidScale(NativeFixtures.midScaleDatabase(), adaptive(1), 1);
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(MID_SCALE_FILTER);
       database.codegen().testCompileDelayMillis(20);
@@ -287,7 +291,7 @@ class CodegenModesTest {
   @Timeout(120)
   void adaptiveCountAccumulatesOverExecutions() throws Exception {
     List<String> expected = scalarRows(FILTERS);
-    try (Database database = open(adaptive(3));
+    try (Database database = open(NativeFixtures.benchmarkDatabase(), adaptive(3));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTERS);
       for (int execution = 1; execution <= 2; execution++) {
@@ -314,11 +318,11 @@ class CodegenModesTest {
   @Test
   @Timeout(180)
   void adaptiveSwitchesAtMorselBoundariesWithFourWorkers() throws Exception {
-    List<String> expected = scalarRows(midScale(), MID_SCALE_FILTER);
+    List<String> expected = scalarRows(NativeFixtures.midScaleDatabase(), MID_SCALE_FILTER);
     CodegenOptions options = adaptive(1);
     long switches = 0;
     for (int repetition = 0; repetition < 20; repetition++) {
-      try (Database database = openMidScale(options, 4);
+      try (Database database = openMidScale(NativeFixtures.midScaleDatabase(), options, 4);
           Connection connection = database.connect()) {
         PreparedStatement statement = connection.prepare(MID_SCALE_FILTER);
         // The filter compiles in the build pipeline, about 60 ms warm on 4 workers over 30
@@ -355,7 +359,9 @@ class CodegenModesTest {
   void adaptiveVerificationAcrossASwitchDetectsAWrongResult() throws Exception {
     try (Database database =
             openMidScale(
-                adaptive(1).withVerify(true).withFault(CodegenOptions.Fault.WRONG_RESULT), 4);
+                NativeFixtures.midScaleDatabase(),
+                adaptive(1).withVerify(true).withFault(CodegenOptions.Fault.WRONG_RESULT),
+                4);
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(MID_SCALE_FILTER);
       database.codegen().testCompileDelayMillis(20);
@@ -382,7 +388,7 @@ class CodegenModesTest {
   @Timeout(120)
   void adaptiveSingleMorselPipelineSwitchesOnTheNextExecution() throws Exception {
     List<String> expected = scalarRows(FILTERS);
-    try (Database database = open(adaptive(1));
+    try (Database database = open(NativeFixtures.benchmarkDatabase(), adaptive(1));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTERS);
       Outcome first = run(connection, statement);
@@ -400,7 +406,7 @@ class CodegenModesTest {
   @Timeout(120)
   void aCompileFinishingAfterTheQueryServesTheNextExecution() throws Exception {
     List<String> expected = scalarRows(FILTERS);
-    try (Database database = open(adaptive(1));
+    try (Database database = open(NativeFixtures.benchmarkDatabase(), adaptive(1));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTERS);
       CountDownLatch gate = new CountDownLatch(1);
@@ -423,7 +429,7 @@ class CodegenModesTest {
   @Test
   @Timeout(120)
   void theProfileReportsCompilingWhenTheQueryEndsFirst() throws Exception {
-    try (Database database = open(adaptive(1));
+    try (Database database = open(NativeFixtures.benchmarkDatabase(), adaptive(1));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTERS);
       CountDownLatch gate = new CountDownLatch(1);
@@ -441,7 +447,7 @@ class CodegenModesTest {
   @Test
   @Timeout(120)
   void closingTheDatabaseStopsTheCompileThreads() throws Exception {
-    try (Database database = open(adaptive(1));
+    try (Database database = open(NativeFixtures.benchmarkDatabase(), adaptive(1));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTERS);
       CountDownLatch gate = new CountDownLatch(1);
@@ -469,7 +475,7 @@ class CodegenModesTest {
         "MATCH (p:Person) WHERE CASE WHEN p.firstName CONTAINS \"a\" THEN true"
             + " ELSE p.ID + 1 < 0 END RETURN p.ID";
     CodegenOptions options = adaptive(1).withCompileThreads(1).withCompileQueueCapacity(2);
-    try (Database database = openMidScale(options, 1);
+    try (Database database = openMidScale(NativeFixtures.midScaleDatabase(), options, 1);
         Connection first = database.connect();
         Connection second = database.connect()) {
       PreparedStatement firstStatement = first.prepare(MID_SCALE_FILTER);
@@ -580,7 +586,8 @@ class CodegenModesTest {
   }
 
   private static String connectionFor(CodegenOptions.Mode mode, String query) {
-    try (Database database = open(CodegenOptions.defaults().withMode(mode));
+    try (Database database =
+            open(NativeFixtures.benchmarkDatabase(), CodegenOptions.defaults().withMode(mode));
         Connection connection = database.connect()) {
       return connection.prepare(query).explain();
     }
@@ -589,7 +596,10 @@ class CodegenModesTest {
   @Test
   void tieredModeRunsScalarUntilTheThresholdThenGenerated() {
     List<String> expected = scalarRows(FILTERS);
-    try (Database database = open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.TIERED));
+    try (Database database =
+            open(
+                NativeFixtures.benchmarkDatabase(),
+                CodegenOptions.defaults().withMode(CodegenOptions.Mode.TIERED));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTERS);
       for (int execution = 1; execution <= 3; execution++) {
@@ -610,7 +620,10 @@ class CodegenModesTest {
   @Timeout(120)
   void concurrentTieredExecutionsUseOneBackendPerExecution() throws Exception {
     List<String> expected = scalarRows(FILTERS);
-    try (Database database = open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.TIERED));
+    try (Database database =
+            open(
+                NativeFixtures.benchmarkDatabase(),
+                CodegenOptions.defaults().withMode(CodegenOptions.Mode.TIERED));
         Connection first = database.connect();
         Connection second = database.connect()) {
       PreparedStatement statement = first.prepare(FILTERS);
@@ -661,7 +674,10 @@ class CodegenModesTest {
 
   @Test
   void aSecondConnectionPreparingTheSameQueryHitsTheCache() {
-    try (Database database = open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
+    try (Database database =
+            open(
+                NativeFixtures.benchmarkDatabase(),
+                CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
         Connection first = database.connect();
         Connection second = database.connect()) {
       String before = first.prepare(FILTERS).explainCodegen();
@@ -677,6 +693,7 @@ class CodegenModesTest {
     List<String> expected = scalarRows(FILTERS);
     try (Database database =
             open(
+                NativeFixtures.benchmarkDatabase(),
                 CodegenOptions.defaults()
                     .withMode(CodegenOptions.Mode.EAGER)
                     .withFault(CodegenOptions.Fault.COMPILE_FAILURE));
@@ -709,13 +726,16 @@ class CodegenModesTest {
   void verificationModeEqualsScalarAndReportsAnInjectedMismatch() {
     List<String> expected = scalarRows(FILTERS);
     try (Database database =
-            open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER).withVerify(true));
+            open(
+                NativeFixtures.benchmarkDatabase(),
+                CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER).withVerify(true));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTERS);
       assertEquals(expected, run(connection, statement).rows());
     }
     try (Database database =
             open(
+                NativeFixtures.benchmarkDatabase(),
                 CodegenOptions.defaults()
                     .withMode(CodegenOptions.Mode.EAGER)
                     .withVerify(true)

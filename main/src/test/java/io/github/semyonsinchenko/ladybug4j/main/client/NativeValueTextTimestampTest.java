@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -43,8 +44,7 @@ class NativeValueTextTimestampTest {
   @BeforeAll
   @SuppressWarnings("unchecked")
   static void readFixture() {
-    Path root =
-        BinderFixtures.repositoryRoot().resolve("fixtures/native-v49/node-scan/temporal-db");
+    Path root = NativeFixtures.path("node-scan/temporal-db");
     tables =
         (Map<String, Object>)
             ((Map<String, Object>)

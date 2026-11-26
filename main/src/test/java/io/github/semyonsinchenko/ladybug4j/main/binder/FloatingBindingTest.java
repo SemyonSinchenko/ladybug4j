@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunction
 import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
@@ -39,7 +40,7 @@ class FloatingBindingTest {
         (BoundRegularQuery)
             Binder.bind(
                 BinderFixtures.parse(query),
-                BinderFixtures.floatTypesSnapshot(),
+                TestSchemas.floatTypes(),
                 REGISTRY,
                 TestConstants.evaluator(),
                 parameters);

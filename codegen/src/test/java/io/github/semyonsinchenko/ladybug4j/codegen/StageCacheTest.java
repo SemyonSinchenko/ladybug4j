@@ -406,7 +406,7 @@ class StageCacheTest {
             CodegenOptions.Mode.EAGER,
             2,
             8,
-            200_000,
+            CodegenOptions.HUGE_METHOD_LIMIT,
             Duration.ofMillis(50),
             false,
             CodegenOptions.Fault.NONE,
@@ -453,23 +453,11 @@ class StageCacheTest {
     compilation.compile(cache, options);
     assertTrue(compilation.generated());
     CompiledStageFactory factory = compilation.factory;
-    assertEquals(CompiledStageFactory.Form.HIDDEN, factory.form());
+    assertTrue(factory.type().isHidden());
     assertTrue(reaches(cache, factory), "the walk finds a cached stage");
     evictAll(cache);
     assertFalse(cache.contains(compilation.key));
     assertFalse(reaches(cache, factory), "the cache still references the evicted stage");
-  }
-
-  @Test
-  void theCacheHoldsNoStrongReferenceToAnEvictedLoaderFormStage() {
-    StageCache cache = new StageCache(2);
-    StageCompiler.Outcome outcome = compileLoaderForm();
-    StageCacheKey key = new StageCacheKey("loader-form", 1);
-    cache.getOrCompile(key, () -> outcome, WAIT);
-    assertTrue(reaches(cache, outcome.factory()), "the walk finds a cached stage");
-    evictAll(cache);
-    assertFalse(cache.contains(key));
-    assertFalse(reaches(cache, outcome.factory()), "the cache still references the evicted stage");
   }
 
   private static void evictAll(StageCache cache) {
@@ -579,15 +567,6 @@ class StageCacheTest {
     awaitCleared(type);
   }
 
-  @Test
-  @Tag("gc")
-  @Timeout(60)
-  void anEvictedUnusedLoaderFormStageClassIsReclaimed() throws Exception {
-    StageCache cache = new StageCache(2);
-    WeakReference<ClassLoader> loader = compileAndEvictLoader(cache);
-    awaitCleared(loader);
-  }
-
   private static void awaitCleared(WeakReference<?> reference) throws InterruptedException {
     for (int i = 0; i < 50 && reference.get() != null; i++) {
       System.gc();
@@ -600,31 +579,6 @@ class StageCacheTest {
     ExpressionStageRegion region = greaterThan(comparison());
     RegionCompilation compilation = compileAndEvict(cache, region);
     return new WeakReference<>(compilation.factory.type());
-  }
-
-  private static StageCompiler.Outcome compileLoaderForm() {
-    ExpressionStageRegion region = greaterThan(comparison());
-    StageIR ir = StageIRBuilder.build(region);
-    Partition partition =
-        Partition.of(ir, Capabilities.classify(ir), CodegenOptions.MAX_NODES_PER_RUN);
-    String className = "Stage_loaderform";
-    String source = StageEmitter.render(ir, partition, className);
-    StageCompiler.Outcome outcome = StageCompiler.compile(source, className, 1_000_000, 0, false);
-    assertNotNull(outcome.factory(), outcome.detail());
-    assertEquals(CompiledStageFactory.Form.LOADER, outcome.factory().form());
-    return outcome;
-  }
-
-  private static WeakReference<ClassLoader> compileAndEvictLoader(StageCache cache) {
-    StageCompiler.Outcome outcome = compileLoaderForm();
-    StageCacheKey key = new StageCacheKey("loader-form", 1);
-    cache.getOrCompile(key, () -> outcome, WAIT);
-    for (int i = 0; i < 4; i++) {
-      String text = "filler-loader" + i;
-      cache.getOrCompile(new StageCacheKey(text, text.hashCode()), () -> outcome(text), WAIT);
-    }
-    assertTrue(!cache.contains(key));
-    return new WeakReference<>(outcome.factory().type().getClassLoader());
   }
 
   private static RegionCompilation compileAndEvict(StageCache cache, ExpressionStageRegion region) {

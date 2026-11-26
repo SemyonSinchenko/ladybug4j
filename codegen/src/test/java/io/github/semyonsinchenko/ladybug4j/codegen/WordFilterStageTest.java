@@ -107,7 +107,7 @@ class WordFilterStageTest {
   @Test
   void onlyAFilterOverPropagatingErrorFreeNodesUsesTheWordForm() {
     for (ExpressionStageRegion region : wordRegions()) {
-      assertTrue(source(region).contains("keep$ |= ("), region.toString());
+      assertTrue(wordForm(region), region.toString());
     }
     ExpressionStageRegion threeValued =
         region(
@@ -118,7 +118,7 @@ class WordFilterStageTest {
                     call("LESS_THAN", x(), literal(LogicalTypeId.DOUBLE, 0.0)),
                     call("GREATER_THAN", w(), literal(LogicalTypeId.INT64, 0L))),
                 0));
-    assertFalse(source(threeValued).contains("keep$"));
+    assertFalse(wordForm(threeValued));
     // Checked INT64 addition may raise, so its filter keeps the per-row form.
     ExpressionStageRegion fallible =
         region(
@@ -129,7 +129,7 @@ class WordFilterStageTest {
                     call("+", w(), literal(LogicalTypeId.INT64, 1L)),
                     literal(LogicalTypeId.INT64, 0L)),
                 0));
-    assertFalse(source(fallible).contains("keep$"));
+    assertFalse(wordForm(fallible));
   }
 
   @Test
@@ -145,10 +145,11 @@ class WordFilterStageTest {
     assertEquals(scalar.snapshots(), generated.snapshots());
   }
 
-  private static String source(ExpressionStageRegion region) {
-    StageIR ir = StageIRBuilder.build(region);
-    Partition partition =
-        Partition.of(ir, Capabilities.classify(ir), CodegenOptions.MAX_NODES_PER_RUN);
-    return StageEmitter.render(ir, partition, "Stage_word");
+  /**
+   * Whether the region's stage evaluates a word at a time: only the word form counts a step's rows
+   * once per word with {@code Long.bitCount}; the per-row form counts each kept row.
+   */
+  private static boolean wordForm(ExpressionStageRegion region) {
+    return ClassShapes.invoked(ClassShapes.bytes(region)).contains("Long.bitCount");
   }
 }

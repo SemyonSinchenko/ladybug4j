@@ -10,14 +10,15 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.PackedChildSlices;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.RowReferenceEvaluator;
-import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
-import io.github.semyonsinchenko.ladybug4j.storage.NodeTableScanState;
+import io.github.semyonsinchenko.ladybug4j.storage.NodeTableScan;
+import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
-import io.github.semyonsinchenko.ladybug4j.storage.RelGroup;
-import io.github.semyonsinchenko.ladybug4j.storage.RelTable;
-import io.github.semyonsinchenko.ladybug4j.storage.RelTableScanState;
+import io.github.semyonsinchenko.ladybug4j.storage.RelTableScan;
+import io.github.semyonsinchenko.ladybug4j.storage.RelTableSource;
+import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
 import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -25,49 +26,70 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Builds the reference interpreter's {@link InMemoryGraph} from an opened native database through
- * the stage-07 node scans and stage-09 CSR scans only, with no stage-19 code: every node row by
- * offset with its decodable properties, and every forward edge with its relationship ID and
- * decodable properties. Columns whose stored type the storage decoders do not support (for example
- * {@code UUID}) are left out; a fragment reading one fails in both engines.
+ * Builds the reference interpreter's {@link InMemoryGraph} from node and relationship table sources
+ * (an opened native database or in-memory tables) through their scans only, with no stage-19 code:
+ * every node row by offset with its decodable properties, and every forward edge with its
+ * relationship ID and decodable properties. Columns whose stored type the storage decoders do not
+ * support (for example {@code UUID}) are left out; a fragment reading one fails in both engines.
  */
 public final class StorageGraphLoader {
 
   private StorageGraphLoader() {}
 
-  /** Loads every node table and relationship group of the opened database. */
+  /**
+   * Loads every node table and the inner relationship tables of every relationship group, by group
+   * ID, through the table-source scans: of an opened database or of in-memory tables.
+   */
   public static InMemoryGraph load(
       io.github.semyonsinchenko.ladybug4j.catalog.Catalog catalog,
-      Map<Long, NodeTable> nodeTables,
-      Map<Long, RelGroup> relGroups,
+      Map<Long, ? extends NodeTableSource> nodeTables,
+      Map<Long, ? extends List<? extends RelTableSource>> relGroups,
       ReadSnapshot snapshot,
       MemoryGovernor governor) {
     InMemoryGraph graph = new InMemoryGraph(catalog);
     try (MemoryScope scope = MemoryScope.create("reference-graph", ScopeRole.QUERY)) {
-      for (NodeTable table : nodeTables.values()) {
+      for (NodeTableSource table : nodeTables.values()) {
         graph.nodes.put(table.tableId(), nodeRows(table, snapshot, governor, scope));
       }
-      for (RelGroup group : relGroups.values()) {
+      for (Map.Entry<Long, ? extends List<? extends RelTableSource>> group : relGroups.entrySet()) {
         List<InMemoryGraph.Edge> edges = new ArrayList<>();
-        for (RelTable table : group.tables()) {
+        for (RelTableSource table : group.getValue()) {
           edges.addAll(edges(table, nodeTables.get(table.srcTableId()), snapshot, governor, scope));
         }
-        graph.edges.put(group.groupId(), edges);
+        graph.edges.put(group.getKey(), edges);
       }
     }
     return graph;
   }
 
+  /** {@link #load} over the tables of {@code storage}. */
+  public static InMemoryGraph load(InMemoryStorage storage, MemoryGovernor governor) {
+    try (Transaction transaction = storage.transaction()) {
+      return load(
+          storage.catalog().catalog(),
+          storage.tables().nodeTables(),
+          storage.tables().relTables(),
+          transaction.snapshot().storage(),
+          governor);
+    }
+  }
+
   private static List<Map<String, Object>> nodeRows(
-      NodeTable table, ReadSnapshot snapshot, MemoryGovernor governor, MemoryScope scope) {
+      NodeTableSource table, ReadSnapshot snapshot, MemoryGovernor governor, MemoryScope scope) {
     List<Map<String, Object>> rows = new ArrayList<>();
     for (int i = 0; i < table.cardinality(); i++) {
       rows.add(new HashMap<>());
     }
     for (int column = 0; column < table.columnCount(); column++) {
-      try (NodeTableScanState scan =
+      try (NodeTableScan scan =
               table.scan(
-                  snapshot, List.of(NodeTable.INTERNAL_ID_COLUMN_ID, column), governor, scope);
+                  snapshot,
+                  List.of(NodeTableSource.INTERNAL_ID_COLUMN_ID, column),
+                  Map.of(),
+                  null,
+                  null,
+                  governor,
+                  scope);
           DataChunk chunk = chunkFor(scan.vectorLayouts(), governor, scope)) {
         while (scan.next(chunk)) {
           ValueVector ids = chunk.vector(0);
@@ -84,8 +106,8 @@ public final class StorageGraphLoader {
   }
 
   private static List<InMemoryGraph.Edge> edges(
-      RelTable table,
-      NodeTable source,
+      RelTableSource table,
+      NodeTableSource source,
       ReadSnapshot snapshot,
       MemoryGovernor governor,
       MemoryScope scope) {
@@ -94,7 +116,7 @@ public final class StorageGraphLoader {
     columns.add(1);
     List<Integer> properties = new ArrayList<>();
     for (int column = 2; column < table.columnCount(); column++) {
-      try (RelTableScanState probe =
+      try (RelTableScan probe =
           table.scan(snapshot, RelDirection.FWD, List.of(0, column), null, null, governor, scope)) {
         probe.vectorLayouts();
         columns.add(column);
@@ -104,7 +126,7 @@ public final class StorageGraphLoader {
       }
     }
     List<InMemoryGraph.Edge> edges = new ArrayList<>();
-    try (RelTableScanState scan =
+    try (RelTableScan scan =
             table.scan(snapshot, RelDirection.FWD, columns, null, null, governor, scope);
         DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
         DataChunk output = chunkFor(scan.vectorLayouts(), governor, scope)) {

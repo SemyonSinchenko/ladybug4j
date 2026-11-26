@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import static io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog.property;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
@@ -128,6 +129,24 @@ class InMemoryTablesTest {
         "table Person: property age has type UUID(INT128), which the native node scan does not"
             + " decode",
         message);
+  }
+
+  @Test
+  void rejectsASerialColumnTheCatalogDeclares() {
+    TestCatalog schema =
+        new TestCatalog()
+            .node(
+                "Item",
+                "id",
+                property("id", LogicalTypeId.INT64),
+                property("seq", LogicalTypeId.SERIAL));
+    String message =
+        failure(
+            InMemoryTables.builder(schema.build())
+                .column("Item", "id", 1L)
+                .column("Item", "seq", 1L));
+    assertTrue(message.startsWith("table Item: property seq has type "), message);
+    assertTrue(message.endsWith(", which the native node scan does not decode"), message);
   }
 
   @Test

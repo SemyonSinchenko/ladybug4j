@@ -3,30 +3,12 @@ package io.github.semyonsinchenko.ladybug4j.main;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
-import java.nio.file.Path;
 import java.time.Duration;
 
 /** Fixture databases and budget pressure for tests outside this package. */
 public final class TestDatabases {
 
   private TestDatabases() {}
-
-  /** The committed benchmark-small fixture: Person, Organisation, Place, Tag, and their edges. */
-  public static Path benchmark() {
-    return ReadOnlyApiTest.benchmarkDatabase();
-  }
-
-  /** The committed CSR fixture whose {@code bulk} node table has 131 080 rows. */
-  public static Path bulk() {
-    return ReadOnlyApiTest.bulkDatabase();
-  }
-
-  /**
-   * The committed exact-numeric fixture; node table {@code N} has the UINT128 column {@code u_mix}.
-   */
-  public static Path exactNumeric() {
-    return ReadOnlyApiTest.exactNumericDatabase();
-  }
 
   /** Options with {@code threads} workers, a {@code budget}, and a {@code memoryWait}. */
   public static DatabaseOptions options(int threads, long budget, Duration memoryWait) {

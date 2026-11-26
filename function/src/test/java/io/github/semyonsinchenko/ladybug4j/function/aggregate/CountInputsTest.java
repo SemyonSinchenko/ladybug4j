@@ -14,7 +14,6 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
-import io.github.semyonsinchenko.ladybug4j.function.testing.ExpressionCases;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,38 +43,31 @@ class CountInputsTest {
   }
 
   @Test
-  void nativeCountsWithAndWithoutMultiplicity() {
-    List<String[]> rows = ExpressionCases.records("row");
-    Long[] int64 = new Long[rows.size()];
-    Integer[] dates = new Integer[rows.size()];
-    Boolean[] bools = new Boolean[rows.size()];
-    String[] strings = new String[rows.size()];
-    for (int i = 0; i < rows.size(); i++) {
-      int64[i] = ExpressionCases.int64(rows.get(i)[1]);
-      dates[i] = ExpressionCases.int32(rows.get(i)[2]);
-      strings[i] = ExpressionCases.text(rows.get(i)[3]);
-      bools[i] = ExpressionCases.truth(rows.get(i)[4]);
-    }
+  void countsWithAndWithoutMultiplicity() {
+    // Nine rows with one null INT64, DATE and STRING (row 5) and two null BOOLs (rows 4 and 7).
+    Long[] int64 = {0L, -1L, Long.MAX_VALUE, -Long.MAX_VALUE, 42L, null, 42L, 7L, -7L};
+    Integer[] dates = {0, -1, 11016, -25508, 106751, null, 7441, 1, -719162};
+    String[] strings = {
+      "", "a", "ab", "abc", "b", null, "\u00e9", "abcdefghijklmnopqrstuvwxyz", "z"
+    };
+    Boolean[] bools = {true, false, true, false, null, true, false, null, true};
     ValueVector[] vectors = {
       TestVectors.int64(state, governor, scope, int64),
       TestVectors.int32(state, governor, scope, dates),
       TestVectors.strings(state, governor, scope, strings),
       TestVectors.bools(state, governor, scope, bools)
     };
-    List<String> types = List.of("INT64", "DATE", "STRING", "BOOL");
-    SelectionVector all = SelectionVector.all(0, rows.size());
-    int checked = 0;
-    for (String[] record : ExpressionCases.records("count")) {
-      long multiplicity = Long.parseLong(record[1]);
-      long expected = Long.parseLong(record[2]);
-      long actual =
-          record[0].equals("STAR")
-              ? CountInputs.countStar(all, multiplicity)
-              : CountInputs.countValid(vectors[types.indexOf(record[0])], all, multiplicity);
-      assertEquals(expected, actual, String.join(" ", record));
-      checked++;
+    SelectionVector all = SelectionVector.all(0, int64.length);
+    long[] valid = {8, 8, 8, 7};
+    for (long multiplicity : new long[] {1, 3}) {
+      for (int column = 0; column < vectors.length; column++) {
+        assertEquals(
+            valid[column] * multiplicity,
+            CountInputs.countValid(vectors[column], all, multiplicity),
+            "column " + column + " multiplicity " + multiplicity);
+      }
+      assertEquals(9 * multiplicity, CountInputs.countStar(all, multiplicity));
     }
-    assertEquals(10, checked);
     for (ValueVector vector : vectors) {
       vector.close();
     }

@@ -143,6 +143,23 @@ public final class StageFrame {
     resetErrors();
   }
 
+  /**
+   * Records a failure of fallible node slot {@code slot} at {@code row} under the deferred
+   * first-error protocol: the slot keeps its first failure, and {@link #failedNode} the lowest
+   * failing slot. Generated stages call it only on a failure path, once the slot's row is still -1.
+   */
+  public static void recordFailure(
+      StageFrame frame, int slot, int row, FunctionValueException failure) {
+    if (frame.errorRow[slot] >= 0) {
+      return;
+    }
+    frame.errorRow[slot] = row;
+    frame.errorFailure[slot] = failure;
+    if (frame.failedNode < 0 || slot < frame.failedNode) {
+      frame.failedNode = slot;
+    }
+  }
+
   /** Clears the per-batch results before a call. */
   public void resetResults() {
     droppedStep = -1;

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.main.client.ClientSession;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import java.io.IOException;
 import java.time.Duration;
@@ -40,7 +41,7 @@ class StringBatchAfterEvictionTest {
   @Timeout(120)
   void stringBatchesReadTheirValuesAfterTheirPagesAreEvicted() {
     DatabaseOptions options = TestDatabases.options(1, 1L << 30, Duration.ofSeconds(20));
-    try (Database database = Database.open(TestDatabases.benchmark(), options);
+    try (Database database = Database.open(NativeFixtures.benchmarkDatabase(), options);
         Connection connection = database.connect()) {
       List<String> expected = new ArrayList<>();
       try (QueryResult result = connection.query(STRINGS)) {
@@ -92,7 +93,7 @@ class StringBatchAfterEvictionTest {
   @Timeout(120)
   void exportedStringArraysReadTheirValuesAfterTheirPagesAreEvicted() throws IOException {
     DatabaseOptions options = TestDatabases.options(1, 1L << 30, Duration.ofSeconds(20));
-    try (Database database = Database.open(TestDatabases.benchmark(), options);
+    try (Database database = Database.open(NativeFixtures.benchmarkDatabase(), options);
         BufferAllocator consumer = new RootAllocator()) {
       List<String> expected = new ArrayList<>();
       try (Connection connection = database.connect();

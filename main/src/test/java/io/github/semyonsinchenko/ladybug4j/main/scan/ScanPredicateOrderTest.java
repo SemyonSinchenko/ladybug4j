@@ -3,49 +3,52 @@ package io.github.semyonsinchenko.ladybug4j.main.scan;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.main.Connection;
-import io.github.semyonsinchenko.ladybug4j.main.Database;
-import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
-import io.github.semyonsinchenko.ladybug4j.main.PreparedStatement;
-import io.github.semyonsinchenko.ladybug4j.main.QueryResults;
-import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
-import java.nio.file.Path;
+import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryQueries;
+import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryStatistics;
+import io.github.semyonsinchenko.ladybug4j.main.testing.BenchmarkData;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
  * Scan predicate stage order by estimated pass fraction (change 135.8, design D2): within the
- * fixed-width class, a node scan's and an extend's stages run in ascending native selectivity, the
- * ordered comparisons of one column adjacent as one range group, and every order returns the rows
- * of the hand-filtered data. The fixture's {@code Comment.creationDate} and {@code
- * knows.creationDate} span 2010-2012, so a window of a few days passes far fewer rows than a
- * conjunct with native's fixed 0.1.
+ * fixed-width class, a node scan's stages run in ascending native selectivity, the ordered
+ * comparisons of one column adjacent as one range group, and every order returns the rows of the
+ * hand-filtered data. The in-memory benchmark data's {@code Comment.creationDate} spans 2010-2012,
+ * so a window of a few days passes far fewer rows than a conjunct with native's fixed 0.1. The
+ * extend's order is in {@link ExtendPredicateOrderTest}.
  */
 class ScanPredicateOrderTest {
 
   private static final String FROM = "2011-06-01 00:00:00";
   private static final String TO = "2011-06-20 00:00:00";
 
-  private static Path database() {
-    return PipelineFixture.fixture("optimizer/benchmark-small-db");
-  }
+  /** Timestamps span three years from 2010-01-01, so the window passes few rows. */
+  private static final InMemoryStorage STORAGE =
+      BenchmarkData.builder().timestampSpanSeconds(3L * 365 * 86_400).storage();
 
-  private static String line(PreparedStatement statement, String operator) {
-    for (String line : statement.explain().split("\n")) {
+  private static final PlannerStatistics STATISTICS = InMemoryStatistics.of(STORAGE);
+
+  private static String line(String query, String operator) {
+    String explain = InMemoryQueries.map(STORAGE, STATISTICS, query).explain();
+    for (String line : explain.split("\n")) {
       if (line.contains(operator)) {
         return line;
       }
     }
-    throw new AssertionError("no " + operator + " in " + statement.explain());
+    throw new AssertionError("no " + operator + " in " + explain);
   }
 
-  private static long count(Connection connection, String query) {
-    try (QueryResults.Rows rows =
-        QueryResults.materialize(connection.execute(connection.prepare(query)))) {
-      return ((Number) rows.rows().get(0)[0]).longValue();
-    }
+  private static long count(String query) {
+    return ((Number) InMemoryQueries.execute(STORAGE, STATISTICS, query).get(0).get(0)).longValue();
+  }
+
+  private static List<List<Object>> rows(String query) {
+    return InMemoryQueries.execute(STORAGE, STATISTICS, query);
   }
 
   private static long micros(String text) {
@@ -73,71 +76,19 @@ class ScanPredicateOrderTest {
             + "') AND c.creationDate < timestamp('"
             + TO
             + "') RETURN count(*)";
-    try (Database database = Database.open(database(), DatabaseOptions.defaults());
-        Connection connection = database.connect()) {
-      String scan = line(connection.prepare(query), "SCAN_NODE_TABLE");
-      int window = scan.indexOf("c.creationDate");
-      int length = scan.indexOf("c.length");
-      assertTrue(window >= 0 && length > window, "window before length: " + scan);
-      assertTrue(
-          scan.lastIndexOf("c.creationDate") < length, "the window's two stages adjacent: " + scan);
-      long expected = 0;
-      try (QueryResults.Rows rows =
-          QueryResults.materialize(
-              connection.execute(
-                  connection.prepare("MATCH (c:Comment) RETURN c.length, c.creationDate")))) {
-        for (Object[] row : rows.rows()) {
-          if (row[0] != null && row[1] != null && ((Number) row[0]).longValue() > 10) {
-            long at = micros(row[1]);
-            expected += at >= micros(FROM) && at < micros(TO) ? 1 : 0;
-          }
-        }
+    String scan = line(query, "SCAN_NODE_TABLE");
+    int window = scan.indexOf("c.creationDate");
+    int length = scan.indexOf("c.length");
+    assertTrue(window >= 0 && length > window, "window before length: " + scan);
+    assertTrue(
+        scan.lastIndexOf("c.creationDate") < length, "the window's two stages adjacent: " + scan);
+    long expected = 0;
+    for (List<Object> row : rows("MATCH (c:Comment) RETURN c.length, c.creationDate")) {
+      if (row.get(0) != null && row.get(1) != null && ((Number) row.get(0)).longValue() > 10) {
+        long at = micros(row.get(1));
+        expected += at >= micros(FROM) && at < micros(TO) ? 1 : 0;
       }
-      assertEquals(expected, count(connection, query));
     }
-  }
-
-  @Test
-  @Timeout(120)
-  void anExtendRunsTheWindowOverRelationshipPropertiesFirst() {
-    String windowFirst =
-        "MATCH (a:Person)-[k:knows]->(b:Person) WHERE k.creationDate >= timestamp('"
-            + FROM
-            + "') AND k.creationDate < timestamp('"
-            + TO
-            + "') AND k.creationDate IS NOT NULL RETURN count(*)";
-    String windowLast =
-        "MATCH (a:Person)-[k:knows]->(b:Person) WHERE k.creationDate IS NOT NULL AND"
-            + " k.creationDate >= timestamp('"
-            + FROM
-            + "') AND k.creationDate < timestamp('"
-            + TO
-            + "') RETURN count(*)";
-    try (Database database = Database.open(database(), DatabaseOptions.defaults());
-        Connection connection = database.connect()) {
-      for (String query : new String[] {windowFirst, windowLast}) {
-        String extend = line(connection.prepare(query), "predicates=[");
-        int window = extend.indexOf("THAN");
-        int notNull = extend.indexOf("IS_NOT_NULL");
-        assertTrue(window >= 0 && notNull > window, "window before IS NOT NULL: " + extend);
-      }
-      long first = count(connection, windowFirst);
-      assertEquals(first, count(connection, windowLast));
-      long expected = 0;
-      try (QueryResults.Rows rows =
-          QueryResults.materialize(
-              connection.execute(
-                  connection.prepare(
-                      "MATCH (a:Person)-[k:knows]->(b:Person) RETURN k.creationDate")))) {
-        for (Object[] row : rows.rows()) {
-          if (row[0] != null) {
-            long at = micros(row[0]);
-            expected += at >= micros(FROM) && at < micros(TO) ? 1 : 0;
-          }
-        }
-      }
-      assertEquals(expected, first);
-      assertTrue(first > 0, "the window holds some relationships");
-    }
+    assertEquals(expected, count(query));
   }
 }

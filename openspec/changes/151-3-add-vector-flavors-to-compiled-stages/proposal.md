@@ -3,9 +3,11 @@
 Depends on: 151-1-switch-stages-to-classfile-backend (the flavors are emitted by the backend that
 discussion keeps; if change 151.1 is dropped, they are emitted by the Janino backend and this dependency
 falls away); 151-2-tier-regions-by-measured-time (flavors live only in post-trigger stages);
-147-select-kernel-flavors-per-batch (per-batch flavor choice); 135-22-spike-compile-cost-and-tiering
+135-22-spike-compile-cost-and-tiering
 (archived: the flavor prototype and JMH grid); 135-25-decide-night-spike-findings (design D6). Added by
-the maintainer on 2026-11-23 from change 135.25.
+the maintainer on 2026-11-23 from change 135.25. On 2026-11-25 the maintainer dropped change 147
+(per-batch flavor selection) and moved its remaining parts here: the per-batch selector, the
+rows-per-flavor profile counters and the two-flavors-per-call-site rule.
 
 ## Why
 
@@ -27,8 +29,14 @@ forbids Vector API types in fused stages ("Plain Java generated stages").
   the build-time kernel, by the decision record.
 - **Post-trigger only:** flavors appear only in stages compiled after the trigger (change 151.2) or in
   eager mode; build-time kernels stay plain Java.
-- **Per batch from exact facts:** a flavor is chosen once per batch from exact batch facts (change 147),
-  never per row.
+- **Per batch from exact facts:** a flavor is chosen once per batch by one generated branch on exact
+  batch facts (flatness, may-have-nulls, selection form, the selection's exact count or density, as
+  `codegen/kernel-emitter` "Plain Java generated stages" allows), never per row. A threshold on a
+  non-structural fact comes from the flavor's decision record.
+- **At most two flavors per call site:** the call site stays bimorphic and inlinable, and the extra
+  flavor counts against the stage's bytecode budget.
+- **Rows per flavor:** query profiles report the rows each flavor evaluated per operator, so a gate can
+  see which flavor ran.
 - **Decision records:** one record per flavor in `docs/not-for-humans/kernel-decisions.md` with the
   record format's grid, machine and JMH configuration; a flavor whose record loses is removed.
 - **Tests:** differential tests of every flavor against the scalar stage and the row reference: nulls,

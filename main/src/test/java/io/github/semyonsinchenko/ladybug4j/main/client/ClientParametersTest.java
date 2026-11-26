@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.QueryParameters;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResults;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
@@ -24,7 +25,8 @@ class ClientParametersTest {
 
   private static Database benchmark() {
     return Database.open(
-        TestDatabases.benchmark(), TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
+        NativeFixtures.benchmarkDatabase(),
+        TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
   }
 
   private static ClientException fails(String code, Executable call) {

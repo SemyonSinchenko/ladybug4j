@@ -8,7 +8,7 @@ PIPELINE 0
       n2 CONTAINS[STRING, STRING] inputs [0, 1] SCALAR_LANE (inlined CONTAINS per selected row) span 86..106
       refine n2 step 0 #4
     materialized none
-    class Stage_HASH cache MISS source 5608 chars class form HIDDEN
+    class Stage_HASH cache MISS class 2792 bytes
   REGION #6 PROJECTION
     barriers #5 SCAN_REL_TABLE before, #7 SEMI_MASKER after
     status EMPTY: no expression is evaluated; the operators pass batches through
@@ -22,7 +22,7 @@ PIPELINE 1
       n2 GREATER_THAN[INT32, INT32] inputs [0, 1] SCALAR_LANE (inlined GREATER_THAN per selected row) span 50..81
       refine n2 step 0 #1
     materialized none
-    class Stage_HASH cache MISS source 4292 chars class form HIDDEN
+    class Stage_HASH cache MISS class 2434 bytes
   REGION #10 PROJECTION
     barriers #9 HASH_JOIN_PROBE before, #11 RESULT_COLLECTOR after
     status EMPTY: no expression is evaluated; the operators pass batches through

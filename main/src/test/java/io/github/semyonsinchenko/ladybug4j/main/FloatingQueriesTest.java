@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -41,7 +42,7 @@ class FloatingQueriesTest {
   @BeforeAll
   @SuppressWarnings("unchecked")
   static void readExpectedValues() {
-    Path root = BinderFixtures.repositoryRoot().resolve("fixtures/native-v49/node-scan/floats-db");
+    Path root = NativeFixtures.path("node-scan/floats-db");
     floats = root.resolve("floats-db");
     Map<String, Object> document =
         (Map<String, Object>) BinderFixtures.MiniJson.parse(root.resolve("expected-values.json"));

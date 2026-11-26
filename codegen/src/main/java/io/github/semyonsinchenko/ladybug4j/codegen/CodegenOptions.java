@@ -11,7 +11,8 @@ import java.time.Duration;
  * @param mode when regions are compiled
  * @param tieredThreshold scalar executions of a statement before tiered mode compiles it
  * @param cacheCapacity the bound of the database's stage cache, in compiled classes
- * @param maxSourceChars the source budget of one generated class
+ * @param maxMethodBytes the bytecode budget: the most bytes of code one method of a generated class
+ *     may have
  * @param compileTimeout how long a statement waits for a concurrent compilation of its stage
  * @param verify whether every batch also runs on the scalar evaluators and is compared
  * @param fault test and debug fault injection; {@link Fault#NONE} in normal operation
@@ -24,13 +25,19 @@ public record CodegenOptions(
     Mode mode,
     int tieredThreshold,
     int cacheCapacity,
-    int maxSourceChars,
+    int maxMethodBytes,
     Duration compileTimeout,
     boolean verify,
     Fault fault,
     int adaptiveBatchThreshold,
     int compileThreads,
     int compileQueueCapacity) {
+
+  /**
+   * The default bytecode budget: C2's {@code HugeMethodLimit}, above which it does not compile a
+   * method.
+   */
+  public static final int HUGE_METHOD_LIMIT = 8000;
 
   /** Nodes per generated method; a longer run is split into the next method. */
   static final int MAX_NODES_PER_RUN = 64;
@@ -52,7 +59,7 @@ public record CodegenOptions(
   /** Injected failures for tests of the fallback and verification paths. */
   public enum Fault {
     NONE,
-    /** Every compilation fails as if Janino had rejected the source. */
+    /** Every compilation fails as if the class had been rejected at definition. */
     COMPILE_FAILURE,
     /** Generated stages drop the first surviving row of every refined batch. */
     WRONG_RESULT
@@ -62,14 +69,14 @@ public record CodegenOptions(
     if (mode == null || compileTimeout == null || fault == null) {
       throw new IllegalArgumentException("mode, compile timeout, and fault are required");
     }
-    if (tieredThreshold < 0 || cacheCapacity < 1 || maxSourceChars < 1) {
+    if (tieredThreshold < 0 || cacheCapacity < 1 || maxMethodBytes < 1) {
       throw new IllegalArgumentException(
-          "invalid threshold, capacity, or source budget: "
+          "invalid threshold, capacity, or bytecode budget: "
               + tieredThreshold
               + ", "
               + cacheCapacity
               + ", "
-              + maxSourceChars);
+              + maxMethodBytes);
     }
     if (compileTimeout.isNegative() || compileTimeout.isZero()) {
       throw new IllegalArgumentException("the compile timeout must be positive: " + compileTimeout);
@@ -89,16 +96,16 @@ public record CodegenOptions(
   }
 
   /**
-   * Interpreted execution (no compilation), threshold 2, 256 cached classes, verification off.
-   * Eager, tiered, and verified compilation are opt-in through {@link #withMode} and {@link
-   * #withVerify}.
+   * Interpreted execution (no compilation), threshold 2, 256 cached classes, the {@link
+   * #HUGE_METHOD_LIMIT} bytecode budget, verification off. Eager, tiered, and verified compilation
+   * are opt-in through {@link #withMode} and {@link #withVerify}.
    */
   public static CodegenOptions defaults() {
     return new CodegenOptions(
         Mode.INTERPRETED,
         2,
         256,
-        200_000,
+        HUGE_METHOD_LIMIT,
         Duration.ofMillis(Limits.CODEGEN_COMPILE_TIMEOUT_MILLIS),
         false,
         Fault.NONE,
@@ -122,7 +129,7 @@ public record CodegenOptions(
         mode,
         tieredThreshold,
         cacheCapacity,
-        maxSourceChars,
+        maxMethodBytes,
         compileTimeout,
         verify,
         fault,
@@ -137,7 +144,7 @@ public record CodegenOptions(
         mode,
         tieredThreshold,
         cacheCapacity,
-        maxSourceChars,
+        maxMethodBytes,
         compileTimeout,
         verify,
         fault,
@@ -152,7 +159,7 @@ public record CodegenOptions(
         mode,
         tieredThreshold,
         cacheCapacity,
-        maxSourceChars,
+        maxMethodBytes,
         compileTimeout,
         verify,
         fault,
@@ -167,7 +174,7 @@ public record CodegenOptions(
         mode,
         tieredThreshold,
         cacheCapacity,
-        maxSourceChars,
+        maxMethodBytes,
         compileTimeout,
         verify,
         fault,
@@ -182,7 +189,7 @@ public record CodegenOptions(
         mode,
         tieredThreshold,
         cacheCapacity,
-        maxSourceChars,
+        maxMethodBytes,
         compileTimeout,
         verify,
         fault,
@@ -197,7 +204,7 @@ public record CodegenOptions(
         mode,
         tieredThreshold,
         cacheCapacity,
-        maxSourceChars,
+        maxMethodBytes,
         compileTimeout,
         verify,
         fault,

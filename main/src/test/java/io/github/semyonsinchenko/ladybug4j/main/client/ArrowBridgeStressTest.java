@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.storage.PageLoadHooks;
 import java.io.IOException;
@@ -68,7 +69,7 @@ class ArrowBridgeStressTest {
 
   private static Database open() {
     return Database.open(
-        TestDatabases.bulk(), TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
+        NativeFixtures.bulkDatabase(), TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
   }
 
   private static long clientResultBytes(Database database) {
@@ -384,7 +385,10 @@ class ArrowBridgeStressTest {
   void aJvmExitsWithLiveArrays() throws Exception {
     ForkedJvm.Outcome child =
         ForkedJvm.run(
-            ExitWithLiveArrays.class, List.of(), List.of(TestDatabases.bulk().toString()), 90);
+            ExitWithLiveArrays.class,
+            List.of(),
+            List.of(NativeFixtures.bulkDatabase().toString()),
+            90);
     String output = child.output();
     assertEquals(0, child.exitValue(), output);
     assertTrue(output.contains("LIVE 3"), "a stream and two arrays were live: " + output);

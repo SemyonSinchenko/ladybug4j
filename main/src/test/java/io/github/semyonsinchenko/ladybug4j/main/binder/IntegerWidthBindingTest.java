@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunction
 import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
@@ -35,7 +36,7 @@ class IntegerWidthBindingTest {
         (BoundRegularQuery)
             Binder.bind(
                 BinderFixtures.parse(query),
-                BinderFixtures.intWidthsSnapshot(),
+                TestSchemas.intWidths(),
                 REGISTRY,
                 TestConstants.evaluator());
     return bound
@@ -101,7 +102,7 @@ class IntegerWidthBindingTest {
     BoundStatement bound =
         Binder.bind(
             BinderFixtures.parse("MATCH (n:T) RETURN n.u64 + 1"),
-            BinderFixtures.intWidthsSnapshot(),
+            TestSchemas.intWidths(),
             REGISTRY,
             TestConstants.evaluator());
     assertEquals(
@@ -115,7 +116,7 @@ class IntegerWidthBindingTest {
         LogicalType.of(LogicalTypeId.UINT128),
         Binder.bind(
                 BinderFixtures.parse("MATCH (n:T) RETURN SUM(n.u16)"),
-                BinderFixtures.intWidthsSnapshot(),
+                TestSchemas.intWidths(),
                 REGISTRY,
                 TestConstants.evaluator())
             .statementResult()

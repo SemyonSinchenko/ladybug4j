@@ -18,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.PreparedStatement;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResults;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
@@ -70,12 +71,13 @@ class ClientSessionTest {
 
   private static Database benchmark() {
     return Database.open(
-        TestDatabases.benchmark(), TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
+        NativeFixtures.benchmarkDatabase(),
+        TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
   }
 
   private static Database bulk() {
     return Database.open(
-        TestDatabases.bulk(), TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
+        NativeFixtures.bulkDatabase(), TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
   }
 
   /** Exports a session table into a fresh consumer stream and imports it. */
@@ -293,7 +295,7 @@ class ClientSessionTest {
   void anExecutionFailureLeavesAFailedHandleWithoutBytes() {
     try (Database database =
             Database.open(
-                TestDatabases.benchmark(),
+                NativeFixtures.benchmarkDatabase(),
                 TestDatabases.options(2, 256 * MIB, Duration.ofMillis(100)));
         ClientSession session = ClientSession.over(database)) {
       long handle = session.prepare(FILTER_QUERY, 0);
@@ -603,7 +605,7 @@ class ClientSessionTest {
 
   private static ClientSession ownedSession() {
     return ClientSession.open(
-        TestDatabases.benchmark().toString(),
+        NativeFixtures.benchmarkDatabase().toString(),
         DatabaseOptions.defaultMemoryBudgetBytes(),
         0,
         "EAGER");
@@ -708,7 +710,7 @@ class ClientSessionTest {
   void anOwnedDatabaseClosesWithTheSession() {
     ClientSession session =
         ClientSession.open(
-            TestDatabases.benchmark().toString(),
+            NativeFixtures.benchmarkDatabase().toString(),
             DatabaseOptions.defaultMemoryBudgetBytes(),
             0,
             "EAGER");
@@ -743,7 +745,7 @@ class ClientSessionTest {
   @Test
   void openFailuresAreClientErrors(@TempDir Path directory) throws IOException {
     Path copy = directory.resolve("benchmark-small-db");
-    Files.copy(TestDatabases.benchmark(), copy);
+    Files.copy(NativeFixtures.benchmarkDatabase(), copy);
     Files.write(copy.resolveSibling("benchmark-small-db.wal"), new byte[] {7});
     fails(
         ClientErrorCodes.OPEN,
@@ -775,7 +777,7 @@ class ClientSessionTest {
   @Timeout(60)
   void aStaleDatabaseSurfacesTheChangeAndClosesCleanly(@TempDir Path directory) throws IOException {
     Path copy = directory.resolve("benchmark-small-db");
-    Files.copy(TestDatabases.benchmark(), copy);
+    Files.copy(NativeFixtures.benchmarkDatabase(), copy);
     Files.setLastModifiedTime(
         copy,
         java.nio.file.attribute.FileTime.fromMillis(
@@ -1162,7 +1164,7 @@ class ClientSessionTest {
   void aQueryProjectingAnUnmappedTypeFailsAtPrepareWithoutAHandle() {
     try (Database database =
             Database.open(
-                TestDatabases.exactNumeric(),
+                NativeFixtures.exactNumericDatabase(),
                 TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
         ClientSession session = ClientSession.over(database)) {
       ClientException failure =

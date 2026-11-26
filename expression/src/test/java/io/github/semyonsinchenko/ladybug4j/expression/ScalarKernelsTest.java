@@ -25,61 +25,64 @@ import org.junit.jupiter.api.Test;
  */
 class ScalarKernelsTest {
 
-  @Test
-  void isNotNullEqualsTheNativeFixtureAndIsNeverNull() {
-    List<String[]> rows = ExpressionCases.records("row");
+  /** Nine rows with a null INT64, DATE and STRING at row 5 and null BOOLs at rows 4 and 7. */
+  private static final Map<LogicalTypeId, Object[]> NULL_TEST_ROWS =
+      Map.of(
+          LogicalTypeId.INT64,
+          new Long[] {0L, -1L, Long.MAX_VALUE, -Long.MAX_VALUE, 42L, null, 42L, 7L, -7L},
+          LogicalTypeId.DATE,
+          new Integer[] {0, -1, 11016, -25508, 106751, null, 7441, 1, -719162},
+          LogicalTypeId.STRING,
+          new String[] {
+            "", "a", "ab", "abc", "b", null, "\u00e9", "abcdefghijklmnopqrstuvwxyz", "z"
+          },
+          LogicalTypeId.BOOL,
+          new Boolean[] {true, false, true, false, null, true, false, null, true});
+
+  private static int addNullTestColumn(Batch batch, int chunk, LogicalTypeId type) {
+    var state = batch.chunk(chunk).state();
+    Object[] values = NULL_TEST_ROWS.get(type);
+    return batch.add(
+        chunk,
+        switch (type) {
+          case INT64 -> TestVectors.int64(state, batch.governor, batch.scope, (Long[]) values);
+          case DATE -> TestVectors.int32(state, batch.governor, batch.scope, (Integer[]) values);
+          case STRING -> TestVectors.strings(state, batch.governor, batch.scope, (String[]) values);
+          case BOOL -> TestVectors.bools(state, batch.governor, batch.scope, (Boolean[]) values);
+          default -> throw new IllegalArgumentException(type.name());
+        });
+  }
+
+  private static void assertNullTest(String function, boolean whenNull) {
     for (LogicalTypeId type :
         List.of(
             LogicalTypeId.INT64, LogicalTypeId.DATE, LogicalTypeId.STRING, LogicalTypeId.BOOL)) {
+      Object[] values = NULL_TEST_ROWS.get(type);
       try (Batch batch = new Batch()) {
-        int chunk = batch.addChunk(rows.size());
-        int column = FixtureVectors.column(type);
-        FixtureVectors.add(batch, chunk, type, rows.stream().map(r -> r[column]).toList());
-        batch.chunk(chunk).selectAll(rows.size());
-        ExpressionEvaluator evaluator = batch.evaluator(call("IS_NOT_NULL", ref(type, chunk, 0)));
+        int chunk = batch.addChunk(values.length);
+        addNullTestColumn(batch, chunk, type);
+        batch.chunk(chunk).selectAll(values.length);
+        ExpressionEvaluator evaluator = batch.evaluator(call(function, ref(type, chunk, 0)));
         evaluator.evaluate();
-        for (String[] record : ExpressionCases.records("is-not-null")) {
-          if (record[0].equals(type.name())) {
-            int position = Integer.parseInt(record[1]);
-            assertFalse(evaluator.resultVector().isNull(position));
-            assertEquals(
-                ExpressionCases.truth(record[2]),
-                evaluator.resultVector().getBoolean(position),
-                type + " row " + position);
-          }
+        for (int position = 0; position < values.length; position++) {
+          assertFalse(evaluator.resultVector().isNull(position), type + " row " + position);
+          assertEquals(
+              values[position] == null ? whenNull : !whenNull,
+              evaluator.resultVector().getBoolean(position),
+              type + " row " + position);
         }
       }
     }
   }
 
   @Test
-  void isNullEqualsTheNativeFixtureAndIsNeverNull() {
-    List<String[]> rows = ExpressionCases.records("row");
-    for (LogicalTypeId type :
-        List.of(
-            LogicalTypeId.INT64, LogicalTypeId.DATE, LogicalTypeId.STRING, LogicalTypeId.BOOL)) {
-      try (Batch batch = new Batch()) {
-        int chunk = batch.addChunk(rows.size());
-        int column = FixtureVectors.column(type);
-        FixtureVectors.add(batch, chunk, type, rows.stream().map(r -> r[column]).toList());
-        batch.chunk(chunk).selectAll(rows.size());
-        ExpressionEvaluator evaluator = batch.evaluator(call("IS_NULL", ref(type, chunk, 0)));
-        evaluator.evaluate();
-        int checked = 0;
-        for (String[] record : ExpressionCases.records("is-null")) {
-          if (record[0].equals(type.name())) {
-            int position = Integer.parseInt(record[1]);
-            assertFalse(evaluator.resultVector().isNull(position));
-            assertEquals(
-                ExpressionCases.truth(record[2]),
-                evaluator.resultVector().getBoolean(position),
-                type + " row " + position);
-            checked++;
-          }
-        }
-        assertEquals(rows.size(), checked);
-      }
-    }
+  void isNotNullIsTrueExactlyForValuesAndIsNeverNull() {
+    assertNullTest("IS_NOT_NULL", false);
+  }
+
+  @Test
+  void isNullIsTrueExactlyForNullsAndIsNeverNull() {
+    assertNullTest("IS_NULL", true);
   }
 
   @Test

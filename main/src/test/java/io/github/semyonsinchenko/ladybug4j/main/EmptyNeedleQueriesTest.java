@@ -1,11 +1,18 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
+import static io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog.property;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
-import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
-import java.nio.file.Path;
-import java.time.Duration;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryQueries;
+import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
+import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -13,12 +20,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * {@code CONTAINS} with an empty needle over the native string-kernel database (change 135.17, D4):
- * true for every non-null haystack, null for a null one, beyond native {@code v0.22.1}, whose
- * captured {@code oracle-contains.jsonl} holds false. The edge rows 0 to 7 are the empty string,
- * ASCII, two- and three-byte UTF-8, a four-byte emoji, a repeated prefix, a 400-byte value and
- * null; the 5000 further rows are distinct non-null values. A constant needle is decided at bind
- * time, a parameter or column needle per row; every mode and worker count must agree.
+ * {@code CONTAINS} with an empty needle over an in-memory copy of the string-kernel shape (change
+ * 135.17, D4): true for every non-null haystack, null for a null one, beyond native {@code
+ * v0.22.1}, whose captured {@code oracle-contains.jsonl} holds false. The edge rows 0 to 7 are the
+ * empty string, ASCII, two- and three-byte UTF-8, a four-byte emoji, a repeated prefix, a 400-byte
+ * value and null; the 5000 further rows are distinct non-null values. A constant needle is decided
+ * at bind time, a parameter or column needle per row; every mode and worker count must agree.
  */
 @Timeout(600)
 class EmptyNeedleQueriesTest {
@@ -27,29 +34,58 @@ class EmptyNeedleQueriesTest {
       List.of(
           CodegenOptions.Mode.INTERPRETED, CodegenOptions.Mode.EAGER, CodegenOptions.Mode.ADAPTIVE);
 
-  private static final Path DATABASE =
-      BinderFixtures.repositoryRoot()
-          .resolve("fixtures/native-v49/string-kernels/string-kernel-db");
-
   private static final List<String> EDGE_IDS = List.of("0", "1", "2", "3", "4", "5", "6", "7");
 
-  private static Database open(CodegenOptions.Mode mode, int threads) {
-    return Database.open(
-        DATABASE,
-        TestDatabases.options(threads, 1L << 30, Duration.ofSeconds(20))
-            .withCodegen(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1)));
-  }
+  /**
+   * Generated rows after the edge rows; with the seven non-null edge rows, 5007 non-null values.
+   */
+  private static final int GENERATED = 5000;
 
-  private static QueryResults.Rows run(
-      Database database, String query, QueryParameters parameters) {
-    try (Connection connection = database.connect()) {
-      return QueryResults.materialize(connection.query(query, parameters));
+  /**
+   * The table {@code strings(id INT64 PRIMARY KEY, value STRING)}: the edge rows 0 to 7 hold the
+   * empty string, ASCII, two-byte Latin, three-byte CJK, a four-byte emoji, a repeated prefix, a
+   * 400-byte value and null; rows 8 to 5007 hold distinct values of at least 81 bytes.
+   */
+  private static final InMemoryStorage STORAGE = strings();
+
+  private static final PlannerStatistics STATISTICS = InMemoryStatistics.of(STORAGE);
+
+  private static InMemoryStorage strings() {
+    CatalogSnapshot catalog =
+        new TestCatalog()
+            .node(
+                "strings",
+                "id",
+                property("id", LogicalTypeId.INT64),
+                property("value", LogicalTypeId.STRING))
+            .build();
+    Object[] ids = new Object[EDGE_IDS.size() + GENERATED];
+    Object[] values = new Object[ids.length];
+    List<String> edges =
+        Arrays.asList(
+            "",
+            "ascii",
+            "caf\u00e9 cr\u00e8me",
+            "\u4e2d\u6587\u5b57",
+            "\ud83d\ude00 emoji",
+            "abababababababac",
+            "x".repeat(400),
+            null);
+    for (int i = 0; i < ids.length; i++) {
+      ids[i] = (long) i;
+      values[i] =
+          i < edges.size() ? edges.get(i) : "generated value %05d ".formatted(i) + "y".repeat(60);
     }
+    return InMemoryStorage.of(
+        InMemoryTables.builder(catalog)
+            .column("strings", "id", ids)
+            .column("strings", "value", values)
+            .build());
   }
 
-  private static List<List<String>> text(QueryResults.Rows rows) {
+  private static List<List<String>> text(List<List<Object>> rows) {
     List<List<String>> out = new ArrayList<>();
-    for (Object[] row : rows.rows()) {
+    for (List<Object> row : rows) {
       List<String> values = new ArrayList<>();
       for (Object value : row) {
         values.add(value == null ? null : value.toString());
@@ -57,6 +93,18 @@ class EmptyNeedleQueriesTest {
       out.add(values);
     }
     return out;
+  }
+
+  private static List<InMemoryQueries.Outcome> run(
+      String query, QueryParameters parameters, CodegenOptions.Mode mode, int threads, int runs) {
+    return InMemoryQueries.executeRepeatedly(
+        STORAGE,
+        STATISTICS,
+        query,
+        parameters.toParameterValues(),
+        ExecutionOptions.withThreads(threads),
+        CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1),
+        runs);
   }
 
   /** Rows of {@code id} and one value column per edge row. */
@@ -72,14 +120,13 @@ class EmptyNeedleQueriesTest {
       String query, QueryParameters parameters, List<List<String>> expected) {
     for (CodegenOptions.Mode mode : MODES) {
       for (int threads : new int[] {1, 4}) {
-        try (Database database = open(mode, threads)) {
-          // Twice, so the adaptive mode also runs its compiled stage.
-          for (int run = 0; run < 2; run++) {
-            assertEquals(
-                expected,
-                text(run(database, query, parameters)),
-                query + " " + mode + " threads " + threads + " run " + run);
-          }
+        // Twice over one statement, so the adaptive mode also runs its compiled stage.
+        List<InMemoryQueries.Outcome> runs = run(query, parameters, mode, threads, 2);
+        for (int run = 0; run < runs.size(); run++) {
+          assertEquals(
+              expected,
+              text(runs.get(run).rows()),
+              query + " " + mode + " threads " + threads + " run " + run);
         }
       }
     }
@@ -150,16 +197,18 @@ class EmptyNeedleQueriesTest {
         "RETURN 'abc' CONTAINS '', '' CONTAINS '', NULL CONTAINS '', 'é' CONTAINS ''",
         QueryParameters.empty(),
         List.of(Arrays.asList("true", "true", null, "true")));
-    try (Database database = open(CodegenOptions.Mode.INTERPRETED, 1)) {
-      // The bind-time decision keeps native's column name of the call.
-      assertEquals(
-          List.of("n.id", "CONTAINS(n.value,)", "c"),
-          run(
-                  database,
-                  "MATCH (n:strings) WHERE n.id = 0 RETURN n.id, n.value CONTAINS '',"
-                      + " n.value CONTAINS '' AS c",
-                  QueryParameters.empty())
-              .names());
-    }
+    // The bind-time decision keeps native's column name of the call.
+    assertEquals(
+        List.of("n.id", "CONTAINS(n.value,)", "c"),
+        run(
+                "MATCH (n:strings) WHERE n.id = 0 RETURN n.id, n.value CONTAINS '',"
+                    + " n.value CONTAINS '' AS c",
+                QueryParameters.empty(),
+                CodegenOptions.Mode.INTERPRETED,
+                1,
+                1)
+            .getFirst()
+            .plan()
+            .columnNames());
   }
 }

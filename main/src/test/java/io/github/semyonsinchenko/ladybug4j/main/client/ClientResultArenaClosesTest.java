@@ -10,7 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
-import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -42,7 +42,7 @@ class ClientResultArenaClosesTest {
   private static final int EXECUTIONS = 4;
 
   private static Path midScale() {
-    return BinderFixtures.repositoryRoot().resolve("fixtures/native-v49/mid-scale/mid-scale-db");
+    return NativeFixtures.path("mid-scale/mid-scale-db");
   }
 
   @Test

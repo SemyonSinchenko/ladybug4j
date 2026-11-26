@@ -45,6 +45,7 @@ public final class ScanMetrics {
   private long rowsDroppedByPredicates;
   private long rowsDroppedByNeighborMask;
   private long rowsDroppedBySemiMask;
+  private long adjacencyEdgesSkipped;
   private long parentsServed;
   private long childrenEmitted;
   private long morselsEmitted;
@@ -169,6 +170,14 @@ public final class ScanMetrics {
     rowsDroppedBySemiMask += count;
   }
 
+  /**
+   * Counts committed edges of served bound nodes that a temporal adjacency proved outside an
+   * extend's window, so the extend never read them.
+   */
+  public void recordAdjacencyEdgesSkipped(long count) {
+    adjacencyEdgesSkipped += count;
+  }
+
   /** Counts one served bound parent (a published parent slice). */
   public void recordParentsServed(long count) {
     parentsServed += count;
@@ -254,6 +263,11 @@ public final class ScanMetrics {
     return rowsDroppedByNeighborMask;
   }
 
+  /** Committed edges a temporal adjacency kept the extend from reading. */
+  public long adjacencyEdgesSkipped() {
+    return adjacencyEdgesSkipped;
+  }
+
   /** Node rows dropped by a semi mask. */
   public long rowsDroppedBySemiMask() {
     return rowsDroppedBySemiMask;
@@ -318,6 +332,7 @@ public final class ScanMetrics {
     rowsDroppedByPredicates += other.rowsDroppedByPredicates;
     rowsDroppedByNeighborMask += other.rowsDroppedByNeighborMask;
     rowsDroppedBySemiMask += other.rowsDroppedBySemiMask;
+    adjacencyEdgesSkipped += other.adjacencyEdgesSkipped;
     parentsServed += other.parentsServed;
     childrenEmitted += other.childrenEmitted;
     morselsEmitted += other.morselsEmitted;
@@ -341,6 +356,7 @@ public final class ScanMetrics {
     rowsDroppedByPredicates = 0;
     rowsDroppedByNeighborMask = 0;
     rowsDroppedBySemiMask = 0;
+    adjacencyEdgesSkipped = 0;
     parentsServed = 0;
     childrenEmitted = 0;
     morselsEmitted = 0;

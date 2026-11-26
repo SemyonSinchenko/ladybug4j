@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.main;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -82,10 +83,7 @@ class LauncherTest {
   @Test
   void inspectSubcommandRendersTheFormatReport(@org.junit.jupiter.api.io.TempDir Path tempDir)
       throws Exception {
-    Path fixture =
-        java.nio.file.Paths.get("..", "fixtures", "native-v49", "databases", "fixture-db")
-            .toAbsolutePath()
-            .normalize();
+    Path fixture = NativeFixtures.path("databases/fixture-db");
     Path copy = tempDir.resolve("fixture-db");
     java.nio.file.Files.copy(fixture, copy);
     String output = run("inspect", copy.toString(), "--json");

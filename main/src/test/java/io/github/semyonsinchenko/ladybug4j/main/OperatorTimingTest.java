@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
@@ -19,7 +20,7 @@ class OperatorTimingTest {
 
   @Test
   void onlyAProfiledExecutionTimesItsOperators() {
-    try (Database database = Database.open(CodegenModesTest.database());
+    try (Database database = Database.open(NativeFixtures.benchmarkDatabase());
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(QUERY);
       QueryProfile profiled = run(connection, statement, true);

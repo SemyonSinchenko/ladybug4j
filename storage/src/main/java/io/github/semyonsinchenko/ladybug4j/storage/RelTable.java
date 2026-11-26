@@ -346,12 +346,32 @@ public final class RelTable implements RelTableSource {
    * governor/scope own the scan state's page-access frames and the packed descriptor's off-heap
    * buffers.
    */
+  @Override
   public RelTableScanState scan(
       ReadSnapshot snapshot,
       RelDirection direction,
       List<Integer> columnIds,
       SemiMask mask,
       ScanRowFilter rowFilter,
+      MemoryGovernor governor,
+      MemoryScope scope) {
+    return scan(snapshot, direction, columnIds, mask, rowFilter, null, governor, scope);
+  }
+
+  /**
+   * {@link #scan(ReadSnapshot, RelDirection, List, SemiMask, ScanRowFilter, MemoryGovernor,
+   * MemoryScope)} narrowed by {@code window} while it has a temporal adjacency attached ({@link
+   * RelTableSource#scan(ReadSnapshot, RelDirection, List, SemiMask, ScanRowFilter,
+   * TemporalAdjacencyWindow, MemoryGovernor, MemoryScope)}).
+   */
+  @Override
+  public RelTableScanState scan(
+      ReadSnapshot snapshot,
+      RelDirection direction,
+      List<Integer> columnIds,
+      SemiMask mask,
+      ScanRowFilter rowFilter,
+      TemporalAdjacencyWindow window,
       MemoryGovernor governor,
       MemoryScope scope) {
     requireSnapshot(snapshot);
@@ -391,6 +411,7 @@ public final class RelTable implements RelTableSource {
         ids,
         mask,
         rowFilter,
+        window,
         cache,
         boundRowCount(tableData),
         neighborRowCount(tableData),
@@ -596,6 +617,7 @@ public final class RelTable implements RelTableSource {
                 new int[] {0},
                 mask,
                 null,
+                null,
                 cache,
                 boundRowCount(data),
                 neighborRowCount(data),
@@ -613,6 +635,11 @@ public final class RelTable implements RelTableSource {
       throw new IllegalArgumentException("snapshot");
     }
     snapshot.requireFile(cache.file(), tableName);
+  }
+
+  @Override
+  public long boundRowCount(RelDirection direction) {
+    return boundRowCount(requireDirection(direction));
   }
 
   private long boundRowCount(RelTableData data) {

@@ -16,8 +16,8 @@ import org.openjdk.jmh.annotations.TearDown;
 
 /**
  * Cold path, part 1: generation and compile cost of one stage per backend, from the typed stage to
- * a usable evaluator (analysis, emission, Janino or ClassFile compilation, class definition, and
- * instantiation). Every invocation defines a new class; Janino classes go into their own loader and
+ * a usable evaluator (analysis, emission, javac or ClassFile compilation, class definition, and
+ * instantiation). Every invocation defines a new class; javac classes go into their own loader and
  * hidden classes are unloadable, so steady state includes reclaiming them. The interpreter has no
  * per-query compile step and is not a backend here.
  */

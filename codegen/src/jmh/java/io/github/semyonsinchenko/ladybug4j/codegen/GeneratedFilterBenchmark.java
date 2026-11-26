@@ -102,7 +102,7 @@ public class GeneratedFilterBenchmark {
             CodegenOptions.Mode.EAGER,
             2,
             8,
-            200_000,
+            CodegenOptions.HUGE_METHOD_LIMIT,
             java.time.Duration.ofSeconds(30),
             false,
             CodegenOptions.Fault.NONE,

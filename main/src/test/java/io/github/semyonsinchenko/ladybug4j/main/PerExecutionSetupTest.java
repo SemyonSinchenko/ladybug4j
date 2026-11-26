@@ -3,7 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import java.nio.file.Path;
@@ -32,13 +32,13 @@ class PerExecutionSetupTest {
   void aLookupCreatesTheSameOwnersAtTwoScales() {
     Setup small =
         setup(
-            TestDatabases.benchmark(),
+            NativeFixtures.benchmarkDatabase(),
             "MATCH (a:Person)-[:knows]->(b:Person) WITH a, count(*) AS n WHERE n = 1"
                 + " RETURN a.ID ORDER BY a.ID LIMIT 1",
             "MATCH (a:Person {ID: %d})-[:knows]->(b:Person) RETURN b.firstName, b.lastName");
     Setup large =
         setup(
-            BinderFixtures.repositoryRoot().resolve("fixtures/native-v49/mid-scale/mid-scale-db"),
+            NativeFixtures.path("mid-scale/mid-scale-db"),
             "MATCH (a:Person)-[:KNOWS]->(b:Person) WITH a, count(*) AS n WHERE n = 1"
                 + " RETURN a.id ORDER BY a.id LIMIT 1",
             "MATCH (a:Person {id: %d})-[:KNOWS]->(b:Person) RETURN b.firstName, b.lastName");
@@ -49,9 +49,8 @@ class PerExecutionSetupTest {
   @Test
   @Timeout(300)
   void aWiderScanGrowsItsOwnersNoFasterThanItsMorsels() {
-    Setup narrow = scan(TestDatabases.benchmark());
-    Setup wide =
-        scan(BinderFixtures.repositoryRoot().resolve("fixtures/native-v49/mid-scale/mid-scale-db"));
+    Setup narrow = scan(NativeFixtures.benchmarkDatabase());
+    Setup wide = scan(NativeFixtures.path("mid-scale/mid-scale-db"));
     assertTrue(
         wide.morsels() > narrow.morsels(),
         "the wider scan claims more morsels: " + narrow + " -> " + wide);

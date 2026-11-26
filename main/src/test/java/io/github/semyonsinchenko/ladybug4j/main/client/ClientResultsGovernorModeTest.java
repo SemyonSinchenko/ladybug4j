@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultHolder;
 import java.time.Duration;
@@ -34,7 +35,7 @@ class ClientResultsGovernorModeTest {
   void theResultGovernorIsAStreamRegionWhileTheExecutionGovernorIsAnExecutionRegion() {
     DatabaseOptions options = TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20));
     assertTrue(options.execution().executionRegion(), "the default execution uses a region");
-    try (Database database = Database.open(TestDatabases.benchmark(), options);
+    try (Database database = Database.open(NativeFixtures.benchmarkDatabase(), options);
         Connection connection = database.connect();
         QueryResult result = connection.query(QUERY)) {
       MemoryGovernor results = result.holder().governor();
@@ -58,7 +59,7 @@ class ClientResultsGovernorModeTest {
   @Test
   void aSessionTableExportGovernorIsAStreamRegion() {
     DatabaseOptions options = TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20));
-    try (Database database = Database.open(TestDatabases.benchmark(), options)) {
+    try (Database database = Database.open(NativeFixtures.benchmarkDatabase(), options)) {
       ResultHolder holder = ArrowExport.openHolder(database.memory(), "export test");
       try {
         assertEquals(MemoryPool.CLIENT_RESULTS, holder.governor().holder().pool());

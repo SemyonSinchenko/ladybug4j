@@ -79,6 +79,13 @@ public interface RelTableScan extends AutoCloseable {
     return prefixOffsets()[index];
   }
 
+  /**
+   * The native position of child {@code child} of the last published batch: the CSR data row of its
+   * bound node's group for a native source, the source's own CSR row for an in-memory one.
+   * Positions of one bound node ascend; a temporal adjacency stores them (change 149).
+   */
+  long childPositionAt(int child);
+
   /** Idempotently releases the scan's scratch; later batches are never published. */
   @Override
   void close();

@@ -55,10 +55,10 @@ import java.util.Map;
  *
  * <p>Nested node properties ({@code LIST}, {@code ARRAY}, {@code STRUCT}, {@code MAP}, {@code
  * UNION}) take values in the {@code NestedTestValues} representation and need a catalog declaring
- * their complete type, for example through {@link #withPropertyType}. They are frozen into native
- * stores under a governor and scope private to these tables; {@link #close()} releases them, and
- * scans of a closed nested column fail. Tables without nested columns hold heap arrays only and
- * need no close. Relationship properties stay scalar.
+ * their complete type, for example through {@link TestCatalog#property(String, LogicalType)}. They
+ * are frozen into native stores under a governor and scope private to these tables; {@link
+ * #close()} releases them, and scans of a closed nested column fail. Tables without nested columns
+ * hold heap arrays only and need no close. Relationship properties stay scalar.
  */
 public final class InMemoryTables implements AutoCloseable {
 
@@ -87,9 +87,10 @@ public final class InMemoryTables implements AutoCloseable {
 
   /**
    * {@code catalog} with the node property {@code table.property} declared as the complete {@code
-   * type}, which may be parameterized, such as {@code STRUCT(a INT64, b STRING[])}; every other
-   * entry is unchanged. Test catalogs declare only scan types, so nested properties are declared
-   * with a placeholder type first and retyped here.
+   * type}; every other entry is unchanged. Only for catalog-only types that {@link TestCatalog}
+   * refuses because the native node scan does not decode them, such as {@code UUID} or a {@code
+   * UNION} with a {@code NODE} member, which binder tests declare to reach their unsupported-type
+   * diagnostics; every decodable type is declared directly in the {@link TestCatalog}.
    */
   public static CatalogSnapshot withPropertyType(
       CatalogSnapshot catalog, String table, String property, LogicalType type) {

@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
 import java.nio.file.Path;
@@ -21,8 +21,7 @@ import org.junit.jupiter.api.Test;
  */
 class SecondaryIndexScanTest {
 
-  private static final Path INDEX_DB =
-      BinderFixtures.repositoryRoot().resolve("fixtures/native-v49/indexes/index-db");
+  private static final Path INDEX_DB = NativeFixtures.path("indexes/index-db");
 
   @Test
   void anIndexedEqualityScansTheIndexWithTheRowsOfTheFilter() {

@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
@@ -35,7 +36,7 @@ class WithBindingTest {
     return (BoundRegularQuery)
         Binder.bind(
             BinderFixtures.parse(query),
-            BinderFixtures.benchmarkSnapshot(),
+            TestSchemas.benchmark(),
             REGISTRY,
             TestConstants.evaluator());
   }

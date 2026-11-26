@@ -3,7 +3,9 @@ package io.github.semyonsinchenko.ladybug4j.benchmark;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ExecutionRegion;
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
+import io.github.semyonsinchenko.ladybug4j.main.TemporalAdjacencyOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -31,7 +33,8 @@ final class EngineOptions {
           "codegen.adaptiveBatchThreshold",
           "scheduler.rowsPerWorker",
           "execution.vectorCapacity",
-          "database.exclusiveReads");
+          "database.exclusiveReads",
+          "adjacency.temporal");
 
   private EngineOptions() {}
 
@@ -103,15 +106,42 @@ final class EngineOptions {
         case "scheduler.rowsPerWorker" -> execution = execution.withRowsPerWorker(intValue(value));
         case "execution.vectorCapacity" ->
             execution = execution.withVectorCapacity(intValue(value));
-        // Applied after the loop: it is a database option, not an execution option.
+        // Applied after the loop: database options, not execution options.
         case "database.exclusiveReads" -> booleanValue(value);
+        case "adjacency.temporal" -> temporalAdjacency(value);
         default -> throw new IllegalArgumentException("unknown engine option " + entry.getKey());
       }
     }
+    String adjacency = set.get("adjacency.temporal");
     return options
         .withExecution(execution)
         .withCodegen(codegen)
-        .withExclusiveReads(exclusiveReads(set));
+        .withExclusiveReads(exclusiveReads(set))
+        .withTemporalAdjacency(
+            adjacency == null ? options.temporalAdjacency() : temporalAdjacency(adjacency));
+  }
+
+  /**
+   * The temporal adjacency option of {@code adjacency.temporal} (change 149): {@code off}, {@code
+   * auto}, or {@code eager:<table.property,...>}. The eager names are checked only for their form
+   * here; the database open checks them against the catalog.
+   */
+  private static TemporalAdjacencyOptions temporalAdjacency(String value) {
+    if (value.equals("off")) {
+      return TemporalAdjacencyOptions.off();
+    }
+    if (value.equals("auto")) {
+      return TemporalAdjacencyOptions.auto();
+    }
+    if (value.startsWith("eager:")) {
+      List<String> names = new ArrayList<>();
+      for (String name : value.substring("eager:".length()).split(",", -1)) {
+        names.add(name.strip());
+      }
+      return TemporalAdjacencyOptions.eager(names);
+    }
+    throw new IllegalArgumentException(
+        "'" + value + "' is not off, auto or eager:<table.property,...>");
   }
 
   /** The {@code database.exclusiveReads} value of {@code values}, false when absent. */
@@ -143,7 +173,7 @@ final class EngineOptions {
         codegen.mode(),
         threshold,
         codegen.cacheCapacity(),
-        codegen.maxSourceChars(),
+        codegen.maxMethodBytes(),
         codegen.compileTimeout(),
         codegen.verify(),
         codegen.fault(),

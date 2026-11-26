@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.common.memory.RegionFallback;
-import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import java.nio.file.Path;
@@ -29,7 +29,7 @@ class PointLookupArenaClosesTest {
   private static final int WARMUP = 50;
 
   private static Path midScale() {
-    return BinderFixtures.repositoryRoot().resolve("fixtures/native-v49/mid-scale/mid-scale-db");
+    return NativeFixtures.path("mid-scale/mid-scale-db");
   }
 
   @Test
@@ -37,7 +37,7 @@ class PointLookupArenaClosesTest {
   void aLookupClosesTheSameArenasAtTwoScales() {
     long small =
         arenaCloses(
-            TestDatabases.benchmark(),
+            NativeFixtures.benchmarkDatabase(),
             "MATCH (p:Person) RETURN p.ID ORDER BY p.ID LIMIT 1",
             "MATCH (p:Person {ID: %d}) RETURN p.firstName, p.lastName");
     long large =
@@ -54,7 +54,7 @@ class PointLookupArenaClosesTest {
   void aLookupWithOneHopClosesTheSameArenasAtTwoScales() {
     long small =
         arenaCloses(
-            TestDatabases.benchmark(),
+            NativeFixtures.benchmarkDatabase(),
             "MATCH (a:Person)-[:knows]->(b:Person) WITH a, count(*) AS n WHERE n = 1"
                 + " RETURN a.ID ORDER BY a.ID LIMIT 1",
             "MATCH (a:Person {ID: %d})-[:knows]->(b:Person) RETURN b.firstName, b.lastName");
@@ -77,7 +77,7 @@ class PointLookupArenaClosesTest {
   @Timeout(300)
   void theCensusAttributesALookupsArenasToTheQueryAndItsResult() {
     DatabaseOptions options = TestDatabases.options(1, 1L << 30, Duration.ofSeconds(20));
-    try (Database db = Database.open(TestDatabases.benchmark(), options);
+    try (Database db = Database.open(NativeFixtures.benchmarkDatabase(), options);
         Connection connection = db.connect()) {
       PreparedStatement statement =
           connection.prepare("MATCH (p:Person) RETURN p.ID, p.firstName ORDER BY p.ID LIMIT 1");

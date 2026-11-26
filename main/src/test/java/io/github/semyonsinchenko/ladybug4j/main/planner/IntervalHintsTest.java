@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.main.planner;
 
+import static io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog.property;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -7,9 +8,10 @@ import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
-import io.github.semyonsinchenko.ladybug4j.main.Database;
-import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.optimizer.CardinalityEstimator;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
@@ -26,7 +28,6 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -42,14 +43,37 @@ class IntervalHintsTest {
 
   private static final CatalogSnapshot CATALOG = catalog();
 
-  /** The native catalog of the interval fixture: node table N and relationship table R. */
+  /**
+   * The schema of the {@code interval-db} fixture ({@code tools/generate-node-scan-fixtures.py}),
+   * built in code: seed table S, node table N with INTERVAL properties at the top level and nested,
+   * and relationship table R with an INTERVAL property.
+   */
   private static CatalogSnapshot catalog() {
-    Path database =
-        Path.of(System.getProperty("ladybug4j.rootDir"))
-            .resolve("fixtures/native-v49/node-scan/interval-db/interval-db");
-    try (Database opened = Database.open(database, DatabaseOptions.defaults())) {
-      return opened.catalog();
-    }
+    LogicalType interval = LogicalType.of(LogicalTypeId.INTERVAL);
+    return new TestCatalog()
+        .node("S", "id", property("id", LogicalTypeId.INT64), property("z", interval))
+        .node(
+            "N",
+            "id",
+            property("id", LogicalTypeId.INT64),
+            property("i", interval),
+            property("li", LogicalType.list(interval)),
+            property("ai", LogicalType.array(interval, 2)),
+            property(
+                "si",
+                LogicalType.struct(
+                    List.of(
+                        new LogicalType.StructField("a", interval),
+                        new LogicalType.StructField("b", LogicalType.INT64)))),
+            property("mi", LogicalType.map(LogicalType.STRING, interval)),
+            property(
+                "ui",
+                LogicalType.union(
+                    List.of(
+                        new LogicalType.StructField("x", LogicalType.INT64),
+                        new LogicalType.StructField("y", interval)))))
+        .rel("R", "N", "N", property("i", interval))
+        .build();
   }
 
   private static BoundStatement bind(String query) {

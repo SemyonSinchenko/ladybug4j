@@ -7,23 +7,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
-import io.github.semyonsinchenko.ladybug4j.main.Connection;
-import io.github.semyonsinchenko.ladybug4j.main.Database;
-import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
-import io.github.semyonsinchenko.ladybug4j.main.QueryResults;
-import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryQueries;
+import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryStatistics;
+import io.github.semyonsinchenko.ladybug4j.main.testing.BenchmarkData;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Struct, map and union regions in every execution tier: interpreted, eager, and adaptive execution
- * return the same values and the same first error; each structural kernel reports its specific
- * fusion boundary in the code-generation report while an independent INT64 comparison of the same
- * query still compiles. A structural node never enters a fused stage, so no generated class or
- * stage cache entry depends on field names or union members; they are resolved per evaluator.
+ * Struct, map and union regions in every execution tier, over in-memory benchmark data:
+ * interpreted, eager, and adaptive execution return the same values and the same first error; each
+ * structural kernel reports its specific fusion boundary in the code-generation report while an
+ * independent INT64 comparison of the same query still compiles. A structural node never enters a
+ * fused stage, so no generated class or stage cache entry depends on field names or union members;
+ * they are resolved per evaluator.
  */
 @Timeout(180)
 class StructMapUnionCodegenModesTest {
@@ -41,58 +42,52 @@ class StructMapUnionCodegenModesTest {
           "MATCH (p:Person) RETURN {g: p.gender} AS s, COUNT(*), COUNT(DISTINCT"
               + " union_value(i := p.ID))");
 
-  private static Database open(CodegenOptions.Mode mode) {
-    return Database.open(
-        BinderFixtures.repositoryRoot().resolve("fixtures/native-v49/optimizer/benchmark-small-db"),
-        DatabaseOptions.defaults()
-            .withCodegen(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1)));
+  private static final InMemoryStorage STORAGE = BenchmarkData.standard();
+
+  private static final PlannerStatistics STATISTICS = InMemoryStatistics.of(STORAGE);
+
+  private static InMemoryQueries.Outcome run(CodegenOptions.Mode mode, String query) {
+    return InMemoryQueries.execute(
+        STORAGE,
+        STATISTICS,
+        query,
+        ExecutionOptions.withThreads(1),
+        CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1));
   }
 
-  private static List<String> rows(Connection connection, String query) {
-    try (QueryResults.Rows rows = QueryResults.materialize(connection.query(query))) {
-      List<String> rendered = new ArrayList<>();
-      for (Object[] row : rows.rows()) {
-        rendered.add(Arrays.deepToString(row));
-      }
-      rendered.sort(null);
-      return rendered;
+  private static List<String> rows(CodegenOptions.Mode mode, String query) {
+    List<String> rendered = new ArrayList<>();
+    for (List<Object> row : run(mode, query).rows()) {
+      rendered.add(row.toString());
     }
+    rendered.sort(null);
+    return rendered;
   }
 
   @Test
   void everyTierReturnsTheInterpretedValuesAndFirstError() {
     List<List<String>> interpreted = new ArrayList<>();
     String interpretedError;
-    try (Database database = open(CodegenOptions.Mode.INTERPRETED);
-        Connection connection = database.connect()) {
-      for (String query : QUERIES) {
-        interpreted.add(rows(connection, query));
-      }
-      interpretedError = firstError(connection);
+    for (String query : QUERIES) {
+      interpreted.add(rows(CodegenOptions.Mode.INTERPRETED, query));
     }
-    assertFalse(interpreted.getFirst().isEmpty(), "the fixture has persons");
+    interpretedError = firstError(CodegenOptions.Mode.INTERPRETED);
+    assertFalse(interpreted.getFirst().isEmpty(), "the data has persons");
     for (CodegenOptions.Mode mode :
         List.of(CodegenOptions.Mode.EAGER, CodegenOptions.Mode.ADAPTIVE)) {
-      try (Database database = open(mode);
-          Connection connection = database.connect()) {
-        int i = 0;
-        for (String query : QUERIES) {
-          assertEquals(interpreted.get(i++), rows(connection, query), mode + " " + query);
-        }
-        assertEquals(interpretedError, firstError(connection), mode.toString());
+      int i = 0;
+      for (String query : QUERIES) {
+        assertEquals(interpreted.get(i++), rows(mode, query), mode + " " + query);
       }
+      assertEquals(interpretedError, firstError(mode), mode.toString());
     }
   }
 
-  private static String firstError(Connection connection) {
+  private static String firstError(CodegenOptions.Mode mode) {
     RuntimeException failure =
         assertThrows(
             RuntimeException.class,
-            () ->
-                QueryResults.materialize(
-                        connection.query(
-                            "MATCH (p:Person) WHERE p.ID > 10 RETURN map([p.ID], [1, 2])"))
-                    .close());
+            () -> run(mode, "MATCH (p:Person) WHERE p.ID > 10 RETURN map([p.ID], [1, 2])"));
     for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
       if (cause instanceof ExpressionEvaluationException evaluation) {
         return evaluation.nativeMessage() + " at " + evaluation.source().renderedText();
@@ -114,20 +109,17 @@ class StructMapUnionCodegenModesTest {
                 "union_tag(union_value(t := p.ID))",
                 "reads a struct or union operand's child views"),
             List.of("{a: p.ID}.a", "copies a struct field or union member"));
-    try (Database database = open(CodegenOptions.Mode.EAGER);
-        Connection connection = database.connect()) {
-      for (List<String> structural : cases) {
-        String report =
-            connection
-                .prepare(
-                    "MATCH (p:Person)<-[:hasModerator]-(f:Forum) WHERE p.birthday >"
-                        + " DATE(\"1990-01-01\") AND f.title CONTAINS \"e\""
-                        + " RETURN f.ID, "
-                        + structural.get(0))
-                .explainCodegen();
-        assertTrue(report.contains("status GENERATED"), report);
-        assertTrue(report.contains(structural.get(1)), report);
-      }
+    for (List<String> structural : cases) {
+      String report =
+          run(
+                  CodegenOptions.Mode.EAGER,
+                  "MATCH (p:Person)<-[:hasModerator]-(f:Forum) WHERE p.birthday >"
+                      + " DATE(\"1990-01-01\") AND f.title CONTAINS \"e\""
+                      + " RETURN f.ID, "
+                      + structural.get(0))
+              .codegenReport();
+      assertTrue(report.contains("status GENERATED"), report);
+      assertTrue(report.contains(structural.get(1)), report);
     }
   }
 }

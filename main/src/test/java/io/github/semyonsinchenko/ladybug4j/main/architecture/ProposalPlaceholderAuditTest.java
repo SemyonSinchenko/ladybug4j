@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedExpressions;
 import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedPatterns;
 import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedTypes;
 import io.github.semyonsinchenko.ladybug4j.catalog.ExtensionTypes;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;
@@ -221,7 +222,7 @@ class ProposalPlaceholderAuditTest {
         Binder.bind(
             BinderFixtures.parse(
                 "MATCH (a:Person) OPTIONAL MATCH (b:Person) WHERE b.ID = a.ID RETURN b.ID"),
-            BinderFixtures.benchmarkSnapshot(),
+            TestSchemas.benchmark(),
             FunctionRegistry.builtIn(),
             TestConstants.evaluator()));
   }
@@ -273,7 +274,7 @@ class ProposalPlaceholderAuditTest {
     BoundStatement statement =
         Binder.bind(
             BinderFixtures.parse("MATCH (p:Person)<-[:postHasCreator]-(post:Post) RETURN post.ID"),
-            BinderFixtures.benchmarkSnapshot(),
+            TestSchemas.benchmark(),
             FunctionRegistry.builtIn(),
             TestConstants.evaluator());
     io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator root =

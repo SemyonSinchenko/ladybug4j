@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
+import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
@@ -46,6 +47,9 @@ import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTableSource;
+import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyBounds;
+import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyKey;
+import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyStore;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -1173,6 +1177,8 @@ public final class PhysicalMapper {
           new ScanRelTable.RelScan(
               candidate.table(), candidate.direction(), candidate.boundTableId(), columns));
     }
+    List<ScanPredicates.Candidate> candidates = scanPredicates.getOrDefault(extend, List.of());
+    scans = withTemporalAdjacency(extend, scans, candidates);
     ScanRelTable physical =
         register(
             new ScanRelTable(
@@ -1184,14 +1190,242 @@ public final class PhysicalMapper {
                 boundPos,
                 chunk,
                 PipelineLayout.groupsInScope(extend.schema()),
-                scanPredicates.getOrDefault(extend, List.of()),
+                candidates,
                 flattensBound,
-                layout.flatChunks(extend.schema())));
+                layout.flatChunks(extend.schema()),
+                storage.temporalAdjacency()));
     for (ScanPredicates.Candidate owned : physical.scanPredicates().ordered()) {
       ownedFilters.add(candidateFilters.get(owned));
     }
     mappedTargets.put(extend, physical);
     return physical;
+  }
+
+  /**
+   * The largest estimated pass fraction of an owned window that plans a temporal adjacency (change
+   * 149, design D6), measured by the change's AWS gate: windows of 0.5 % of the edges win, windows
+   * of 10 % and more lose. It matches the per-node rule of {@code TemporalAdjacencyWindow}.
+   */
+  static final double TEMPORAL_ADJACENCY_MAX_PASS_FRACTION = 1.0 / 32;
+
+  /**
+   * One owned ordered comparison of a relationship property with a literal or a parameter, the
+   * candidate it is, and its side of the window (change 149).
+   */
+  private record WindowSide(
+      PropertyExpression property,
+      ScanPredicates.Candidate candidate,
+      TemporalAdjacencyBounds literal,
+      ScanRelTable.ParameterBound parameter) {}
+
+  /**
+   * {@code scans} with a temporal adjacency planned by design D6 of change 149: with temporal
+   * adjacency {@code AUTO} or {@code EAGER}, the owned conjuncts of the extend include an
+   * error-free ordered comparison of one relationship property of type {@code INT64}, {@code
+   * INT32}, {@code DATE} or a timestamp type with a literal or parameter of that type, and the
+   * estimated pass fraction of that property's conjuncts is at most {@link
+   * #TEMPORAL_ADJACENCY_MAX_PASS_FRACTION}, or a bound is a parameter, or no estimate exists. Every
+   * such conjunct of the chosen property narrows the window, which is the tightest of their bounds.
+   * Each scan of a table that stores the property with that type in its direction reads through the
+   * adjacency; the others read every edge. The conjuncts stay owned predicates, so no row changes.
+   * With several eligible properties, the one with the smallest estimate wins.
+   */
+  private List<ScanRelTable.RelScan> withTemporalAdjacency(
+      LogicalOperator.Extend extend,
+      List<ScanRelTable.RelScan> scans,
+      List<ScanPredicates.Candidate> candidates) {
+    if (!storage.plansTemporalAdjacency() || candidates.isEmpty()) {
+      return scans;
+    }
+    Map<String, List<WindowSide>> byProperty = new LinkedHashMap<>();
+    for (ScanPredicates.Candidate owned : ScanRelTable.ownedPredicates(scans, candidates)) {
+      WindowSide side = windowSide(candidateFilters.get(owned).predicate(), owned, extend);
+      if (side != null) {
+        byProperty
+            .computeIfAbsent(side.property().uniqueName(), ignored -> new ArrayList<>())
+            .add(side);
+      }
+    }
+    List<WindowSide> chosen = null;
+    double chosenFraction = Double.POSITIVE_INFINITY;
+    for (List<WindowSide> sides : byProperty.values()) {
+      double fraction = Double.NaN;
+      boolean parameter = false;
+      for (WindowSide side : sides) {
+        parameter |= side.parameter() != null;
+        double estimate = side.candidate().passFraction();
+        if (!Double.isNaN(estimate)) {
+          fraction = Double.isNaN(fraction) ? estimate : Math.min(fraction, estimate);
+        }
+      }
+      if (!parameter
+          && !Double.isNaN(fraction)
+          && fraction > TEMPORAL_ADJACENCY_MAX_PASS_FRACTION) {
+        continue;
+      }
+      double rank = Double.isNaN(fraction) ? Double.MAX_VALUE : fraction;
+      if (chosen == null || rank < chosenFraction) {
+        chosen = sides;
+        chosenFraction = rank;
+      }
+    }
+    if (chosen == null) {
+      return scans;
+    }
+    TemporalAdjacencyBounds bounds = TemporalAdjacencyBounds.ALL;
+    List<ScanRelTable.ParameterBound> parameters = new ArrayList<>();
+    for (WindowSide side : chosen) {
+      if (side.parameter() != null) {
+        parameters.add(side.parameter());
+      } else {
+        bounds = bounds.intersect(side.literal());
+      }
+    }
+    PropertyExpression property = chosen.getFirst().property();
+    List<ScanRelTable.RelScan> planned = new ArrayList<>(scans.size());
+    for (ScanRelTable.RelScan scan : scans) {
+      RelTableSource table = scan.table();
+      int column = relColumn(table, property);
+      if (column < 2
+          || !table.stores(scan.direction())
+          || table.columnType(column).type().id() != property.type().id()) {
+        planned.add(scan);
+        continue;
+      }
+      planned.add(
+          new ScanRelTable.RelScan(
+              table,
+              scan.direction(),
+              scan.boundTableId(),
+              scan.columnIds(),
+              new ScanRelTable.AdjacencyPlan(
+                  new TemporalAdjacencyKey(table.relTableId(), scan.direction(), column),
+                  bounds,
+                  parameters)));
+    }
+    return planned;
+  }
+
+  /**
+   * {@code predicate} as one side of a temporal adjacency window over a property of {@code
+   * extend}'s projection, or {@code null}: an error-free {@code <}, {@code <=}, {@code >} or {@code
+   * >=} of the property (on either side; an {@code INT32} property may be widened to {@code INT64})
+   * with a non-null literal or a parameter of exactly the compared type, so the window compares the
+   * column's own physical values.
+   */
+  private static WindowSide windowSide(
+      BoundExpression predicate,
+      ScanPredicates.Candidate candidate,
+      LogicalOperator.Extend extend) {
+    PredicateForms.OrderedComparison comparison = PredicateForms.orderedComparison(predicate);
+    if (comparison == null || !PredicateForms.errorFree(predicate)) {
+      return null;
+    }
+    BoundExpression left = predicate.children().get(0);
+    BoundExpression right = predicate.children().get(1);
+    if (windowProperty(right) != null && windowProperty(left) == null) {
+      BoundExpression swap = left;
+      left = right;
+      right = swap;
+      comparison = comparison.mirrored();
+    }
+    PropertyExpression property = windowProperty(left);
+    if (property == null
+        || property.isInternalId()
+        || indexOf(extend.properties(), property) < 0
+        || TemporalAdjacencyStore.valueWidth(property.type().id()) == 0) {
+      return null;
+    }
+    // The compared type: the property's own, or INT64 for a widened INT32 property.
+    LogicalTypeId type = left.type().id();
+    if (right.type().id() != type) {
+      return null;
+    }
+    boolean lower =
+        comparison == PredicateForms.OrderedComparison.GREATER_THAN
+            || comparison == PredicateForms.OrderedComparison.GREATER_THAN_EQUALS;
+    boolean inclusive =
+        comparison == PredicateForms.OrderedComparison.GREATER_THAN_EQUALS
+            || comparison == PredicateForms.OrderedComparison.LESS_THAN_EQUALS;
+    if (right instanceof BoundExpression.ParameterExpression parameter) {
+      return new WindowSide(
+          property,
+          candidate,
+          null,
+          new ScanRelTable.ParameterBound(
+              parameter.index(), sourceOf(parameter), lower, inclusive));
+    }
+    if (!(right instanceof LiteralExpression literal)) {
+      return null;
+    }
+    Long value = physicalValue(literal.value(), type);
+    if (value == null) {
+      return null;
+    }
+    TemporalAdjacencyBounds window =
+        lower
+            ? TemporalAdjacencyBounds.of(true, value, inclusive, false, 0, false)
+            : TemporalAdjacencyBounds.of(false, 0, false, true, value, inclusive);
+    return new WindowSide(property, candidate, window, null);
+  }
+
+  /**
+   * The property {@code operand} compares by its stored physical value: a property, or an {@code
+   * INT32} property cast to {@code INT64}, which widens exactly and keeps the order; else {@code
+   * null}.
+   */
+  private static PropertyExpression windowProperty(BoundExpression operand) {
+    if (operand instanceof PropertyExpression property) {
+      return property;
+    }
+    if (operand instanceof ScalarFunctionExpression function
+        && PredicateForms.isFunctionCall(function)
+        && function.children().size() == 1
+        && function.overload().name().startsWith("CAST")
+        && function.type().id() == LogicalTypeId.INT64
+        && function.children().getFirst() instanceof PropertyExpression property
+        && property.type().id() == LogicalTypeId.INT32) {
+      return property;
+    }
+    return null;
+  }
+
+  /**
+   * The physical value of a literal of the temporal adjacency type {@code type}: the integer, the
+   * date's days, or the timestamp's stored count in its own unit; {@code null} for a null literal
+   * or a value of another type.
+   */
+  private static Long physicalValue(BoundValue value, LogicalTypeId type) {
+    return switch (value) {
+      case BoundValue.IntegerValue integer
+          when type == LogicalTypeId.INT64 || type == LogicalTypeId.INT32 ->
+          integer.value();
+      case BoundValue.DateValue date when type == LogicalTypeId.DATE -> (long) date.days();
+      case BoundValue.TimestampValue timestamp when timestamp.type() == type -> timestamp.value();
+      case BoundValue.IntegerValue _,
+          BoundValue.Int128Value _,
+          BoundValue.Uint128Value _,
+          BoundValue.DecimalValue _,
+          BoundValue.DoubleValue _,
+          BoundValue.FloatValue _,
+          BoundValue.DateValue _,
+          BoundValue.StringValue _,
+          BoundValue.TimestampValue _,
+          BoundValue.IntervalValue _,
+          BoundValue.NullValue _,
+          BoundValue.BooleanValue _,
+          BoundValue.StringListValue _ ->
+          null;
+    };
+  }
+
+  private static SourceRef sourceOf(BoundExpression expression) {
+    return new SourceRef(
+        expression.spanStartOffset(),
+        expression.spanEndOffset(),
+        expression.spanLine(),
+        expression.spanColumn(),
+        expression.render());
   }
 
   /**

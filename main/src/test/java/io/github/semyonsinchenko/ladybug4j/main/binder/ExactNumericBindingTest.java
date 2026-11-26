@@ -17,10 +17,8 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
-import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -37,46 +35,29 @@ class ExactNumericBindingTest {
   private static final CatalogSnapshot CATALOG = catalog();
 
   private static CatalogSnapshot catalog() {
-    CatalogSnapshot catalog =
-        new TestCatalog()
-            .node(
-                "T",
-                "id",
-                property("id", LogicalTypeId.INT64),
-                property("i64", LogicalTypeId.INT64),
-                property("i32", LogicalTypeId.INT32),
-                property("i8", LogicalTypeId.INT8),
-                property("u64", LogicalTypeId.UINT64),
-                property("dbl", LogicalTypeId.DOUBLE),
-                property("h", LogicalTypeId.INT128),
-                property("u", LogicalTypeId.UINT128),
-                property("d", LogicalTypeId.INT64),
-                property("d4", LogicalTypeId.INT64),
-                property("d9", LogicalTypeId.INT64),
-                property("d38", LogicalTypeId.INT64),
-                property("a", LogicalTypeId.INT64),
-                property("b", LogicalTypeId.INT64),
-                property("c", LogicalTypeId.INT64),
-                property("e", LogicalTypeId.INT64),
-                property("g", LogicalTypeId.INT64),
-                property("s2", LogicalTypeId.INT64))
-            .build();
-    for (Map.Entry<String, LogicalType> decimal :
-        Map.of(
-                "d", LogicalType.decimal(18, 3),
-                "d4", LogicalType.decimal(4, 1),
-                "d9", LogicalType.decimal(9, 2),
-                "d38", LogicalType.decimal(38, 10),
-                "a", LogicalType.decimal(10, 2),
-                "b", LogicalType.decimal(6, 4),
-                "c", LogicalType.decimal(12, 4),
-                "e", LogicalType.decimal(20, 2),
-                "g", LogicalType.decimal(38, 20),
-                "s2", LogicalType.decimal(18, 2))
-            .entrySet()) {
-      catalog = InMemoryTables.withPropertyType(catalog, "T", decimal.getKey(), decimal.getValue());
-    }
-    return catalog;
+    return new TestCatalog()
+        .node(
+            "T",
+            "id",
+            property("id", LogicalTypeId.INT64),
+            property("i64", LogicalTypeId.INT64),
+            property("i32", LogicalTypeId.INT32),
+            property("i8", LogicalTypeId.INT8),
+            property("u64", LogicalTypeId.UINT64),
+            property("dbl", LogicalTypeId.DOUBLE),
+            property("h", LogicalTypeId.INT128),
+            property("u", LogicalTypeId.UINT128),
+            property("d", LogicalType.decimal(18, 3)),
+            property("d4", LogicalType.decimal(4, 1)),
+            property("d9", LogicalType.decimal(9, 2)),
+            property("d38", LogicalType.decimal(38, 10)),
+            property("a", LogicalType.decimal(10, 2)),
+            property("b", LogicalType.decimal(6, 4)),
+            property("c", LogicalType.decimal(12, 4)),
+            property("e", LogicalType.decimal(20, 2)),
+            property("g", LogicalType.decimal(38, 20)),
+            property("s2", LogicalType.decimal(18, 2)))
+        .build();
   }
 
   private static BoundStatement bind(String query) {

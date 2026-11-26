@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main.planner;
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
@@ -30,7 +31,7 @@ final class PlannerFixtures {
   static BoundStatement bind(String query) {
     return Binder.bind(
         BinderFixtures.parse(query),
-        BinderFixtures.benchmarkSnapshot(),
+        TestSchemas.benchmark(),
         FunctionRegistry.builtIn(),
         TestConstants.evaluator());
   }
@@ -42,7 +43,7 @@ final class PlannerFixtures {
   static BoundStatement bind(String query, ParameterValues values) {
     return Binder.bind(
         BinderFixtures.parse(query),
-        BinderFixtures.benchmarkSnapshot(),
+        TestSchemas.benchmark(),
         FunctionRegistry.builtIn(),
         TestConstants.evaluator(),
         values);

@@ -205,7 +205,7 @@ final class Interpreter implements Evaluator {
             key,
             ignored -> {
               String name = "Kernel" + kernelId();
-              return Janino.compile(name, JavaEmitter.emit(kernelPlan, name, form, false));
+              return SourceCompiler.compile(name, JavaEmitter.emit(kernelPlan, name, form, false));
             });
     int inputCount = 0;
     for (Node child : children) {

@@ -31,7 +31,6 @@ import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
-import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -49,23 +48,19 @@ class ParameterBindingTest {
   private static final Utf8ConstantPool STRINGS = new Utf8ConstantPool();
 
   private static final CatalogSnapshot CATALOG =
-      InMemoryTables.withPropertyType(
-          new TestCatalog()
-              .node(
-                  "Person",
-                  "ID",
-                  property("ID", LogicalTypeId.INT64),
-                  property("name", LogicalTypeId.STRING))
-              .rel("knows", "Person", "Person")
-              .node(
-                  "T",
-                  "id",
-                  property("id", LogicalTypeId.INT64),
-                  property("values", LogicalTypeId.STRING))
-              .build(),
-          "T",
-          "values",
-          LogicalType.list(LogicalType.INT64));
+      new TestCatalog()
+          .node(
+              "Person",
+              "ID",
+              property("ID", LogicalTypeId.INT64),
+              property("name", LogicalTypeId.STRING))
+          .rel("knows", "Person", "Person")
+          .node(
+              "T",
+              "id",
+              property("id", LogicalTypeId.INT64),
+              property("values", LogicalType.list(LogicalType.INT64)))
+          .build();
 
   /** Values from alternating names and values: Long, Boolean, String, Integer days, or null. */
   private static ParameterValues values(Object... namesAndValues) {

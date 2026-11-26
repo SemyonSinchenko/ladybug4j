@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
@@ -34,8 +35,7 @@ class OptionalMatchBindingTest {
   private static final FunctionRegistry REGISTRY = FunctionRegistry.builtIn();
 
   private static BoundStatement bindStatement(Statement parsed) {
-    return Binder.bind(
-        parsed, BinderFixtures.benchmarkSnapshot(), REGISTRY, TestConstants.evaluator());
+    return Binder.bind(parsed, TestSchemas.benchmark(), REGISTRY, TestConstants.evaluator());
   }
 
   private static BoundRegularQuery bind(String query) {

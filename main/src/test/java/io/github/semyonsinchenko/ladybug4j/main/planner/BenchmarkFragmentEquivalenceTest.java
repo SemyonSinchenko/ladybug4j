@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
+import io.github.semyonsinchenko.ladybug4j.main.testing.BenchmarkData;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.FactorizationGroup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
@@ -17,7 +18,6 @@ import io.github.semyonsinchenko.ladybug4j.planner.Schema;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.RowReferenceEvaluator;
-import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -36,9 +36,10 @@ import org.junit.jupiter.api.Test;
  * joins and semi maskers included, rooted at a result collector over the subtree root's in-scope
  * expressions, executes through mapped pipelines with scalar evaluators with 1 and 4 workers and
  * with the direct-address join table allowed and disabled, and its result multiset equals the row
- * reference interpreter over the same database, loaded through the stage-07 and stage-09 scans. A
- * semi masker chain at the top of a subtree belongs to a join outside it, so such a subtree is not
- * a fragment; its children are. The fragment list and each fragment's physical explanation are
+ * reference interpreter over the same data, loaded through the table-source scans. The data is the
+ * in-memory {@link BenchmarkData}, and the plans are optimized with its exact statistics. A semi
+ * masker chain at the top of a subtree belongs to a join outside it, so such a subtree is not a
+ * fragment; its children are. The fragment list and each fragment's physical explanation are
  * goldens, so optimizer changes to the fragments stay visible. Run with {@code
  * -Dladybug4j.updateGoldens=true} to rewrite them.
  */
@@ -60,15 +61,8 @@ public class BenchmarkFragmentEquivalenceTest {
 
   @BeforeAll
   static void open() {
-    fixture = PipelineFixture.benchmark();
-    ReadSnapshot snapshot = fixture.file.acquireReadSnapshot();
-    graph =
-        StorageGraphLoader.load(
-            fixture.snapshot.catalog(),
-            fixture.nodeTables,
-            fixture.relGroups,
-            snapshot,
-            fixture.governor);
+    fixture = PipelineFixture.inMemory(BenchmarkData.standard());
+    graph = StorageGraphLoader.load(fixture.memory, fixture.governor);
   }
 
   @AfterAll

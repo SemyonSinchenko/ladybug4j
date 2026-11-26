@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.main;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -27,7 +28,7 @@ class ExclusiveReadsTest {
   @Test
   void aQueryLocksOnlyWhileItRunsAndValidatesOnceEitherWay() throws IOException {
     Path db = directory.resolve("db");
-    Files.copy(CodegenModesTest.database(), db, StandardCopyOption.REPLACE_EXISTING);
+    Files.copy(NativeFixtures.benchmarkDatabase(), db, StandardCopyOption.REPLACE_EXISTING);
     List<Object> plain = run(db, false);
     List<Object> exclusive = run(db, true);
     assertEquals(plain.get(0), exclusive.get(0), "the same rows");

@@ -3,18 +3,14 @@ package io.github.semyonsinchenko.ladybug4j.main.pipeline;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackend;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
-import io.github.semyonsinchenko.ladybug4j.codegen.StatementStages;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryQueries;
+import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryStatistics;
+import io.github.semyonsinchenko.ladybug4j.main.testing.BenchmarkData;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
-import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
-import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import java.util.ArrayList;
 import java.util.List;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -28,21 +24,10 @@ class RecursiveCodegenModeTest {
       "MATCH (p:Person)-[e:studyAt*1..3 (r, n | WHERE r.classYear > 2000)]->(o:Organisation) "
           + "WHERE p.ID = 1000007 RETURN count(*);";
 
-  private static PipelineFixture fixture;
-
-  @BeforeAll
-  static void open() {
-    fixture = PipelineFixture.benchmark();
-  }
-
-  @AfterAll
-  static void close() {
-    fixture.close();
-  }
+  private static final InMemoryStorage STORAGE = BenchmarkData.standard();
 
   @Test
   void edgeStepRunsBuildTimeKernelsInEveryMode() {
-    PhysicalPlan plan = fixture.map(QUERY);
     List<List<List<Object>>> results = new ArrayList<>();
     CodegenOptions.Mode[] modes = {
       CodegenOptions.Mode.INTERPRETED,
@@ -51,38 +36,29 @@ class RecursiveCodegenModeTest {
       CodegenOptions.Mode.ADAPTIVE
     };
     for (CodegenOptions.Mode mode : modes) {
-      results.add(runInMode(plan, CodegenOptions.defaults().withMode(mode)));
+      results.add(runInMode(CodegenOptions.defaults().withMode(mode)));
     }
     results.add(
-        runInMode(
-            plan, CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER).withVerify(true)));
+        runInMode(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER).withVerify(true)));
+    assertTrue(
+        (Long) results.getFirst().getFirst().getFirst() > 0,
+        "person 1000007 studies somewhere after 2000: " + results.getFirst());
     for (int i = 1; i < results.size(); i++) {
       assertEquals(results.getFirst(), results.get(i), "mode " + i);
     }
   }
 
-  private static List<List<Object>> runInMode(PhysicalPlan plan, CodegenOptions options) {
-    CodegenBackend backend = new CodegenBackend(options);
-    try {
-      StatementStages stages = backend.prepare(plan);
-      assertTrue(
-          stages.explain().contains("EDGE STEP build-time kernels"),
-          options.mode() + " report:\n" + stages.explain());
-      MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
-      try (TaskScheduler scheduler = TaskScheduler.create(2)) {
-        PipelineFixture.Run run =
-            fixture.execute(
-                plan,
-                ExecutionOptions.withThreads(1),
-                governor,
-                scheduler,
-                stages.bindingsForExecution());
-        return run.rows();
-      } finally {
-        governor.close();
-      }
-    } finally {
-      PipelineFixture.closeBackend(backend);
-    }
+  private static List<List<Object>> runInMode(CodegenOptions options) {
+    InMemoryQueries.Outcome outcome =
+        InMemoryQueries.execute(
+            STORAGE,
+            InMemoryStatistics.of(STORAGE),
+            QUERY,
+            ExecutionOptions.withThreads(1),
+            options);
+    assertTrue(
+        outcome.codegenReport().contains("EDGE STEP build-time kernels"),
+        options.mode() + " report:\n" + outcome.codegenReport());
+    return outcome.rows();
   }
 }

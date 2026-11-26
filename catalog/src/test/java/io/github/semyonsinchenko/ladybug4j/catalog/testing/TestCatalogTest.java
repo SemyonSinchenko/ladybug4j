@@ -11,6 +11,9 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog.Multiplicity;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog.StoredDirections;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.StructField;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -115,6 +118,68 @@ class TestCatalogTest {
                     .node("Person", "id", property("id", LogicalTypeId.INT64))
                     .build()
                     .version()));
+  }
+
+  @Test
+  void completeTypesAreTheFrameTypesOfNodeAndRelationshipProperties() {
+    List<LogicalType> nodeTypes =
+        List.of(
+            LogicalType.decimal(18, 3),
+            LogicalType.list(LogicalType.INT64),
+            LogicalType.struct(
+                List.of(
+                    new StructField("a", LogicalType.INT64),
+                    new StructField("b", LogicalType.STRING))),
+            LogicalType.map(LogicalType.STRING, LogicalType.INT64),
+            LogicalType.union(
+                List.of(
+                    new StructField("x", LogicalType.INT64),
+                    new StructField("y", LogicalType.STRING))),
+            LogicalType.of(LogicalTypeId.INTERVAL),
+            LogicalType.of(LogicalTypeId.SERIAL));
+    List<LogicalType> relTypes =
+        List.of(LogicalType.decimal(18, 3), LogicalType.of(LogicalTypeId.INTERVAL));
+    List<TestCatalog.Property> nodeProperties = new ArrayList<>();
+    nodeProperties.add(property("id", LogicalTypeId.INT64));
+    for (int i = 0; i < nodeTypes.size(); i++) {
+      nodeProperties.add(property("p" + i, nodeTypes.get(i)));
+    }
+    Catalog catalog =
+        new TestCatalog()
+            .node("N", "id", nodeProperties.toArray(TestCatalog.Property[]::new))
+            .rel("E", "N", "N", property("d", relTypes.get(0)), property("i", relTypes.get(1)))
+            .build()
+            .catalog();
+    List<CatalogEntry.PropertyDefinition> node =
+        catalog.tableByName("N").payload().properties().definitions();
+    for (int i = 0; i < nodeTypes.size(); i++) {
+      CatalogEntry.PropertyDefinition definition = node.get(i + 1);
+      assertEquals("p" + i, definition.name());
+      assertEquals(nodeTypes.get(i), definition.type().type(), definition.name());
+      assertEquals(nodeTypes.get(i).id().nativeCode(), definition.type().logicalCode());
+    }
+    List<CatalogEntry.PropertyDefinition> rel =
+        catalog.tableByName("E").payload().properties().definitions();
+    // Definition 0 is the implicit _ID.
+    for (int i = 0; i < relTypes.size(); i++) {
+      CatalogEntry.PropertyDefinition definition = rel.get(i + 1);
+      assertEquals(relTypes.get(i), definition.type().type(), definition.name());
+      assertEquals(relTypes.get(i).id().nativeCode(), definition.type().logicalCode());
+    }
+  }
+
+  @Test
+  void rejectsASerialNestedInAList() {
+    LogicalType serials = LogicalType.list(LogicalType.of(LogicalTypeId.SERIAL));
+    IllegalArgumentException failure =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                new TestCatalog()
+                    .node("T", "id", property("id", LogicalTypeId.INT64), property("p", serials)));
+    assertEquals(
+        "table T: property p has type " + serials + ", which the native node scan does not decode",
+        failure.getMessage());
   }
 
   @Test

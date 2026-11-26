@@ -1,5 +1,5 @@
 {
-  "comment": "Committed exception list of checkSemanticFixtureReaders (change 101, design D11): semantic-module test and test-fixture classes may read native fixtures only when listed here with the native fact they need. The check fails on an unlisted reader and on a listed class that no longer reads a native fixture. Change 117 reviews these readers.",
+  "comment": "Committed lists of checkSemanticFixtureReaders (changes 101 and 146): a test or test-fixture class of a semantic module may read native fixtures only as a listed exception naming the native fact it needs and its open-question categories; a main test class only as a listed mainReaders entry naming its permanent-suite area or its storage reason. The check fails on an unlisted reader, on a listed class that no longer reads a native fixture, and on an unknown category, area or storage reason.",
   "projects": [
     "binder",
     "planner",
@@ -15,150 +15,669 @@
     "FixtureVectors",
     "BinderOracleRecords"
   ],
+  "categories": [
+    "error-text",
+    "ordering",
+    "bounds",
+    "text",
+    "floating-bits",
+    "native-index-hash",
+    "native-default",
+    "beyond-native"
+  ],
+  "areas": [
+    "format and primitives",
+    "WAL inspection",
+    "codecs",
+    "node columns",
+    "CSR",
+    "indexes",
+    "catalog",
+    "end-to-end query set",
+    "query execution oracle",
+    "semantic oracle"
+  ],
+  "storageReasons": [
+    "pages",
+    "api-over-file",
+    "native-index",
+    "measured-native-decode"
+  ],
   "exceptions": [
     {
-      "class": "io.github.semyonsinchenko.ladybug4j.planner.PlannerVocabularyTest",
-      "reason": "native logical-operator vocabulary of the v0.22.1 planner, from the planner fixture manifest"
-    },
-    {
       "class": "io.github.semyonsinchenko.ladybug4j.expression.FixtureVectors",
+      "categories": [
+        "bounds",
+        "ordering",
+        "error-text",
+        "beyond-native"
+      ],
       "reason": "builds vectors from native expression-case values for the expression kernel tests"
     },
     {
-      "class": "io.github.semyonsinchenko.ladybug4j.expression.BooleanKernelsTest",
-      "reason": "native three-valued AND/OR results of the v0.22.1 expression fixtures"
-    },
-    {
       "class": "io.github.semyonsinchenko.ladybug4j.expression.ArithmeticKernelsTest",
+      "categories": [
+        "bounds",
+        "error-text"
+      ],
       "reason": "native checked INT64 arithmetic values, overflow and zero-divisor messages, and first error of the v0.22.1 expression fixtures"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.expression.IntegerKernelsTest",
+      "categories": [
+        "bounds",
+        "error-text",
+        "beyond-native"
+      ],
       "reason": "native comparison, checked arithmetic, negation and cast results and overflow, zero-divisor and cast messages of every integer width in the v0.22.1 expression fixtures"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.expression.ComparisonKernelsTest",
+      "categories": [
+        "ordering",
+        "bounds"
+      ],
       "reason": "native comparison results, including internal-ID and null ordering, of the expression fixtures"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.expression.ScalarKernelsTest",
+      "categories": [
+        "text",
+        "error-text",
+        "beyond-native"
+      ],
       "reason": "native IS_NULL, IS_NOT_NULL, CONTAINS, and TO_DATE results and TO_DATE error text of the expression fixtures"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.testing.ExpressionCases",
+      "categories": [
+        "bounds",
+        "ordering",
+        "error-text",
+        "text",
+        "floating-bits",
+        "native-index-hash",
+        "native-default",
+        "beyond-native"
+      ],
       "reason": "reader of the native expression-case fixture shared by expression and function tests"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.BinderOracleRecords",
+      "categories": [
+        "error-text",
+        "text",
+        "beyond-native"
+      ],
       "reason": "reader of the liblbug binder oracle record for function-level checks"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.AggregateEdgeValuesTest",
+      "categories": [
+        "bounds",
+        "floating-bits",
+        "error-text"
+      ],
       "reason": "native INT128 sum, count, and x87 AVG edge values and the overflow message of the pipeline fixture"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.ExactAggregatesTest",
+      "categories": [
+        "bounds",
+        "error-text"
+      ],
       "reason": "native SUM, AVG, COUNT, MIN and MAX of unsigned and 128-bit lists and the INT128 and UINT128 sum overflow messages of the pipeline fixture"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.DateParserTest",
+      "categories": [
+        "text"
+      ],
       "reason": "native Date::fromCString results of every oracle DATE entry"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.FunctionMatcherTest",
+      "categories": [
+        "error-text"
+      ],
       "reason": "native overload-mismatch error text of the binder oracle"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.ScalarFunctionsTest",
+      "categories": [
+        "text",
+        "beyond-native"
+      ],
       "reason": "native string-kernel edge rows and binder oracle values"
     },
     {
-      "class": "io.github.semyonsinchenko.ladybug4j.function.aggregate.CountInputsTest",
-      "reason": "native count inputs of the expression fixtures"
-    },
-    {
       "class": "io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctionsTest",
+      "categories": [
+        "native-index-hash",
+        "native-default"
+      ],
       "reason": "native string prefix hashes and expression-case values for hash parity"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.string.StringKernelsTest",
+      "categories": [
+        "native-index-hash"
+      ],
       "reason": "native string prefix hashes of the string-kernel fixture"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.string.StringFixtureCoverageTest",
+      "categories": [
+        "native-index-hash",
+        "text",
+        "beyond-native"
+      ],
       "reason": "coverage of every native string-kernel fixture row"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.DateParserSegmentTest",
+      "categories": [
+        "text",
+        "error-text"
+      ],
       "reason": "native Date::fromCString results and the to-date-error fixture cases for the segment and tryParse overloads"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.kernel.DefinitionsTest",
+      "categories": [
+        "ordering",
+        "bounds",
+        "text",
+        "error-text",
+        "beyond-native"
+      ],
       "reason": "native expression-case values check every per-value definition, including comparison, AND, CONTAINS, and TO_DATE results and error text"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.kernel.IntegerDefinitionsTest",
+      "categories": [
+        "bounds",
+        "error-text"
+      ],
       "reason": "native int-compare, int-arith, int-negate and int-cast records check the integer-width definitions, including overflow and cast error text"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.kernel.ExactDefinitionsTest",
+      "categories": [
+        "bounds",
+        "error-text",
+        "native-index-hash",
+        "beyond-native"
+      ],
       "reason": "native exact-compare, exact-arith, exact-negate, exact-cast and exact-hash records check the INT128, UINT128 and decimal definitions, including native's overflow and cast messages and the beyond-native outcomes"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.expression.ExactKernelsTest",
+      "categories": [
+        "bounds",
+        "error-text",
+        "beyond-native"
+      ],
       "reason": "native exact-compare, exact-arith, exact-negate and exact-cast records check the INT128, UINT128 and decimal interpreter kernels through the vector evaluators, including native's overflow and cast messages and the beyond-native outcomes"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.processor.testing.ExactReferenceTest",
+      "categories": [
+        "bounds",
+        "error-text",
+        "beyond-native"
+      ],
       "reason": "native exact-arith, exact-negate and exact-cast records check the row oracle's independent INT128, UINT128 and decimal semantics and messages"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.kernel.FloatingDefinitionsTest",
+      "categories": [
+        "floating-bits",
+        "ordering",
+        "error-text",
+        "beyond-native"
+      ],
       "reason": "native float-compare, float-arith, float-power and float-cast records check the floating definitions bit for bit, including NaN results, the pow ulp differences and cast error text"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.processor.ExactOrderKeysTest",
+      "categories": [
+        "ordering"
+      ],
       "reason": "native ORDER BY over the INT128, UINT128, DECIMAL(4, 1) and DECIMAL(38, 10) columns of exact-db, captured through liblbug, checks the exact numeric order-key encoding"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.processor.FloatingOrderKeysTest",
+      "categories": [
+        "ordering"
+      ],
       "reason": "native ORDER BY over the special FLOAT and DOUBLE values of floats-db, captured through liblbug, checks the floating order-key encoding"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.processor.TimestampOrderKeysTest",
+      "categories": [
+        "ordering"
+      ],
       "reason": "native ORDER BY over the five timestamp columns of temporal-db's table X, with each unit's INT64 limits, captured through liblbug, checks the timestamp order-key encoding"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.expression.TimestampKernelsTest",
+      "categories": [
+        "bounds",
+        "ordering",
+        "beyond-native"
+      ],
       "reason": "native timestamp casts (with beyond-native failures), same-type and mixed comparisons of the v0.22.1 expression fixtures"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.TimestampTextTest",
+      "categories": [
+        "text",
+        "error-text",
+        "beyond-native"
+      ],
       "reason": "native timestamp parse results, parse errors and value text of the v0.22.1 expression fixtures and binder captures"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.kernel.TimestampDefinitionsTest",
+      "categories": [
+        "bounds",
+        "error-text",
+        "beyond-native"
+      ],
       "reason": "native timestamp cast values and the beyond-native overflow messages of the v0.22.1 expression fixtures"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.TimestampScalarsTest",
+      "categories": [
+        "bounds",
+        "beyond-native"
+      ],
       "reason": "native timestamp cast values for constant folding, from the v0.22.1 expression fixtures"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.processor.testing.TemporalReferenceTest",
+      "categories": [
+        "bounds",
+        "ordering",
+        "beyond-native"
+      ],
       "reason": "native timestamp casts and mixed comparisons of the v0.22.1 expression fixtures, checking the independent row oracle"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.IntervalTextTest",
+      "categories": [
+        "text",
+        "error-text",
+        "beyond-native"
+      ],
       "reason": "native INTERVAL parser and formatter text and error messages of v0.22.1, from the interval records of the expression cases"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.kernel.IntervalDefinitionsTest",
+      "categories": [
+        "ordering",
+        "bounds",
+        "error-text",
+        "beyond-native"
+      ],
       "reason": "native INTERVAL comparison and operator values and errors of v0.22.1 with the recorded divergences, from the interval records of the expression cases"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.processor.testing.IntervalReferenceTest",
+      "categories": [
+        "ordering",
+        "bounds",
+        "error-text",
+        "beyond-native"
+      ],
       "reason": "checks the independent row oracle against the native INTERVAL values and recorded divergences of v0.22.1, from the interval records of the expression cases"
+    }
+  ],
+  "mainMarkers": [
+    "native-v49",
+    "NativeFixtures"
+  ],
+  "mainReaders": [
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.CheckpointDetectionTest",
+      "storage": "api-over-file",
+      "reason": "checkpoint and WAL detection when opening real database files"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.CodegenExplainTest",
+      "storage": "api-over-file",
+      "reason": "the PreparedStatement code generation report of a database opened with code generation options"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.CodegenModesTest",
+      "storage": "api-over-file",
+      "reason": "Database code generation hooks, PreparedStatement status and report, the compile cache across connections, interrupt and memory status (reclassified from D8 migrate during apply)"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.CodegenParametersTest",
+      "storage": "api-over-file",
+      "reason": "Connection parameters under database code generation options"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.ConnectionCloseTest",
+      "storage": "api-over-file",
+      "reason": "connection close and worker join over an open database file"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.DatabaseMemoryTest",
+      "storage": "api-over-file",
+      "reason": "database memory budgets over real index and page reads"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.DatabasePageCacheTest",
+      "storage": "pages",
+      "reason": "page cache loads, pins and eviction over real fixture pages"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.ExactNumericFixtureQueriesTest",
+      "area": "node columns",
+      "reason": "INT128, UINT128 and DECIMAL columns of exact-db against their stored values and native captures, with query memory back at its baseline"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.ExclusiveReadsTest",
+      "storage": "api-over-file",
+      "reason": "one execution at a time per connection over an open database file"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.ExecutionAllocationBudgetTest",
+      "storage": "measured-native-decode",
+      "reason": "steady-state allocation of executions whose measured path decodes native pages"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.ExecutionOwnerBudgetTest",
+      "storage": "measured-native-decode",
+      "reason": "execution owner budgets over native page decode"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.FloatingQueriesTest",
+      "area": "node columns",
+      "reason": "FLOAT and DOUBLE columns of floats-db, ALP decoded, against their stored values, with query memory back at its baseline"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.HotLoopJitTest",
+      "storage": "measured-native-decode",
+      "reason": "JIT state of hot loops that decode native mid-scale pages"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.IntegerWidthQueriesTest",
+      "area": "node columns",
+      "reason": "every integer width of int-widths-db against its stored values, with query memory back at its baseline"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.InterruptSafeDatabaseTest",
+      "storage": "api-over-file",
+      "reason": "interrupts while a database reads its file"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.JfrEventsTest",
+      "storage": "api-over-file",
+      "reason": "JFR events of database opens, prepares and executions"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.LauncherTest",
+      "storage": "api-over-file",
+      "reason": "the launcher inspect subcommand over a copy of a real database file"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.OperatorTimingTest",
+      "storage": "api-over-file",
+      "reason": "operator timing only under a requested Connection profile (reclassified from D8 migrate during apply)"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.PerExecutionSetupTest",
+      "storage": "measured-native-decode",
+      "reason": "per-execution setup cost measured over native mid-scale scans"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.PlannerStatisticsCollectorTest",
+      "storage": "pages",
+      "reason": "statistics collection leases, pins and locks over real files and stale copies"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.PlannerStatisticsNativeOracleTest",
+      "area": "node columns",
+      "reason": "planner statistics collected from native columns and CSR degrees against the optimizer manifest"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.PointLookupArenaClosesTest",
+      "storage": "measured-native-decode",
+      "reason": "point-lookup arenas over native mid-scale index reads"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.QueryParametersTest",
+      "storage": "api-over-file",
+      "reason": "the Java Connection parameter API (reclassified from D8 migrate during apply)"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.ReadOnlyApiTest",
+      "storage": "api-over-file",
+      "reason": "the read-only Database, Connection and QueryResults API, WAL refusal, close and budgets"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.RetainedChunksTest",
+      "storage": "api-over-file",
+      "reason": "statement-retained chunks across executions of an open database"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.SecondaryIndexScanTest",
+      "storage": "native-index",
+      "reason": "the on-disk ART secondary index of index-db against a filter"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.SerialKeyIndexLookupTest",
+      "storage": "native-index",
+      "reason": "a SERIAL primary-key lookup through the native index of index-int-keys-db"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.SingleWorkerPipelinesTest",
+      "storage": "api-over-file",
+      "reason": "the DatabaseOptions single-worker pipeline seam (reclassified from D8 migrate during apply)"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.StringBatchAfterEvictionTest",
+      "storage": "pages",
+      "reason": "string batches that outlive the eviction of their native pages"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.TemporalAdjacencyDatabaseTest",
+      "storage": "api-over-file",
+      "reason": "the DatabaseOptions temporal adjacency option, its open-time eager validation and build, and Connection window queries over the native knows.ts CSR with temporal adjacency OFF against AUTO (change 149)"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.TimestampEndToEndTest",
+      "area": "node columns",
+      "reason": "every timestamp column of temporal-db end to end against its stored expected values (reclassified from D8 migrate during apply)"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.TimestampKeysFixtureQueriesTest",
+      "area": "end-to-end query set",
+      "reason": "native ORDER BY and window counts over temporal-db and its zone-map skip"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.binder.BinderAuditAndDeterminismTest",
+      "area": "semantic oracle",
+      "reason": "the binder oracle corpus query texts (design D4)"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.binder.BinderOracleCorpusTest",
+      "area": "semantic oracle",
+      "reason": "native column names, type IDs, folded values, error text and spans of the binder oracle corpus (design D4)"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.ArrowBridgeStressTest",
+      "storage": "api-over-file",
+      "reason": "Arrow C Data export lifetime stress over an open database"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.ArrowJniLoadFailureTest",
+      "storage": "api-over-file",
+      "reason": "Arrow export behaviour when the JNI library is missing, over an open database"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.ArrowNestedBridgeTest",
+      "storage": "api-over-file",
+      "reason": "nested Arrow export over an open database"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.ClientExportTest",
+      "storage": "api-over-file",
+      "reason": "ClientSession export, cancellation and budgets"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.ClientParametersTest",
+      "storage": "api-over-file",
+      "reason": "ClientSession parameter sets (reclassified from D8 migrate during apply)"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.ClientResultArenaClosesTest",
+      "storage": "api-over-file",
+      "reason": "client result arenas over mid-scale exports"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.ClientResultsGovernorModeTest",
+      "storage": "api-over-file",
+      "reason": "client result governor modes"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.ClientSessionOpenOptionsTest",
+      "storage": "api-over-file",
+      "reason": "ClientSession open options over real files"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.ClientSessionTest",
+      "storage": "api-over-file",
+      "reason": "the ClientSession facade over real files"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.GraphValueCompatibilityTest",
+      "area": "end-to-end query set",
+      "reason": "native shell text, schema and errors of graph-values-db queries"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.ListResultExportTest",
+      "storage": "api-over-file",
+      "reason": "LIST export and native list column decode against stored values"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.NativeValueTextIntervalTest",
+      "area": "semantic oracle",
+      "reason": "native INTERVAL value text of interval-db captures"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.NativeValueTextTimestampTest",
+      "area": "semantic oracle",
+      "reason": "native timestamp value text of temporal-db captures"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.PathCodegenModesTest",
+      "storage": "api-over-file",
+      "reason": "BLOCKED: needs the two-pair LIKES relationship group of graph-values-db, which in-memory sources cannot hold; see the open item in design D8"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.QueryResultExportTest",
+      "storage": "api-over-file",
+      "reason": "QueryResult Arrow export"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.StructMapUnionExportTest",
+      "storage": "api-over-file",
+      "reason": "STRUCT, MAP and UNION export and native nested column decode against stored values"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.expression.IntervalQueriesTest",
+      "storage": "api-over-file",
+      "reason": "INTERVAL values through ClientSession Arrow export with the counted month_day_nano conversion (reclassified from D8 migrate during apply)"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.expression.TemporalSessionZoneTest",
+      "storage": "api-over-file",
+      "reason": "the Connection session time zone API"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.graph.AbsentPropertyScanTest",
+      "storage": "pages",
+      "reason": "table-source slot layouts over graph-values-db storage"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.list.ListCopiesQueryEventTest",
+      "storage": "api-over-file",
+      "reason": "the query JFR event of list copies"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.pipeline.CsrAdjacencyOrderTest",
+      "area": "CSR",
+      "reason": "native adjacency order of high-degree csr-scan-db lists"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.pipeline.HashJoinMaskedPagesTest",
+      "storage": "pages",
+      "reason": "semi-masked scans read no masked page"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.pipeline.MaskConsumerTest",
+      "storage": "pages",
+      "reason": "pages and morsels skipped by semi masks"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.pipeline.NativeOracleTest",
+      "area": "end-to-end query set",
+      "reason": "the 22 oracle queries of the pipeline fixture manifest"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.pipeline.PhysicalMappingSideEffectsTest",
+      "storage": "api-over-file",
+      "reason": "mapping refusals take no read snapshot of the file"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineExecutionTest",
+      "storage": "pages",
+      "reason": "morsel coverage, budgets and denial over native node-scan and CSR fixtures"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.planner.BenchmarkNativePlanTest",
+      "area": "semantic oracle",
+      "reason": "native-default: recorded native plan shapes as no-worse-than-native guards (change 135.15)"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.planner.BenchmarkOptimizationStatisticsTest",
+      "area": "semantic oracle",
+      "reason": "native-default: optimization with the statistics of the native optimizer fixture database"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryQueriesTest",
+      "storage": "api-over-file",
+      "reason": "drift test: the in-memory chain equals Connection over the native csr-deletes-db in every mode"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.planner.NativeEstimateParityTest",
+      "area": "semantic oracle",
+      "reason": "native-default: native EXPLAIN LOGICAL estimates (change 135.15)"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.planner.OptimizerPassOrderTest",
+      "area": "semantic oracle",
+      "reason": "native-default: the native optimizer pass order of the manifest"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.scan.ExtendPredicateOrderTest",
+      "storage": "pages",
+      "reason": "BLOCKED: extend predicate order needs relationship-property value ranges that only native column statistics provide; see the open item in design D8"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.processor.InMemoryStorageExecutionTest",
+      "area": "CSR",
+      "reason": "operator types of in-memory plans equal those over the native csr-deletes-db (change 101)"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.processor.QueryPrimaryKeyLookupExecutionTest",
+      "storage": "pages",
+      "reason": "primary-key lookup joins over native deleted rows, releasing every lease and pin"
     }
   ]
 }

@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.processor.testing;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.processor.StorageView;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
+import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyStore;
 import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
 
 /**
@@ -16,10 +17,24 @@ public final class InMemoryStorage {
   private final InMemoryTables tables;
   private final StorageView view;
 
-  private InMemoryStorage(InMemoryTables tables) {
+  private InMemoryStorage(InMemoryTables tables, StorageView view) {
     this.tables = tables;
-    this.view =
-        new StorageView(tables.catalog().catalog(), tables.nodeTables(), tables.relTables());
+    this.view = view;
+  }
+
+  private InMemoryStorage(InMemoryTables tables) {
+    this(
+        tables,
+        new StorageView(tables.catalog().catalog(), tables.nodeTables(), tables.relTables()));
+  }
+
+  /**
+   * This storage with the temporal adjacencies {@code store} (change 149), which the caller opens
+   * and closes; the mapper plans them when the store is enabled, and extends build and read them as
+   * over a database.
+   */
+  public InMemoryStorage withTemporalAdjacency(TemporalAdjacencyStore store) {
+    return new InMemoryStorage(tables, view.withTemporalAdjacency(store));
   }
 
   /** Storage over {@code tables}. */

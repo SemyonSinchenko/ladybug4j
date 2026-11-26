@@ -19,7 +19,7 @@ import java.util.Random;
  * node rows per node table and edges per relationship group, with values as {@link RowValues} Java
  * objects. Built by hand for hand-checked cases or from a seed with planted constants.
  */
-final class InMemoryGraph {
+public final class InMemoryGraph {
 
   /** A node or relationship identity: native {@code internalID_t}. */
   record Edge(InternalId src, InternalId dst, InternalId id, Map<String, Object> properties) {}

@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import java.time.Duration;
@@ -39,7 +40,7 @@ class ConnectionCloseTest {
   @Test
   @Timeout(60)
   void aCloseWhileTheExecutionWaitsForAdmissionCancelsIt() throws Exception {
-    try (Database database = Database.open(ReadOnlyApiTest.bulkDatabase(), options(2, 256 * MIB));
+    try (Database database = Database.open(NativeFixtures.bulkDatabase(), options(2, 256 * MIB));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(BULK_QUERY);
       MemoryManager memory = database.memory();
@@ -78,7 +79,7 @@ class ConnectionCloseTest {
   void aCloseRacingTheStartOfAnExecutionIsNeverLost() throws Exception {
     SplittableRandom random = new SplittableRandom(0x34C105EL);
     int cancelledRuns = 0;
-    try (Database database = Database.open(ReadOnlyApiTest.bulkDatabase(), options(2, 1L << 30))) {
+    try (Database database = Database.open(NativeFixtures.bulkDatabase(), options(2, 1L << 30))) {
       for (int iteration = 0; iteration < 200; iteration++) {
         Connection connection = database.connect();
         PreparedStatement statement = connection.prepare(BULK_QUERY);
@@ -127,7 +128,7 @@ class ConnectionCloseTest {
   @Test
   @Timeout(60)
   void theConnectionIsReusableOnceProductionEndedWithBatchesStillUntaken() throws Exception {
-    try (Database database = Database.open(ReadOnlyApiTest.bulkDatabase(), options(2, 256 * MIB));
+    try (Database database = Database.open(NativeFixtures.bulkDatabase(), options(2, 256 * MIB));
         Connection connection = database.connect()) {
       // Ten rows: one batch, which the hand-off holds untaken after production ended.
       QueryResult first = connection.query("MATCH (b:bulk) WHERE b.id < 10 RETURN b.id");
@@ -153,7 +154,7 @@ class ConnectionCloseTest {
     limited =
         limited.withExecution(
             limited.execution().withVectorCapacity(Limits.DEFAULT_VECTOR_CAPACITY));
-    try (Database database = Database.open(ReadOnlyApiTest.bulkDatabase(), limited);
+    try (Database database = Database.open(NativeFixtures.bulkDatabase(), limited);
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(BULK_QUERY);
       QueryExecutionException failure =

@@ -15,7 +15,6 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
-import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -40,37 +39,31 @@ class PathValueBinderTest {
    * FWD}.
    */
   private static CatalogSnapshot catalog() {
-    CatalogSnapshot base =
-        new TestCatalog()
-            .node(
-                "P",
-                "id",
-                property("id", LogicalTypeId.INT64),
-                property("name", LogicalTypeId.STRING),
-                property("age", LogicalTypeId.INT64),
-                property("tags", LogicalTypeId.STRING))
-            .node(
-                "Q",
-                "id",
-                property("id", LogicalTypeId.INT64),
-                property("born", LogicalTypeId.DATE),
-                property("name", LogicalTypeId.STRING))
-            .node(
-                "M",
-                "id",
-                property("id", LogicalTypeId.INT64),
-                property("name", LogicalTypeId.INT64))
-            .rel(
-                "KNOWS",
-                "P",
-                "P",
-                property("since", LogicalTypeId.DATE),
-                property("w", LogicalTypeId.INT64))
-            .rel("LIKES", "P", "Q", property("w", LogicalTypeId.INT64))
-            .rel("LIKED", "Q", "P", property("at", LogicalTypeId.DATE))
-            .rel("OWNS", "P", "M")
-            .build();
-    return InMemoryTables.withPropertyType(base, "P", "tags", LogicalType.list(LogicalType.STRING));
+    return new TestCatalog()
+        .node(
+            "P",
+            "id",
+            property("id", LogicalTypeId.INT64),
+            property("name", LogicalTypeId.STRING),
+            property("age", LogicalTypeId.INT64),
+            property("tags", LogicalType.list(LogicalType.STRING)))
+        .node(
+            "Q",
+            "id",
+            property("id", LogicalTypeId.INT64),
+            property("born", LogicalTypeId.DATE),
+            property("name", LogicalTypeId.STRING))
+        .node("M", "id", property("id", LogicalTypeId.INT64), property("name", LogicalTypeId.INT64))
+        .rel(
+            "KNOWS",
+            "P",
+            "P",
+            property("since", LogicalTypeId.DATE),
+            property("w", LogicalTypeId.INT64))
+        .rel("LIKES", "P", "Q", property("w", LogicalTypeId.INT64))
+        .rel("LIKED", "Q", "P", property("at", LogicalTypeId.DATE))
+        .rel("OWNS", "P", "M")
+        .build();
   }
 
   private static BoundRegularQuery bind(String query) {

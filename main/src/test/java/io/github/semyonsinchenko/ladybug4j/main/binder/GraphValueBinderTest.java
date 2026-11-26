@@ -108,18 +108,15 @@ class GraphValueBinderTest {
                 "LA",
                 "id",
                 property("id", LogicalTypeId.INT64),
-                property("tags", LogicalTypeId.INT64))
+                property("tags", LogicalType.list(LogicalType.INT64)))
             .node(
                 "LB",
                 "id",
                 property("id", LogicalTypeId.INT64),
-                property("tags", LogicalTypeId.INT64))
+                property("tags", LogicalType.list(LogicalType.STRING)))
             .node(
                 "U", "id", property("id", LogicalTypeId.INT64), property("u", LogicalTypeId.INT64))
             .build();
-    base = InMemoryTables.withPropertyType(base, "LA", "tags", LogicalType.list(LogicalType.INT64));
-    base =
-        InMemoryTables.withPropertyType(base, "LB", "tags", LogicalType.list(LogicalType.STRING));
     return InMemoryTables.withPropertyType(
         base,
         "U",

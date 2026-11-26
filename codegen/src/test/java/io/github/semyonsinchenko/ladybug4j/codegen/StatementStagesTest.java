@@ -184,7 +184,7 @@ class StatementStagesTest {
     RegionCompilation region = RegionCompilation.analyze(null, INT64_FILTER);
     StageCacheKey key = StageCacheKey.of(region.ir, options);
     region.key = key;
-    StageCompiler.Outcome outcome = region.renderAndCompile(options);
+    StageCompiler.Outcome outcome = region.emitAndDefine(options);
     assertNotNull(outcome.factory());
     backend.cache().getOrCompile(key, () -> outcome, options.compileTimeout());
     StatementStages stages = backend.prepare(RegionHarness.plan(spec(INT64_FILTER)));
@@ -204,7 +204,7 @@ class StatementStagesTest {
             CodegenOptions.Mode.TIERED,
             0,
             16,
-            200_000,
+            CodegenOptions.HUGE_METHOD_LIMIT,
             Duration.ofMillis(200),
             false,
             CodegenOptions.Fault.NONE,

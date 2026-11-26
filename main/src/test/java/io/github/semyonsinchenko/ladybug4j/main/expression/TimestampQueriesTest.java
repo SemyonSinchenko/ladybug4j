@@ -79,32 +79,17 @@ class TimestampQueriesTest {
                 "id",
                 property("id", LogicalTypeId.INT64),
                 property("d", LogicalTypeId.DATE),
-                property("ts", LogicalTypeId.INT64),
-                property("ns", LogicalTypeId.INT64),
-                property("ms", LogicalTypeId.INT64),
-                property("sec", LogicalTypeId.INT64),
-                property("tz", LogicalTypeId.INT64))
+                property("ts", LogicalTypeId.TIMESTAMP),
+                property("ns", LogicalTypeId.TIMESTAMP_NS),
+                property("ms", LogicalTypeId.TIMESTAMP_MS),
+                property("sec", LogicalTypeId.TIMESTAMP_SEC),
+                property("tz", LogicalTypeId.TIMESTAMP_TZ))
             .node(
                 "O",
                 "id",
                 property("id", LogicalTypeId.INT64),
-                property("sec", LogicalTypeId.INT64))
+                property("sec", LogicalTypeId.TIMESTAMP_SEC))
             .build();
-    for (Map.Entry<String, LogicalTypeId> column :
-        Map.of(
-                "ts", LogicalTypeId.TIMESTAMP,
-                "ns", LogicalTypeId.TIMESTAMP_NS,
-                "ms", LogicalTypeId.TIMESTAMP_MS,
-                "sec", LogicalTypeId.TIMESTAMP_SEC,
-                "tz", LogicalTypeId.TIMESTAMP_TZ)
-            .entrySet()) {
-      catalog =
-          InMemoryTables.withPropertyType(
-              catalog, "T", column.getKey(), LogicalType.of(column.getValue()));
-    }
-    catalog =
-        InMemoryTables.withPropertyType(
-            catalog, "O", "sec", LogicalType.of(LogicalTypeId.TIMESTAMP_SEC));
     Object[] ids = new Object[N];
     Object[] ds = new Object[N];
     Object[] tss = new Object[N];

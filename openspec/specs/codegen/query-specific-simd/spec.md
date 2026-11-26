@@ -51,46 +51,16 @@ Each stage IR node SHALL be classified as exactly one of `SCALAR_LANE`, `SCALAR_
 - **WHEN** the same stage IR is classified twice
 - **THEN** both classifications are identical
 
-### Requirement: Eligibility and scalar fallback
-A region SHALL run as a generated stage only when every node has a supported class and the stage fits the source budget. Any other region SHALL run on the scalar evaluators unchanged, with a recorded fallback reason. Fallback MUST never change results or fail the query.
-
-#### Scenario: Unsupported node
-- **WHEN** a region contains a node classified `UNSUPPORTED`
-- **THEN** the region runs on the scalar evaluators, and the explain report names the node and the fallback reason
-
-#### Scenario: Source budget exceeded
-- **WHEN** a region's rendered stage exceeds the source budget after method splitting
-- **THEN** the region runs on the scalar evaluators with the fallback reason `SOURCE_BUDGET`
-
-#### Scenario: Region without expressions
-- **WHEN** a region evaluates no expression, such as a projection that only passes references through
-- **THEN** nothing is compiled, its operators run unchanged, and it reports the status `EMPTY`
-
-### Requirement: Trusted generated source
-Generated source SHALL be rendered only by the kernel emitter, from validated stage IR, the emitter's loop skeletons, and definition bodies extracted from the committed definition sources. Query text, identifiers, string values, literal values, paths, and arbitrary object text MUST NOT appear in source. Literals, UTF-8 constants, source references, and kernel contexts SHALL live in typed constant slots.
-
-#### Scenario: Hostile literal
-- **WHEN** a filter compares a column with the string literal `"\"); System.exit(1); //"`
-- **THEN** the rendered source does not contain the literal's bytes or text, the literal is in a constant slot, and the stage returns the scalar result
-
-#### Scenario: Literal values share a class
-- **WHEN** two queries differ only in an `INT64` literal value
-- **THEN** both use the same generated class with different constant slots
-
-#### Scenario: Only the emitter renders source
-- **WHEN** the codegen module's main sources are listed
-- **THEN** no class other than the emitter renders generated Java source, and no hand-written template class remains
-
 ### Requirement: Generated classes own no state
-A generated class SHALL contain no mutable static state, no worker or query state, no buffer, lease, segment, raw address, or storage object in any field. It SHALL be loaded by a class loader that exposes only the permitted runtime packages and the classes the definition bodies import.
+A generated class SHALL contain no mutable static state, no worker or query state, no buffer, lease, segment, raw address, or storage object in any field. It SHALL be defined as a hidden class whose constant pool references only the permitted runtime packages and the definition classes it calls.
 
 #### Scenario: Class field audit
 - **WHEN** every generated class of the benchmark plans is inspected by reflection
 - **THEN** every static field is a final primitive constant, and no field of any kind has a memory, lease, storage, or buffer type
 
 #### Scenario: Forbidden reference
-- **WHEN** a template change makes generated source reference a storage or memory-adapter internal class
-- **THEN** compilation fails at class loading, and the region falls back to scalar with the reason recorded
+- **WHEN** an emitter change makes a generated class reference a storage or memory-adapter internal class
+- **THEN** the constant-pool audit rejects the class before it is defined, and the region falls back to scalar with the reason recorded
 
 ### Requirement: Borrowing stage ABI
 A compiled stage SHALL borrow the worker's chunks, vectors, and selections for one call. It MUST NOT close, retain beyond the call, or publish ownership of any argument. Its output and scratch buffers SHALL be owned by the worker-local stage state and released exactly once when that state closes.
@@ -262,7 +232,7 @@ In interpreted, eager, and tiered modes, one execution SHALL use one fixed choic
 A compilation failure SHALL fall back to the scalar evaluators for that region, record the failure reason and compile time, and appear in the explain report and the execution profile. It MUST NOT fail the query.
 
 #### Scenario: Injected compile failure
-- **WHEN** the compiler is forced to fail for a region
+- **WHEN** the emitter or the class definition is forced to fail for a region
 - **THEN** the query returns the scalar result, the explain report shows the region as fallback with the compile failure reason and its compile time, and the execution profile records the same status and compile time under the region's first operator
 
 #### Scenario: Bounded wait for a compilation
@@ -270,11 +240,11 @@ A compilation failure SHALL fall back to the scalar evaluators for that region, 
 - **THEN** the execution runs on the bindings published so far, and the status request and report fail with a deterministic error instead of waiting longer
 
 ### Requirement: Code generation explain report
-A prepared statement SHALL render a code generation report showing, for each pipeline and region: the operators covered, the runs with their row domain and nodes, selection handling, materialized values, barriers, fallback reasons, cache status, source size, and compile time.
+A prepared statement SHALL render a code generation report showing, for each pipeline and region: the operators covered, the runs with their row domain and nodes, selection handling, materialized values, barriers, fallback reasons, cache status, class size in bytes, and compile time.
 
 #### Scenario: Benchmark explain
 - **WHEN** the code generation report of a benchmark query with a string filter and a date filter is rendered
-- **THEN** it lists the region's operators, each run with its nodes, the cache status, and a nonzero source size
+- **THEN** it lists the region's operators, each run with its nodes, the cache status, and a nonzero class size
 
 #### Scenario: Deterministic report
 - **WHEN** the same statement is prepared twice with a warm cache
@@ -507,7 +477,7 @@ A `CASE` whose result is not `BOOL`, `DATE`, `SERIAL`, an integer type from `INT
 - **THEN** the region is generated, and it reports the row reference evaluator's error whether `f` or `a` fails
 
 ### Requirement: Parameters are execution constants
-A query parameter in a generated region SHALL read its value from a typed constant slot filled for each execution. The cache key SHALL contain the parameter's slot type and never its value, and a parameter node SHALL NOT be merged with a literal or another parameter. Parameter values MUST NOT appear in generated source.
+A query parameter in a generated region SHALL read its value from a typed constant slot filled for each execution. The cache key SHALL contain the parameter's slot type and never its value, and a parameter node SHALL NOT be merged with a literal or another parameter. Parameter values MUST NOT appear in a generated class.
 
 #### Scenario: Values share a class across executions
 - **WHEN** a prepared statement whose fused filter compares a column with `$id` runs with `id` = 1 and then `id` = 2, both `INT64`
@@ -515,7 +485,7 @@ A query parameter in a generated region SHALL read its value from a typed consta
 
 #### Scenario: Hostile string parameter
 - **WHEN** a string parameter's value contains quotes, backslashes, `*/` and Java source text
-- **THEN** generated source does not contain the value, and the result equals the scalar evaluator's
+- **THEN** the generated class does not contain the value, and the result equals the scalar evaluator's
 
 #### Scenario: Parameter type is part of the key
 - **WHEN** the same query text runs once with an `INT64` parameter and once with a `STRING` parameter in a fusable position
@@ -545,7 +515,7 @@ Generated stages SHALL read, compute and write `FLOAT` and `DOUBLE` values as Ja
 
 #### Scenario: Floating constants keep their bits
 - **WHEN** a region with the `DOUBLE` parameter -0.0 and the literal `1e400` is compiled
-- **THEN** the constant slots hold -0.0 and +inf exactly, and the generated source contains no value text of either constant
+- **THEN** the constant slots hold -0.0 and +inf exactly, and the generated class contains neither value in its constant pool or code
 
 ### Requirement: Exact numeric types in generated stages
 Generated stages SHALL compute `DECIMAL` values in the Java primitive of their physical type, and `INT128` and `UINT128` values as pairs of `long` words in a slot type of their own. A `DECIMAL` with precision 18 or less SHALL never be widened to 128 bits unless its operation's bound result type is 128-bit. A decimal's precision bound and rescaling factor, and the operand factors of an exact comparison of mismatched exact types, SHALL be compile-time constants of the stage, and the logical type, precision and scale SHALL be part of the stage cache key.
@@ -564,18 +534,18 @@ Generated stages SHALL compute `DECIMAL` values in the Java primitive of their p
 
 #### Scenario: Exact numeric constants
 - **WHEN** a region with an `INT128` parameter of 2^100 and a folded `DECIMAL(5, 2)` constant is compiled
-- **THEN** the constant slots hold the exact words and scaled integer, and the generated source contains no value text of either constant
+- **THEN** the constant slots hold the exact words and scaled integer, and the generated class contains neither value in its constant pool or code
 
 #### Scenario: Mixed exact comparisons generated
 - **WHEN** an `INT128` column is compared with a `UINT128` column and a `DECIMAL(38, 2)` column with a `DECIMAL(38, 20)` column, as a filter and as a projection in eager mode
 - **THEN** the comparisons run generated, and results equal the scalar evaluators' and the exact comparison of the values
 
 ### Requirement: Timestamp types in generated stages
-Generated stages SHALL compute timestamp values in `long` slots and `DATE` values in `int` slots, and SHALL inline the unit-conversion definitions of their casts. The logical type, and so the unit, SHALL be part of the stage cache key. A timestamp constant SHALL be held in a typed constant slot.
+Generated stages SHALL compute timestamp values in `long` slots and `DATE` values in `int` slots, and SHALL call the unit-conversion definitions of their casts in the fused run. The logical type, and so the unit, SHALL be part of the stage cache key. A timestamp constant SHALL be held in a typed constant slot.
 
 #### Scenario: Mixed-unit filter
 - **WHEN** `MATCH (n:T) WHERE n.d < n.ts AND n.ns >= n.ts RETURN CAST(n.ns AS DATE)` is run in eager mode with `d` a `DATE`, `ts` a `TIMESTAMP` and `ns` a `TIMESTAMP_NS`
-- **THEN** the filter and projection run generated over native's common types, with the casts of `d` and `ns` inlined, and results and errors equal the scalar evaluators'
+- **THEN** the filter and projection run generated over native's common types, with the casts of `d` and `ns` fused into the run, and results and errors equal the scalar evaluators'
 
 #### Scenario: Units separate cache keys
 - **WHEN** the same expression shape is compiled over `TIMESTAMP_MS` and over `TIMESTAMP_SEC` columns
@@ -583,7 +553,7 @@ Generated stages SHALL compute timestamp values in `long` slots and `DATE` value
 
 #### Scenario: Timestamp constants
 - **WHEN** a region comparing a column with `timestamp('2024-06-01 00:00:00')` and with a `TIMESTAMP_TZ` parameter is compiled
-- **THEN** the constant slots hold the stored values, and the generated source contains no value text of either constant
+- **THEN** the constant slots hold the stored values, and the generated class contains neither value in its constant pool or code
 
 ### Requirement: Interval values in generated stages
 Generated stages SHALL carry an `INTERVAL` as its two words through columns, constant slots, run locals, batch slots and scratch, and SHALL agree with the interpreter on values, spelling, nulls, selections and errors. A `CASE` with an `INTERVAL` result SHALL stay on the scalar evaluators under "CASE forms that stay scalar", with the reason visible.
@@ -599,3 +569,33 @@ Generated stages SHALL carry an `INTERVAL` as its two words through columns, con
 #### Scenario: CASE result falls back
 - **WHEN** a `CASE` with an `INTERVAL` result is lowered
 - **THEN** its node is unsupported, the region runs on the scalar evaluators, and the explain report names the node and the `INTERVAL` result
+
+### Requirement: Trusted generated bytecode
+Generated stage classes SHALL be emitted only by the kernel emitter, as bytecode through the JDK ClassFile API, from validated stage IR, the emitter's loop skeletons, and calls of committed definition methods. Query text, identifiers, string values, literal values, paths and object text MUST NOT appear in a generated class. Literals, UTF-8 constants, source references and kernel contexts SHALL live in typed constant slots. No source compiler SHALL be on the runtime path.
+
+#### Scenario: Hostile literal
+- **WHEN** a filter compares a column with the string literal `"\"); System.exit(1); //"`
+- **THEN** the class bytes do not contain the literal's bytes or text, the literal is in a constant slot, and the stage returns the scalar result
+
+#### Scenario: Literal values share a class
+- **WHEN** two queries differ only in an `INT64` literal value
+- **THEN** both use the same generated class with different constant slots
+
+#### Scenario: Only the emitter emits classes
+- **WHEN** the codegen module's main sources are listed
+- **THEN** no class other than the emitter builds generated class bytes, no hand-written template class remains, and no runtime dependency compiles Java source
+
+### Requirement: Eligibility, bytecode budget and scalar fallback
+A region SHALL run as a generated stage only when every node has a supported class and the stage fits the bytecode budget: no method of its class over 8,000 bytes of code, the size above which C2 does not compile a method. Any other region SHALL run on the scalar evaluators unchanged, with a recorded fallback reason. Fallback MUST never change results or fail the query.
+
+#### Scenario: Unsupported node
+- **WHEN** a region contains a node classified `UNSUPPORTED`
+- **THEN** the region runs on the scalar evaluators, and the explain report names the node and the fallback reason
+
+#### Scenario: Bytecode budget exceeded
+- **WHEN** a run method of a region's stage exceeds the bytecode budget even with its set-bit loop only
+- **THEN** the region runs on the scalar evaluators with the fallback reason `BYTECODE_BUDGET`
+
+#### Scenario: Region without expressions
+- **WHEN** a region evaluates no expression, such as a projection that only passes references through
+- **THEN** nothing is compiled, its operators run unchanged, and it reports the status `EMPTY`

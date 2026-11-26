@@ -31,7 +31,6 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -61,14 +60,6 @@ class ExactDivergenceQueriesTest {
       List.of(
           CodegenOptions.Mode.INTERPRETED, CodegenOptions.Mode.EAGER, CodegenOptions.Mode.ADAPTIVE);
 
-  private static final Map<String, LogicalType> DECIMALS =
-      Map.of(
-          "w", LogicalType.decimal(38, 10),
-          "d", LogicalType.decimal(2, 1),
-          "d2", LogicalType.decimal(2, 1),
-          "e", LogicalType.decimal(4, 2),
-          "s", LogicalType.decimal(18, 4));
-
   private static InMemoryTables tables;
   private static InMemoryStorage storage;
 
@@ -91,15 +82,12 @@ class ExactDivergenceQueriesTest {
                 property("dbl", LogicalTypeId.DOUBLE),
                 property("flt", LogicalTypeId.FLOAT),
                 property("i64", LogicalTypeId.INT64),
-                property("w", LogicalTypeId.INT64),
-                property("d", LogicalTypeId.INT64),
-                property("d2", LogicalTypeId.INT64),
-                property("e", LogicalTypeId.INT64),
-                property("s", LogicalTypeId.INT64))
+                property("w", LogicalType.decimal(38, 10)),
+                property("d", LogicalType.decimal(2, 1)),
+                property("d2", LogicalType.decimal(2, 1)),
+                property("e", LogicalType.decimal(4, 2)),
+                property("s", LogicalType.decimal(18, 4)))
             .build();
-    for (Map.Entry<String, LogicalType> decimal : DECIMALS.entrySet()) {
-      catalog = InMemoryTables.withPropertyType(catalog, "T", decimal.getKey(), decimal.getValue());
-    }
     tables =
         InMemoryTables.builder(catalog)
             .column("T", "id", 0L, 1L, 2L, 3L, 4L)

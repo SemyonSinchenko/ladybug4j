@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
 import io.github.semyonsinchenko.ladybug4j.main.planner.CsrDeletesInMemory;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryQueries;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryStatistics;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -38,7 +39,7 @@ class InMemoryStorageExecutionTest {
     InMemoryStorage storage = CsrDeletesInMemory.storage();
     PhysicalPlan memory = InMemoryQueries.map(storage, InMemoryStatistics.of(storage), query);
     try (PipelineFixture fixture =
-        PipelineFixture.open(PipelineFixture.fixture("csr-scan/csr-deletes-db/csr-deletes-db"))) {
+        PipelineFixture.open(NativeFixtures.path("csr-scan/csr-deletes-db/csr-deletes-db"))) {
       assertEquals(types(fixture.map(query)), types(memory), query);
     }
     assertTrue(types(memory).containsAll(required), query + ": " + types(memory));

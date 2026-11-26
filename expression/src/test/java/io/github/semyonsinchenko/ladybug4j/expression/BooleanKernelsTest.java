@@ -14,75 +14,65 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
-import io.github.semyonsinchenko.ladybug4j.function.testing.ExpressionCases;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class BooleanKernelsTest {
 
-  @Test
-  void andFollowsTheNativeTruthTableForAllNineCombinations() {
-    Map<String, String> bools = new LinkedHashMap<>();
-    for (String[] row : ExpressionCases.records("row")) {
-      bools.put(row[0], row[4]);
+  /** The three-valued (Kleene) truth table, as {left, right, AND, OR}; null is unknown. */
+  private static final Boolean[][] TRUTH_TABLE = {
+    {true, true, true, true},
+    {true, false, false, true},
+    {true, null, null, true},
+    {false, true, false, true},
+    {false, false, false, false},
+    {false, null, false, null},
+    {null, true, null, true},
+    {null, false, false, null},
+    {null, null, null, null},
+  };
+
+  private static Boolean truth(ValueVector result, int position) {
+    return result.isNull(position) ? null : result.getBoolean(position);
+  }
+
+  private static void assertTruthTable(String function, int column) {
+    Boolean[] left = new Boolean[TRUTH_TABLE.length];
+    Boolean[] right = new Boolean[TRUTH_TABLE.length];
+    for (int i = 0; i < TRUTH_TABLE.length; i++) {
+      left[i] = TRUTH_TABLE[i][0];
+      right[i] = TRUTH_TABLE[i][1];
     }
-    List<String[]> cases = ExpressionCases.records("and");
-    List<String> left = cases.stream().map(c -> bools.get(c[0])).toList();
-    List<String> right = cases.stream().map(c -> bools.get(c[1])).toList();
-    Set<String> combinations = new HashSet<>();
     try (Batch batch = new Batch()) {
-      int chunk = batch.addChunk(cases.size());
-      FixtureVectors.add(batch, chunk, LogicalTypeId.BOOL, left);
-      FixtureVectors.add(batch, chunk, LogicalTypeId.BOOL, right);
-      batch.chunk(chunk).selectAll(cases.size());
-      ExpressionEvaluator and =
+      int chunk = batch.addChunk(TRUTH_TABLE.length);
+      var state = batch.chunk(chunk).state();
+      batch.add(chunk, TestVectors.bools(state, batch.governor, batch.scope, left));
+      batch.add(chunk, TestVectors.bools(state, batch.governor, batch.scope, right));
+      batch.chunk(chunk).selectAll(TRUTH_TABLE.length);
+      ExpressionEvaluator evaluator =
           batch.evaluator(
-              call("AND", ref(LogicalTypeId.BOOL, chunk, 0), ref(LogicalTypeId.BOOL, chunk, 1)));
-      and.evaluate();
-      for (int i = 0; i < cases.size(); i++) {
+              call(function, ref(LogicalTypeId.BOOL, chunk, 0), ref(LogicalTypeId.BOOL, chunk, 1)));
+      evaluator.evaluate();
+      for (int i = 0; i < TRUTH_TABLE.length; i++) {
         assertEquals(
-            ExpressionCases.truth(cases.get(i)[2]),
-            FixtureVectors.truth(and.resultVector(), i),
-            String.join(" ", cases.get(i)));
-        combinations.add(left.get(i) + "," + right.get(i));
+            TRUTH_TABLE[i][column],
+            truth(evaluator.resultVector(), i),
+            left[i] + " " + function + " " + right[i]);
       }
     }
-    assertEquals(9, combinations.size());
   }
 
   @Test
-  void orFollowsTheNativeTruthTableForAllNineCombinations() {
-    Map<String, String> bools = new LinkedHashMap<>();
-    for (String[] row : ExpressionCases.records("row")) {
-      bools.put(row[0], row[4]);
-    }
-    List<String[]> cases = ExpressionCases.records("or");
-    List<String> left = cases.stream().map(c -> bools.get(c[0])).toList();
-    List<String> right = cases.stream().map(c -> bools.get(c[1])).toList();
-    Set<String> combinations = new HashSet<>();
-    try (Batch batch = new Batch()) {
-      int chunk = batch.addChunk(cases.size());
-      FixtureVectors.add(batch, chunk, LogicalTypeId.BOOL, left);
-      FixtureVectors.add(batch, chunk, LogicalTypeId.BOOL, right);
-      batch.chunk(chunk).selectAll(cases.size());
-      ExpressionEvaluator or =
-          batch.evaluator(
-              call("OR", ref(LogicalTypeId.BOOL, chunk, 0), ref(LogicalTypeId.BOOL, chunk, 1)));
-      or.evaluate();
-      for (int i = 0; i < cases.size(); i++) {
-        assertEquals(
-            ExpressionCases.truth(cases.get(i)[2]),
-            FixtureVectors.truth(or.resultVector(), i),
-            String.join(" ", cases.get(i)));
-        combinations.add(left.get(i) + "," + right.get(i));
-      }
-    }
-    assertEquals(9, combinations.size());
+  void andFollowsTheThreeValuedTruthTableForAllNineCombinations() {
+    assertTruthTable("AND", 2);
+  }
+
+  @Test
+  void orFollowsTheThreeValuedTruthTableForAllNineCombinations() {
+    assertTruthTable("OR", 3);
   }
 
   @Test
@@ -109,8 +99,8 @@ class BooleanKernelsTest {
                           ref(LogicalTypeId.INT64, chunk, 1)),
                       literal(LogicalTypeId.INT64, 1L))));
       or.evaluate();
-      assertEquals(true, FixtureVectors.truth(or.resultVector(), 0));
-      assertEquals(true, FixtureVectors.truth(or.resultVector(), 1));
+      assertEquals(true, truth(or.resultVector(), 0));
+      assertEquals(true, truth(or.resultVector(), 1));
     }
   }
 
@@ -177,7 +167,7 @@ class BooleanKernelsTest {
           evaluator.evaluate();
           Boolean[] actual = new Boolean[left.length];
           for (int row = 0; row < left.length; row++) {
-            actual[row] = FixtureVectors.truth(evaluator.resultVector(), row);
+            actual[row] = truth(evaluator.resultVector(), row);
           }
           Boolean[] expected =
               name.equals("AND") ? andExpected : new Boolean[] {true, true, null, true, true};
@@ -212,25 +202,18 @@ class BooleanKernelsTest {
   }
 
   @Test
-  void notMatchesTheNativeFixtureForTrueFalseAndNull() {
-    Map<String, String> bools = new LinkedHashMap<>();
-    for (String[] row : ExpressionCases.records("row")) {
-      bools.put(row[0], row[4]);
-    }
-    List<String[]> cases = ExpressionCases.records("not");
-    List<String> operands = cases.stream().map(c -> bools.get(c[0])).toList();
-    assertEquals(Set.of("true", "false", ExpressionCases.NULL), new HashSet<>(operands));
+  void notNegatesTrueAndFalseAndKeepsNull() {
+    Boolean[] operands = {true, false, null};
+    Boolean[] expected = {false, true, null};
     try (Batch batch = new Batch()) {
-      int chunk = batch.addChunk(cases.size());
-      FixtureVectors.add(batch, chunk, LogicalTypeId.BOOL, operands);
-      batch.chunk(chunk).selectAll(cases.size());
+      int chunk = batch.addChunk(operands.length);
+      var state = batch.chunk(chunk).state();
+      batch.add(chunk, TestVectors.bools(state, batch.governor, batch.scope, operands));
+      batch.chunk(chunk).selectAll(operands.length);
       ExpressionEvaluator not = batch.evaluator(call("NOT", ref(LogicalTypeId.BOOL, chunk, 0)));
       not.evaluate();
-      for (int i = 0; i < cases.size(); i++) {
-        assertEquals(
-            ExpressionCases.truth(cases.get(i)[1]),
-            FixtureVectors.truth(not.resultVector(), i),
-            String.join(" ", cases.get(i)));
+      for (int i = 0; i < operands.length; i++) {
+        assertEquals(expected[i], truth(not.resultVector(), i), "NOT " + operands[i]);
       }
     }
   }
@@ -280,7 +263,7 @@ class BooleanKernelsTest {
           Boolean value = operand[base + position];
           assertEquals(
               value == null ? null : !value,
-              FixtureVectors.truth(not.resultVector(), position),
+              truth(not.resultVector(), position),
               "base " + base + " row " + position);
         }
       }
@@ -339,8 +322,8 @@ class BooleanKernelsTest {
                       call("TO_DATE", ref(LogicalTypeId.STRING, chunk, 0)),
                       literal(LogicalTypeId.DATE, 0))));
       and.evaluate();
-      assertEquals(false, FixtureVectors.truth(and.resultVector(), 0));
-      assertEquals(false, FixtureVectors.truth(and.resultVector(), 1));
+      assertEquals(false, truth(and.resultVector(), 0));
+      assertEquals(false, truth(and.resultVector(), 1));
     }
   }
 
@@ -404,7 +387,7 @@ class BooleanKernelsTest {
       Boolean[] out = new Boolean[count];
       int last = positions == null ? count : positions[positions.length - 1] + 1;
       for (int position = 0; position < last; position++) {
-        out[position] = FixtureVectors.truth(and.resultVector(), position);
+        out[position] = truth(and.resultVector(), position);
       }
       return out;
     }

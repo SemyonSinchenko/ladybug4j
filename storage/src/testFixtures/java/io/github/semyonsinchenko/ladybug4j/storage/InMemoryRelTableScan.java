@@ -21,7 +21,8 @@ import java.util.List;
  * loop mirrors {@code RelTableScanState.expand}; the storage conformance test compares the two
  * batch by batch. A row filter (scan predicates) is applied as the native scan applies it: stage by
  * stage over the batch, dropping failing rows with their neighbor IDs and parents left without
- * rows, expanding again while a batch empties and parents remain.
+ * rows, expanding again while a batch empties and parents remain. A temporal adjacency window
+ * narrows each bound node to its in-range CSR rows in ascending order, as the native scan does.
  *
  * <p>Lifetime: one worker; scratch arrays are sized for the default vector capacity at construction
  * and grow once to a larger bound vector's or output chunk's capacity, so steady-state batches
@@ -35,6 +36,10 @@ final class InMemoryRelTableScan implements RelTableScan {
   private final List<VectorLayout> layouts;
   private final SemiMask mask;
   private final ScanRowFilter rowFilter;
+  private final TemporalAdjacencyWindow window;
+  private boolean rangedParent;
+  private int rangeCursor;
+  private int rangeCount;
   private int[] keptScratch = new int[Limits.DEFAULT_VECTOR_CAPACITY];
   private final int neighborSlot;
   private final ScanMetrics metrics = new ScanMetrics();
@@ -51,6 +56,8 @@ final class InMemoryRelTableScan implements RelTableScan {
   private long[] prefixOffsets = new long[Limits.DEFAULT_VECTOR_CAPACITY + 1];
   private final ServedParentRuns stageParents = new ServedParentRuns();
   private int[] edgeScratch = new int[Limits.DEFAULT_VECTOR_CAPACITY];
+  // The CSR row of every child of the batch in flight, its native position.
+  private long[] rowScratch = new long[Limits.DEFAULT_VECTOR_CAPACITY];
   private int batchCapacity;
   private int servedCount;
   private int childCount;
@@ -63,9 +70,11 @@ final class InMemoryRelTableScan implements RelTableScan {
       int[] projection,
       List<VectorLayout> layouts,
       SemiMask mask,
-      ScanRowFilter rowFilter) {
+      ScanRowFilter rowFilter,
+      TemporalAdjacencyWindow window) {
     this.table = table;
     this.rowFilter = rowFilter;
+    this.window = window;
     this.adjacency = adjacency;
     this.projection = projection;
     this.layouts = layouts;
@@ -106,6 +115,14 @@ final class InMemoryRelTableScan implements RelTableScan {
     long[] copy = new long[servedCount + 1];
     System.arraycopy(prefixOffsets, 0, copy, 0, servedCount + 1);
     return copy;
+  }
+
+  @Override
+  public long childPositionAt(int child) {
+    if (child < 0 || child >= childCount) {
+      throw new IndexOutOfBoundsException("child " + child + " outside [0, " + childCount + ")");
+    }
+    return rowScratch[child];
   }
 
   @Override
@@ -205,6 +222,7 @@ final class InMemoryRelTableScan implements RelTableScan {
     boundCount = captured;
     parentCursor = 0;
     resumeRow = -1;
+    rangedParent = false;
     initialized = true;
   }
 
@@ -221,6 +239,7 @@ final class InMemoryRelTableScan implements RelTableScan {
     if (keptScratch.length < batchCapacity) {
       keptScratch = new int[batchCapacity];
       edgeScratch = new int[batchCapacity];
+      rowScratch = new long[batchCapacity];
     }
     if (output.vectorSlots() < projection.length) {
       throw new FormatException(
@@ -294,30 +313,75 @@ final class InMemoryRelTableScan implements RelTableScan {
       long start = adjacency.listStart[(int) boundOffset];
       long length = adjacency.listStart[(int) boundOffset + 1] - start;
       if (resumeRow < 0) {
-        if (length == 0) {
+        if (length == 0 || (window != null && beginRange(boundOffset, start, length) == 0)) {
           parentCursor++;
           continue;
         }
         resumeRow = start;
       }
       int before = childCount;
-      long listEnd = start + length;
-      while (resumeRow < listEnd && childCount < batchCapacity) {
-        int take = (int) Math.min(listEnd - resumeRow, batchCapacity - childCount);
-        expandRun(neighbors, resumeRow, take);
-        resumeRow += take;
+      boolean listDone;
+      if (rangedParent) {
+        listDone = expandRange(neighbors);
+      } else {
+        long listEnd = start + length;
+        while (resumeRow < listEnd && childCount < batchCapacity) {
+          int take = (int) Math.min(listEnd - resumeRow, batchCapacity - childCount);
+          expandRun(neighbors, resumeRow, take);
+          resumeRow += take;
+        }
+        listDone = resumeRow >= listEnd;
       }
       if (childCount > before) {
         metrics.recordParentsServed(1);
         servedParents[servedCount++] = boundPositions[parentCursor];
         prefixOffsets[servedCount] = childCount;
       }
-      if (resumeRow < listEnd) {
+      if (!listDone) {
         break;
       }
       parentCursor++;
       resumeRow = -1;
+      rangedParent = false;
     }
+  }
+
+  /** {@code RelTableScanState.beginRange} over the heap CSR. */
+  private int beginRange(long node, long start, long length) {
+    int inRange = window.beginNode(node, metrics);
+    if (inRange <= 0) {
+      return inRange;
+    }
+    long[] positions = window.positions();
+    if (positions[0] < start || positions[inRange - 1] >= start + length) {
+      throw new FormatException(
+          table.tableName()
+              + ": temporal adjacency positions of bound node "
+              + node
+              + " leave its CSR list");
+    }
+    rangedParent = true;
+    rangeCursor = 0;
+    rangeCount = inRange;
+    return inRange;
+  }
+
+  /** {@code RelTableScanState.expandRange} over the heap CSR. */
+  private boolean expandRange(VectorView neighbors) {
+    long[] positions = window.positions();
+    int cursor = rangeCursor;
+    while (cursor < rangeCount && childCount < batchCapacity) {
+      long first = positions[cursor];
+      int room = Math.min(batchCapacity - childCount, rangeCount - cursor);
+      int run = 1;
+      while (run < room && positions[cursor + run] == first + run) {
+        run++;
+      }
+      expandRun(neighbors, first, run);
+      cursor += run;
+    }
+    rangeCursor = cursor;
+    return cursor >= rangeCount;
   }
 
   /** Keeps the visible, masked rows of CSR rows {@code [row0, row0 + take)} at the child cursor. */
@@ -338,6 +402,7 @@ final class InMemoryRelTableScan implements RelTableScan {
         continue;
       }
       neighbors.setId(kept, neighborTableId, neighborOffset);
+      rowScratch[kept] = row;
       edgeScratch[kept++] = edge;
     }
     childCount = kept;
@@ -383,6 +448,7 @@ final class InMemoryRelTableScan implements RelTableScan {
         while (next < passing && keptScratch[next] < end) {
           int row = keptScratch[next];
           edgeScratch[next] = edgeScratch[row];
+          rowScratch[next] = rowScratch[row];
           neighbors.setId(next, neighbors.tableIdAt(row), neighbors.offsetAt(row));
           next++;
         }

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -51,14 +52,16 @@ class CodegenExplainTest {
   @Test
   void goldenReports() throws IOException {
     try (Database database =
-            CodegenModesTest.open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
+            CodegenModesTest.open(
+                NativeFixtures.benchmarkDatabase(),
+                CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
         Connection connection = database.connect()) {
       String dates = report(connection, CodegenModesTest.DATES);
       assertTrue(dates.contains("run 0 rows"), dates);
       assertTrue(!dates.contains("scalar island") && !dates.contains("vector block"), dates);
       assertTrue(dates.contains("    barriers "), dates);
       assertTrue(dates.contains("status GENERATED"), dates);
-      assertTrue(dates.matches("(?s).* source [1-9]\\d* chars.*"), dates);
+      assertTrue(dates.matches("(?s).* class [1-9]\\d* bytes.*"), dates);
       golden("string-and-date-filters.txt", stable(dates));
       String mixed = report(connection, MIXED);
       assertTrue(mixed.contains("run 0 rows"), "one run for one domain:\n" + mixed);
@@ -73,7 +76,9 @@ class CodegenExplainTest {
   @Test
   void twoWarmCacheReportsAreEqualOutsideTimingLines() {
     try (Database database =
-            CodegenModesTest.open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
+            CodegenModesTest.open(
+                NativeFixtures.benchmarkDatabase(),
+                CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
         Connection connection = database.connect()) {
       report(connection, CodegenModesTest.DATES);
       String first = report(connection, CodegenModesTest.DATES);

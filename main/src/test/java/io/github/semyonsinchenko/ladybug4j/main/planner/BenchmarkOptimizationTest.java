@@ -4,10 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
-import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryGraph.Planted;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
@@ -34,7 +30,6 @@ import java.util.Optional;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DynamicTest;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 /**
@@ -130,24 +125,6 @@ class BenchmarkOptimizationTest {
   private static long cardinality(
       LogicalPlan plan, PlanEstimates estimates, LogicalOperator operator) {
     return estimates.cardinality(plan.operatorId(operator));
-  }
-
-  @Test
-  void everyQueryOptimizesWithTheFixtureDatabaseStatistics() {
-    MemoryGovernor governor = new MemoryGovernor(256L << 20, new MemoryMetrics());
-    try (MemoryScope scope = MemoryScope.create("benchmark-optimization", ScopeRole.QUERY);
-        OptimizerFixtureDatabase database = OptimizerFixtureDatabase.open(governor, scope)) {
-      for (int query = 1; query <= 30; query++) {
-        BoundStatement statement = database.bind(PlannerFixtures.benchmarkQuery(query));
-        PlannerStatistics statistics = database.collector.collect(statement);
-        LogicalPlan plan =
-            Optimizer.optimize(statement, Optional.of(statistics), statistics.snapshotId()).plan();
-        PlanValidator.validate(plan, statement, Checkpoint.PHYSICAL_MAPPING);
-        assertEveryOperatorHasOneEstimate(plan, "q" + query);
-      }
-      assertEquals(1, database.file.outstandingLeases(), "only the page cache's lease");
-      assertEquals(0, database.pageCache.status().outstandingPins());
-    }
   }
 
   @TestFactory

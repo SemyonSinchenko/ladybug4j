@@ -9,7 +9,10 @@ import java.lang.foreign.Arena;
 public enum Variant {
   /** Variant 1: the tuned vectorized interpreter. */
   INTERPRETER,
-  /** Variant 2: one fused plain-Java loop per stage, compiled by Janino. */
+  /**
+   * Variant 2: one fused plain-Java loop per stage, compiled by javac in memory ({@link
+   * SourceCompiler}).
+   */
   FUSED,
   /** Variant 3: variant 2 with Vector API blocks where {@link JavaEmitter#vectorizable} holds. */
   FUSED_VECTOR,
@@ -56,7 +59,7 @@ public enum Variant {
   static FusedStage compileJava(
       StagePlan plan, KernelForm form, boolean vectorBlocks, boolean adaptive) {
     String name = "Fused" + classId();
-    return Janino.compile(name, JavaEmitter.emit(plan, name, form, vectorBlocks, adaptive));
+    return SourceCompiler.compile(name, JavaEmitter.emit(plan, name, form, vectorBlocks, adaptive));
   }
 
   private static synchronized int classId() {

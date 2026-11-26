@@ -29,7 +29,7 @@ SHALL publish under group `io.github.semyonsinchenko` with root artifact
 Every build, test, generated-stage, Python-harness, and Python-package dependency SHALL be
 pinned to an exact recorded version and locked so repeated resolutions produce
 identical artifacts. Builds MUST NOT resolve dynamic versions. At least the
-following MUST be pinned: Apache Arrow Java 19.0.0, Janino 3.1.12, ANTLR
+following MUST be pinned: Apache Arrow Java 19.0.0, ANTLR
 4.13.2, test dependencies, Python harness dependencies, and the Python package's
 runtime, optional, build, and test dependencies with the hash of every distribution. After dependencies
 have been resolved once, builds SHALL run offline.
@@ -172,27 +172,10 @@ jar size budget.
 - **WHEN** the build manifest is generated
 - **THEN** it contains every allowlisted runtime artifact with its version and reason, and the jar size budget, and the manifest check fails when they differ from the committed allowlist
 
-### Requirement: Arrow, FFM, and Vector API feasibility spike
-A spike SHALL prove, under production module flags, that Arrow-owned
-fixed-width buffers retain identical addresses through bounded
-`MemorySegment` views and Vector API load/store operations, that buffers are
-released only after their final lease closes, and that a Janino-compiled stage
-or versioned helper can operate on them. The spike MUST NOT use
-`MemorySegment.ofAddress`, `ArrowBuf.memoryAddress()`, or internal Netty APIs
-directly from kernels.
-
-#### Scenario: Address stability and ordered release
-- **WHEN** the spike allocates an Arrow-owned fixed-width buffer, views it through a bounded `MemorySegment`, operates on it with Vector API load/store, and closes the final lease
-- **THEN** every access observed the same base address and physical release happened only after the final lease closed
-
-#### Scenario: Janino access under production flags
-- **WHEN** a Janino-compiled stage or versioned helper runs under the production JVM flags
-- **THEN** it reads and writes the Arrow-owned buffers through the sanctioned view without falling back to forbidden APIs
-
 ### Requirement: CI smoke coverage
 CI SHALL run smoke coverage for: the standard build, the ownership/zero-copy
-spike, Vector API launch, ANTLR generation, Janino access to approved helper
-APIs, and attribution-file presence.
+spike, Vector API launch, ANTLR generation, emitted-stage access to approved
+helper APIs, and attribution-file presence.
 
 #### Scenario: CI smoke suite covers the baseline
 - **WHEN** CI runs on a push to a clean environment
@@ -392,7 +375,7 @@ It runs the JDK `java` launcher, not a native oracle binary, and MUST NOT spawn
 - **THEN** both exit zero, the first output names the build version, and the second equals the committed `support-matrix.json`
 
 #### Scenario: Query with a generated stage exported through the Arrow C stream
-- **WHEN** the smoke driver opens a committed fixture database, runs one filter query whose stage is compiled by Janino, and imports the result through the Arrow C stream
+- **WHEN** the smoke driver opens a committed fixture database, runs one filter query whose stage is emitted as a generated class, and imports the result through the Arrow C stream
 - **THEN** the imported rows equal the hand-checked expected rows, the profile reports at least one compiled generated stage, and every exported array is released before the JVM exits
 
 #### Scenario: Missing class after exclusion
@@ -539,11 +522,15 @@ An in-memory node table with a primary key SHALL answer primary-key lookups with
 - **THEN** the index descriptor reports an index rebuilt in this process, never a native index
 
 ### Requirement: Catalog entries built in code
-A catalog built in code for a schema SHALL equal, in every field the binder, planner, and storage read, the catalog that native Ladybug writes for the same DDL: table IDs, property IDs, column IDs, logical types, primary key, relationship endpoints, multiplicities, and stored directions.
+A catalog built in code for a schema SHALL equal, in every field the binder, planner, and storage read, the catalog that native Ladybug writes for the same DDL: table IDs, property IDs, column IDs, logical types, default expressions, primary key, relationship endpoints, multiplicities, stored directions, and the order in which the table set stores its entries.
 
 #### Scenario: Built catalog matches native catalog
 - **WHEN** the compatibility test builds in code the schema of a committed node-scan fixture and a committed CSR fixture and reads the native catalog of each fixture
 - **THEN** the entries agree on table and property names, table IDs, property and column IDs, logical types, primary keys, relationship endpoints, multiplicities, and stored directions
+
+#### Scenario: Shared test schemas match their native catalogs
+- **WHEN** the compatibility test builds in code every shared test schema that binder, planner, optimizer, or `main` tests bind against in place of a native catalog fixture (the benchmark schema and each type-family schema) and reads the native schema-only catalog of the same DDL
+- **THEN** the entries agree on every field listed above, including the full logical type of every property (decimal precision and scale, list element types, struct fields, map key and value types, union members), the `NEXTVAL` default of a SERIAL property, and the stored entry order
 
 ### Requirement: Exact planner statistics for in-memory sources
 Tests SHALL be able to derive planner statistics from in-memory tables: exact row counts, exact distinct counts and value ranges per column, and exact per-direction relationship counts, active bound nodes, and maximum degree. The optimizer SHALL receive them as measured statistics, never as heuristic defaults.
@@ -560,7 +547,7 @@ Steady-state batches of an in-memory node scan or extend SHALL allocate no Java 
 - **THEN** the allocated bytes stay within the steady-state batch budget and do not grow with the number of rows or edges
 
 ### Requirement: Semantic module tests read no native fixtures
-Classes in the test and test-fixture sources of the binder, planner, optimizer, expression, function, codegen, and processor subprojects SHALL NOT read native fixture files, except classes on a committed exception list where each entry states what native fact the class needs. A check run by `check` SHALL enforce this.
+Classes in the test and test-fixture sources of the binder, planner, optimizer, expression, function, codegen, and processor subprojects SHALL NOT read native fixture files, except classes on a committed exception list. Each entry SHALL state the native fact the class needs and name one open-question category of the semantic oracle area. A check run by `check` SHALL enforce this.
 
 #### Scenario: New semantic test reads a native fixture
 - **WHEN** a test or test-fixture class in one of those subprojects references a file under the native fixture tree and is not on the exception list
@@ -568,16 +555,20 @@ Classes in the test and test-fixture sources of the binder, planner, optimizer, 
 
 #### Scenario: Exception list is explicit
 - **WHEN** the check runs on the committed tree
-- **THEN** it reports each excepted class with its stated reason, and fails if an excepted class no longer references a native fixture
+- **THEN** it reports each excepted class with its stated reason and category, and fails if an excepted class no longer references a native fixture
+
+#### Scenario: Entry without an open-question category
+- **WHEN** an exception entry names no category, or a category that is not one of the semantic oracle area's open-question categories
+- **THEN** `check` fails and names the entry
 
 ### Requirement: Permanent compatibility suite areas
 The compatibility tier SHALL be bounded to a named permanent suite: format and
 primitive serialization, WAL inspection, codecs, node columns, CSR, indexes,
 catalog, a bounded end-to-end query set, a query execution oracle area, and a semantic oracle area. The query execution oracle area holds the native-captured result sets of `processor/pipeline-runtime`: the aggregate, distinct, order-by, recursive extend, path value, optional match, and subquery oracles; a new capture there SHALL cover a query shape whose native result is the open question, not a shape a self-contained test can state. The semantic
 oracle area holds the tests that assert native-captured parser, binder, function,
-expression, planner, or optimizer facts; a new native-captured assertion there SHALL
-cover only a case where native behavior is the open question, such as error text,
-null ordering, and overflow. A new test outside these areas that needs a database only
+expression, planner, or optimizer facts; a native-captured assertion there SHALL
+cover only a case in one of its open-question categories, and every other semantic expectation
+SHALL be a hand-checked value in the test source. A new test outside these areas that needs a database only
 for input data SHALL use the in-memory test sources and read no native fixture.
 
 #### Scenario: Suite membership is explicit
@@ -591,6 +582,40 @@ for input data SHALL use the in-memory test sources and read no native fixture.
 #### Scenario: Input-only data comes from in-memory sources
 - **WHEN** a new unit or golden test class needs a database only to obtain input data
 - **THEN** it builds that database from the in-memory test sources and reads no native fixture
+
+### Requirement: Open-question categories of the semantic oracle area
+The semantic oracle area SHALL admit native-captured assertions in exactly these categories: error text; null, NaN, signed-zero, and ID ordering; overflow and type-bound casts; input and value text; bit-exact floating results; hash values of native index probes; native defaults (estimates, plans, pass order); and native outcomes recorded beside a `beyond-native` divergence.
+
+#### Scenario: Plain truth table is hand-checked
+- **WHEN** a test asserts results that follow from the specification without a native question, such as the three-valued truth table of `AND` or `IS NULL` over ordinary values
+- **THEN** its expected values are written in the test source, and the test reads no native fixture for them
+
+#### Scenario: Native edge outcome stays captured
+- **WHEN** a test asserts the result or error text of an operation at a type bound, at a NaN or signed zero, or on input text native accepts or rejects
+- **THEN** it may read the native-captured expectation, and its exception entry names the matching category
+
+#### Scenario: Native default guard stays captured
+- **WHEN** a test pins a native default that the specification allows Ladybug4j to depart from, such as a cardinality estimate or a recorded native plan used as a no-worse-than-native guard
+- **THEN** it may read the native capture under the native-default category, and a change that departs from the default updates the test in that change
+
+### Requirement: Main module tests read native fixtures only for the compatibility suite or a storage reason
+Classes in the test sources of `main` SHALL NOT read native fixture files, directly or through a shared test helper, except classes on a committed list. Each entry SHALL name either its permanent-suite area and the native fact it asserts, or a storage reason: real pages, the database or client API over a real file, an on-disk native index, or native decode inside a measured path. Data volume alone is not a storage reason. A check run by `check` SHALL enforce this.
+
+#### Scenario: New main test reads a native fixture
+- **WHEN** a `main` test class references a file under the native fixture tree, or calls a test helper that opens one, and is not on the list
+- **THEN** `check` fails and names the class and the fixture path or helper
+
+#### Scenario: Listed main reader names its area or reason
+- **WHEN** the check runs on the committed tree
+- **THEN** it reports each listed `main` class with its area or storage reason, fails on an entry that names neither a permanent-suite area nor a storage reason, and fails if a listed class no longer reads a native fixture
+
+#### Scenario: Helper reach is visible
+- **WHEN** a shared `main` test helper offers both native-fixture access and fixture-free utilities
+- **THEN** the native-fixture access is reachable only through names the check recognizes, so a class that uses only the fixture-free utilities is not counted as a reader
+
+#### Scenario: Volume comes from in-memory sources
+- **WHEN** a `main` test needs many rows or edges only to reach a size-dependent behaviour, such as the adaptive switch to generated stages, and asserts no page, file, or native-index fact
+- **THEN** it builds that volume from the in-memory test sources and is not on the list
 
 ### Requirement: Forced interleavings in concurrency and allocation tests
 A test that checks cancellation, scheduling, memory budgets, eviction, or an allocation budget SHALL pass 50 consecutive repetitions of the repeated-run command under its parallel load. It SHALL force any interleaving it asserts on through a test hook or latch, SHALL NOT assert an ordering the specification does not promise, and SHALL accept every outcome the specification allows for a race.
@@ -642,3 +667,14 @@ A test whose assertion needs the garbage collector to clear a reference SHALL ca
 #### Scenario: Not part of the gates
 - **WHEN** the task graph of `check`, `build`, `test`, or `integrationTest` is computed
 - **THEN** it contains no `gcTest` task and runs no test tagged `gc`
+
+### Requirement: Arrow, FFM, Vector API and emitted-stage feasibility spike
+A spike SHALL prove, under production module flags, that Arrow-owned fixed-width buffers keep identical addresses through bounded `MemorySegment` views and Vector API loads and stores, that buffers are released only after their final lease closes, and that a stage emitted through the JDK ClassFile API as a hidden class, or a versioned helper, can operate on them. It MUST NOT use `MemorySegment.ofAddress`, `ArrowBuf.memoryAddress()`, or internal Netty APIs from kernels.
+
+#### Scenario: Address stability and ordered release
+- **WHEN** the spike allocates an Arrow-owned fixed-width buffer, views it through a bounded `MemorySegment`, operates on it with Vector API load/store, and closes the final lease
+- **THEN** every access observed the same base address and physical release happened only after the final lease closed
+
+#### Scenario: Emitted-stage access under production flags
+- **WHEN** a stage emitted through the ClassFile API or a versioned helper runs under the production JVM flags
+- **THEN** it reads and writes the Arrow-owned buffers through the sanctioned view without falling back to forbidden APIs

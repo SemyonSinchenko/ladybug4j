@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -33,7 +34,7 @@ class RetainedChunksTest {
       "MATCH (c:Comment) WHERE c.length > $len RETURN c.ID, c.content";
 
   private static Path database() {
-    return TestDatabases.benchmark();
+    return NativeFixtures.benchmarkDatabase();
   }
 
   /** The rows of {@code result} as sorted text, so row order does not matter. */

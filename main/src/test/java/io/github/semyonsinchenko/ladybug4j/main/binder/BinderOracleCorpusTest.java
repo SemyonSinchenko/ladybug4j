@@ -23,6 +23,7 @@ import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionContracts;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import java.util.ArrayList;
 import java.util.List;
@@ -80,7 +81,7 @@ class BinderOracleCorpusTest {
       Set.of(BinderContracts.BINDER.diagnosticId());
 
   /** The difference between the binder's outcome and the oracle record, or null when they agree. */
-  static String mismatch(BinderFixtures.Entry entry) {
+  static String mismatch(NativeFixtures.CorpusEntry entry) {
     io.github.semyonsinchenko.ladybug4j.parser.Statement statement;
     try {
       statement = BinderFixtures.parse(entry.query());
@@ -99,7 +100,7 @@ class BinderOracleCorpusTest {
       bound =
           Binder.bind(
               statement,
-              BinderFixtures.snapshotFor(entry),
+              NativeFixtures.snapshotFor(entry),
               REGISTRY,
               TestConstants.evaluator(),
               entry.parameters());
@@ -181,7 +182,7 @@ class BinderOracleCorpusTest {
               + (decimal ? ":" + column.type() : ""));
     }
     List<String> expected = new ArrayList<>();
-    for (BinderFixtures.Column column : entry.columns()) {
+    for (NativeFixtures.CorpusColumn column : entry.columns()) {
       expected.add(
           column.name()
               + ":"
@@ -251,7 +252,7 @@ class BinderOracleCorpusTest {
   @Test
   void everyCorpusEntryAgreesWithTheNativeOracle() {
     List<String> failures = new ArrayList<>();
-    for (BinderFixtures.Entry entry : BinderFixtures.entries()) {
+    for (NativeFixtures.CorpusEntry entry : NativeFixtures.corpusEntries()) {
       String mismatch;
       try {
         mismatch = mismatch(entry);
@@ -268,9 +269,9 @@ class BinderOracleCorpusTest {
 
   @Test
   void aPerturbedExpectationIsDetected() {
-    BinderFixtures.Entry q1 = BinderFixtures.entry("benchmark-q01");
-    BinderFixtures.Entry renamed =
-        new BinderFixtures.Entry(
+    NativeFixtures.CorpusEntry q1 = NativeFixtures.corpusEntry("benchmark-q01");
+    NativeFixtures.CorpusEntry renamed =
+        new NativeFixtures.CorpusEntry(
             q1.id(),
             q1.intent(),
             q1.query(),
@@ -281,13 +282,13 @@ class BinderOracleCorpusTest {
             q1.outcome(),
             q1.phase(),
             q1.message(),
-            List.of(new BinderFixtures.Column("p.firstNameX", 50), q1.columns().get(1)),
+            List.of(new NativeFixtures.CorpusColumn("p.firstNameX", 50), q1.columns().get(1)),
             q1.rows(),
             q1.parameters());
     assertNotNull(mismatch(renamed));
-    BinderFixtures.Entry error = BinderFixtures.entry("variable-unknown");
-    BinderFixtures.Entry reworded =
-        new BinderFixtures.Entry(
+    NativeFixtures.CorpusEntry error = NativeFixtures.corpusEntry("variable-unknown");
+    NativeFixtures.CorpusEntry reworded =
+        new NativeFixtures.CorpusEntry(
             error.id(),
             error.intent(),
             error.query(),
@@ -309,7 +310,7 @@ class BinderOracleCorpusTest {
     Set<String> usedFunctions = new TreeSet<>();
     Set<String> features = new TreeSet<>();
     List<String> messages = new ArrayList<>();
-    for (BinderFixtures.Entry entry : BinderFixtures.entries()) {
+    for (NativeFixtures.CorpusEntry entry : NativeFixtures.corpusEntries()) {
       if (entry.feature() != null) {
         features.add(entry.feature());
       }
@@ -321,7 +322,7 @@ class BinderOracleCorpusTest {
             (BoundRegularQuery)
                 Binder.bind(
                     BinderFixtures.parse(entry.query()),
-                    BinderFixtures.snapshotFor(entry),
+                    NativeFixtures.snapshotFor(entry),
                     REGISTRY,
                     TestConstants.evaluator(),
                     entry.parameters());

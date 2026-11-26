@@ -14,10 +14,12 @@ import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogVersion;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
@@ -82,7 +84,7 @@ class BinderAuditAndDeterminismTest {
   }
 
   private static BoundStatement bind(String query, ParameterValues values) {
-    return bind(query, values, BinderFixtures.benchmarkSnapshot());
+    return bind(query, values, TestSchemas.benchmark());
   }
 
   private static BoundStatement bind(
@@ -111,20 +113,17 @@ class BinderAuditAndDeterminismTest {
       statements.put(query, ParameterValues.empty());
     }
     Map<String, CatalogSnapshot> catalogs = new LinkedHashMap<>();
-    for (BinderFixtures.Entry entry : BinderFixtures.entries()) {
+    for (NativeFixtures.CorpusEntry entry : NativeFixtures.corpusEntries()) {
       if (entry.intent().equals("bound")) {
         statements.put(entry.query(), entry.parameters());
-        catalogs.put(entry.query(), BinderFixtures.snapshotFor(entry));
+        catalogs.put(entry.query(), schemaOf(entry));
       }
     }
     for (Map.Entry<String, ParameterValues> statement : statements.entrySet()) {
       String query = statement.getKey();
       Map<Object, Boolean> seen = new IdentityHashMap<>();
       walk(
-          bind(
-              query,
-              statement.getValue(),
-              catalogs.getOrDefault(query, BinderFixtures.benchmarkSnapshot())),
+          bind(query, statement.getValue(), catalogs.getOrDefault(query, TestSchemas.benchmark())),
           seen,
           "statement");
       Map<String, List<Object>> states = new HashMap<>();
@@ -238,5 +237,18 @@ class BinderAuditAndDeterminismTest {
       executor.shutdownNow();
       assertTrue(executor.awaitTermination(30, TimeUnit.SECONDS), "binder tasks did not stop");
     }
+  }
+
+  /** The schema built in code that a corpus entry binds against. */
+  private static CatalogSnapshot schemaOf(NativeFixtures.CorpusEntry entry) {
+    String schema = NativeFixtures.corpusSchema(entry);
+    return switch (schema == null ? "" : schema) {
+      case "int-widths" -> TestSchemas.intWidths();
+      case "float-types" -> TestSchemas.floatTypes();
+      case "exact-types" -> TestSchemas.exactTypes();
+      case "temporal-types" -> TestSchemas.temporalTypes();
+      case "interval-types" -> TestSchemas.intervalTypes();
+      default -> TestSchemas.benchmark();
+    };
   }
 }

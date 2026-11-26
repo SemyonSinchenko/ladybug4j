@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.MathContext;
@@ -24,10 +25,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 121 end to end over the native fixtures {@code int-widths-db} and {@code
- * index-int-keys-db}, with 1 and 3 workers in interpreted, eager and adaptive execution. Expected
- * values come from the fixture's committed {@code expected-values.json}, which the generator
- * verified against native's rows, computed here with {@link BigInteger}.
+ * Change 121 end to end over the native fixture {@code int-widths-db}, with 1 and 3 workers in
+ * interpreted, eager and adaptive execution; every query also returns the database's query memory
+ * to its baseline. Expected values come from the fixture's committed {@code expected-values.json},
+ * which the generator verified against native's rows, computed here with {@link BigInteger}. The
+ * primary-key lookups of {@code index-int-keys-db} are in {@link SerialKeyIndexLookupTest}.
  */
 @Timeout(600)
 class IntegerWidthQueriesTest {
@@ -37,7 +39,6 @@ class IntegerWidthQueriesTest {
           CodegenOptions.Mode.INTERPRETED, CodegenOptions.Mode.EAGER, CodegenOptions.Mode.ADAPTIVE);
 
   private static Path widths;
-  private static Path keys;
   private static List<String> columns;
   private static List<LogicalTypeId> types;
 
@@ -47,9 +48,8 @@ class IntegerWidthQueriesTest {
   @BeforeAll
   @SuppressWarnings("unchecked")
   static void readExpectedValues() {
-    Path root = BinderFixtures.repositoryRoot().resolve("fixtures/native-v49");
+    Path root = NativeFixtures.root();
     widths = root.resolve("node-scan/int-widths-db/int-widths-db");
-    keys = root.resolve("indexes/index-int-keys-db");
     Map<String, Object> document =
         (Map<String, Object>)
             BinderFixtures.MiniJson.parse(
@@ -74,7 +74,7 @@ class IntegerWidthQueriesTest {
     return row.get(columns.indexOf(column));
   }
 
-  private static Database open(Path path, CodegenOptions.Mode mode, int threads) {
+  static Database open(Path path, CodegenOptions.Mode mode, int threads) {
     return Database.open(
         path,
         TestDatabases.options(threads, 1L << 30, Duration.ofSeconds(20))
@@ -95,9 +95,9 @@ class IntegerWidthQueriesTest {
         : BigInteger.valueOf(bits);
   }
 
-  private record Outcome(List<List<Object>> rows, String profile, long generatedBatches) {}
+  record Outcome(List<List<Object>> rows, String profile, long generatedBatches) {}
 
-  private static Outcome run(Database database, String query, QueryParameters parameters) {
+  static Outcome run(Database database, String query, QueryParameters parameters) {
     try (Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(query, parameters);
       try (QueryResults.Rows result =
@@ -119,7 +119,7 @@ class IntegerWidthQueriesTest {
   }
 
   /** Runs {@code query} in every mode and worker count; each run's sorted rows must be equal. */
-  private static List<String> assertRows(Path path, String query, List<String> expected) {
+  static List<String> assertRows(Path path, String query, List<String> expected) {
     return assertRows(path, query, QueryParameters.empty(), expected);
   }
 
@@ -144,7 +144,7 @@ class IntegerWidthQueriesTest {
     return sortedExpected;
   }
 
-  private static String row(Object... values) {
+  static String row(Object... values) {
     return java.util.Arrays.asList(values).toString();
   }
 
@@ -374,27 +374,6 @@ class IntegerWidthQueriesTest {
         }
       }
     }
-  }
-
-  @Test
-  void aSerialPrimaryKeyLookupReadsTheNativeIndex() {
-    assertRows(
-        keys,
-        "MATCH (n:T) WHERE n.id = 3 RETURN n.id, n.v",
-        List.of(row(BigInteger.valueOf(3), BigInteger.valueOf(3))));
-    try (Database database = open(keys, CodegenOptions.Mode.INTERPRETED, 1)) {
-      String profile =
-          run(database, "MATCH (n:T) WHERE n.id = 3 RETURN n.id", QueryParameters.empty())
-              .profile();
-      assertTrue(profile.contains("indexMode=NATIVE"), profile);
-    }
-    // A narrow key has no readable index; the filter returns native's row.
-    assertRows(
-        keys, "MATCH (n:N16) WHERE n.id = -350 RETURN n.v", List.of(row(BigInteger.valueOf(150))));
-    assertRows(
-        keys,
-        "MATCH (n:U32) WHERE n.id = CAST(4294966245 AS UINT32) RETURN n.v",
-        List.of(row(BigInteger.valueOf(150))));
   }
 
   @Test

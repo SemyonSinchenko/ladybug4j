@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
@@ -46,7 +47,7 @@ class CheckpointDetectionTest {
   /** A copy whose modification time lies an hour back, so open does not wait. */
   private Path quietCopy() throws IOException {
     Path copy = tempDir.resolve("benchmark-small-db");
-    Files.copy(TestDatabases.benchmark(), copy);
+    Files.copy(NativeFixtures.benchmarkDatabase(), copy);
     Files.setLastModifiedTime(
         copy, FileTime.fromMillis(System.currentTimeMillis() - TimeUnit.HOURS.toMillis(1) - 7));
     return copy;
@@ -139,7 +140,7 @@ class CheckpointDetectionTest {
   @Test
   void aRewriteMidStreamLetsTheQueryEndAndFailsTheNextQuery() throws Exception {
     Path path = tempDir.resolve("bulk-db");
-    Files.copy(TestDatabases.bulk(), path);
+    Files.copy(NativeFixtures.bulkDatabase(), path);
     Files.setLastModifiedTime(
         path, FileTime.fromMillis(System.currentTimeMillis() - TimeUnit.HOURS.toMillis(1) - 7));
     DatabaseOptions oneWorker =

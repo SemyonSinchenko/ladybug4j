@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
@@ -32,7 +33,8 @@ class SingleWorkerPipelinesTest {
         ExecutionOptions.withThreads(4).withRowsPerWorker(1).withSingleWorkerPipelines(capped);
     try (Database database =
             Database.open(
-                CodegenModesTest.database(), DatabaseOptions.defaults().withExecution(execution));
+                NativeFixtures.benchmarkDatabase(),
+                DatabaseOptions.defaults().withExecution(execution));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(query);
       try (QueryResults.Rows result = QueryResults.materialize(connection.execute(statement))) {

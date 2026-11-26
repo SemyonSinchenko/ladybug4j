@@ -19,12 +19,14 @@ public final class OperatorProfile {
   private final int operatorCount;
   private final long[] counters;
   private final String[] indexModes;
+  private final String[] adjacencyModes;
   private final String[] switchFailures;
 
   OperatorProfile(int operatorCount) {
     this.operatorCount = operatorCount;
     this.counters = new long[METRICS * operatorCount];
     this.indexModes = new String[operatorCount];
+    this.adjacencyModes = new String[operatorCount];
     this.switchFailures = new String[operatorCount];
   }
 
@@ -56,6 +58,38 @@ public final class OperatorProfile {
   /** Records the index access mode operator {@code operatorId} used. */
   public void recordIndexMode(int operatorId, String mode) {
     indexModes[operatorId] = mode;
+  }
+
+  /**
+   * Records the adjacency access path an extend's morsel used ({@code REBUILT} or {@code
+   * SCAN(<reason>)}); once per morsel, so a worker whose morsels differ keeps each distinct path.
+   */
+  public void recordAdjacencyMode(int operatorId, String mode) {
+    adjacencyModes[operatorId] = combineAdjacencyModes(adjacencyModes[operatorId], mode);
+  }
+
+  /**
+   * The union of two adjacency access-path disclosures in first-seen order, separated by {@code |}:
+   * {@code null} is nothing, and a path already listed is not repeated. Bounded by the few distinct
+   * paths one extend can take; runs once per morsel and per worker merge.
+   */
+  static String combineAdjacencyModes(String recorded, String mode) {
+    if (mode == null || mode.equals(recorded)) {
+      return recorded;
+    }
+    if (recorded == null) {
+      return mode;
+    }
+    for (String part : mode.split("\\|")) {
+      if (!java.util.Arrays.asList(recorded.split("\\|")).contains(part)) {
+        recorded = recorded + "|" + part;
+      }
+    }
+    return recorded;
+  }
+
+  String adjacencyMode(int operatorId) {
+    return adjacencyModes[operatorId];
   }
 
   int operatorCount() {

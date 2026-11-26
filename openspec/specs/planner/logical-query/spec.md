@@ -431,7 +431,15 @@ The planner SHALL plan a normalized single query by planning its parts in order 
 
 #### Scenario: Projection-body predicate
 - **WHEN** a part carries a projection-body predicate
-- **THEN** a filter for it is placed directly above that part's projection and below the next part's operators
+- **THEN** a filter for it is placed directly above that part's projection body and below the next part's operators; the body's last operator is its `LIMIT` when the body has `SKIP` or `LIMIT`, else its `DISTINCT` when it is `DISTINCT` without `ORDER BY`, else its projection
+
+#### Scenario: Predicate after SKIP or LIMIT
+- **WHEN** `MATCH (a:Person) WITH a ORDER BY a.ID LIMIT 10 WHERE a.ID > 5 RETURN a.ID` is planned with and without optimization, and run over people with the IDs 1 to 20
+- **THEN** the filter reads the `LIMIT` in both plans, and the result is the IDs 6 to 10
+
+#### Scenario: Predicate after DISTINCT
+- **WHEN** `MATCH (a:Person)-[:knows]->(b:Person) WITH DISTINCT b WHERE b.ID > 2 RETURN b.ID` is planned
+- **THEN** the filter reads the `DISTINCT`, and the plan validates
 
 ### Requirement: Correlated matches join on shared node IDs
 When a `MATCH` reading clause is planned over a non-empty previous plan, predicates that depend only on the new clause's variables SHALL be pushed into the new query graph, and the others pulled up as filters after the join. If the new graph binds node internal IDs that the previous plan already projects, the graph SHALL be planned in a new context and joined with the previous plan by an inner hash join on those IDs. Otherwise it SHALL be joined by a cross product. An `OPTIONAL_MATCH` clause SHALL follow the optional match planning requirements instead.

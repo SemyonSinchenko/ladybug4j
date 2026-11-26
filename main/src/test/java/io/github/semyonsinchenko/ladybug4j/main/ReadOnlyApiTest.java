@@ -21,6 +21,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.storage.BufferManager;
@@ -50,27 +51,9 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class ReadOnlyApiTest {
 
-  static Path benchmarkDatabase() {
-    return BinderFixtures.repositoryRoot()
-        .resolve("fixtures/native-v49/optimizer/benchmark-small-db");
-  }
-
-  static Path bulkDatabase() {
-    return BinderFixtures.repositoryRoot()
-        .resolve("fixtures/native-v49/csr-scan/csr-scan-db/csr-scan-db");
-  }
-
-  /**
-   * The exact-numeric node-scan fixture; node table {@code N} has the UINT128 column {@code u_mix}.
-   */
-  static Path exactNumericDatabase() {
-    return BinderFixtures.repositoryRoot()
-        .resolve("fixtures/native-v49/node-scan/exact-db/exact-db");
-  }
-
   @Test
   void aFilterQueryReturnsTypedRows() {
-    try (Database database = Database.open(benchmarkDatabase());
+    try (Database database = Database.open(NativeFixtures.benchmarkDatabase());
         Connection connection = database.connect();
         QueryResults.Rows result =
             QueryResults.materialize(
@@ -94,7 +77,7 @@ class ReadOnlyApiTest {
 
   @Test
   void aPreparedStatementExecutesRepeatedlyWithEqualResults() {
-    try (Database database = Database.open(benchmarkDatabase(), options(4));
+    try (Database database = Database.open(NativeFixtures.benchmarkDatabase(), options(4));
         Connection connection = database.connect()) {
       PreparedStatement statement =
           connection.prepare(
@@ -128,7 +111,7 @@ class ReadOnlyApiTest {
         Files.readString(
             BinderFixtures.repositoryRoot()
                 .resolve("benchmark/harness/workload/queries/q12.cypher"));
-    try (Database database = Database.open(benchmarkDatabase());
+    try (Database database = Database.open(NativeFixtures.benchmarkDatabase());
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(join);
       try (QueryResults.Rows result = QueryResults.materialize(connection.execute(statement))) {
@@ -161,7 +144,7 @@ class ReadOnlyApiTest {
   @Test
   @Timeout(60)
   void interruptCancelsARunningExecution() throws Exception {
-    try (Database database = Database.open(bulkDatabase(), options(2));
+    try (Database database = Database.open(NativeFixtures.bulkDatabase(), options(2));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare("MATCH (b:bulk) RETURN b.id");
       AtomicBoolean done = new AtomicBoolean();
@@ -198,7 +181,7 @@ class ReadOnlyApiTest {
   @Test
   void aPendingWalIsRefusedAtOpenWithNoFileModified(@TempDir Path directory) throws IOException {
     Path copy = directory.resolve("benchmark-small-db");
-    Files.copy(benchmarkDatabase(), copy);
+    Files.copy(NativeFixtures.benchmarkDatabase(), copy);
     Path wal = copy.resolveSibling("benchmark-small-db.wal");
     Files.write(wal, new byte[] {7});
     byte[] before = Files.readAllBytes(copy);
@@ -209,7 +192,7 @@ class ReadOnlyApiTest {
 
   @Test
   void closeJoinsTheWorkersWithinTheJoinTimeout() {
-    Database database = Database.open(benchmarkDatabase(), options(3));
+    Database database = Database.open(NativeFixtures.benchmarkDatabase(), options(3));
     try (Connection connection = database.connect();
         QueryResults.Rows result =
             QueryResults.materialize(connection.query("MATCH (t:Tag) RETURN t.name"))) {
@@ -241,7 +224,7 @@ class ReadOnlyApiTest {
   @Test
   @Timeout(60)
   void aConnectionRejectsAConcurrentSecondExecution() throws Exception {
-    try (Database database = Database.open(bulkDatabase(), options(2));
+    try (Database database = Database.open(NativeFixtures.bulkDatabase(), options(2));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare("MATCH (b:bulk) RETURN b.id");
       AtomicInteger rejected = new AtomicInteger();
@@ -274,7 +257,7 @@ class ReadOnlyApiTest {
   @Test
   @Timeout(60)
   void closingTheDatabaseCancelsARunningExecutionWithinTheJoinTimeout() throws Exception {
-    Database database = Database.open(bulkDatabase(), options(2));
+    Database database = Database.open(NativeFixtures.bulkDatabase(), options(2));
     Connection connection = database.connect();
     PreparedStatement statement = connection.prepare("MATCH (b:bulk) RETURN b.id");
     CountDownLatch running = new CountDownLatch(1);
@@ -313,7 +296,7 @@ class ReadOnlyApiTest {
             .getTotalMemorySize();
     long expected = physical / 100 * 80 + physical % 100 * 80 / 100;
     assertEquals(expected, DatabaseOptions.defaults().memoryBudgetBytes());
-    try (Database database = Database.open(benchmarkDatabase())) {
+    try (Database database = Database.open(NativeFixtures.benchmarkDatabase())) {
       MemoryStatus status = database.memoryStatus();
       assertEquals(expected, status.budgetBytes());
       assertEquals(expected, status.queryLimitBytes(), "no per-query cap by default");
@@ -324,7 +307,7 @@ class ReadOnlyApiTest {
   void withoutAPerQueryLimitTheEffectiveLimitIsTheBudget() {
     DatabaseOptions options = DatabaseOptions.defaults().withMemoryBudgetBytes(24L << 30);
     assertEquals(24L << 30, options.effectiveQueryMemoryLimitBytes());
-    try (Database database = Database.open(benchmarkDatabase(), options)) {
+    try (Database database = Database.open(NativeFixtures.benchmarkDatabase(), options)) {
       assertEquals(24L << 30, database.memoryStatus().queryLimitBytes());
     }
   }
@@ -336,7 +319,7 @@ class ReadOnlyApiTest {
             .withQueryMemoryLimitBytes(4L << 30)
             .withMemoryBudgetBytes(256L << 20);
     assertEquals(256L << 20, options.effectiveQueryMemoryLimitBytes());
-    try (Database database = Database.open(benchmarkDatabase(), options)) {
+    try (Database database = Database.open(NativeFixtures.benchmarkDatabase(), options)) {
       MemoryStatus status = database.memoryStatus();
       assertEquals(256L << 20, status.budgetBytes());
       assertEquals(256L << 20, status.queryLimitBytes());
@@ -363,7 +346,7 @@ class ReadOnlyApiTest {
   @Test
   @Timeout(60)
   void aCleanCloseAfterSeveralQueriesLeavesNoPageCacheBytes() {
-    Database database = Database.open(benchmarkDatabase(), options(2));
+    Database database = Database.open(NativeFixtures.benchmarkDatabase(), options(2));
     try (Connection connection = database.connect()) {
       for (String query :
           new String[] {
@@ -406,7 +389,7 @@ class ReadOnlyApiTest {
   @Test
   @Timeout(60)
   void anOutstandingPinAtCloseIsAPageCacheLeak() {
-    Database database = Database.open(benchmarkDatabase(), options(1));
+    Database database = Database.open(NativeFixtures.benchmarkDatabase(), options(1));
     BufferManager pageCache = database.pageCache();
     PageCachePins.pin(pageCache, 1);
     long stateBytes = database.file().filePageCount() * Long.BYTES;
@@ -433,7 +416,7 @@ class ReadOnlyApiTest {
 
   @Test
   void aResultColumnWithoutAnExportMappingFailsAtPrepare() {
-    try (Database database = Database.open(exactNumericDatabase());
+    try (Database database = Database.open(NativeFixtures.exactNumericDatabase());
         Connection connection = database.connect()) {
       UnsupportedFeatureException failure =
           assertThrows(

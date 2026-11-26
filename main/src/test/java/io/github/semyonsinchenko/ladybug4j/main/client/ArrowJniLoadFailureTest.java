@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
-import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
@@ -59,7 +59,7 @@ class ArrowJniLoadFailureTest {
         ForkedJvm.run(
             Child.class,
             List.of("-Djava.io.tmpdir=" + missing),
-            List.of(TestDatabases.bulk().toString()),
+            List.of(NativeFixtures.bulkDatabase().toString()),
             90);
     String output = child.output();
     assertEquals(0, child.exitValue(), output);

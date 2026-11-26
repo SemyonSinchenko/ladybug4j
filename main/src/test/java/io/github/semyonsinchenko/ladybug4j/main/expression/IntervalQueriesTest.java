@@ -10,9 +10,9 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.MainContracts;
-import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
 import io.github.semyonsinchenko.ladybug4j.main.client.ClientSession;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import java.io.IOException;
 import java.math.BigInteger;
@@ -83,9 +83,7 @@ class IntervalQueriesTest {
   private static String exportableList;
 
   private static Path fixture(String name) {
-    return Path.of(System.getProperty("ladybug4j.rootDir"))
-        .resolve("fixtures/native-v49/node-scan")
-        .resolve(name);
+    return NativeFixtures.path("node-scan").resolve(name);
   }
 
   private static Open open(Path path, Config config) {
@@ -1041,7 +1039,7 @@ class IntervalQueriesTest {
       "MATCH (b:bulk) RETURN b.id, interval('1 day') * b.id, [interval('1 month') * b.id]";
 
   private static Open openBulk(Config config) {
-    return open(TestDatabases.bulk(), config);
+    return open(NativeFixtures.bulkDatabase(), config);
   }
 
   @Test

@@ -117,22 +117,13 @@ class NestedDifferentialTest {
                 property("id", LogicalTypeId.INT64),
                 property("k", LogicalTypeId.INT64),
                 property("s", LogicalTypeId.STRING),
-                property("st", LogicalTypeId.STRING),
-                property("su", LogicalTypeId.STRING),
-                property("mp", LogicalTypeId.STRING),
-                property("mp2", LogicalTypeId.STRING),
-                property("u", LogicalTypeId.STRING),
-                property("u2", LogicalTypeId.STRING))
+                property("st", STRUCT),
+                property("su", STRUCT),
+                property("mp", MAP),
+                property("mp2", MAP),
+                property("u", UNION),
+                property("u2", UNION))
             .build();
-    for (String struct : List.of("st", "su")) {
-      catalog = InMemoryTables.withPropertyType(catalog, "T", struct, STRUCT);
-    }
-    for (String map : List.of("mp", "mp2")) {
-      catalog = InMemoryTables.withPropertyType(catalog, "T", map, MAP);
-    }
-    for (String union : List.of("u", "u2")) {
-      catalog = InMemoryTables.withPropertyType(catalog, "T", union, UNION);
-    }
     Map<String, List<Object>> columns = new HashMap<>();
     for (String name : List.of("id", "k", "s", "st", "su", "mp", "mp2", "u", "u2")) {
       columns.put(name, new ArrayList<>());

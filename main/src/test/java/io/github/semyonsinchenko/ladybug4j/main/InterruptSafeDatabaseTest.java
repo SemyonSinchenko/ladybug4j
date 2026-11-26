@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionTimeoutException;
@@ -46,7 +47,7 @@ class InterruptSafeDatabaseTest {
 
   private Path copyFixture() throws IOException {
     Path copy = tempDir.resolve("benchmark-small-db");
-    Files.copy(TestDatabases.benchmark(), copy);
+    Files.copy(NativeFixtures.benchmarkDatabase(), copy);
     return copy;
   }
 

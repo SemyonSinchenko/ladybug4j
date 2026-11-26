@@ -26,6 +26,8 @@ import java.time.Duration;
  *     native writer can checkpoint it underneath them and each query validates the file once
  *     instead of before every result batch (change 131.1). Off by default: while a query holds the
  *     lock, a native read-write process cannot open the database
+ * @param temporalAdjacency whether temporal adjacencies are built (change 149): {@code AUTO} by
+ *     default
  */
 public record DatabaseOptions(
     ExecutionOptions execution,
@@ -33,7 +35,8 @@ public record DatabaseOptions(
     long memoryBudgetBytes,
     Duration memoryWaitTimeout,
     CodegenOptions codegen,
-    boolean exclusiveReads) {
+    boolean exclusiveReads,
+    TemporalAdjacencyOptions temporalAdjacency) {
 
   /** The default per-query native memory limit: unlimited, so the effective limit is the budget. */
   public static final long DEFAULT_QUERY_MEMORY_LIMIT = Limits.DEFAULT_QUERY_MEMORY_BYTES;
@@ -43,9 +46,12 @@ public record DatabaseOptions(
       Duration.ofMillis(Limits.MEMORY_WAIT_TIMEOUT_MILLIS);
 
   public DatabaseOptions {
-    if (execution == null || codegen == null || memoryWaitTimeout == null) {
+    if (execution == null
+        || codegen == null
+        || memoryWaitTimeout == null
+        || temporalAdjacency == null) {
       throw new IllegalArgumentException(
-          "execution, memory wait timeout, and codegen options are required");
+          "execution, memory wait timeout, codegen, and temporal adjacency options are required");
     }
     if (queryMemoryLimitBytes <= 0) {
       throw new IllegalArgumentException(
@@ -61,14 +67,21 @@ public record DatabaseOptions(
     }
   }
 
-  /** Options without exclusive reads. */
+  /** Options without exclusive reads and with temporal adjacency {@code AUTO}. */
   public DatabaseOptions(
       ExecutionOptions execution,
       long queryMemoryLimitBytes,
       long memoryBudgetBytes,
       Duration memoryWaitTimeout,
       CodegenOptions codegen) {
-    this(execution, queryMemoryLimitBytes, memoryBudgetBytes, memoryWaitTimeout, codegen, false);
+    this(
+        execution,
+        queryMemoryLimitBytes,
+        memoryBudgetBytes,
+        memoryWaitTimeout,
+        codegen,
+        false,
+        TemporalAdjacencyOptions.auto());
   }
 
   /**
@@ -113,7 +126,8 @@ public record DatabaseOptions(
         memoryBudgetBytes,
         memoryWaitTimeout,
         codegen,
-        exclusiveReads);
+        exclusiveReads,
+        temporalAdjacency);
   }
 
   /** These options with the per-query limit {@code queryMemoryLimitBytes}. */
@@ -124,7 +138,8 @@ public record DatabaseOptions(
         memoryBudgetBytes,
         memoryWaitTimeout,
         codegen,
-        exclusiveReads);
+        exclusiveReads,
+        temporalAdjacency);
   }
 
   /** These options with the memory budget {@code memoryBudgetBytes}. */
@@ -135,7 +150,8 @@ public record DatabaseOptions(
         memoryBudgetBytes,
         memoryWaitTimeout,
         codegen,
-        exclusiveReads);
+        exclusiveReads,
+        temporalAdjacency);
   }
 
   /** These options with the memory wait {@code memoryWaitTimeout}. */
@@ -146,7 +162,8 @@ public record DatabaseOptions(
         memoryBudgetBytes,
         memoryWaitTimeout,
         codegen,
-        exclusiveReads);
+        exclusiveReads,
+        temporalAdjacency);
   }
 
   /** These options with {@code codegen}. */
@@ -157,7 +174,8 @@ public record DatabaseOptions(
         memoryBudgetBytes,
         memoryWaitTimeout,
         codegen,
-        exclusiveReads);
+        exclusiveReads,
+        temporalAdjacency);
   }
 
   /** These options with exclusive reads on or off; see {@code exclusiveReads}. */
@@ -168,6 +186,19 @@ public record DatabaseOptions(
         memoryBudgetBytes,
         memoryWaitTimeout,
         codegen,
-        exclusiveReads);
+        exclusiveReads,
+        temporalAdjacency);
+  }
+
+  /** These options with {@code temporalAdjacency}; see {@link TemporalAdjacencyOptions}. */
+  public DatabaseOptions withTemporalAdjacency(TemporalAdjacencyOptions temporalAdjacency) {
+    return new DatabaseOptions(
+        execution,
+        queryMemoryLimitBytes,
+        memoryBudgetBytes,
+        memoryWaitTimeout,
+        codegen,
+        exclusiveReads,
+        temporalAdjacency);
   }
 }

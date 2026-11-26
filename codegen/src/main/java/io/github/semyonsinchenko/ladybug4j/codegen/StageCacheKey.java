@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelBodies;
-import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelEmitter;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -10,8 +9,8 @@ import java.util.HexFormat;
 /**
  * The canonical cache key of one generated stage: the canonical stage IR text (which names every
  * column and output physical type, nullability, encoding, kernel version, and kernel ABI version),
- * the kernel emitter's ABI version, the extracted definition-body fingerprint, the JDK feature
- * release, and the verification and fault modes. Literal values are not part of it.
+ * the stage emitter's version, the extracted definition-body fingerprint, the JDK feature release,
+ * and the verification and fault modes. Literal values are not part of it.
  *
  * <p>Equality is over the full text; the hash code only buckets. The SHA-256 of the text names the
  * generated class and appears in explain, never in a lookup.
@@ -30,7 +29,7 @@ final class StageCacheKey {
 
   /** The key of {@code ir} compiled under {@code options}. */
   static StageCacheKey of(StageIR ir, CodegenOptions options) {
-    return of(ir, options, KernelEmitter.VERSION, KernelBodies.FINGERPRINT);
+    return of(ir, options, StageBytecodeEmitter.VERSION, KernelBodies.FINGERPRINT);
   }
 
   /** The key under an explicit emitter version and body fingerprint, for key tests. */

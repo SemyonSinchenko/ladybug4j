@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.PreparedStatement;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -54,7 +55,8 @@ class QueryResultExportTest {
     exportAllocatorBaseline = ArrowExport.allocator().getAllocatedMemory();
     database =
         Database.open(
-            TestDatabases.benchmark(), TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
+            NativeFixtures.benchmarkDatabase(),
+            TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
   }
 
   @AfterEach

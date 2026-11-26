@@ -40,7 +40,7 @@ class VectorCapacityArchitectureTest {
           "processor/ExecutionOptions.java",
           "the default of the execution parameter",
           "storage/StorageContracts.java",
-          "the native release geometry text (format/native-v49), a fact of the native build");
+          "the native release geometry text, a fact of the native build");
 
   /** A qualified read, a static import of the constant, or a static wildcard import of Limits. */
   private static final Pattern READ =

@@ -10,7 +10,6 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelBodies;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelBody;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelEmitter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelEmitter.FailureHandler;
-import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelEmitter.Form;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -23,7 +22,7 @@ import java.util.Set;
 /**
  * Generates the interpreter's batch kernels at build time: one class per scalar descriptor, plus
  * the {@code GeneratedKernels.lookup} table. Every loop calls the descriptor's definition through
- * {@link KernelEmitter} in {@link Form#CALL} form (change 124.9, design D1-D5):
+ * {@link KernelEmitter}, as calls of the definition methods (change 124.9, design D1-D5):
  *
  * <ul>
  *   <li>a kernel over one or two fixed-width or Boolean operands has one dense loop per operand
@@ -601,7 +600,6 @@ public final class InterpreterKernelGenerator {
     out.append("        boolean valid = false;\n");
     out.append(
         KernelEmitter.render(
-            Form.CALL,
             descriptor,
             arguments,
             validities,
@@ -877,7 +875,6 @@ public final class InterpreterKernelGenerator {
     out.append("    boolean valid = false;\n");
     out.append(
         KernelEmitter.render(
-            Form.CALL,
             descriptor,
             arguments,
             validities,
@@ -919,7 +916,6 @@ public final class InterpreterKernelGenerator {
     out.append("    boolean valid = false;\n");
     out.append(
         KernelEmitter.render(
-            Form.CALL,
             descriptor,
             arguments,
             validities,

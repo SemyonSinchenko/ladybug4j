@@ -16,7 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
-import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
@@ -69,7 +69,7 @@ class DatabaseMemoryTest {
       "MATCH (n:StringPk) WHERE n.ID = 'beta' RETURN n.ID, n.value";
 
   private static Path indexDatabase() {
-    return BinderFixtures.repositoryRoot().resolve("fixtures/native-v49/indexes/index-db");
+    return NativeFixtures.path("indexes/index-db");
   }
 
   private static long holderBytes(MemoryStatus status, String name) {
@@ -93,7 +93,7 @@ class DatabaseMemoryTest {
   void poolSharesOfAThousandMebibyteBudget() {
     try (Database database =
         Database.open(
-            ReadOnlyApiTest.benchmarkDatabase(),
+            NativeFixtures.benchmarkDatabase(),
             options(1, 1000 * MIB, DatabaseOptions.DEFAULT_MEMORY_WAIT_TIMEOUT))) {
       MemoryStatus status = database.memoryStatus();
       assertEquals(400 * MIB, status.pool(MemoryPool.PAGE_CACHE).shareBytes());
@@ -108,7 +108,7 @@ class DatabaseMemoryTest {
   void takenBatchesSurviveQueryCleanupInTheirOwnPoolAndCloseReturnsTheirBytes() {
     Database database =
         Database.open(
-            ReadOnlyApiTest.bulkDatabase(),
+            NativeFixtures.bulkDatabase(),
             options(2, 1L << 30, DatabaseOptions.DEFAULT_MEMORY_WAIT_TIMEOUT));
     long before;
     try (Connection connection = database.connect()) {
@@ -163,7 +163,7 @@ class DatabaseMemoryTest {
   void closingTheDatabaseCancelsAParkedStreamAndReportsTheUnclosedResult() throws Exception {
     Database database =
         Database.open(
-            ReadOnlyApiTest.bulkDatabase(),
+            NativeFixtures.bulkDatabase(),
             options(2, 1L << 30, DatabaseOptions.DEFAULT_MEMORY_WAIT_TIMEOUT));
     Connection connection = database.connect();
     QueryResult result = connection.query(BULK_QUERY);
@@ -222,8 +222,7 @@ class DatabaseMemoryTest {
   void aDeniedAdmissionRunsNoOperatorAndCountsADenial() {
     try (Database database =
             Database.open(
-                ReadOnlyApiTest.benchmarkDatabase(),
-                options(2, 256 * MIB, Duration.ofMillis(200)));
+                NativeFixtures.benchmarkDatabase(), options(2, 256 * MIB, Duration.ofMillis(200)));
         Connection connection = database.connect()) {
       PreparedStatement statement =
           connection.prepare("MATCH (p:Person) WHERE p.firstName = 'First001' RETURN p.ID");
@@ -266,7 +265,7 @@ class DatabaseMemoryTest {
   void admissionWaitsForTheMinimumAndRunsToCompletion() throws Exception {
     try (Database database =
             Database.open(
-                ReadOnlyApiTest.bulkDatabase(), options(2, 256 * MIB, Duration.ofSeconds(20)));
+                NativeFixtures.bulkDatabase(), options(2, 256 * MIB, Duration.ofSeconds(20)));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(BULK_QUERY);
       MemoryManager.Holder hog = fillBudget(database, MIB);
@@ -290,7 +289,7 @@ class DatabaseMemoryTest {
   void cancellingAQueryWaitingForMemoryEndsWithTheCancellationOutcome() throws Exception {
     try (Database database =
             Database.open(
-                ReadOnlyApiTest.bulkDatabase(), options(1, 256 * MIB, Duration.ofSeconds(30)));
+                NativeFixtures.bulkDatabase(), options(1, 256 * MIB, Duration.ofSeconds(30)));
         Connection connection = database.connect()) {
       // A query that reads no page: its first result batch is its first reservation beyond the
       // minimum. Exactly the one-worker minimum stays free and the page cache holds nothing to
@@ -372,7 +371,7 @@ class DatabaseMemoryTest {
   @Test
   @Timeout(120)
   void concurrentQueriesNeverExceedTheBudget() throws Exception {
-    Path path = ReadOnlyApiTest.bulkDatabase();
+    Path path = NativeFixtures.bulkDatabase();
     long derived;
     long peak;
     // Calibrate: one query's peak demand under a generous budget. Its EXECUTION demand stays
@@ -483,7 +482,7 @@ class DatabaseMemoryTest {
   @Test
   @Timeout(60)
   void twoDatabasesHaveIndependentBudgets() {
-    Path path = ReadOnlyApiTest.bulkDatabase();
+    Path path = NativeFixtures.bulkDatabase();
     try (Database first = Database.open(path, options(1, 256 * MIB, Duration.ofMillis(200)));
         Database second = Database.open(path, options(1, 256 * MIB, Duration.ofMillis(200)));
         Connection connection = second.connect()) {
@@ -639,7 +638,7 @@ class DatabaseMemoryTest {
   void resultBatchesAreReservedOnlyUnderTheirOwnClientResultsHolder() {
     try (Database database =
             Database.open(
-                ReadOnlyApiTest.bulkDatabase(),
+                NativeFixtures.bulkDatabase(),
                 options(2, 1L << 30, DatabaseOptions.DEFAULT_MEMORY_WAIT_TIMEOUT));
         Connection first = database.connect();
         Connection second = database.connect()) {
@@ -725,7 +724,7 @@ class DatabaseMemoryTest {
   void aFailedQueryCreatesNoResultHolder() {
     try (Database database =
             Database.open(
-                ReadOnlyApiTest.bulkDatabase(),
+                NativeFixtures.bulkDatabase(),
                 options(1, 1L << 30, DatabaseOptions.DEFAULT_MEMORY_WAIT_TIMEOUT)
                     .withQueryMemoryLimitBytes(64 * 1024));
         Connection connection = database.connect()) {

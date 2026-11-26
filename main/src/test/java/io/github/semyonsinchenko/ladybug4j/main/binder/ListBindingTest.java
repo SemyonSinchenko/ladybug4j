@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
@@ -38,7 +39,7 @@ class ListBindingTest {
     for (BoundStatementResult.Column column :
         Binder.bind(
                 BinderFixtures.parse(query),
-                BinderFixtures.benchmarkSnapshot(),
+                TestSchemas.benchmark(),
                 REGISTRY,
                 TestConstants.evaluator())
             .statementResult()
@@ -54,7 +55,7 @@ class ListBindingTest {
             () ->
                 Binder.bind(
                     BinderFixtures.parse(query),
-                    BinderFixtures.benchmarkSnapshot(),
+                    TestSchemas.benchmark(),
                     REGISTRY,
                     TestConstants.evaluator()),
             query)
@@ -62,7 +63,7 @@ class ListBindingTest {
   }
 
   private static String unsupported(String query) {
-    return unsupported(query, BinderFixtures.benchmarkSnapshot());
+    return unsupported(query, TestSchemas.benchmark());
   }
 
   private static String unsupported(String query, CatalogSnapshot catalog) {
@@ -239,7 +240,7 @@ class ListBindingTest {
     return ((BoundRegularQuery)
             Binder.bind(
                 BinderFixtures.parse(query),
-                BinderFixtures.benchmarkSnapshot(),
+                TestSchemas.benchmark(),
                 REGISTRY,
                 TestConstants.evaluator()))
         .singleQueries()

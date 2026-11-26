@@ -13,10 +13,8 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
-import io.github.semyonsinchenko.ladybug4j.main.Connection;
-import io.github.semyonsinchenko.ladybug4j.main.Database;
-import io.github.semyonsinchenko.ladybug4j.main.QueryResults;
 import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
@@ -37,10 +35,9 @@ import io.github.semyonsinchenko.ladybug4j.storage.RelTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.ScanMetrics;
 import io.github.semyonsinchenko.ladybug4j.storage.ScanRowFilter;
 import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
+import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyWindow;
 import java.nio.file.Path;
-import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,20 +47,16 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * Properties absent from some scanned tables (design I18 of change 113) over {@code
- * graph-values-db}: a multi-table node scan and a multi-table extend read a property only some
- * tables store as null for the others, including when the first scanned table lacks it and when a
- * pushed predicate names it; a single-table scan, a primary-key scan, and a primary-key lookup
- * still reject a property their one table does not store; and the scan operators fail on a real
- * per-slot layout conflict. Expected values follow the graph-values section of {@code
- * tools/generate-csr-scan-fixtures.py}.
+ * Properties absent from some scanned tables (design I18 of change 113) over the table sources of
+ * {@code graph-values-db}: a single-table scan, a primary-key scan, and a primary-key lookup still
+ * reject a property their one table does not store; and the scan operators fail on a real per-slot
+ * layout conflict. The query results over multi-table scans and extends are in {@link
+ * AbsentPropertyQueriesTest}.
  */
 class AbsentPropertyScanTest {
 
   private static final Path DATABASE =
-      PipelineFixture.fixture("csr-scan/graph-values-db/graph-values-db");
-  private static final int P_ROWS = 2500;
-  private static final int Q_ROWS = 40;
+      NativeFixtures.path("csr-scan/graph-values-db/graph-values-db");
 
   private static PipelineFixture fixture;
 
@@ -75,78 +68,6 @@ class AbsentPropertyScanTest {
   @AfterAll
   static void close() {
     fixture.close();
-  }
-
-  private static List<List<Object>> query(String cypher) {
-    List<List<Object>> rows = new ArrayList<>();
-    try (Database database = Database.open(DATABASE);
-        Connection connection = database.connect();
-        QueryResults.Rows result = QueryResults.materialize(connection.query(cypher))) {
-      for (Object[] row : result.rows()) {
-        rows.add(Arrays.asList(row));
-      }
-    }
-    return rows;
-  }
-
-  private static List<String> sorted(List<List<Object>> rows) {
-    List<String> strings = new ArrayList<>();
-    for (List<Object> row : rows) {
-      strings.add(row.toString());
-    }
-    strings.sort(null);
-    return strings;
-  }
-
-  /** Q row i: id 1000 + i, flag null when i % 5 == 2, else true for even i. */
-  private static Boolean qFlag(int i) {
-    return i % 5 == 2 ? null : i % 2 == 0;
-  }
-
-  // ---------------------------------------------------------------------------------------------
-  // Multi-table scans read an absent property as null.
-
-  @Test
-  void aMultiLabelNodeScanReadsAPropertyOnlyQStoresAsNullForP() {
-    List<List<Object>> expected = new ArrayList<>();
-    for (int i = 0; i < P_ROWS; i++) {
-      Long age = i % 5 == 1 ? null : (long) (20 + i % 50);
-      expected.add(Arrays.asList((long) i, null, age));
-    }
-    for (int i = 0; i < Q_ROWS; i++) {
-      expected.add(Arrays.asList((long) (1000 + i), qFlag(i), null));
-    }
-    assertEquals(sorted(expected), sorted(query("MATCH (n:P:Q) RETURN n.id, n.flag, n.age")));
-  }
-
-  @Test
-  void aPredicateOnAPropertyOnlyQStoresIsNotPushedIntoP() {
-    List<List<Object>> expected = new ArrayList<>();
-    for (int i = 0; i < Q_ROWS; i++) {
-      if (Boolean.TRUE.equals(qFlag(i))) {
-        expected.add(List.of((long) (1000 + i)));
-      }
-    }
-    assertEquals(sorted(expected), sorted(query("MATCH (n:P:Q) WHERE n.flag = true RETURN n.id")));
-    // P stores age (null when i % 5 == 1); Q does not, so no Q row passes.
-    assertEquals(List.of(List.of(2000L)), query("MATCH (n:P:Q) WHERE n.age >= 0 RETURN count(*)"));
-  }
-
-  @Test
-  void aMultiTableExtendReadsEachRelationshipPropertyAsNullWhereItsTableLacksIt() {
-    List<List<Object>> expected = new ArrayList<>();
-    for (int i = 0; i < P_ROWS; i += 7) {
-      for (int d : new int[] {1, 3}) {
-        Long since = (i + d) % 10 == 0 ? null : LocalDate.of(2010, 2, (i % 28) + 1).toEpochDay();
-        expected.add(Arrays.asList((long) i, (long) ((i + d) % P_ROWS), since, null));
-      }
-    }
-    for (int i = 0; i < 200; i += 5) {
-      expected.add(Arrays.asList((long) i, (long) (1000 + i % Q_ROWS), null, "pq" + i));
-    }
-    assertEquals(
-        sorted(expected),
-        sorted(query("MATCH (a:P)-[r:KNOWS|LIKES]->(b) RETURN a.id, b.id, r.since, r.note")));
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -498,6 +419,11 @@ class AbsentPropertyScanTest {
     }
 
     @Override
+    public long childPositionAt(int child) {
+      return scan.childPositionAt(child);
+    }
+
+    @Override
     public void close() {
       scan.close();
     }
@@ -558,10 +484,11 @@ class AbsentPropertyScanTest {
         List<Integer> columnIds,
         SemiMask mask,
         ScanRowFilter rowFilter,
+        TemporalAdjacencyWindow window,
         MemoryGovernor governor,
         MemoryScope scope) {
       RelTableScan scan =
-          table.scan(snapshot, direction, columnIds, mask, rowFilter, governor, scope);
+          table.scan(snapshot, direction, columnIds, mask, rowFilter, window, governor, scope);
       List<VectorLayout> layouts = new ArrayList<>(scan.vectorLayouts());
       for (int slot = 0; slot < columnIds.size(); slot++) {
         if (columnIds.get(slot) == column) {
@@ -580,6 +507,11 @@ class AbsentPropertyScanTest {
         }
       }
       return layouts;
+    }
+
+    @Override
+    public long boundRowCount(RelDirection direction) {
+      return table.boundRowCount(direction);
     }
 
     @Override

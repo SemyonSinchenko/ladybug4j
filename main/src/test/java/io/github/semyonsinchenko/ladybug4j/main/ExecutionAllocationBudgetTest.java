@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
@@ -42,7 +43,7 @@ class ExecutionAllocationBudgetTest {
   void aWarmShortQueryAllocatesAConstantPerOperator() {
     try (Database database =
             Database.open(
-                TestDatabases.benchmark(),
+                NativeFixtures.benchmarkDatabase(),
                 TestDatabases.options(1, 1L << 30, Duration.ofSeconds(20)));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(TWO_HOP);
@@ -60,7 +61,7 @@ class ExecutionAllocationBudgetTest {
   void aWarmShortQueryWithAnArenaPerOwnerAllocatesAConstantPerOperator() {
     DatabaseOptions options = TestDatabases.options(1, 1L << 30, Duration.ofSeconds(20));
     options = options.withExecution(options.execution().withExecutionRegion(false));
-    try (Database database = Database.open(TestDatabases.benchmark(), options);
+    try (Database database = Database.open(NativeFixtures.benchmarkDatabase(), options);
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(TWO_HOP);
       assertWarmBudget(database, connection, statement, i -> QueryParameters.empty());
@@ -78,7 +79,7 @@ class ExecutionAllocationBudgetTest {
   void aWarmParameterizedQueryAllocatesAConstantPerOperator() {
     try (Database database =
             Database.open(
-                TestDatabases.benchmark(),
+                NativeFixtures.benchmarkDatabase(),
                 TestDatabases.options(1, 1L << 30, Duration.ofSeconds(20)));
         Connection connection = database.connect()) {
       QueryParameters first = QueryParameters.empty().withInt64("id", 1000034L);
@@ -143,7 +144,7 @@ class ExecutionAllocationBudgetTest {
   void aFilterAcrossAFlattenAllocatesNoHeapPerBatch() {
     String query = "MATCH (a:del)<-[:dr]-(m:del)-[:dr]->(b:del) WHERE a <> b RETURN count(*)";
     try (PipelineFixture fixture =
-        PipelineFixture.open(PipelineFixture.fixture("csr-scan/csr-deletes-db/csr-deletes-db"))) {
+        PipelineFixture.open(NativeFixtures.path("csr-scan/csr-deletes-db/csr-deletes-db"))) {
       PhysicalPlan plan = fixture.map(query);
       PipelineFixture.Measured measured = fixture.measure(plan, 5);
       // A FLATTEN, or an extend that flattens its bound group in place (change 135.1), counts the
@@ -185,7 +186,7 @@ class ExecutionAllocationBudgetTest {
   }
 
   private static void assertOwnedPredicatesAllocateNoHeapPerBatch(String query) {
-    try (PipelineFixture fixture = PipelineFixture.benchmark()) {
+    try (PipelineFixture fixture = NativeFixtures.benchmarkPipeline()) {
       PhysicalPlan plan = fixture.map(query);
       assertTrue(plan.explain().contains(" predicates=["), plan.explain());
       PipelineFixture.Measured measured = fixture.measure(plan, 5);

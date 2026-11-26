@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.RegionFallback;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
@@ -68,7 +69,7 @@ class ExecutionOwnerBudgetTest {
 
   private static void assertRegionWithinAllowance(String query) {
     DatabaseOptions options = TestDatabases.options(1, 1L << 30, Duration.ofSeconds(20));
-    try (Database database = Database.open(TestDatabases.benchmark(), options);
+    try (Database database = Database.open(NativeFixtures.benchmarkDatabase(), options);
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(query);
       int operators = operatorCount(statement.plan());
@@ -108,7 +109,7 @@ class ExecutionOwnerBudgetTest {
   private static void assertWithinAllowance(String query, Path dir) throws Exception {
     DatabaseOptions options = TestDatabases.options(1, 1L << 30, Duration.ofSeconds(20));
     options = options.withExecution(options.execution().withExecutionRegion(false));
-    try (Database database = Database.open(TestDatabases.benchmark(), options);
+    try (Database database = Database.open(NativeFixtures.benchmarkDatabase(), options);
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(query);
       long rows = drain(connection, statement);

@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskKeyType;
@@ -49,7 +50,7 @@ class MaskConsumerTest {
 
   @BeforeAll
   static void open() {
-    fixture = PipelineFixture.open(PipelineExecutionTest.csrDatabase());
+    fixture = PipelineFixture.open(NativeFixtures.bulkDatabase());
   }
 
   @AfterAll

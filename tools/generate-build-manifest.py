@@ -57,13 +57,13 @@ SPIKE_OUTCOME = {
     "acceptance-tests": [
         "spike/src/test/java/io/github/semyonsinchenko/ladybug4j/spike/ArrowSegmentAdapterTest.java",
         "spike/src/test/java/io/github/semyonsinchenko/ladybug4j/spike/ArrowInteropRoundTripTest.java",
-        "spike/src/test/java/io/github/semyonsinchenko/ladybug4j/spike/JaninoCompiledStageTest.java",
+        "spike/src/test/java/io/github/semyonsinchenko/ladybug4j/spike/ClassFileEmittedStageTest.java",
         "spike/src/test/java/io/github/semyonsinchenko/ladybug4j/spike/SanctionedBoundaryTest.java",
         "common/src/test/java/io/github/semyonsinchenko/ladybug4j/common/memory/",
         "common/src/test/java/io/github/semyonsinchenko/ladybug4j/common/vector/ArrowVectorViewTest.java",
     ],
     "production-flags": ["--add-modules", "jdk.incubator.vector"],
-    "janino": "3.1.12 compiles Vector-API stages that operate on Arrow-backed segments under production flags",
+    "emitted-stages": "a stage emitted through the JDK ClassFile API as a hidden class operates on Arrow-backed segments under production flags",
 }
 
 

@@ -24,6 +24,10 @@ import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionHarness;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
+import java.lang.classfile.CodeElement;
+import java.lang.classfile.Instruction;
+import java.lang.classfile.instruction.InvokeInstruction;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -76,21 +80,52 @@ class CaseStageTest {
     };
   }
 
-  private static String rendered(ExpressionStageRegion region) {
-    StageIR ir = StageIRBuilder.build(region);
-    var classes = Capabilities.classify(ir);
-    Partition partition = Partition.of(ir, classes, CodegenOptions.MAX_NODES_PER_RUN);
-    assertNull(partition.ineligible(), ir.canonical());
-    return StageEmitter.render(ir, partition, "CaseStage");
+  /**
+   * The instructions of the region's run methods between the WHEN's definition call and the end:
+   * each entry is an opcode name or the definition method an {@code invokestatic} calls.
+   */
+  private static List<String> afterTheWhen(ExpressionStageRegion region, String when) {
+    List<String> out = new ArrayList<>();
+    boolean seen = false;
+    for (CodeElement element : ClassShapes.runInstructions(ClassShapes.bytes(region))) {
+      if (element instanceof InvokeInstruction invoke) {
+        String name = invoke.name().stringValue();
+        seen |= name.equals(when);
+        if (seen) {
+          out.add(name);
+        }
+      } else if (seen && element instanceof Instruction instruction) {
+        out.add(instruction.opcode().name());
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Whether a conditional branch lies between the WHEN's call and the first call of {@code then}.
+   */
+  private static boolean branchesBefore(ExpressionStageRegion region, String when, String then) {
+    List<String> after = afterTheWhen(region, when);
+    int call = after.indexOf(then);
+    assertTrue(call >= 0, then + " is not called after " + when + ": " + after);
+    for (String instruction : after.subList(0, call)) {
+      if (instruction.startsWith("IF")) {
+        return true;
+      }
+    }
+    return false;
   }
 
   @Test
   void branchFreeSelectComputesEveryBranchUnguarded() {
     ExpressionStageRegion region =
         projecting(caseOf(List.of(call("GREATER_THAN", x(), int64(0))), List.of(x()), int64(0)));
-    String source = rendered(region);
-    assertFalse(source.contains("} else {"), source);
-    assertTrue(source.contains(" ? "), source);
+    // Branch-free: every branch value is computed before the CASE selects, so the THEN's and
+    // ELSE's values exist before the WHEN's comparison is tested.
+    StageIR ir = StageIRBuilder.build(region);
+    StageIR.Node caseNode = ir.nodes().getLast();
+    assertEquals(StageIR.Op.CASE, caseNode.op());
+    assertFalse(ir.guardedCase(caseNode));
     for (SelectionForm form : SelectionForm.values()) {
       RegionHarness.Run[] runs = run(region, batch(form, 5L, -3L, null, 0L, 7L));
       assertNull(runs[1].failure(), () -> String.valueOf(runs[1].failure()));
@@ -107,7 +142,8 @@ class CaseStageTest {
                 List.of(call("EQUALS", x(), int64(0))),
                 List.of(int64(0)),
                 call("/", int64(10), x())));
-    assertTrue(rendered(region).contains("} else {"));
+    // Guarded: the division is called only behind the branch on the WHEN's result.
+    assertTrue(branchesBefore(region, "equalsInt64", "divide"));
     for (SelectionForm form : SelectionForm.values()) {
       RegionHarness.Run[] runs = run(region, batch(form, 1L, 0L, 5L, null, 0L));
       assertNull(runs[0].failure(), () -> String.valueOf(runs[0].failure()));

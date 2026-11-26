@@ -11,7 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.PreparedStatement;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResults;
-import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import java.io.IOException;
@@ -32,7 +32,7 @@ class ClientSessionOpenOptionsTest {
       "MATCH (c:Comment) WHERE c.content CONTAINS \"a\" AND c.length > 100 RETURN c.ID, c.length";
 
   private static String benchmark() {
-    return TestDatabases.benchmark().toString();
+    return NativeFixtures.benchmarkDatabase().toString();
   }
 
   private static ClientException fails(Executable call) {
@@ -162,7 +162,7 @@ class ClientSessionOpenOptionsTest {
   void badArgumentsOpenNoDatabaseFile(@TempDir Path directory) throws IOException {
     // A pending WAL makes every open of this copy fail with OPEN; an argument error comes first.
     Path copy = directory.resolve("benchmark-small-db");
-    Files.copy(TestDatabases.benchmark(), copy);
+    Files.copy(NativeFixtures.benchmarkDatabase(), copy);
     Files.write(copy.resolveSibling("benchmark-small-db.wal"), new byte[] {7});
     String path = copy.toString();
     ClientException open =

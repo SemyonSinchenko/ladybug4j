@@ -171,6 +171,33 @@ class WithQueriesTest {
     return plan.pipelines().stream().filter(p -> p.sink().type() == type).toList();
   }
 
+  /**
+   * A WITH predicate after ORDER BY, SKIP, LIMIT or DISTINCT filters the rows the projection body
+   * kept, as native plans it (change 149.1).
+   */
+  @Test
+  void predicateAfterSkipLimitOrDistinct() {
+    assertRows(
+        "MATCH (a:P) WITH a ORDER BY a.id LIMIT 10 WHERE a.id > 5 RETURN a.id",
+        List.of(row(6L), row(7L), row(8L), row(9L)));
+    assertRows(
+        "MATCH (a:P) WITH a ORDER BY a.id LIMIT 10 WITH a WHERE a.id > 5 RETURN a.id",
+        List.of(row(6L), row(7L), row(8L), row(9L)));
+    assertRows(
+        "MATCH (a:P) WITH a ORDER BY a.id SKIP 3 LIMIT 5 WHERE a.id % 2 = 0 RETURN a.id",
+        List.of(row(4L), row(6L)));
+    assertRows("MATCH (a:P) WITH a LIMIT 10 WHERE a.id >= 0 RETURN count(*)", List.of(row(10L)));
+    assertRows(
+        "MATCH (a:P) WITH a.grp AS g, count(*) AS c ORDER BY g LIMIT 3 WHERE g > 0 RETURN g, c",
+        List.of(row(1L, 1500L), row(2L, 1500L)));
+    assertRows(
+        "MATCH (a:P)-[:S]->(o:O) WITH DISTINCT o.id AS oid WHERE oid > 0 RETURN oid",
+        List.of(row(1L), row(2L)));
+    assertRows(
+        "MATCH (a:P) WITH DISTINCT a.grp AS g ORDER BY g LIMIT 2 WHERE g > 0 RETURN g",
+        List.of(row(1L)));
+  }
+
   @Test
   void plainWithStreams() {
     String with = "MATCH (a:P)-[:K]->(b:P) WITH a, b WHERE b.id > 1 RETURN a.id, b.id";

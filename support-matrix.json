@@ -335,7 +335,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-codegen-backend",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "the kernel emitter's database backend: lowers mapped regions, renders plain Java fused stages from the inlined kernel definitions, compiles eligible ones with Janino through a bounded single-flight cache, and falls back to the build-time kernels with a recorded reason; interpreted execution is the default mode, and eager, tiered, adaptive, and verified compilation are opt-in. Adaptive mode owns one bounded background compile service per database and defines single-class stages as hidden classes without a loader of their own; the compiler falls back to a loader per stage when its output has several classes"
+      "supportedScope": "the kernel emitter's database backend: lowers mapped regions, emits plain Java fused stages as bytecode through the JDK ClassFile API, calling the kernel definition methods, defines eligible ones as hidden classes without a loader of their own through a bounded single-flight cache, and falls back to the build-time kernels with a recorded reason; interpreted execution is the default mode, and eager, tiered, adaptive, and verified compilation are opt-in. Adaptive mode owns one bounded background compile service per database"
     },
     {
       "area": "codegen",
@@ -343,7 +343,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-codegen-compiled-stage",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "one generated class per region shape evaluating a batch over a borrowed frame; plain Java row loops with inlined kernel definitions, owning no state or buffer"
+      "supportedScope": "one generated class per region shape evaluating a batch over a borrowed frame; plain Java row loops calling the kernel definition methods, owning no state or buffer"
     },
     {
       "area": "codegen",
@@ -351,7 +351,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-codegen-options",
       "ownership": [],
-      "supportedScope": "interpreted (default), eager, tiered, and adaptive modes, cache capacity, source budget, compile timeout, the adaptive batch threshold, compile worker count and queue capacity, verification, and test fault injection"
+      "supportedScope": "interpreted (default), eager, tiered, and adaptive modes, cache capacity, bytecode budget, compile timeout, the adaptive batch threshold, compile worker count and queue capacity, verification, and test fault injection"
     },
     {
       "area": "codegen",
@@ -359,7 +359,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-codegen-stage-constants",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "literal values, UTF-8 constants, and source references; never in generated source"
+      "supportedScope": "literal values, UTF-8 constants, and source references; never in generated classes"
     },
     {
       "area": "codegen",
@@ -1807,7 +1807,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-main-database-options",
       "ownership": [],
-      "supportedScope": "execution limits with finite timeouts, a per-query native memory limit, and the code generation options: interpreted, eager, tiered, or adaptive mode, cache capacity, source budget, compile timeout, dense threshold, and verification"
+      "supportedScope": "execution limits with finite timeouts, a per-query native memory limit, and the code generation options: interpreted, eager, tiered, or adaptive mode, cache capacity, source budget, compile timeout, dense threshold, and verification, and the temporal adjacency option"
     },
     {
       "area": "main",
@@ -1880,6 +1880,14 @@
       "diagnosticId": "LBJ-main-support-registry",
       "ownership": [],
       "supportedScope": "explicit composition of every runtime contract catalog, exactly once each"
+    },
+    {
+      "area": "main",
+      "contract": "TemporalAdjacencyOptions",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-main-temporal-adjacency-options",
+      "ownership": [],
+      "supportedScope": "OFF (never built), AUTO (the default: built on first use by a planned extend) or EAGER with a table.property list built at open; an unknown table or property, or a property type other than INT64, INT32, DATE or a timestamp type, fails the open naming the table, the property and the type"
     },
     {
       "area": "main",
@@ -3800,6 +3808,46 @@
       "diagnosticId": "LBJ-storage-table",
       "ownership": ["EXECUTION_GLOBAL"],
       "supportedScope": "read-only node-table and relationship-table storage of clean v0.22.1 files (F0 prerequisites, no pending WAL/shadow artifacts), read through NodeTableSource and RelTableSource; index declarations and read-only index-backed lookups are delivered through IndexStore"
+    },
+    {
+      "area": "storage",
+      "contract": "TemporalAdjacency",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-temporal-adjacency",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "per bound node, the committed edges of one stored direction sorted by (value, native position) over an INT64, INT32, DATE or timestamp property, nulls last, as off-heap values, positions and node offsets (16 bytes per edge, 8 per node), with a per-node range search returning native positions in ascending order"
+    },
+    {
+      "area": "storage",
+      "contract": "TemporalAdjacencyBounds",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-temporal-adjacency-bounds",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "optional lower and upper bounds, inclusive or exclusive, normalized to inclusive physical values; an empty window admits no value and nulls are never inside"
+    },
+    {
+      "area": "storage",
+      "contract": "TemporalAdjacencyKey",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-temporal-adjacency-key",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "inner relationship table, stored direction and relationship property column"
+    },
+    {
+      "area": "storage",
+      "contract": "TemporalAdjacencyStore",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-temporal-adjacency-store",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "one lazy slot per (relationship table, direction, property), built by its first request on that request's thread from one read snapshot and validated before publication, never waited on (other requests read every edge), cancellable every 4,096 bound nodes, held off-heap in DERIVED, pinned by readers, evicted when unpinned and rebuilt on next use; memory denial, eviction, a concurrent build, a disabled store and unsupported types fall back to reading every edge with a disclosed SCAN reason; one store per database, disabled by temporal adjacency OFF, built on first use under AUTO (the default) and also at open for a validated EAGER table.property list; the physical mapper plans it for an extend owning an ordered comparison of such a property with a literal or parameter whose estimated pass fraction is at most 0.5, or whose bound is a parameter, or without an estimate, shown as adjacency=REBUILT(<property>)"
+    },
+    {
+      "area": "storage",
+      "contract": "TemporalAdjacencyWindow",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-temporal-adjacency-window",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "one pin at a time on an attached temporal adjacency; per bound node the in-range positions copy into reused scratch and sort ascending without allocating, so the extend reads only them with the plain extend's rows and order; a node with more than 16,384 in-range edges, or a detached window, reads every edge"
     },
     {
       "area": "storage",

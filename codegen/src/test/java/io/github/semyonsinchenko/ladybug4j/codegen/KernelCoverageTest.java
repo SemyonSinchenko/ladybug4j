@@ -54,7 +54,7 @@ import org.junit.jupiter.api.Test;
 class KernelCoverageTest {
 
   /** Chunk 0 unflat and chunk 1 flat, with every physical type a scalar descriptor takes. */
-  private static final List<RegionHarness.ChunkSpec> CHUNKS =
+  static final List<RegionHarness.ChunkSpec> CHUNKS =
       List.of(
           new RegionHarness.ChunkSpec(
               false,
@@ -171,34 +171,8 @@ class KernelCoverageTest {
           || isDecimal(descriptor)) {
         continue;
       }
-      List<PhysicalTypeId> inputs = descriptor.inputTypes();
-      // A parameter as the only input would make the predicate flat; another test covers that.
-      // The temporal casts have one input each.
-      if (inputs.size() < 2 || columnOperands(descriptor) < 2) {
-        continue;
-      }
-      LogicalTypeId last =
-          isTemporalFunction(descriptor)
-              ? (LogicalTypeId) temporalOperands(descriptor.definition().method()).getLast()
-              : inputLogicals(descriptor).getLast();
-      Object value =
-          switch (last) {
-            case INT64, TIMESTAMP -> 3L;
-            case INTERVAL -> new Int128(IntervalMath.word0(1, 2), 3L);
-            case DATE, INT32 -> 5;
-            case INT16 -> (short) 3;
-            case INT8 -> (byte) 3;
-            // The unsigned operands are at least 1, so x - 1 never underflows.
-            case UINT64 -> 1L;
-            case UINT32 -> 1;
-            case UINT16 -> (short) 1;
-            case UINT8 -> (byte) 1;
-            case INT128 -> new Int128(3L, 0L);
-            case UINT128 -> new Int128(1L, 0L);
-            case BOOL -> true;
-            case STRING -> strings.encode("a");
-            default -> null;
-          };
+      LogicalTypeId last = parameterType(descriptor);
+      Object value = last == null ? null : parameterValue(last, strings);
       if (value == null) {
         continue;
       }
@@ -227,6 +201,42 @@ class KernelCoverageTest {
       }
     }
     assertTrue(checked >= 40, "checked " + checked);
+  }
+
+  /**
+   * The type of the parameter operand of {@code descriptor}'s parameter region: its last column
+   * operand, or {@code null} when it has fewer than two column operands. A parameter as the only
+   * input would make the predicate flat; another test covers that. The temporal casts have one
+   * input each.
+   */
+  static LogicalTypeId parameterType(KernelDescriptor descriptor) {
+    if (descriptor.inputTypes().size() < 2 || columnOperands(descriptor) < 2) {
+      return null;
+    }
+    return isTemporalFunction(descriptor)
+        ? (LogicalTypeId) temporalOperands(descriptor.definition().method()).getLast()
+        : inputLogicals(descriptor).getLast();
+  }
+
+  /** A parameter value of {@code type} no kernel fails on, or {@code null} for none. */
+  static Object parameterValue(LogicalTypeId type, Utf8ConstantPool strings) {
+    return switch (type) {
+      case INT64, TIMESTAMP -> 3L;
+      case INTERVAL -> new Int128(IntervalMath.word0(1, 2), 3L);
+      case DATE, INT32 -> 5;
+      case INT16 -> (short) 3;
+      case INT8 -> (byte) 3;
+      // The unsigned operands are at least 1, so x - 1 never underflows.
+      case UINT64 -> 1L;
+      case UINT32 -> 1;
+      case UINT16 -> (short) 1;
+      case UINT8 -> (byte) 1;
+      case INT128 -> new Int128(3L, 0L);
+      case UINT128 -> new Int128(1L, 0L);
+      case BOOL -> true;
+      case STRING -> strings.encode("a");
+      default -> null;
+    };
   }
 
   /**
@@ -351,7 +361,7 @@ class KernelCoverageTest {
    * among {@code DATE} and the timestamp types, and change 135.17's 12 exact comparisons between
    * {@code INT128} and {@code UINT128} (D5), and change 144's 19 interval kernels.
    */
-  private static final int NON_DECIMAL_FUSABLE = 401;
+  static final int NON_DECIMAL_FUSABLE = 401;
 
   /** {@code DATE} and the timestamp types, the sources and targets of the temporal casts. */
   private static final List<LogicalTypeId> TEMPORAL =
@@ -379,7 +389,7 @@ class KernelCoverageTest {
   }
 
   /** The decimal types whose operations reach every decimal kernel (change 123). */
-  private static final List<LogicalType> DECIMALS =
+  static final List<LogicalType> DECIMALS =
       List.of(
           LogicalType.decimal(1, 0),
           LogicalType.decimal(4, 2),
@@ -420,112 +430,17 @@ class KernelCoverageTest {
   @Test
   void everyDecimalDescriptorCompilesInAProjectionAndEqualsScalar() {
     Set<KernelDescriptor> reached = new java.util.HashSet<>();
-    // Chunk 0: the decimal operands, then the numeric operands, then one output slot per result.
-    for (LogicalType left : DECIMALS) {
-      List<LogicalTypeId> slots = new ArrayList<>();
-      List<ExpressionDescription> operands = new ArrayList<>();
-      for (LogicalType decimal : DECIMALS) {
-        operands.add(TestRegions.ref(decimal, 0, slots.size()));
-        slots.add(physicalId(decimal));
-      }
-      for (LogicalTypeId numeric : NUMERICS) {
-        operands.add(TestRegions.ref(LogicalType.of(numeric), 0, slots.size()));
-        slots.add(numeric);
-      }
-      ExpressionDescription x = operands.get(DECIMALS.indexOf(left));
-      List<ExpressionDescription> results = new ArrayList<>();
-      for (int i = 0; i < DECIMALS.size(); i++) {
-        LogicalType right = DECIMALS.get(i);
-        ExpressionDescription y = operands.get(i);
-        for (String operator : List.of("+", "-")) {
-          LogicalType result = additionResult(left, right);
-          results.add(
-              TestRegions.call(
-                  operator, result, TestRegions.cast(x, result), TestRegions.cast(y, result)));
-        }
-        if (precision(left) + precision(right) + 1 <= LogicalType.MAX_DECIMAL_PRECISION) {
-          LogicalType result =
-              LogicalType.decimal(
-                  precision(left) + precision(right) + 1, scale(left) + scale(right));
-          results.add(TestRegions.call("*", result, x, y));
-        }
-        if (!right.equals(left)) {
-          results.add(TestRegions.cast(x, right));
-        }
-      }
-      // Change 135.17 (D13): a narrow decimal times an INT128 operand's DECIMAL(38, 0), capped at
-      // precision 38 and checked, in both operand orders.
-      if (precision(left) <= 18) {
-        ExpressionDescription wideInteger =
-            TestRegions.cast(
-                operands.get(DECIMALS.size() + NUMERICS.indexOf(LogicalTypeId.INT128)),
-                LogicalType.decimal(LogicalType.MAX_DECIMAL_PRECISION, 0));
-        LogicalType capped = LogicalType.decimal(LogicalType.MAX_DECIMAL_PRECISION, scale(left));
-        results.add(TestRegions.call("*", capped, x, wideInteger));
-        results.add(TestRegions.call("*", capped, wideInteger, x));
-      }
-      // Change 135.17 (D5): the exact comparisons of the decimal, cast to precision 38 as the
-      // binder casts it, with a decimal at another scale and with INT128 and UINT128 operands.
-      LogicalType wideLeft = LogicalType.decimal(LogicalType.MAX_DECIMAL_PRECISION, scale(left));
-      ExpressionDescription wide = TestRegions.cast(x, wideLeft);
-      LogicalType other = null;
-      for (LogicalType decimal : DECIMALS) {
-        if (other == null && scale(decimal) != scale(left)) {
-          other = decimal;
-        }
-      }
-      ExpressionDescription otherWide =
-          TestRegions.cast(
-              operands.get(DECIMALS.indexOf(other)),
-              LogicalType.decimal(LogicalType.MAX_DECIMAL_PRECISION, scale(other)));
-      ExpressionDescription int128 =
-          operands.get(DECIMALS.size() + NUMERICS.indexOf(LogicalTypeId.INT128));
-      ExpressionDescription uint128 =
-          operands.get(DECIMALS.size() + NUMERICS.indexOf(LogicalTypeId.UINT128));
-      for (String comparison :
-          List.of(
-              "EQUALS",
-              "NOT_EQUALS",
-              "LESS_THAN",
-              "LESS_THAN_EQUALS",
-              "GREATER_THAN",
-              "GREATER_THAN_EQUALS")) {
-        results.add(TestRegions.call(comparison, LogicalType.BOOL, wide, otherWide));
-      }
-      // The scaled 128-bit operand of each mixed pair; every operator of these kernels is covered
-      // unscaled by the fusable-descriptor test (within the source budget of one region).
-      results.add(TestRegions.call("LESS_THAN", LogicalType.BOOL, int128, wide));
-      results.add(TestRegions.call("GREATER_THAN_EQUALS", LogicalType.BOOL, wide, uint128));
-      results.add(TestRegions.call("EQUALS", LogicalType.BOOL, uint128, wide));
-      for (int i = 0; i < NUMERICS.size(); i++) {
-        LogicalTypeId numeric = NUMERICS.get(i);
-        // A decimal above precision 18 casts to UINT128 too (change 135.17, D11); native fails.
-        results.add(TestRegions.cast(x, LogicalType.of(numeric)));
-        results.add(TestRegions.cast(operands.get(DECIMALS.size() + i), left));
-      }
-      List<ExpressionStageRegion.Computed> computed = new ArrayList<>();
-      List<DataPos> watched = new ArrayList<>();
-      for (ExpressionDescription result : results) {
-        collectKernels(result, reached);
-        DataPos target = new DataPos(0, slots.size());
-        slots.add(physicalId(result.logicalType()));
-        computed.add(new ExpressionStageRegion.Computed(result, target, false));
-        watched.add(target);
-      }
-      int outputs = slots.size() - DECIMALS.size() - NUMERICS.size();
-      List<Integer> outputSlots = new ArrayList<>();
-      for (int i = 0; i < outputs; i++) {
-        outputSlots.add(DECIMALS.size() + NUMERICS.size() + i);
-      }
-      List<RegionHarness.ChunkSpec> chunks =
-          List.of(new RegionHarness.ChunkSpec(false, slots, outputSlots, false));
-      ExpressionStageRegion region =
-          region(projection(1, computed.toArray(ExpressionStageRegion.Computed[]::new)));
+    for (DecimalRegion decimal : decimalRegions(reached)) {
+      LogicalType left = decimal.left();
+      ExpressionStageRegion region = decimal.region();
       RegionCompilation compiled = TestStages.compile(region);
       for (SelectionForm form : SelectionForm.values()) {
         RegionHarness.Spec spec =
             new RegionHarness.Spec(
-                region, chunks, List.of(decimalBatch(slots, outputs, form)), watched);
+                region,
+                decimal.chunks(),
+                List.of(decimalBatch(decimal.slots(), decimal.outputs(), form)),
+                decimal.watched());
         RegionHarness.Run scalar = RegionHarness.run(spec, StageBindings.NONE, 1);
         RegionHarness.Run generated = RegionHarness.run(spec, TestStages.bind(compiled), 1);
         assertNull(scalar.failure(), () -> left + " scalar: " + scalar.failure());
@@ -552,8 +467,158 @@ class KernelCoverageTest {
     assertEquals(Set.of(), decimal, "decimal descriptors no region reached");
   }
 
+  /**
+   * One decimal projection region: its left decimal, the region, its chunks and slot types, its
+   * output count and slots.
+   */
+  record DecimalRegion(
+      LogicalType left,
+      ExpressionStageRegion region,
+      List<RegionHarness.ChunkSpec> chunks,
+      List<LogicalTypeId> slots,
+      int outputs,
+      List<DataPos> watched) {}
+
+  /**
+   * Results per decimal projection region: few enough that every region's stage fits the bytecode
+   * budget with its dense loops (change 151.1).
+   */
+  private static final int DECIMAL_RESULTS_PER_REGION = 8;
+
+  /** The projection regions of every left decimal; the kernels they reach go to {@code reached}. */
+  static List<DecimalRegion> decimalRegions(Set<KernelDescriptor> reached) {
+    List<DecimalRegion> regions = new ArrayList<>();
+    for (LogicalType left : DECIMALS) {
+      regions.addAll(decimalRegions(left, reached));
+    }
+    return regions;
+  }
+
+  /**
+   * The projection regions of decimal {@code left}, {@link #DECIMAL_RESULTS_PER_REGION} results
+   * each: chunk 0 holds the decimal operands, then the numeric operands, then one output slot per
+   * result of the region. The kernels they reach are added to {@code reached}.
+   */
+  static List<DecimalRegion> decimalRegions(LogicalType left, Set<KernelDescriptor> reached) {
+    List<LogicalTypeId> slots = new ArrayList<>();
+    List<ExpressionDescription> operands = new ArrayList<>();
+    for (LogicalType decimal : DECIMALS) {
+      operands.add(TestRegions.ref(decimal, 0, slots.size()));
+      slots.add(physicalId(decimal));
+    }
+    for (LogicalTypeId numeric : NUMERICS) {
+      operands.add(TestRegions.ref(LogicalType.of(numeric), 0, slots.size()));
+      slots.add(numeric);
+    }
+    ExpressionDescription x = operands.get(DECIMALS.indexOf(left));
+    List<ExpressionDescription> results = new ArrayList<>();
+    for (int i = 0; i < DECIMALS.size(); i++) {
+      LogicalType right = DECIMALS.get(i);
+      ExpressionDescription y = operands.get(i);
+      for (String operator : List.of("+", "-")) {
+        LogicalType result = additionResult(left, right);
+        results.add(
+            TestRegions.call(
+                operator, result, TestRegions.cast(x, result), TestRegions.cast(y, result)));
+      }
+      if (precision(left) + precision(right) + 1 <= LogicalType.MAX_DECIMAL_PRECISION) {
+        LogicalType result =
+            LogicalType.decimal(precision(left) + precision(right) + 1, scale(left) + scale(right));
+        results.add(TestRegions.call("*", result, x, y));
+      }
+      if (!right.equals(left)) {
+        results.add(TestRegions.cast(x, right));
+      }
+    }
+    // Change 135.17 (D13): a narrow decimal times an INT128 operand's DECIMAL(38, 0), capped at
+    // precision 38 and checked, in both operand orders.
+    if (precision(left) <= 18) {
+      ExpressionDescription wideInteger =
+          TestRegions.cast(
+              operands.get(DECIMALS.size() + NUMERICS.indexOf(LogicalTypeId.INT128)),
+              LogicalType.decimal(LogicalType.MAX_DECIMAL_PRECISION, 0));
+      LogicalType capped = LogicalType.decimal(LogicalType.MAX_DECIMAL_PRECISION, scale(left));
+      results.add(TestRegions.call("*", capped, x, wideInteger));
+      results.add(TestRegions.call("*", capped, wideInteger, x));
+    }
+    // Change 135.17 (D5): the exact comparisons of the decimal, cast to precision 38 as the
+    // binder casts it, with a decimal at another scale and with INT128 and UINT128 operands.
+    LogicalType wideLeft = LogicalType.decimal(LogicalType.MAX_DECIMAL_PRECISION, scale(left));
+    ExpressionDescription wide = TestRegions.cast(x, wideLeft);
+    LogicalType other = null;
+    for (LogicalType decimal : DECIMALS) {
+      if (other == null && scale(decimal) != scale(left)) {
+        other = decimal;
+      }
+    }
+    ExpressionDescription otherWide =
+        TestRegions.cast(
+            operands.get(DECIMALS.indexOf(other)),
+            LogicalType.decimal(LogicalType.MAX_DECIMAL_PRECISION, scale(other)));
+    ExpressionDescription int128 =
+        operands.get(DECIMALS.size() + NUMERICS.indexOf(LogicalTypeId.INT128));
+    ExpressionDescription uint128 =
+        operands.get(DECIMALS.size() + NUMERICS.indexOf(LogicalTypeId.UINT128));
+    for (String comparison :
+        List.of(
+            "EQUALS",
+            "NOT_EQUALS",
+            "LESS_THAN",
+            "LESS_THAN_EQUALS",
+            "GREATER_THAN",
+            "GREATER_THAN_EQUALS")) {
+      results.add(TestRegions.call(comparison, LogicalType.BOOL, wide, otherWide));
+    }
+    // The scaled 128-bit operand of each mixed pair; every operator of these kernels is covered
+    // unscaled by the fusable-descriptor test.
+    results.add(TestRegions.call("LESS_THAN", LogicalType.BOOL, int128, wide));
+    results.add(TestRegions.call("GREATER_THAN_EQUALS", LogicalType.BOOL, wide, uint128));
+    results.add(TestRegions.call("EQUALS", LogicalType.BOOL, uint128, wide));
+    for (int i = 0; i < NUMERICS.size(); i++) {
+      LogicalTypeId numeric = NUMERICS.get(i);
+      // A decimal above precision 18 casts to UINT128 too (change 135.17, D11); native fails.
+      results.add(TestRegions.cast(x, LogicalType.of(numeric)));
+      results.add(TestRegions.cast(operands.get(DECIMALS.size() + i), left));
+    }
+    List<DecimalRegion> regions = new ArrayList<>();
+    for (int from = 0; from < results.size(); from += DECIMAL_RESULTS_PER_REGION) {
+      List<ExpressionDescription> group =
+          results.subList(from, Math.min(results.size(), from + DECIMAL_RESULTS_PER_REGION));
+      regions.add(decimalRegion(left, slots, group, reached));
+    }
+    return regions;
+  }
+
+  /** One projection region of {@code results} over the operand slots {@code operandSlots}. */
+  private static DecimalRegion decimalRegion(
+      LogicalType left,
+      List<LogicalTypeId> operandSlots,
+      List<ExpressionDescription> results,
+      Set<KernelDescriptor> reached) {
+    List<LogicalTypeId> slots = new ArrayList<>(operandSlots);
+    List<ExpressionStageRegion.Computed> computed = new ArrayList<>();
+    List<DataPos> watched = new ArrayList<>();
+    for (ExpressionDescription result : results) {
+      collectKernels(result, reached);
+      DataPos target = new DataPos(0, slots.size());
+      slots.add(physicalId(result.logicalType()));
+      computed.add(new ExpressionStageRegion.Computed(result, target, false));
+      watched.add(target);
+    }
+    int outputs = slots.size() - operandSlots.size();
+    List<Integer> outputSlots = new ArrayList<>();
+    for (int i = 0; i < outputs; i++) {
+      outputSlots.add(operandSlots.size() + i);
+    }
+    List<RegionHarness.ChunkSpec> chunks =
+        List.of(new RegionHarness.ChunkSpec(false, slots, outputSlots, false));
+    ExpressionStageRegion region =
+        region(projection(1, computed.toArray(ExpressionStageRegion.Computed[]::new)));
+    return new DecimalRegion(left, region, chunks, slots, outputs, watched);
+  }
+
   /** Whether the descriptor is a decimal kernel, which takes constants from logical types. */
-  private static boolean isDecimal(KernelDescriptor descriptor) {
+  static boolean isDecimal(KernelDescriptor descriptor) {
     return switch (descriptor.implementation()) {
       case DECIMAL_ADD,
           DECIMAL_SUBTRACT,
@@ -578,7 +643,7 @@ class KernelCoverageTest {
    * One batch of 300 rows: decimal operands hold scaled integers 1 to 3, numeric operands 1 to 3 or
    * 1.5 and 2.5, and every seventh row is null, so no result leaves its type's range.
    */
-  private static RegionHarness.Batch decimalBatch(
+  static RegionHarness.Batch decimalBatch(
       List<LogicalTypeId> slots, int outputs, SelectionForm form) {
     int rows = 300;
     Object[][] values = new Object[slots.size()][rows];
@@ -650,7 +715,7 @@ class KernelCoverageTest {
   }
 
   /** A one-node filter region over the descriptor's physical input types. */
-  private static ExpressionStageRegion filterRegion(KernelDescriptor descriptor, boolean flat) {
+  static ExpressionStageRegion filterRegion(KernelDescriptor descriptor, boolean flat) {
     return filterRegion(descriptor, flat, null);
   }
 
@@ -658,7 +723,7 @@ class KernelCoverageTest {
    * A one-node filter region over the descriptor's physical input types; with {@code parameter}
    * non-null, the last input is query parameter 0 of that type instead of a column.
    */
-  private static ExpressionStageRegion filterRegion(
+  static ExpressionStageRegion filterRegion(
       KernelDescriptor descriptor, boolean flat, LogicalTypeId parameter) {
     if (isTemporalFunction(descriptor)) {
       ExpressionDescription call = temporalCall(descriptor, flat, parameter);
@@ -712,7 +777,7 @@ class KernelCoverageTest {
   }
 
   /** The operands that are columns: a temporal kernel's unit, zone and width are constants. */
-  private static long columnOperands(KernelDescriptor descriptor) {
+  static long columnOperands(KernelDescriptor descriptor) {
     return isTemporalFunction(descriptor)
         ? temporalOperands(descriptor.definition().method()).stream()
             .filter(LogicalTypeId.class::isInstance)
@@ -720,7 +785,7 @@ class KernelCoverageTest {
         : descriptor.inputTypes().size();
   }
 
-  private static boolean isTemporalFunction(KernelDescriptor descriptor) {
+  static boolean isTemporalFunction(KernelDescriptor descriptor) {
     return !descriptor.definition().isNone()
         && descriptor.definition().owner().equals("TemporalDefinitions");
   }
@@ -728,7 +793,7 @@ class KernelCoverageTest {
   /**
    * The operands of a temporal kernel: {@code U} a bound unit, {@code Z} a zone, {@code W} a width.
    */
-  private static List<Object> temporalOperands(String method) {
+  static List<Object> temporalOperands(String method) {
     LogicalTypeId date = LogicalTypeId.DATE;
     LogicalTypeId timestamp = LogicalTypeId.TIMESTAMP;
     LogicalTypeId instant = LogicalTypeId.TIMESTAMP_TZ;
@@ -815,7 +880,7 @@ class KernelCoverageTest {
    * {@code DATE}, and its physical {@code INT64} a {@code TIMESTAMP} except for the factor and
    * divisor of {@code *} and {@code /}.
    */
-  private static List<LogicalTypeId> inputLogicals(KernelDescriptor descriptor) {
+  static List<LogicalTypeId> inputLogicals(KernelDescriptor descriptor) {
     List<LogicalTypeId> logicals = new ArrayList<>();
     boolean interval = IntervalStageTest.covers(descriptor);
     boolean factor =
@@ -848,7 +913,7 @@ class KernelCoverageTest {
   }
 
   /** Zero in the runtime constant form of an integer width. */
-  private static Object zero(PhysicalTypeId type) {
+  static Object zero(PhysicalTypeId type) {
     if (type == PhysicalTypeId.DOUBLE) {
       return 0.0;
     }
@@ -936,7 +1001,7 @@ class KernelCoverageTest {
     }
   }
 
-  private static RegionHarness.Batch batch(KernelDescriptor descriptor, boolean flat) {
+  static RegionHarness.Batch batch(KernelDescriptor descriptor, boolean flat) {
     RegionHarness.Batch batch =
         TestStages.batch(
             new Random(descriptor.implementation().ordinal() * 31L + (flat ? 1 : 0)),
@@ -1178,7 +1243,7 @@ class KernelCoverageTest {
     };
   }
 
-  private static int slot(LogicalTypeId type) {
+  static int slot(LogicalTypeId type) {
     return switch (type) {
       case INT64 -> 0;
       case STRING -> 1;

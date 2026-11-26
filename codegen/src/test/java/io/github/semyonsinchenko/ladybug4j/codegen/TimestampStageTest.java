@@ -102,17 +102,16 @@ class TimestampStageTest {
       }
     }
     assertEquals(3, casts, "the casts of d, ns and the projected ns");
-    String source = StageEmitter.render(compiled.ir, compiled.partition, "Probe");
-    // Each cast's definition body is inlined: the stage calls its unit steps, never the cast.
-    for (String step :
-        List.of(
-            "TimestampDefinitions.dateToMicros(days, errors)",
-            "TimestampDefinitions.nanosToMicros(nanos)",
-            "TimestampDefinitions.microsToDate(TimestampDefinitions.nanosToMicros(nanos))")) {
-      assertTrue(source.contains(step), step + " in\n" + source);
+    // Each cast is a call of its definition method in the fused run (change 151.1).
+    List<String> invoked = ClassShapes.invoked(ClassShapes.bytes(compiled, "Probe"));
+    for (StageIR.Node node : compiled.ir.nodes()) {
+      if (node.kernel() != null && node.kernel().implementation().isTemporalCast()) {
+        String definition = node.kernel().definition().reference();
+        assertTrue(invoked.contains(definition), definition + " not called: " + invoked);
+      }
     }
-    for (String cast : List.of("castDateToMicros(", "castNanosToMicros(", "castNanosToDate(")) {
-      assertFalse(source.replace(cast.replace("(", "Failure("), "").contains(cast), source);
+    for (String cast : List.of("castDateToMicros", "castNanosToMicros", "castNanosToDate")) {
+      assertTrue(invoked.contains("TimestampDefinitions." + cast), cast + ": " + invoked);
     }
     List<RegionHarness.ChunkSpec> chunks =
         List.of(
@@ -223,14 +222,19 @@ class TimestampStageTest {
     assertArrayEquals(
         new Object[] {JUNE_2024_MICROS, parameterValue},
         compiled.stage.slotValues(parameters).toArray());
-    String source = StageEmitter.render(compiled.ir, compiled.partition, "Probe");
+    byte[] bytes = ClassShapes.bytes(compiled, "Probe");
     for (String text :
         List.of(
             Long.toString(JUNE_2024_MICROS),
             "2024-06-01",
             Long.toString(parameterValue),
             "1700000000")) {
-      assertFalse(source.contains(text), text + " in\n" + source);
+      assertFalse(ClassShapes.poolValues(bytes).contains(text), text + " in the constant pool");
+      assertFalse(
+          String.join("\n", ClassShapes.poolTexts(bytes)).contains(text), text + " in the class");
+    }
+    for (long value : List.of(JUNE_2024_MICROS, parameterValue)) {
+      assertFalse(ClassShapes.loadedIntegers(bytes).contains(value), value + " loaded");
     }
     List<RegionHarness.ChunkSpec> chunks =
         List.of(

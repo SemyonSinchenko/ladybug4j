@@ -3,9 +3,9 @@ package io.github.semyonsinchenko.ladybug4j.spike.exec;
 import java.util.List;
 
 /**
- * Emits the Java source of a fused stage from a {@link StagePlan}, for Janino. The source holds no
- * value, identifier, or user text: only node numbers, column numbers, constant slot numbers, powers
- * of ten derived from decimal scales, and fixed templates.
+ * Emits the Java source of a fused stage from a {@link StagePlan}, for {@link SourceCompiler}. The
+ * source holds no value, identifier, or user text: only node numbers, column numbers, constant slot
+ * numbers, powers of ten derived from decimal scales, and fixed templates.
  *
  * <p>The class has one method per (null flavor, selection form); {@code run} chooses one per batch
  * from the exact batch facts. Splitting keeps each method far below the JIT's huge-method limit.

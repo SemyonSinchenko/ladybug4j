@@ -2,7 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.main.planner;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 class InterpreterOrderTest {
 
   private static InMemoryGraph comments() {
-    InMemoryGraph graph = new InMemoryGraph(BinderFixtures.benchmarkSnapshot().catalog());
+    InMemoryGraph graph = new InMemoryGraph(TestSchemas.benchmark().catalog());
     graph.node("Comment", "ID", 1L, "length", 30L);
     graph.node("Comment", "ID", 2L);
     graph.node("Comment", "ID", 3L, "length", 10L);
@@ -46,7 +46,7 @@ class InterpreterOrderTest {
 
   @Test
   void interpreterTiesAreStable() {
-    InMemoryGraph graph = new InMemoryGraph(BinderFixtures.benchmarkSnapshot().catalog());
+    InMemoryGraph graph = new InMemoryGraph(TestSchemas.benchmark().catalog());
     graph.node("Comment", "ID", 7L, "length", 5L);
     graph.node("Comment", "ID", 3L, "length", 5L);
     graph.node("Comment", "ID", 9L, "length", 1L);

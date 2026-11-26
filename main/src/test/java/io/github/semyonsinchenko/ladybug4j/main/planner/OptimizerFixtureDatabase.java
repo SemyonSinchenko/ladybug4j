@@ -69,16 +69,6 @@ public final class OptimizerFixtureDatabase implements AutoCloseable {
     this.collector = collector;
   }
 
-  public static Path root() {
-    return BinderFixtures.repositoryRoot().resolve("fixtures/native-v49/optimizer");
-  }
-
-  @SuppressWarnings("unchecked")
-  public static Map<String, Object> manifest() {
-    return (Map<String, Object>)
-        BinderFixtures.MiniJson.parse(root().resolve("optimizer-fixture-manifest.json"));
-  }
-
   @SuppressWarnings("unchecked")
   public static Map<String, Object> object(Map<String, Object> parent, String... path) {
     Map<String, Object> node = parent;
@@ -91,19 +81,13 @@ public final class OptimizerFixtureDatabase implements AutoCloseable {
     return node;
   }
 
-  /** Verifies the database against its manifest hash, then opens it read-only. */
-  public static OptimizerFixtureDatabase open(MemoryGovernor governor, MemoryScope scope) {
-    Map<String, Object> dbFile = object(manifest(), "dbFile");
-    Path path = root().resolve((String) dbFile.get("path"));
-    if (!sha256(path).equals(dbFile.get("sha256"))) {
+  /** Verifies {@code path} against its manifest hash {@code sha256}, then opens it read-only. */
+  public static OptimizerFixtureDatabase openVerified(
+      Path path, String sha256, MemoryGovernor governor, MemoryScope scope) {
+    if (!sha256(path).equals(sha256)) {
       throw new AssertionError("optimizer fixture hash differs from the manifest");
     }
     return openAt(path, governor, scope);
-  }
-
-  /** The committed optimizer fixture database file, for tests that open a copy of it. */
-  public static Path databaseFile() {
-    return root().resolve((String) object(manifest(), "dbFile").get("path"));
   }
 
   /** Opens the database file at {@code path}, such as a temp copy of the fixture, read-only. */

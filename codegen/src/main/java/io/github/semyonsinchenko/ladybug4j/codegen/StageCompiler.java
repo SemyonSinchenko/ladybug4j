@@ -3,35 +3,38 @@ package io.github.semyonsinchenko.ladybug4j.codegen;
 import io.github.semyonsinchenko.ladybug4j.codegen.generated.HiddenStageHost;
 import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageConstants;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
-import io.github.semyonsinchenko.ladybug4j.function.kernel.KernelBodies;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
+import java.lang.classfile.FieldModel;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.attribute.CodeAttribute;
 import java.lang.classfile.constantpool.ClassEntry;
+import java.lang.classfile.constantpool.NameAndTypeEntry;
 import java.lang.classfile.constantpool.PoolEntry;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.util.Map;
-import org.codehaus.janino.SimpleCompiler;
 
 /**
- * Renders, budgets, compiles, loads, and audits one generated stage class (design D7).
+ * Emits, budgets, defines, and audits one generated stage class (change 151.1, design D4).
  *
  * <ul>
- *   <li>Budget: the source of one class may not exceed {@code maxSourceChars}; runs are already
- *       methods of their own, bounded by the partition's node cap per run. A stage over budget
- *       falls back with {@link FallbackReason#SOURCE_BUDGET}.
- *   <li>Loading: a single generated class is defined as a hidden class in {@link
- *       StageEmitter#PACKAGE} through {@link HiddenStageHost}, so it has no loader of its own and
- *       is unloaded when unreachable. A compiler output with several classes keeps Janino's own
- *       loader. Either way the parent exposes only {@code java.lang}, {@code java.lang.foreign},
- *       {@code java.util}, {@code codegen.runtime}, {@link CompiledStage}, {@link ErrorSink}, the
- *       {@code *Definitions} classes, and exactly the classes in {@link KernelBodies#IMPORTS}; any
- *       other reference fails compilation, which falls back with {@link
- *       FallbackReason#COMPILE_FAILED}. Because a hidden class resolves through the codegen
- *       module's loader, its constant pool is checked against the same predicate before definition.
- *   <li>Audit: the loaded class is reflected once. Static fields must be final primitives, and the
+ *   <li>Emission: {@link StageBytecodeEmitter} emits the class bytes; a definition that does not
+ *       resolve falls back with {@link FallbackReason#EMIT_FAILED}.
+ *   <li>Budget: no method of the class may have more than {@code maxMethodBytes} bytes of code, by
+ *       default {@link CodegenOptions#HUGE_METHOD_LIMIT}, above which C2 does not compile a method.
+ *       A class over the budget is emitted again with the set-bit loop only; still over, the stage
+ *       falls back with {@link FallbackReason#BYTECODE_BUDGET}.
+ *   <li>Definition: the class is defined as a hidden class in {@link StageBytecodeEmitter#PACKAGE}
+ *       through {@link HiddenStageHost}, so it has no loader of its own and is unloaded when
+ *       unreachable. A hidden class resolves through the codegen module's loader, so its constant
+ *       pool is checked first: it may name only {@code java.lang} and {@code java.lang.foreign},
+ *       {@code codegen.runtime}, {@link CompiledStage}, {@link ErrorSink}, {@link
+ *       FunctionValueException}, and the {@code *Definitions} classes. A rejected or failing
+ *       definition falls back with {@link FallbackReason#COMPILE_FAILED}.
+ *   <li>Audit: the defined class is reflected once. Static fields must be final primitives, and the
  *       only instance field is the final constants reference.
  * </ul>
  */
@@ -39,148 +42,114 @@ final class StageCompiler {
 
   /**
    * One compilation's outcome: a factory, or a fallback reason with its detail, and in both cases
-   * the source size and the render and compile times. It keeps no source text, so a cached outcome
-   * costs only its class.
+   * the class size in bytes and the render (emission) and compile (definition) times. It keeps no
+   * class bytes, so a cached outcome costs only its class.
    */
   record Outcome(
       CompiledStageFactory factory,
       FallbackReason failure,
       String detail,
-      int sourceChars,
+      int classBytes,
       long renderNanos,
       long compileNanos) {
 
     static Outcome compiled(CompiledStageFactory factory) {
       return new Outcome(
-          factory,
-          null,
-          null,
-          factory.sourceChars(),
-          factory.renderNanos(),
-          factory.compileNanos());
+          factory, null, null, factory.classBytes(), factory.renderNanos(), factory.compileNanos());
     }
 
     static Outcome failed(
-        FallbackReason reason,
-        String detail,
-        int sourceChars,
-        long renderNanos,
-        long compileNanos) {
-      return new Outcome(null, reason, detail, sourceChars, renderNanos, compileNanos);
+        FallbackReason reason, String detail, int classBytes, long renderNanos, long compileNanos) {
+      return new Outcome(null, reason, detail, classBytes, renderNanos, compileNanos);
     }
   }
 
   private static final String RUNTIME = "io.github.semyonsinchenko.ladybug4j.codegen.runtime.";
 
-  /**
-   * The {@code function} types that appear only in the signatures of the permitted helper classes
-   * (for example {@code StringKernels.contains}'s optional metrics and {@code
-   * ScalarFunctions.compareStrings}'s UTF-8 constant). Janino resolves a method's parameter types
-   * when it checks a call, so the loader must expose them even though generated code never names
-   * them. The closure is limited to the function module's leaf helpers.
-   */
-  private static final java.util.Set<String> SIGNATURE_CLASSES = signatureClasses();
-
-  private static java.util.Set<String> signatureClasses() {
-    java.util.Set<String> types = new java.util.LinkedHashSet<>();
-    for (String name : KernelBodies.IMPORTS) {
-      addSignature(name, types, 0);
-    }
-    return java.util.Set.copyOf(types);
-  }
-
-  private static void addSignature(String name, java.util.Set<String> types, int depth) {
-    if (depth > 3) {
-      return;
-    }
-    Class<?> type;
-    try {
-      type = Class.forName(name, false, StageCompiler.class.getClassLoader());
-    } catch (ClassNotFoundException | LinkageError ignored) {
-      return;
-    }
-    for (java.lang.reflect.Method method : type.getMethods()) {
-      addSignature(method.getReturnType(), types, depth);
-      for (Class<?> parameter : method.getParameterTypes()) {
-        addSignature(parameter, types, depth);
-      }
-    }
-  }
-
-  private static void addSignature(Class<?> type, java.util.Set<String> types, int depth) {
-    while (type.isArray()) {
-      type = type.getComponentType();
-    }
-    if (type.isPrimitive()) {
-      return;
-    }
-    String name = type.getName();
-    if (!name.startsWith("io.github.semyonsinchenko.ladybug4j.function.")) {
-      return;
-    }
-    if (types.add(name)) {
-      addSignature(name, types, depth + 1);
-    }
-  }
-
   private StageCompiler() {}
 
-  /** Compiles already rendered {@code source} into class {@code simpleName}. */
-  static Outcome compile(String source, String simpleName, int maxSourceChars, long renderNanos) {
-    return compile(source, simpleName, maxSourceChars, renderNanos, true);
-  }
-
   /**
-   * Compiles {@code source} into class {@code simpleName}; {@code hiddenClass} false forces the
-   * loader-per-stage path, which tests use to exercise the fallback form.
+   * Emits and defines the class {@code simpleName} of {@code ir} and {@code partition} under the
+   * bytecode budget {@code maxMethodBytes}.
    */
-  static Outcome compile(
-      String source, String simpleName, int maxSourceChars, long renderNanos, boolean hiddenClass) {
-    if (source.length() > maxSourceChars) {
+  static Outcome compile(StageIR ir, Partition partition, String simpleName, int maxMethodBytes) {
+    long start = System.nanoTime();
+    byte[] bytes;
+    int largest;
+    try {
+      bytes = StageBytecodeEmitter.emit(ir, partition, simpleName, true);
+      largest = largestMethod(bytes);
+      if (largest > maxMethodBytes) {
+        // Over budget with both rows-loop forms: keep only the set-bit loop.
+        bytes = StageBytecodeEmitter.emit(ir, partition, simpleName, false);
+        largest = largestMethod(bytes);
+      }
+    } catch (StageBytecodeEmitter.EmitFailure failure) {
       return Outcome.failed(
-          FallbackReason.SOURCE_BUDGET,
-          source.length() + " source characters exceed the budget of " + maxSourceChars,
-          source.length(),
+          FallbackReason.EMIT_FAILED, failure.getMessage(), 0, System.nanoTime() - start, 0);
+    } catch (RuntimeException failure) {
+      return Outcome.failed(
+          FallbackReason.COMPILE_FAILED,
+          "emitting failed: " + describe(failure),
+          0,
+          System.nanoTime() - start,
+          0);
+    }
+    long renderNanos = System.nanoTime() - start;
+    if (largest > maxMethodBytes) {
+      return Outcome.failed(
+          FallbackReason.BYTECODE_BUDGET,
+          "a method of "
+              + largest
+              + " bytes of code exceeds the budget of "
+              + maxMethodBytes
+              + " even with the set-bit loop only",
+          bytes.length,
           renderNanos,
           0);
     }
+    return define(bytes, simpleName, renderNanos);
+  }
+
+  /** The code length of the largest method of {@code bytes}. */
+  static int largestMethod(byte[] bytes) {
+    ClassModel model = ClassFile.of().parse(bytes);
+    int largest = 0;
+    for (MethodModel method : model.methods()) {
+      int size = method.code().map(code -> ((CodeAttribute) code).codeLength()).orElse(0);
+      largest = Math.max(largest, size);
+    }
+    return largest;
+  }
+
+  /**
+   * Defines emitted class bytes: the constant-pool check, the hidden-class definition and the
+   * audit. The outcome's compile time covers all three.
+   */
+  static Outcome define(byte[] bytes, String simpleName, long renderNanos) {
     long start = System.nanoTime();
-    String className = StageEmitter.PACKAGE + "." + simpleName;
+    String className = StageBytecodeEmitter.PACKAGE + "." + simpleName;
     try {
-      SimpleCompiler compiler = new SimpleCompiler();
-      compiler.setParentClassLoader(
-          new GeneratedParentLoader(StageCompiler.class.getClassLoader()));
-      compiler.cook(source);
-      Map<String, byte[]> bytecodes = compiler.getBytecodes();
-      Class<?> type;
-      CompiledStageFactory.Form form;
-      if (hiddenClass && bytecodes.size() == 1 && bytecodes.containsKey(className)) {
-        byte[] bytes = bytecodes.get(className);
-        requireAdmittedConstantPool(bytes, className);
-        MethodHandles.Lookup host =
-            MethodHandles.privateLookupIn(HiddenStageHost.class, MethodHandles.lookup());
-        type = host.defineHiddenClass(bytes, true).lookupClass();
-        form = CompiledStageFactory.Form.HIDDEN;
-      } else {
-        type = compiler.getClassLoader().loadClass(className);
-        form = CompiledStageFactory.Form.LOADER;
-      }
+      requireAdmittedConstantPool(bytes, className);
+      MethodHandles.Lookup host =
+          MethodHandles.privateLookupIn(HiddenStageHost.class, MethodHandles.lookup());
+      Class<?> type = host.defineHiddenClass(bytes, true).lookupClass();
       audit(type);
       Constructor<?> constructor = type.getConstructor(StageConstants.class);
       return Outcome.compiled(
           new CompiledStageFactory(
-              type, constructor, source.length(), renderNanos, System.nanoTime() - start, form));
+              type, constructor, bytes.length, renderNanos, System.nanoTime() - start));
     } catch (Exception | LinkageError failure) {
       return Outcome.failed(
           FallbackReason.COMPILE_FAILED,
           describe(failure),
-          source.length(),
+          bytes.length,
           renderNanos,
           System.nanoTime() - start);
     }
   }
 
-  /** The failure and its causes, so the fallback detail names the actual compile problem. */
+  /** The failure and its causes, so the fallback detail names the actual problem. */
   private static String describe(Throwable failure) {
     StringBuilder out = new StringBuilder();
     Throwable current = failure;
@@ -195,34 +164,47 @@ final class StageCompiler {
   }
 
   /**
-   * Rejects a class constant the restricted loader would have hidden. A hidden class resolves its
-   * symbols through the codegen module's loader, so the allowlist is enforced here on the bytes.
-   * The generated class itself is admitted, as is a primitive array descriptor; every other class
-   * constant must pass {@link #permitted(String)}.
+   * Rejects a class reference outside the allowlist: every class constant, and every class a field,
+   * method, or member-reference descriptor names. The generated class itself is admitted, as is a
+   * primitive (array) type; every other class must pass {@link #permitted(String)}.
    */
   static void requireAdmittedConstantPool(byte[] bytes, String className) {
     ClassModel model = ClassFile.of().parse(bytes);
     String generatedInternal = className.replace('.', '/');
     for (PoolEntry entry : model.constantPool()) {
-      if (!(entry instanceof ClassEntry classEntry)) {
-        continue;
+      if (entry instanceof ClassEntry classEntry) {
+        requireAdmitted(classEntry.asInternalName(), generatedInternal, className);
+      } else if (entry instanceof NameAndTypeEntry member) {
+        requireAdmittedDescriptor(member.type().stringValue(), generatedInternal, className);
       }
-      String internal = classEntry.asInternalName();
-      if (internal.equals(generatedInternal)) {
-        continue;
-      }
-      if (internal.startsWith("[")) {
-        String element = binaryName(internal);
-        if (element == null || permitted(element)) {
-          continue;
-        }
-        throw new IllegalStateException(
-            "forbidden constant-pool class reference " + internal + " in " + className);
-      }
-      if (!permitted(binaryName(internal))) {
-        throw new IllegalStateException(
-            "forbidden constant-pool class reference " + internal + " in " + className);
-      }
+    }
+    for (FieldModel field : model.fields()) {
+      requireAdmittedDescriptor(field.fieldType().stringValue(), generatedInternal, className);
+    }
+    for (MethodModel method : model.methods()) {
+      requireAdmittedDescriptor(method.methodType().stringValue(), generatedInternal, className);
+    }
+  }
+
+  /** Checks every {@code L...;} class a field or method descriptor names. */
+  private static void requireAdmittedDescriptor(
+      String descriptor, String generatedInternal, String className) {
+    int start = descriptor.indexOf('L');
+    while (start >= 0) {
+      int end = descriptor.indexOf(';', start);
+      requireAdmitted(descriptor.substring(start + 1, end), generatedInternal, className);
+      start = descriptor.indexOf('L', end);
+    }
+  }
+
+  private static void requireAdmitted(String internal, String generatedInternal, String className) {
+    if (internal.equals(generatedInternal)) {
+      return;
+    }
+    String name = binaryName(internal);
+    if (name != null && !permitted(name)) {
+      throw new IllegalStateException(
+          "forbidden constant-pool class reference " + internal + " in " + className);
     }
   }
 
@@ -268,32 +250,22 @@ final class StageCompiler {
     }
   }
 
-  /**
-   * Whether generated stages may reference the binary class {@code name}. One predicate serves the
-   * restricted compile-time loader and the constant-pool check of hidden classes.
-   */
+  /** Whether generated stages may reference the binary class {@code name}. */
   static boolean permitted(String name) {
     String javaLang = "java.lang.";
     if (name.startsWith(javaLang)) {
       String rest = name.substring(javaLang.length());
-      // Janino resolves the supertypes, annotations, and signature types of every class it loads,
-      // so these JDK packages are visible too; no application package is.
       return rest.indexOf('.') < 0
-          || subpackage(rest, "foreign.")
-          || subpackage(rest, "annotation.")
-          || subpackage(rest, "constant.");
+          || rest.startsWith("foreign.") && rest.indexOf('.', "foreign.".length()) < 0;
     }
-    return name.equals("java.io.Serializable")
-        || javaUtil(name)
-        || (name.startsWith(RUNTIME) && name.indexOf('.', RUNTIME.length()) < 0)
+    return (name.startsWith(RUNTIME) && name.indexOf('.', RUNTIME.length()) < 0)
         || name.equals(CompiledStage.class.getName())
         || name.equals(ErrorSink.class.getName())
-        || definitionClass(name)
-        || SIGNATURE_CLASSES.contains(name)
-        || KernelBodies.IMPORTS.contains(name);
+        || name.equals(FunctionValueException.class.getName())
+        || definitionClass(name);
   }
 
-  /** A {@code function.kernel.*Definitions} class, for the inlined bodies and failure methods. */
+  /** A {@code function.kernel.*Definitions} class, for the definition and failure methods. */
   private static boolean definitionClass(String name) {
     String kernel = "io.github.semyonsinchenko.ladybug4j.function.kernel.";
     if (!name.startsWith(kernel)) {
@@ -301,41 +273,5 @@ final class StageCompiler {
     }
     String simple = name.substring(kernel.length());
     return simple.indexOf('.') < 0 && simple.endsWith("Definitions");
-  }
-
-  /** {@code java.util} and {@code java.util.function}: types in JDK method signatures. */
-  private static boolean javaUtil(String name) {
-    String util = "java.util.";
-    if (!name.startsWith(util)) {
-      return false;
-    }
-    String rest = name.substring(util.length());
-    return rest.indexOf('.') < 0 || subpackage(rest, "function.");
-  }
-
-  private static boolean subpackage(String rest, String prefix) {
-    return rest.startsWith(prefix) && rest.indexOf('.', prefix.length()) < 0;
-  }
-
-  /** Exposes only the packages and types generated stages may reference. */
-  static final class GeneratedParentLoader extends ClassLoader {
-    private final ClassLoader delegate;
-
-    GeneratedParentLoader(ClassLoader delegate) {
-      super(null);
-      this.delegate = delegate;
-    }
-
-    static boolean permitted(String name) {
-      return StageCompiler.permitted(name);
-    }
-
-    @Override
-    protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-      if (!permitted(name)) {
-        throw new ClassNotFoundException(name + " is not visible to generated stages");
-      }
-      return delegate.loadClass(name);
-    }
   }
 }

@@ -19,8 +19,8 @@ import java.lang.invoke.MethodHandles;
 /**
  * Variant 4: the scalar fused loop of {@link JavaEmitter} in the {@link KernelForm#CALL} form,
  * emitted as bytecode with the JDK ClassFile API (JEP 484) and defined as a hidden class, so its
- * compile cost and class unloading can be compared with Janino. Same method split, same body, same
- * error-order protocol; {@code ROWS} stages only.
+ * compile cost and class unloading can be compared with the Java-source variants. Same method
+ * split, same body, same error-order protocol; {@code ROWS} stages only.
  */
 public final class BytecodeEmitter {
   private static final ClassDesc CD_STAGE_ARGS = desc(StageArgs.class);

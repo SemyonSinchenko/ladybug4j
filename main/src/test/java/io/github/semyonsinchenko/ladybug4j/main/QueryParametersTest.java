@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Duration;
@@ -40,7 +41,8 @@ class QueryParametersTest {
   static void open() {
     database =
         Database.open(
-            TestDatabases.benchmark(), TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
+            NativeFixtures.benchmarkDatabase(),
+            TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
     connection = database.connect();
     ids = new ArrayList<>();
     for (Object[] row :

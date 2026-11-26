@@ -39,7 +39,20 @@ public final class MainContracts {
           Set.of(),
           "execution limits with finite timeouts, a per-query native memory limit, and the code"
               + " generation options: interpreted, eager, tiered, or adaptive mode, cache capacity,"
-              + " source budget, compile timeout, dense threshold, and verification");
+              + " source budget, compile timeout, dense threshold, and verification, and the"
+              + " temporal adjacency option");
+
+  /** Whether a database builds temporal adjacencies (change 149). */
+  public static final SupportEntry TEMPORAL_ADJACENCY_OPTIONS =
+      implemented(
+          "main",
+          "TemporalAdjacencyOptions",
+          "LBJ-main-temporal-adjacency-options",
+          Set.of(),
+          "OFF (never built), AUTO (the default: built on first use by a planned extend) or"
+              + " EAGER with a table.property list built at open; an unknown table or property, or"
+              + " a property type other than INT64, INT32, DATE or a timestamp type, fails the"
+              + " open naming the table, the property and the type");
 
   /** The per-session connection contract. */
   public static final SupportEntry CONNECTION =
@@ -341,6 +354,7 @@ public final class MainContracts {
     return List.of(
         DATABASE,
         DATABASE_OPTIONS,
+        TEMPORAL_ADJACENCY_OPTIONS,
         CONNECTION,
         PREPARED_STATEMENT,
         QUERY_PARAMETERS,

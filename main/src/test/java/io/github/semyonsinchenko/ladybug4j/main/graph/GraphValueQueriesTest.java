@@ -251,26 +251,22 @@ class GraphValueQueriesTest {
 
   private static void createFanIn() {
     CatalogSnapshot catalog =
-        InMemoryTables.withPropertyType(
-            new TestCatalog()
-                .node("A", "id", property("id", LogicalTypeId.INT64))
-                .node(
-                    "B",
-                    "id",
-                    property("id", LogicalTypeId.INT64),
-                    property("name", LogicalTypeId.STRING),
-                    property("score", LogicalTypeId.INT32),
-                    property("tags", LogicalTypeId.STRING))
-                .rel(
-                    "TO",
-                    "A",
-                    "B",
-                    property("w", LogicalTypeId.INT32),
-                    property("note", LogicalTypeId.STRING))
-                .build(),
-            "B",
-            "tags",
-            LogicalType.list(LogicalType.STRING));
+        new TestCatalog()
+            .node("A", "id", property("id", LogicalTypeId.INT64))
+            .node(
+                "B",
+                "id",
+                property("id", LogicalTypeId.INT64),
+                property("name", LogicalTypeId.STRING),
+                property("score", LogicalTypeId.INT32),
+                property("tags", LogicalType.list(LogicalType.STRING)))
+            .rel(
+                "TO",
+                "A",
+                "B",
+                property("w", LogicalTypeId.INT32),
+                property("note", LogicalTypeId.STRING))
+            .build();
     InMemoryTables.Builder builder = InMemoryTables.builder(catalog);
     Object[] aIds = new Object[A_ROWS];
     for (int i = 0; i < A_ROWS; i++) {

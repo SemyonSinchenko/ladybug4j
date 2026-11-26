@@ -72,14 +72,39 @@ public interface RelTableSource {
    * filter above applies them again (change 135.2). Scratch is allocated through {@code governor}
    * and registered in {@code scope}; the caller closes the returned scan.
    */
-  RelTableScan scan(
+  default RelTableScan scan(
       ReadSnapshot snapshot,
       RelDirection direction,
       List<Integer> columnIds,
       SemiMask mask,
       ScanRowFilter rowFilter,
       MemoryGovernor governor,
+      MemoryScope scope) {
+    return scan(snapshot, direction, columnIds, mask, rowFilter, null, governor, scope);
+  }
+
+  /**
+   * {@link #scan(ReadSnapshot, RelDirection, List, SemiMask, ScanRowFilter, MemoryGovernor,
+   * MemoryScope)} with an optional range argument (change 149): while {@code window} has a temporal
+   * adjacency attached, each bound node reads only its committed edges inside the window, in
+   * ascending native position, and every later step (visibility, mask, neighbor decode, row filter,
+   * property decode) runs unchanged on them, so the rows and their order equal the plain extend's
+   * with the same owned predicates. The window's owned conjunct must still be part of {@code
+   * rowFilter}: narrowing is an optimization, never the predicate's semantics. The scan borrows the
+   * window; {@code null} reads every edge.
+   */
+  RelTableScan scan(
+      ReadSnapshot snapshot,
+      RelDirection direction,
+      List<Integer> columnIds,
+      SemiMask mask,
+      ScanRowFilter rowFilter,
+      TemporalAdjacencyWindow window,
+      MemoryGovernor governor,
       MemoryScope scope);
+
+  /** The number of rows of {@code direction}'s bound node table: the nodes a scan may bind. */
+  long boundRowCount(RelDirection direction);
 
   /** The exact visible degree of bound node {@code nodeOffset} in {@code direction}. */
   long degree(

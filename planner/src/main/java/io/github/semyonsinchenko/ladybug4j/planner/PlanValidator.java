@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
@@ -229,13 +230,17 @@ public final class PlanValidator {
 
   /**
    * Native {@code planQueryPart} appends a part's projection-body predicate as a filter directly
-   * above the part's projection body, so the filter's input, below any flatten, is a projection.
+   * above the part's projection body, so the filter's input, below any flatten, is the body's last
+   * operator as {@code planProjectionBody} appends it: its projection or distinct, or, when the
+   * body has {@code SKIP} or {@code LIMIT}, the limit over them. The predicate then filters the
+   * rows the limit kept.
    */
   private static void requirePredicatesAboveProjections(
       LogicalOperator root, NormalizedSingleQuery single) {
-    Set<String> predicates = new HashSet<>();
+    Map<String, BoundProjectionBody> predicates = new HashMap<>();
     for (NormalizedQueryPart part : single.queryParts()) {
-      part.projectionBodyPredicate().ifPresent(p -> predicates.add(p.uniqueName()));
+      part.projectionBodyPredicate()
+          .ifPresent(p -> predicates.put(p.uniqueName(), part.projectionBody()));
     }
     if (predicates.isEmpty()) {
       return;
@@ -244,12 +249,8 @@ public final class PlanValidator {
     while (!pending.isEmpty()) {
       LogicalOperator operator = pending.removeLast();
       if (operator instanceof Filter filter
-          && predicates.contains(filter.predicate().uniqueName())) {
-        LogicalOperator input = filter.child();
-        while (input instanceof Flatten flatten) {
-          input = flatten.child();
-        }
-        if (!(input instanceof Projection)) {
+          && predicates.containsKey(filter.predicate().uniqueName())) {
+        if (!endsProjectionBody(filter.child(), predicates.get(filter.predicate().uniqueName()))) {
           throw new PlannerInvariantException(
               "the WITH predicate "
                   + filter.predicate().uniqueName()
@@ -258,6 +259,34 @@ public final class PlanValidator {
       }
       pending.addAll(operator.children());
     }
+  }
+
+  /**
+   * Whether {@code operator}, below any flatten, is the last operator of {@code body}'s plan: the
+   * limit over a multiplicity reducer when the body has {@code SKIP} or {@code LIMIT}, over the
+   * distinct when it is {@code DISTINCT} without {@code ORDER BY}, else over its projection.
+   */
+  private static boolean endsProjectionBody(LogicalOperator operator, BoundProjectionBody body) {
+    LogicalOperator input = belowFlattens(operator);
+    if (body.skip().isPresent() || body.limit().isPresent()) {
+      if (!(input instanceof Limit limit
+          && belowFlattens(limit.child()) instanceof MultiplicityReducer reducer)) {
+        return false;
+      }
+      input = belowFlattens(reducer.child());
+    }
+    if (body.distinct() && body.orderByExpressions().isEmpty()) {
+      return input instanceof Distinct;
+    }
+    return input instanceof Projection;
+  }
+
+  private static LogicalOperator belowFlattens(LogicalOperator operator) {
+    LogicalOperator input = operator;
+    while (input instanceof Flatten flatten) {
+      input = flatten.child();
+    }
+    return input;
   }
 
   /**

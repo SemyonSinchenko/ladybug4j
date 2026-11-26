@@ -340,6 +340,8 @@ public final class ScanNodeTable implements PhysicalOperator {
     profile.add(
         QueryProfile.Metric.PREDICATE_ROWS_DROPPED, operatorId, metrics.rowsDroppedByPredicates());
     profile.add(
+        QueryProfile.Metric.ADJACENCY_EDGES_SKIPPED, operatorId, metrics.adjacencyEdgesSkipped());
+    profile.add(
         QueryProfile.Metric.BYTES_COPIED, operatorId, metrics.snapshot().bytesCopiedTotal());
   }
 }

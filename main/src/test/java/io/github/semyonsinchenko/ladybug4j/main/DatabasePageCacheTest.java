@@ -8,7 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
-import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
@@ -104,7 +104,7 @@ class DatabasePageCacheTest {
   @Test
   @Timeout(60)
   void aSecondQueryReadsNoPageTheFirstLeftResident() {
-    try (Database database = Database.open(ReadOnlyApiTest.bulkDatabase(), options(2, 1L << 30));
+    try (Database database = Database.open(NativeFixtures.bulkDatabase(), options(2, 1L << 30));
         Connection connection = database.connect()) {
       List<String> first = run(connection, KNOWS_QUERY);
       long loads = database.pageCacheStatus().loads();
@@ -122,12 +122,12 @@ class DatabasePageCacheTest {
   void workersShareFramesInsteadOfDuplicatingPages() {
     PageCacheStatus single;
     List<String> singleRows;
-    try (Database database = Database.open(ReadOnlyApiTest.bulkDatabase(), options(1, 1L << 30));
+    try (Database database = Database.open(NativeFixtures.bulkDatabase(), options(1, 1L << 30));
         Connection connection = database.connect()) {
       singleRows = sorted(run(connection, BULK_QUERY));
       single = database.pageCacheStatus();
     }
-    try (Database database = Database.open(ReadOnlyApiTest.bulkDatabase(), options(4, 1L << 30));
+    try (Database database = Database.open(NativeFixtures.bulkDatabase(), options(4, 1L << 30));
         Connection connection = database.connect()) {
       assertEquals(singleRows, sorted(run(connection, BULK_QUERY)));
       PageCacheStatus parallel = database.pageCacheStatus();
@@ -141,7 +141,7 @@ class DatabasePageCacheTest {
   @Test
   @Timeout(60)
   void executionPressureEvictsUnpinnedFramesAndEvictedPagesReload() {
-    try (Database database = Database.open(ReadOnlyApiTest.bulkDatabase(), options(1, 64 * MIB));
+    try (Database database = Database.open(NativeFixtures.bulkDatabase(), options(1, 64 * MIB));
         Connection connection = database.connect()) {
       List<String> before = run(connection, KNOWS_QUERY);
       MemoryManager memory = database.memory();
@@ -182,7 +182,7 @@ class DatabasePageCacheTest {
   @Test
   @Timeout(60)
   void aCancelledMultiWorkerQueryKeepsNoPin() throws Exception {
-    try (Database database = Database.open(ReadOnlyApiTest.bulkDatabase(), options(4, 1L << 30));
+    try (Database database = Database.open(NativeFixtures.bulkDatabase(), options(4, 1L << 30));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(BULK_QUERY);
       AtomicBoolean done = new AtomicBoolean();
@@ -226,9 +226,7 @@ class DatabasePageCacheTest {
   /** The first {@code "sha256"} value after {@code marker} in a fixture manifest. */
   private static String manifestHash(String relative, String marker) {
     try {
-      String text =
-          Files.readString(
-              BinderFixtures.repositoryRoot().resolve("fixtures/native-v49").resolve(relative));
+      String text = Files.readString(NativeFixtures.path(relative));
       int at = text.indexOf(marker);
       assertTrue(at >= 0, marker + " in " + relative);
       int key = text.indexOf("\"sha256\"", at);
@@ -249,14 +247,14 @@ class DatabasePageCacheTest {
   }
 
   private static List<Fixture> fixtures() {
-    Path root = BinderFixtures.repositoryRoot().resolve("fixtures/native-v49");
+    Path root = NativeFixtures.root();
     return List.of(
         new Fixture(
             root.resolve("node-scan/scan-db/scan-db"),
             manifestHash("node-scan/node-scan-manifest.json", "\"path\": \"scan-db/scan-db\""),
             List.of("MATCH (p:person) RETURN p.id, p.i, p.b, p.s")),
         new Fixture(
-            ReadOnlyApiTest.bulkDatabase(),
+            NativeFixtures.bulkDatabase(),
             manifestHash("csr-scan/csr-scan-manifest.json", "\"csr-scan-db/csr-scan-db\": {"),
             List.of(KNOWS_QUERY, BULK_QUERY)),
         new Fixture(

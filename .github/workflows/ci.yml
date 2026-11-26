@@ -22,11 +22,11 @@ jobs:
           and manifest checks)
         run: ./gradlew build
 
-      - name: Smoke - ownership/zero-copy spike and Janino helper access
+      - name: Smoke - ownership/zero-copy spike and emitted-stage access
         run: >-
           ./gradlew :spike:test
           --tests "*ArrowSegmentAdapterTest"
-          --tests "*JaninoCompiledStageTest"
+          --tests "*ClassFileEmittedStageTest"
 
       - name: Smoke - Vector API launch with and without the incubator module
         run: |

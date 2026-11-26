@@ -2,8 +2,14 @@ package io.github.semyonsinchenko.ladybug4j.main;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
-import java.time.Duration;
+import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryQueries;
+import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryStatistics;
+import io.github.semyonsinchenko.ladybug4j.main.testing.BenchmarkData;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -11,10 +17,10 @@ import org.junit.jupiter.api.Timeout;
 
 /**
  * Binder outcomes that depart from native {@code v0.22.1} on purpose (change 135.17), end to end
- * over the benchmark-small fixture in every codegen mode and with one and four workers: two aliases
- * of one carried node keep their own names (D6), items with one unique name share one computed
- * value, and a simplification never drops an aggregate, so the projection still returns one row per
- * group (D7).
+ * over the benchmark-shaped in-memory data in every codegen mode and with one and four workers: two
+ * aliases of one carried node keep their own names (D6), items with one unique name share one
+ * computed value, and a simplification never drops an aggregate, so the projection still returns
+ * one row per group (D7).
  */
 @Timeout(600)
 class BinderDivergenceQueriesTest {
@@ -23,22 +29,14 @@ class BinderDivergenceQueriesTest {
       List.of(
           CodegenOptions.Mode.INTERPRETED, CodegenOptions.Mode.EAGER, CodegenOptions.Mode.ADAPTIVE);
 
-  private static Database open(CodegenOptions.Mode mode, int threads) {
-    return Database.open(
-        TestDatabases.benchmark(),
-        TestDatabases.options(threads, 1L << 30, Duration.ofSeconds(20))
-            .withCodegen(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1)));
-  }
+  /** The benchmark-shaped in-memory dataset every query reads. */
+  private static final InMemoryStorage STORAGE = BenchmarkData.standard();
 
-  private static QueryResults.Rows run(Database database, String query) {
-    try (Connection connection = database.connect()) {
-      return QueryResults.materialize(connection.query(query));
-    }
-  }
+  private static final PlannerStatistics STATISTICS = InMemoryStatistics.of(STORAGE);
 
-  private static List<List<String>> text(QueryResults.Rows rows) {
+  private static List<List<String>> text(List<List<Object>> rows) {
     List<List<String>> out = new ArrayList<>();
-    for (Object[] row : rows.rows()) {
+    for (List<Object> row : rows) {
       List<String> values = new ArrayList<>();
       for (Object value : row) {
         values.add(value == null ? null : value.toString());
@@ -53,30 +51,28 @@ class BinderDivergenceQueriesTest {
     List<String> names = null;
     for (CodegenOptions.Mode mode : MODES) {
       for (int threads : new int[] {1, 4}) {
-        try (Database database = open(mode, threads)) {
-          // Twice, so the adaptive mode also runs its compiled stage.
-          for (int run = 0; run < 2; run++) {
-            QueryResults.Rows rows = run(database, query);
-            assertEquals(expected, text(rows), query + " " + mode + " threads " + threads);
-            names = rows.names();
-          }
+        // Twice over one statement, so the adaptive mode also runs its compiled stage.
+        List<InMemoryQueries.Outcome> runs =
+            InMemoryQueries.executeRepeatedly(
+                STORAGE,
+                STATISTICS,
+                query,
+                ParameterValues.empty(),
+                ExecutionOptions.withThreads(threads),
+                CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1),
+                2);
+        for (InMemoryQueries.Outcome outcome : runs) {
+          assertEquals(expected, text(outcome.rows()), query + " " + mode + " threads " + threads);
+          names = outcome.plan().columnNames();
         }
       }
     }
     return names;
   }
 
-  private static long scalar(String query) {
-    try (Database database = Database.open(TestDatabases.benchmark())) {
-      return (Long) run(database, query).rows().getFirst()[0];
-    }
-  }
-
-  /** Rows of {@code query} on a single-worker database, as the expected text. */
+  /** Rows of {@code query} with a single interpreted worker, as the expected text. */
   private static List<List<String>> reference(String query) {
-    try (Database database = Database.open(TestDatabases.benchmark())) {
-      return text(run(database, query));
-    }
+    return text(InMemoryQueries.execute(STORAGE, STATISTICS, query));
   }
 
   /** Each row of {@code rows} with its columns taken at {@code columns}, in that order. */
@@ -126,7 +122,7 @@ class BinderDivergenceQueriesTest {
    */
   @Test
   void repeatedItemsShareOneValue() {
-    long persons = scalar("MATCH (p:Person) RETURN count(*)");
+    long persons = BenchmarkData.builder().rows("Person");
     String count = Long.toString(persons);
     assertEquals(
         List.of("COUNT(p.ID)", "COUNT(p.ID)", "COUNT_STAR()", "c"),
@@ -179,7 +175,7 @@ class BinderDivergenceQueriesTest {
             + " ORDER BY g",
         List.of(List.of("0", "1"), List.of("1", "1")));
     // A kept operand that still decides the value: count(*) is the person count.
-    long persons = scalar("MATCH (p:Person) RETURN count(*)");
+    long persons = BenchmarkData.builder().rows("Person");
     assertEveryMode(
         "MATCH (p:Person) RETURN true AND count(*) > 0 AS a, CASE WHEN true THEN count(*) ELSE 0"
             + " END AS c",

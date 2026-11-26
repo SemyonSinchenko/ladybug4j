@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPurpose;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
+import io.github.semyonsinchenko.ladybug4j.main.TemporalAdjacencyOptions;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -342,6 +343,34 @@ class BenchmarkWorkerTest {
                 Map.of("region.chunkBytes", "1048576")),
             null);
     assertEquals("ok", outcome.get("status"), String.valueOf(outcome.get("message")));
+  }
+
+  @Test
+  void theTemporalAdjacencyOptionReachesTheDatabaseOptions() {
+    Map<String, TemporalAdjacencyOptions> expected =
+        Map.of(
+            "off",
+            TemporalAdjacencyOptions.off(),
+            "auto",
+            TemporalAdjacencyOptions.auto(),
+            "eager:knows.ts, knows.since",
+            TemporalAdjacencyOptions.eager(List.of("knows.ts", "knows.since")));
+    for (Map.Entry<String, TemporalAdjacencyOptions> entry : expected.entrySet()) {
+      DatabaseOptions options =
+          BenchmarkWorker.databaseOptions(
+              CodegenOptions.Mode.INTERPRETED,
+              2,
+              false,
+              true,
+              1L << 30,
+              0,
+              Map.of("adjacency.temporal", entry.getKey()));
+      assertEquals(entry.getValue(), options.temporalAdjacency(), entry.getKey());
+    }
+    DatabaseOptions defaults =
+        BenchmarkWorker.databaseOptions(
+            CodegenOptions.Mode.INTERPRETED, 2, false, true, 1L << 30, 0, Map.of());
+    assertEquals(TemporalAdjacencyOptions.auto(), defaults.temporalAdjacency());
   }
 
   private static WorkerSpec withEngineOptions(WorkerSpec spec, Map<String, String> options) {

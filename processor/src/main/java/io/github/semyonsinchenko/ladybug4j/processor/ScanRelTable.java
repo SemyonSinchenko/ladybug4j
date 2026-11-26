@@ -6,10 +6,16 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
+import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
 import io.github.semyonsinchenko.ladybug4j.storage.BoundCapture;
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTableSource;
+import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyBounds;
+import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyKey;
+import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyStore;
+import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyWindow;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -32,17 +38,111 @@ import java.util.Set;
  * table (design D13); the storage scan drops masked-out neighbors while decoding, so packed slices
  * and the unflat neighbor group cover surviving neighbors only, and empty batches are skipped.
  *
+ * <p>A scan planned with a temporal adjacency (change 149) reads each bound node's edges inside its
+ * owned window only. Once per morsel, before capturing a bound batch, the worker asks the
+ * database's {@link TemporalAdjacencyStore} for the pinned structure; when the answer is no (off,
+ * memory denied, evicted, being built, failed) the scan reads every edge for that morsel. The rows
+ * never change: the window's conjunct stays one of the owned predicates. The profile records the
+ * access path per operator, {@code REBUILT} or {@code SCAN(<reason>)}.
+ *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); each worker opens one storage scan
- * state per (table, direction) and reuses it for every bound batch.
+ * state per (table, direction) and reuses it for every bound batch, and holds at most one
+ * temporal-adjacency pin per scan, released at the next morsel and at close.
  */
 public final class ScanRelTable implements PhysicalOperator {
 
-  /** One scanned (relationship table, direction) and its projected column IDs. */
+  /**
+   * The temporal adjacency one scan reads through (change 149): the structure's slot key and the
+   * owned window in the property's physical unit, as planned: {@code bounds} from the literal
+   * bounds and {@code parameterBounds}, resolved per execution. The window's conjuncts must be
+   * among the extend's owned predicates, so the window only narrows what they keep.
+   */
+  record AdjacencyPlan(
+      TemporalAdjacencyKey key,
+      TemporalAdjacencyBounds bounds,
+      List<ParameterBound> parameterBounds) {
+
+    AdjacencyPlan {
+      if (key == null || bounds == null || parameterBounds == null) {
+        throw new IllegalArgumentException("temporal adjacency key and bounds");
+      }
+      parameterBounds = List.copyOf(parameterBounds);
+    }
+
+    /** A plan with literal bounds only. */
+    AdjacencyPlan(TemporalAdjacencyKey key, TemporalAdjacencyBounds bounds) {
+      this(key, bounds, List.of());
+    }
+
+    /**
+     * The window of one execution: {@link #bounds()} intersected with every parameter bound whose
+     * value {@code parameters} hold as a {@code Long} or {@code Integer} (the constant forms of the
+     * planned property types). A null value or any other form leaves its side open; the owned
+     * conjunct still decides every edge read, so an open side changes no row.
+     */
+    TemporalAdjacencyBounds resolve(ExecutionParameters parameters) {
+      TemporalAdjacencyBounds window = bounds;
+      for (ParameterBound bound : parameterBounds) {
+        Object value = parameters.value(bound.index(), bound.source());
+        long physical;
+        if (value instanceof Long longValue) {
+          physical = longValue;
+        } else if (value instanceof Integer intValue) {
+          physical = intValue;
+        } else {
+          continue;
+        }
+        window = window.intersect(bound.window(physical));
+      }
+      return window;
+    }
+  }
+
+  /**
+   * One side of a temporal adjacency window whose value is query parameter {@code index}: a lower
+   * bound ({@code property > $p} or {@code >=}) or an upper one, inclusive or not.
+   */
+  record ParameterBound(int index, SourceRef source, boolean lower, boolean inclusive) {
+
+    ParameterBound {
+      if (index < 0 || source == null) {
+        throw new IllegalArgumentException("parameter index and source");
+      }
+    }
+
+    /** The window this side admits for the parameter value {@code value}. */
+    TemporalAdjacencyBounds window(long value) {
+      return lower
+          ? TemporalAdjacencyBounds.of(true, value, inclusive, false, 0, false)
+          : TemporalAdjacencyBounds.of(false, 0, false, true, value, inclusive);
+    }
+  }
+
+  /**
+   * One scanned (relationship table, direction), its projected column IDs, and the temporal
+   * adjacency it reads through, or {@code null} to read every edge.
+   */
   record RelScan(
-      RelTableSource table, RelDirection direction, long boundTableId, List<Integer> columnIds) {
+      RelTableSource table,
+      RelDirection direction,
+      long boundTableId,
+      List<Integer> columnIds,
+      AdjacencyPlan adjacency) {
 
     RelScan {
       columnIds = List.copyOf(columnIds);
+      if (adjacency != null
+          && (adjacency.key().relTableId() != table.relTableId()
+              || adjacency.key().direction() != direction)) {
+        throw new IllegalArgumentException(
+            "temporal adjacency " + adjacency.key() + " is not of scan " + table.tableName());
+      }
+    }
+
+    /** A scan that reads every edge. */
+    RelScan(
+        RelTableSource table, RelDirection direction, long boundTableId, List<Integer> columnIds) {
+      this(table, direction, boundTableId, columnIds, null);
     }
   }
 
@@ -57,6 +157,7 @@ public final class ScanRelTable implements PhysicalOperator {
   private final ScanPredicates scanPredicates;
   private final boolean flattensBound;
   private final Set<Integer> flatChunks;
+  private final TemporalAdjacencyStore adjacencyStore;
   private final int hash;
 
   ScanRelTable(
@@ -119,6 +220,46 @@ public final class ScanRelTable implements PhysicalOperator {
       List<ScanPredicates.Candidate> scanPredicates,
       boolean flattensBound,
       Set<Integer> flatChunks) {
+    this(
+        id,
+        child,
+        relName,
+        direction,
+        scans,
+        bound,
+        chunkPosition,
+        outputScope,
+        scanPredicates,
+        flattensBound,
+        flatChunks,
+        null);
+  }
+
+  /**
+   * An extend whose scans with an {@link AdjacencyPlan} read through {@code adjacencyStore}, the
+   * database's temporal adjacencies (change 149); the store may be {@code null} only when no scan
+   * plans one.
+   */
+  ScanRelTable(
+      int id,
+      PhysicalOperator child,
+      String relName,
+      String direction,
+      List<RelScan> scans,
+      DataPos bound,
+      int chunkPosition,
+      int[] outputScope,
+      List<ScanPredicates.Candidate> scanPredicates,
+      boolean flattensBound,
+      Set<Integer> flatChunks,
+      TemporalAdjacencyStore adjacencyStore) {
+    for (RelScan scan : scans) {
+      if (scan.adjacency() != null && adjacencyStore == null) {
+        throw new IllegalArgumentException(
+            "extend " + relName + " plans a temporal adjacency without a store");
+      }
+    }
+    this.adjacencyStore = adjacencyStore;
     this.id = id;
     this.flatChunks = Set.copyOf(flatChunks);
     this.child = child;
@@ -184,9 +325,37 @@ public final class ScanRelTable implements PhysicalOperator {
         + ":"
         + bound.vectorPosition()
         + scanPredicates.describe("predicates")
+        + adjacencyDescription()
         + (flattensBound ? " flatBound" : "")
         + " out=chunk "
         + chunkPosition;
+  }
+
+  /**
+   * The planned access path of the explain line (change 149): {@code adjacency=REBUILT(<property>)}
+   * when a scan reads through a temporal adjacency, else empty. Every planned scan orders by the
+   * same property, named by the first one.
+   */
+  private String adjacencyDescription() {
+    for (RelScan scan : scans) {
+      if (scan.adjacency() != null) {
+        return " adjacency=REBUILT("
+            + scan.table().columnName(scan.adjacency().key().propertyColumnId())
+            + ")";
+      }
+    }
+    return "";
+  }
+
+  /**
+   * The owned predicates an extend over {@code scans} takes from {@code candidates}, in evaluation
+   * order: the conjuncts the physical mapper may narrow with a temporal adjacency.
+   */
+  static List<ScanPredicates.Candidate> ownedPredicates(
+      List<RelScan> scans, List<ScanPredicates.Candidate> candidates) {
+    return candidates.isEmpty()
+        ? List.of()
+        : ScanPredicates.of(candidates, planLayouts(scans)).ordered();
   }
 
   /** Whether this extend flattens its bound group in place, for tests. */
@@ -274,6 +443,12 @@ public final class ScanRelTable implements PhysicalOperator {
     private final ScanPredicateFilter predicateFilter;
     private int current;
 
+    // Per scan, the temporal adjacency window (null without a plan) and the morsel it was last
+    // attached in; the building query's cancellation check for a build on this worker.
+    private final TemporalAdjacencyWindow[] windows;
+    private final long[] windowMorsels;
+    private final Runnable cancellation;
+
     // In-place flatten of the bound group (flattensBound): the bound batch's saved selection and
     // the next position to expose.
     private final SavedSelection savedBound;
@@ -296,6 +471,9 @@ public final class ScanRelTable implements PhysicalOperator {
       this.boundIds = boundChunk.vector(bound.vectorPosition());
       this.chunks = worker.chunks().toArray(DataChunk[]::new);
       this.states = new RelTableScan[scans.size()];
+      this.windows = new TemporalAdjacencyWindow[scans.size()];
+      this.windowMorsels = new long[scans.size()];
+      this.cancellation = () -> worker.checkCancelled(operatorId);
       this.active = new boolean[scans.size()];
       this.current = scans.size();
       this.windowed = flattensBound && scans.size() == 1;
@@ -311,6 +489,10 @@ public final class ScanRelTable implements PhysicalOperator {
       try {
         for (int i = 0; i < states.length; i++) {
           RelScan scan = scans.get(i);
+          windowMorsels[i] = -1;
+          if (scan.adjacency() != null) {
+            windows[i] = new TemporalAdjacencyWindow(scan.adjacency().resolve(worker.parameters()));
+          }
           states[i] =
               scan.table()
                   .scan(
@@ -319,6 +501,7 @@ public final class ScanRelTable implements PhysicalOperator {
                       scan.columnIds(),
                       masks.mask(i),
                       predicateFilter,
+                      windows[i],
                       worker.governor(),
                       worker.scope());
         }
@@ -396,6 +579,7 @@ public final class ScanRelTable implements PhysicalOperator {
           return false;
         }
         profile.add(QueryProfile.Metric.FLATTENED_ROWS, operatorId, boundSize);
+        refreshWindow(0);
         scan.init(boundIds, BoundCapture.MATCHING_NON_NULL);
         batchOpen = true;
         windowParents = 0;
@@ -495,6 +679,7 @@ public final class ScanRelTable implements PhysicalOperator {
         for (int i = 0; i < states.length; i++) {
           active[i] = scans.get(i).boundTableId() == boundTable;
           if (active[i]) {
+            refreshWindow(i);
             states[i].init(boundIds);
           }
         }
@@ -502,9 +687,36 @@ public final class ScanRelTable implements PhysicalOperator {
       }
     }
 
+    /**
+     * Once per morsel, before scan {@code i} captures a bound batch: releases the window's pin and
+     * asks the store for the structure again, which may build it on this worker, and records the
+     * access path and any build time. A scan without a window does nothing.
+     */
+    private void refreshWindow(int i) {
+      TemporalAdjacencyWindow window = windows[i];
+      if (window == null) {
+        return;
+      }
+      long morsel = worker.morselCount();
+      if (morsel == windowMorsels[i]) {
+        return;
+      }
+      windowMorsels[i] = morsel;
+      RelScan scan = scans.get(i);
+      adjacencyStore.attach(
+          scan.adjacency().key(), scan.table(), worker.snapshot(), cancellation, window);
+      profile.recordAdjacencyMode(operatorId, window.accessPath());
+      profile.add(QueryProfile.Metric.ADJACENCY_BUILD_NANOS, operatorId, window.buildNanos());
+    }
+
     @Override
     public void close() {
       RuntimeException failure = null;
+      for (TemporalAdjacencyWindow window : windows) {
+        if (window != null) {
+          failure = Cleanup.close(window, failure);
+        }
+      }
       for (int i = 0; i < states.length; i++) {
         RelTableScan state = states[i];
         if (state == null) {

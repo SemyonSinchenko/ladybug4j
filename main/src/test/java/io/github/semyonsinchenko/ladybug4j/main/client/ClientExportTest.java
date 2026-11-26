@@ -16,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResults;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import java.io.IOException;
 import java.lang.foreign.Arena;
@@ -194,7 +195,8 @@ class ClientExportTest {
   void anOrderedResultKeepsItsOrderAcrossBatchesOfTheStream() throws IOException {
     try (Database database =
             Database.open(
-                TestDatabases.bulk(), TestDatabases.options(4, 1L << 30, Duration.ofSeconds(20)));
+                NativeFixtures.bulkDatabase(),
+                TestDatabases.options(4, 1L << 30, Duration.ofSeconds(20)));
         ClientSession session = ClientSession.over(database);
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
       long handle = run(session, "MATCH (b:bulk) RETURN b.id ORDER BY b.id DESC");
@@ -225,7 +227,7 @@ class ClientExportTest {
 
   @Test
   void aSucceededHandleExportsItsRowsOnce() throws IOException {
-    try (Database database = open(TestDatabases.benchmark());
+    try (Database database = open(NativeFixtures.benchmarkDatabase());
         ClientSession session = ClientSession.over(database);
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer);
         ArrowArrayStream second = ArrowArrayStream.allocateNew(consumer)) {
@@ -290,7 +292,7 @@ class ClientExportTest {
     String query =
         "RETURN 170141183460469231731687303715884105727 AS big,"
             + " -170141183460469231731687303715884105728 AS small, 9223372036854775808 AS mid";
-    try (Database database = open(TestDatabases.benchmark());
+    try (Database database = open(NativeFixtures.benchmarkDatabase());
         ClientSession session = ClientSession.over(database);
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
       List<BigInteger> expected = new ArrayList<>();
@@ -333,7 +335,7 @@ class ClientExportTest {
   @Test
   @Timeout(120)
   void aRunningHandleCannotBeExported() throws Exception {
-    try (Database database = open(TestDatabases.bulk());
+    try (Database database = open(NativeFixtures.bulkDatabase());
         ClientSession session = ClientSession.over(database)) {
       ExecutorService runner = Executors.newSingleThreadExecutor();
       try {
@@ -374,7 +376,7 @@ class ClientExportTest {
   void failedAndCancelledHandlesCannotBeExported() {
     try (Database database =
             Database.open(
-                TestDatabases.benchmark(),
+                NativeFixtures.benchmarkDatabase(),
                 TestDatabases.options(2, 256L << 20, Duration.ofMillis(100)));
         ClientSession session = ClientSession.over(database);
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
@@ -408,7 +410,7 @@ class ClientExportTest {
 
   @Test
   void anExportAddsNoCopyToAFlattenedFactorizedResult() throws IOException {
-    try (Database database = open(TestDatabases.benchmark());
+    try (Database database = open(NativeFixtures.benchmarkDatabase());
         ClientSession session = ClientSession.over(database);
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
       long expectedRows;
@@ -468,7 +470,7 @@ class ClientExportTest {
 
   @Test
   void aClosedExportedHandleIsStaleAndItsStreamStaysComplete() throws IOException {
-    try (Database database = open(TestDatabases.bulk());
+    try (Database database = open(NativeFixtures.bulkDatabase());
         ClientSession session = ClientSession.over(database);
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
       long sum = bulkSum(database);
@@ -494,7 +496,7 @@ class ClientExportTest {
     // close, and the stream then ends instead of being cancelled.
     ClientSession session =
         ClientSession.open(
-            TestDatabases.bulk().toString(),
+            NativeFixtures.bulkDatabase().toString(),
             DatabaseOptions.defaultMemoryBudgetBytes(),
             1,
             "EAGER");
@@ -530,7 +532,7 @@ class ClientExportTest {
 
   @Test
   void aBatchKeptAfterTheDatabaseClosedStaysReadable() throws IOException {
-    Database database = open(TestDatabases.bulk());
+    Database database = open(NativeFixtures.bulkDatabase());
     long sum = bulkSum(database);
     VectorSchemaRoot root;
     long rows = 0;
@@ -570,7 +572,7 @@ class ClientExportTest {
   @Test
   @Timeout(60)
   void aCancelBetweenBatchesFailsTheNextRequestAndKeepsTheReadBatch() throws Exception {
-    try (Database database = open(TestDatabases.bulk());
+    try (Database database = open(NativeFixtures.bulkDatabase());
         ClientSession session = ClientSession.over(database);
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer);
         ArrowSchema schema = ArrowSchema.allocateNew(consumer);
@@ -628,7 +630,7 @@ class ClientExportTest {
   @Timeout(120)
   void everyReleaseOrderReturnsTheBytesOnce() throws IOException {
     SplittableRandom random = new SplittableRandom(0x5E1EA5EL);
-    try (Database database = open(TestDatabases.bulk());
+    try (Database database = open(NativeFixtures.bulkDatabase());
         ClientSession session = ClientSession.over(database)) {
       for (int iteration = 0; iteration < 24; iteration++) {
         long handle = run(session, BULK_QUERY);
@@ -671,7 +673,7 @@ class ClientExportTest {
   void concurrentReleasesReturnTheBytesExactlyOnce() throws Exception {
     SplittableRandom random = new SplittableRandom(35);
     ExecutorService threads = Executors.newFixedThreadPool(4);
-    try (Database database = open(TestDatabases.bulk());
+    try (Database database = open(NativeFixtures.bulkDatabase());
         ClientSession session = ClientSession.over(database)) {
       for (int iteration = 0; iteration < 20; iteration++) {
         long handle = run(session, BULK_QUERY);
@@ -740,7 +742,7 @@ class ClientExportTest {
                 ValueLayout.ADDRESS,
                 ValueLayout.ADDRESS));
     java.lang.management.ThreadMXBean mx = ManagementFactory.getThreadMXBean();
-    try (Database database = open(TestDatabases.bulk());
+    try (Database database = open(NativeFixtures.bulkDatabase());
         ClientSession session = ClientSession.over(database);
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer);
         Arena arena = Arena.ofConfined()) {
@@ -785,7 +787,7 @@ class ClientExportTest {
 
   @Test
   void theLiveExportCountFollowsTheStreamAndItsArrays() throws IOException {
-    try (Database database = open(TestDatabases.bulk());
+    try (Database database = open(NativeFixtures.bulkDatabase());
         ClientSession session = ClientSession.over(database);
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
       long before = ClientSession.liveExportCount();
@@ -810,7 +812,7 @@ class ClientExportTest {
   @Test
   @Timeout(60)
   void aCancelEndsABlockedBatchRequestWithTheCancellationDiagnostic() throws Exception {
-    try (Database database = open(TestDatabases.bulk());
+    try (Database database = open(NativeFixtures.bulkDatabase());
         ClientSession session = ClientSession.over(database);
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
       long handle = run(session, BULK_QUERY);
@@ -876,7 +878,7 @@ class ClientExportTest {
 
   @Test
   void aBatchRequestAfterTheDatabaseClosedFailsWithTheCancellationDiagnostic() throws IOException {
-    Database database = open(TestDatabases.bulk());
+    Database database = open(NativeFixtures.bulkDatabase());
     ClientSession session = ClientSession.over(database);
     try (ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
       long handle = run(session, BULK_QUERY);
@@ -896,7 +898,7 @@ class ClientExportTest {
 
   @Test
   void anExportedHandleDropsItsConnectionAndPlanAtTheStreamEnd() throws IOException {
-    try (Database database = open(TestDatabases.bulk());
+    try (Database database = open(NativeFixtures.bulkDatabase());
         ClientSession session = ClientSession.over(database);
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
       long handle = run(session, BULK_QUERY);

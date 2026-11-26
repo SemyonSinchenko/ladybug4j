@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import java.io.IOException;
 import java.lang.ref.Cleaner;
 import java.time.Duration;
@@ -66,7 +67,7 @@ class ArrowNestedBridgeTest {
 
   private static Database open() {
     return Database.open(
-        TestDatabases.bulk(), TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
+        NativeFixtures.bulkDatabase(), TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
   }
 
   private static long clientResultBytes(Database database) {

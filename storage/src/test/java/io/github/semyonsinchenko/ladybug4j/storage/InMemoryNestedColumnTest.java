@@ -61,16 +61,10 @@ class InMemoryNestedColumnTest {
     TestCatalog schema = new TestCatalog();
     List<TestCatalog.Property> properties = new ArrayList<>();
     properties.add(property("id", LogicalTypeId.INT64));
-    for (String name : NESTED) {
-      // Test catalogs declare scan types only; the placeholder is retyped below.
-      properties.add(property(name, LogicalTypeId.STRING));
-    }
-    CatalogSnapshot catalog =
-        schema.node("N", "id", properties.toArray(new TestCatalog.Property[0])).build();
     for (int i = 0; i < NESTED.length; i++) {
-      catalog = InMemoryTables.withPropertyType(catalog, "N", NESTED[i], TYPES[i]);
+      properties.add(property(NESTED[i], TYPES[i]));
     }
-    return catalog;
+    return schema.node("N", "id", properties.toArray(new TestCatalog.Property[0])).build();
   }
 
   /** Six rows per form, with nulls at every level, empty children, and null union members. */
@@ -182,17 +176,9 @@ class InMemoryNestedColumnTest {
     Object[] given = {inner, second, null};
     List<Object> expected = list(list(1L, 2L), list(3L), null);
     CatalogSnapshot catalog =
-        InMemoryTables.withPropertyType(
-            new TestCatalog()
-                .node(
-                    "N",
-                    "id",
-                    property("id", LogicalTypeId.INT64),
-                    property("l", LogicalTypeId.STRING))
-                .build(),
-            "N",
-            "l",
-            LIST_INT64);
+        new TestCatalog()
+            .node("N", "id", property("id", LogicalTypeId.INT64), property("l", LIST_INT64))
+            .build();
     try (InMemoryTables tables =
         InMemoryTables.builder(catalog)
             .column("N", "id", 0L, 1L, 2L)
@@ -264,17 +250,9 @@ class InMemoryNestedColumnTest {
   @Test
   void valuesThatDoNotFitTheTypeFailTheBuild() {
     CatalogSnapshot catalog =
-        InMemoryTables.withPropertyType(
-            new TestCatalog()
-                .node(
-                    "N",
-                    "id",
-                    property("id", LogicalTypeId.INT64),
-                    property("s", LogicalTypeId.STRING))
-                .build(),
-            "N",
-            "s",
-            STRUCT_AB);
+        new TestCatalog()
+            .node("N", "id", property("id", LogicalTypeId.INT64), property("s", STRUCT_AB))
+            .build();
     IllegalArgumentException failure =
         assertThrows(
             IllegalArgumentException.class,
@@ -287,16 +265,17 @@ class InMemoryNestedColumnTest {
   }
 
   @Test
-  void onlyNodePropertiesAreRetyped() {
-    CatalogSnapshot base =
+  void relationshipPropertiesStayScalar() {
+    CatalogSnapshot catalog =
         new TestCatalog()
             .node("N", "id", property("id", LogicalTypeId.INT64))
-            .rel("E", "N", "N", property("w", LogicalTypeId.INT64))
+            .rel("E", "N", "N", property("w", LIST_INT64))
             .build();
-    // Relationship properties stay scalar in in-memory tables.
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> InMemoryTables.withPropertyType(base, "E", "w", LIST_INT64));
+    IllegalArgumentException failure =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> InMemoryTables.builder(catalog).column("N", "id", 0L).build());
+    assertTrue(failure.getMessage().contains("table E: property w"), failure.getMessage());
   }
 
   /** One nested-scan batch per call; the range reopens when drained. */

@@ -13,13 +13,21 @@ enum FallbackReason {
    * operators run unchanged and nothing is compiled.
    */
   EMPTY,
-  /** The rendered source exceeds the budget after method splitting. */
-  SOURCE_BUDGET,
   /**
-   * Rendering failed, Janino rejected the source, the class failed its load-time audit, or binding
-   * the class to the statement's constants failed.
+   * A method of the emitted class exceeds the bytecode budget even with its rows runs' set-bit loop
+   * only.
+   */
+  BYTECODE_BUDGET,
+  /**
+   * Emission failed unexpectedly, the class failed its constant-pool check, definition or audit, or
+   * binding the class to the statement's constants failed.
    */
   COMPILE_FAILED,
+  /**
+   * The bytecode emitter cannot emit the region: a node's definition method does not resolve to
+   * exactly one public static method of its owner with the node's parameter and return types.
+   */
+  EMIT_FAILED,
   /** Waiting for a concurrent compilation of the same stage exceeded the compile timeout. */
   COMPILE_TIMEOUT
 }

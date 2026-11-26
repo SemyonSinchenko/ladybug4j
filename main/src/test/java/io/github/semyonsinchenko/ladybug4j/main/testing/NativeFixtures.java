@@ -1,0 +1,483 @@
+package io.github.semyonsinchenko.ladybug4j.main.testing;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
+import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
+import io.github.semyonsinchenko.ladybug4j.main.planner.OptimizerFixtureDatabase;
+import io.github.semyonsinchenko.ladybug4j.storage.CatalogReader;
+import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
+import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The only door of the {@code main} test sources to the committed native fixtures under {@code
+ * fixtures/native-v49}: their paths, the decoded native catalogs, the binder oracle corpus, and the
+ * benchmark and optimizer fixture databases. The {@code checkSemanticFixtureReaders} task counts
+ * every class that names this class as a native-fixture reader; shared helpers take paths or
+ * catalogs as arguments and never call it.
+ */
+public final class NativeFixtures {
+
+  private NativeFixtures() {}
+
+  /** The fixture tree root. */
+  public static Path root() {
+    return BinderFixtures.repositoryRoot().resolve("fixtures/native-v49");
+  }
+
+  /** A path under the fixture tree. */
+  public static Path path(String relative) {
+    return root().resolve(relative);
+  }
+
+  /** The benchmark-small fixture: Person, Organisation, Place, Tag, and their edges. */
+  public static Path benchmarkDatabase() {
+    return path("optimizer/benchmark-small-db");
+  }
+
+  /** The CSR fixture whose {@code bulk} node table has 131 080 rows. */
+  public static Path bulkDatabase() {
+    return path("csr-scan/csr-scan-db/csr-scan-db");
+  }
+
+  /**
+   * The exact-numeric node-scan fixture; node table {@code N} has the UINT128 column {@code u_mix}.
+   */
+  public static Path exactNumericDatabase() {
+    return path("node-scan/exact-db/exact-db");
+  }
+
+  /** The mid-scale fixture database. */
+  public static Path midScaleDatabase() {
+    return path("mid-scale/mid-scale-db");
+  }
+
+  /** The optimizer fixture directory. */
+  public static Path optimizerRoot() {
+    return path("optimizer");
+  }
+
+  /** The optimizer fixture manifest. */
+  @SuppressWarnings("unchecked")
+  public static Map<String, Object> optimizerManifest() {
+    return (Map<String, Object>)
+        BinderFixtures.MiniJson.parse(optimizerRoot().resolve("optimizer-fixture-manifest.json"));
+  }
+
+  /** The committed optimizer fixture database file, for tests that open a copy of it. */
+  public static Path optimizerDatabaseFile() {
+    return optimizerRoot()
+        .resolve(
+            (String) OptimizerFixtureDatabase.object(optimizerManifest(), "dbFile").get("path"));
+  }
+
+  /** The optimizer fixture database, verified against its manifest hash first. */
+  public static OptimizerFixtureDatabase optimizerDatabase(
+      MemoryGovernor governor, MemoryScope scope) {
+    return OptimizerFixtureDatabase.openVerified(
+        optimizerDatabaseFile(),
+        (String) OptimizerFixtureDatabase.object(optimizerManifest(), "dbFile").get("sha256"),
+        governor,
+        scope);
+  }
+
+  /** The benchmark-small fixture opened for pipeline tests, checked against its manifest hash. */
+  public static PipelineFixture benchmarkPipeline() {
+    MemoryGovernor checkGovernor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    try (MemoryScope check = MemoryScope.create("hash-check", ScopeRole.QUERY);
+        OptimizerFixtureDatabase verified = optimizerDatabase(checkGovernor, check)) {
+      // Opening verified the database file against its manifest hash.
+    }
+    return PipelineFixture.open(benchmarkDatabase());
+  }
+
+  /**
+   * One native result column: its name, native type ID and, for a decimal, the type text read from
+   * the Arrow schema ({@code null} otherwise).
+   */
+  public record CorpusColumn(String name, int typeId, String type) {
+    public CorpusColumn(String name, int typeId) {
+      this(name, typeId, null);
+    }
+  }
+
+  /** One corpus entry with its native outcome. */
+  public record CorpusEntry(
+      String id,
+      String intent,
+      String query,
+      String feature,
+      String nativeFailure,
+      String spanText,
+      int spanStart,
+      String outcome,
+      String phase,
+      String message,
+      List<CorpusColumn> columns,
+      List<List<String>> rows,
+      ParameterValues parameters) {}
+
+  private static final Utf8ConstantPool PARAMETER_STRINGS = new Utf8ConstantPool();
+
+  /** The corpus form {@code {name: {type: value}}} as parameter values; ANY is an untyped null. */
+  @SuppressWarnings("unchecked")
+  private static ParameterValues parameters(Object recorded) {
+    if (recorded == null) {
+      return ParameterValues.empty();
+    }
+    Map<String, BoundValue> values = new LinkedHashMap<>();
+    for (Map.Entry<String, Object> entry : ((Map<String, Object>) recorded).entrySet()) {
+      Map.Entry<String, Object> typed =
+          ((Map<String, Object>) entry.getValue()).entrySet().iterator().next();
+      Object value = typed.getValue();
+      values.put(
+          entry.getKey(),
+          switch (typed.getKey()) {
+            case "ANY" -> new BoundValue.NullValue();
+            case "BOOL" -> new BoundValue.BooleanValue((Boolean) value);
+            case "INT64", "INT32", "INT16", "INT8", "UINT64", "UINT32", "UINT16", "UINT8" ->
+                // A UINT64 value above the long range is read as a BigInteger; its low 64 bits
+                // are the unsigned pattern IntegerValue holds.
+                new BoundValue.IntegerValue(
+                    LogicalTypeId.valueOf(typed.getKey()), ((Number) value).longValue());
+            case "DOUBLE" -> new BoundValue.DoubleValue(((Number) value).doubleValue());
+            // The corpus generator admits only values a FLOAT holds exactly.
+            case "FLOAT" -> new BoundValue.FloatValue((float) ((Number) value).doubleValue());
+            case "DATE" ->
+                new BoundValue.DateValue(
+                    Math.toIntExact(java.time.LocalDate.parse((String) value).toEpochDay()));
+            case "STRING" -> new BoundValue.StringValue(PARAMETER_STRINGS.encode((String) value));
+            // A timestamp is its raw count in the type's unit.
+            case "TIMESTAMP", "TIMESTAMP_SEC", "TIMESTAMP_MS", "TIMESTAMP_NS", "TIMESTAMP_TZ" ->
+                new BoundValue.TimestampValue(
+                    LogicalTypeId.valueOf(typed.getKey()), ((Number) value).longValue());
+            case "INTERVAL" -> {
+              List<Number> fields = (List<Number>) value;
+              yield new BoundValue.IntervalValue(
+                  fields.get(0).intValue(), fields.get(1).intValue(), fields.get(2).longValue());
+            }
+            case "INT128" -> {
+              java.math.BigInteger wide =
+                  value instanceof java.math.BigInteger big
+                      ? big
+                      : java.math.BigInteger.valueOf(((Number) value).longValue());
+              yield new BoundValue.Int128Value(wide.longValue(), wide.shiftRight(64).longValue());
+            }
+            default -> {
+              java.util.regex.Matcher decimal =
+                  java.util.regex.Pattern.compile("DECIMAL\\((\\d+), (\\d+)\\)")
+                      .matcher(typed.getKey());
+              if (!decimal.matches()) {
+                throw new IllegalArgumentException("parameter type " + typed.getKey());
+              }
+              int precision = Integer.parseInt(decimal.group(1));
+              int scale = Integer.parseInt(decimal.group(2));
+              java.math.BigInteger unscaled =
+                  new java.math.BigDecimal((String) value).setScale(scale).unscaledValue();
+              yield new BoundValue.DecimalValue(
+                  unscaled.longValue(),
+                  unscaled.shiftRight(64).longValue(),
+                  io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.decimal(
+                      precision, scale));
+            }
+          });
+    }
+    return ParameterValues.of(values);
+  }
+
+  private static CatalogSnapshot benchmarkSnapshot;
+  private static CatalogSnapshot intWidthsSnapshot;
+  private static CatalogSnapshot floatTypesSnapshot;
+  private static CatalogSnapshot exactTypesSnapshot;
+  private static CatalogSnapshot temporalTypesSnapshot;
+  private static CatalogSnapshot intervalTypesSnapshot;
+  private static List<CorpusEntry> entries;
+
+  /** The schema of each entry that names one; the others bind against the benchmark schema. */
+  private static final Map<String, String> SCHEMAS = new java.util.HashMap<>();
+
+  /** The decoded benchmark schema catalog, rebuilt once from its committed sections. */
+  public static synchronized CatalogSnapshot benchmarkSnapshot() {
+    if (benchmarkSnapshot == null) {
+      benchmarkSnapshot = snapshot("bench-schema-only-db");
+    }
+    return benchmarkSnapshot;
+  }
+
+  /**
+   * The catalog an entry binds against: {@code int-widths-schema-only-db} for entries with {@code
+   * schema: int-widths}, {@code float-types-schema-only-db} for {@code schema: float-types}, {@code
+   * exact-types-schema-only-db} for {@code schema: exact-types}, {@code
+   * temporal-types-schema-only-db} for {@code schema: temporal-types}, {@code
+   * interval-types-schema-only-db} for {@code schema: interval-types}, else the benchmark schema.
+   */
+  public static synchronized CatalogSnapshot snapshotFor(CorpusEntry entry) {
+    corpusEntries();
+    String schema = SCHEMAS.get(entry.id());
+    return switch (schema == null ? "" : schema) {
+      case "int-widths" -> intWidthsSnapshot();
+      case "float-types" -> floatTypesSnapshot();
+      case "exact-types" -> exactTypesSnapshot();
+      case "temporal-types" -> temporalTypesSnapshot();
+      case "interval-types" -> intervalTypesSnapshot();
+      default -> benchmarkSnapshot();
+    };
+  }
+
+  /**
+   * The decoded catalog of {@code int-widths-schema-only-db}: node table {@code T} with a SERIAL
+   * primary key {@code s} and one property of every integer type.
+   */
+  public static synchronized CatalogSnapshot intWidthsSnapshot() {
+    if (intWidthsSnapshot == null) {
+      @SuppressWarnings("unchecked")
+      Map<String, Object> record = (Map<String, Object>) catalogManifest().get("integerWidths");
+      @SuppressWarnings("unchecked")
+      Map<String, Object> header = (Map<String, Object>) record.get("header");
+      intWidthsSnapshot = snapshot(String.valueOf(record.get("database")), header);
+    }
+    return intWidthsSnapshot;
+  }
+
+  /**
+   * The decoded catalog of {@code float-types-schema-only-db}: node table {@code T} with a SERIAL
+   * primary key {@code id}, {@code FLOAT} {@code f}, {@code DOUBLE} {@code d} and integer
+   * properties.
+   */
+  public static synchronized CatalogSnapshot floatTypesSnapshot() {
+    if (floatTypesSnapshot == null) {
+      @SuppressWarnings("unchecked")
+      Map<String, Object> record = (Map<String, Object>) catalogManifest().get("floatTypes");
+      @SuppressWarnings("unchecked")
+      Map<String, Object> header = (Map<String, Object>) record.get("header");
+      floatTypesSnapshot = snapshot(String.valueOf(record.get("database")), header);
+    }
+    return floatTypesSnapshot;
+  }
+
+  /**
+   * The decoded catalog of {@code exact-types-schema-only-db}: node table {@code T} with a SERIAL
+   * primary key {@code id} and {@code INT128}, {@code UINT128} and decimal properties of every
+   * physical width (change 123).
+   */
+  public static synchronized CatalogSnapshot exactTypesSnapshot() {
+    if (exactTypesSnapshot == null) {
+      @SuppressWarnings("unchecked")
+      Map<String, Object> record = (Map<String, Object>) catalogManifest().get("exactTypes");
+      @SuppressWarnings("unchecked")
+      Map<String, Object> header = (Map<String, Object>) record.get("header");
+      exactTypesSnapshot = snapshot(String.valueOf(record.get("database")), header);
+    }
+    return exactTypesSnapshot;
+  }
+
+  /**
+   * The decoded catalog of {@code interval-types-schema-only-db}: node table {@code T} with a
+   * SERIAL primary key {@code id}, {@code INTERVAL} properties at the top level and in nested
+   * shapes, {@code DATE}, every timestamp type, {@code INT64} and {@code STRING} (change 144).
+   */
+  public static synchronized CatalogSnapshot intervalTypesSnapshot() {
+    if (intervalTypesSnapshot == null) {
+      @SuppressWarnings("unchecked")
+      Map<String, Object> record = (Map<String, Object>) catalogManifest().get("intervalTypes");
+      @SuppressWarnings("unchecked")
+      Map<String, Object> header = (Map<String, Object>) record.get("header");
+      intervalTypesSnapshot = snapshot(String.valueOf(record.get("database")), header);
+    }
+    return intervalTypesSnapshot;
+  }
+
+  /**
+   * The decoded catalog of {@code temporal-types-schema-only-db}: node table {@code T} with a
+   * SERIAL primary key {@code id}, a {@code DATE} property, a property of every timestamp type
+   * ({@code s} declared as {@code TIMESTAMP_S}), and {@code INT64} and {@code STRING} properties
+   * (change 124).
+   */
+  public static synchronized CatalogSnapshot temporalTypesSnapshot() {
+    if (temporalTypesSnapshot == null) {
+      @SuppressWarnings("unchecked")
+      Map<String, Object> record = (Map<String, Object>) catalogManifest().get("temporalTypes");
+      @SuppressWarnings("unchecked")
+      Map<String, Object> header = (Map<String, Object>) record.get("header");
+      temporalTypesSnapshot = snapshot(String.valueOf(record.get("database")), header);
+    }
+    return temporalTypesSnapshot;
+  }
+
+  /**
+   * The schema name an entry binds against ({@code int-widths}, {@code float-types}, {@code
+   * exact-types}, {@code temporal-types}, {@code interval-types}), or {@code null} for the
+   * benchmark schema.
+   */
+  public static synchronized String corpusSchema(CorpusEntry entry) {
+    corpusEntries();
+    return SCHEMAS.get(entry.id());
+  }
+
+  /** A freshly decoded snapshot of one catalog fixture database. */
+  @SuppressWarnings("unchecked")
+  public static CatalogSnapshot snapshot(String name) {
+    Map<String, Object> database =
+        (Map<String, Object>) ((Map<String, Object>) catalogManifest().get("databases")).get(name);
+    return snapshot(name, (Map<String, Object>) database.get("header"));
+  }
+
+  /**
+   * The decoded catalog of {@code typed-decl-db}: node table {@code T} declaring a property of
+   * every parameterized type.
+   */
+  @SuppressWarnings("unchecked")
+  public static CatalogSnapshot typedDeclSnapshot() {
+    Map<String, Object> record = (Map<String, Object>) catalogManifest().get("parameterizedTypes");
+    return snapshot(
+        String.valueOf(record.get("database")), (Map<String, Object>) record.get("header"));
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> catalogManifest() {
+    return (Map<String, Object>)
+        BinderFixtures.MiniJson.parse(path("catalog/catalog-manifest.json"));
+  }
+
+  private static CatalogSnapshot snapshot(String name, Map<String, Object> header) {
+    Path fixtures = path("catalog");
+    try {
+      Path file = Files.createTempFile("ladybug4j-binder-" + name, ".lbdb");
+      file.toFile().deleteOnExit();
+      Files.write(file, rebuild(header, fixtures.resolve(name)));
+      try (PageFile pages = PageFile.open(file)) {
+        byte[] pageZero;
+        try (PageFile.Lease lease = pages.leaseHeaderPage()) {
+          pageZero = lease.readPage(0);
+        }
+        DatabaseHeader decoded =
+            DatabaseHeader.decode(FormatReader.over(pageZero, 0, DatabaseHeader.NATIVE_BYTE_WIDTH));
+        return CatalogReader.readSnapshot(pages, decoded);
+      } finally {
+        Files.deleteIfExists(file);
+      }
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /** The database file of the catalog manifest: header page plus committed sections. */
+  private static byte[] rebuild(Map<String, Object> header, Path sections) throws IOException {
+    int catalogStart = number(header, "catalogStart");
+    int catalogPages = number(header, "catalogNumPages");
+    int metadataStart = number(header, "metadataStart");
+    int metadataPages = number(header, "metadataNumPages");
+    int dataFilePages = number(header, "dataFileNumPages");
+    byte[] file = new byte[dataFilePages * NativeFormat.PAGE_SIZE];
+    ByteBuffer out = ByteBuffer.wrap(file).order(ByteOrder.LITTLE_ENDIAN);
+    out.put((byte) 'L').put((byte) 'B').put((byte) 'U').put((byte) 'G');
+    out.putLong(((Number) header.get("storageVersion")).longValue());
+    out.putInt(catalogStart).putInt(catalogPages);
+    out.putInt(metadataStart).putInt(metadataPages);
+    out.position(28);
+    out.put(HexFormat.of().parseHex(String.valueOf(header.get("databaseId"))));
+    out.position(44);
+    out.put((byte) number(header, "headerFormatVersion"));
+    out.putInt(dataFilePages);
+    byte[] catalog = Files.readAllBytes(sections.resolve("catalog.bin"));
+    byte[] metadata = Files.readAllBytes(sections.resolve("metadata.bin"));
+    System.arraycopy(catalog, 0, file, catalogStart * NativeFormat.PAGE_SIZE, catalog.length);
+    System.arraycopy(metadata, 0, file, metadataStart * NativeFormat.PAGE_SIZE, metadata.length);
+    return file;
+  }
+
+  private static int number(Map<String, Object> map, String key) {
+    return ((Number) map.get(key)).intValue();
+  }
+
+  /** Every corpus entry in corpus order. */
+  public static synchronized List<CorpusEntry> corpusEntries() {
+    if (entries == null) {
+      entries = List.copyOf(readEntries());
+    }
+    return entries;
+  }
+
+  public static CorpusEntry corpusEntry(String id) {
+    for (CorpusEntry entry : corpusEntries()) {
+      if (entry.id().equals(id)) {
+        return entry;
+      }
+    }
+    throw new AssertionError("no binder corpus entry " + id);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static List<CorpusEntry> readEntries() {
+    Map<String, Object> document =
+        (Map<String, Object>) BinderFixtures.MiniJson.parse(path("binder/expected.json"));
+    List<CorpusEntry> result = new ArrayList<>();
+    for (Object item : (List<Object>) document.get("entries")) {
+      Map<String, Object> entry = (Map<String, Object>) item;
+      Map<String, Object> oracle = (Map<String, Object>) entry.get("oracle");
+      Map<String, Object> span = (Map<String, Object>) entry.get("span");
+      if (entry.get("schema") != null) {
+        SCHEMAS.put((String) entry.get("id"), (String) entry.get("schema"));
+      }
+      List<CorpusColumn> columns = null;
+      if (oracle.get("columns") != null) {
+        columns = new ArrayList<>();
+        for (Object column : (List<Object>) oracle.get("columns")) {
+          Map<String, Object> fields = (Map<String, Object>) column;
+          columns.add(
+              new CorpusColumn(
+                  (String) fields.get("name"),
+                  ((Number) fields.get("typeId")).intValue(),
+                  (String) fields.get("type")));
+        }
+      }
+      List<List<String>> rows = null;
+      if (oracle.get("rows") != null) {
+        rows = new ArrayList<>();
+        for (Object row : (List<Object>) oracle.get("rows")) {
+          List<String> values = new ArrayList<>();
+          for (Object value : (List<Object>) row) {
+            values.add((String) value);
+          }
+          rows.add(values);
+        }
+      }
+      result.add(
+          new CorpusEntry(
+              (String) entry.get("id"),
+              (String) entry.get("intent"),
+              (String) entry.get("query"),
+              (String) entry.get("feature"),
+              (String) entry.get("nativeFailure"),
+              span == null ? null : (String) span.get("text"),
+              span == null ? -1 : ((Number) span.get("startOffset")).intValue(),
+              (String) oracle.get("outcome"),
+              (String) oracle.get("phase"),
+              (String) oracle.get("message"),
+              columns,
+              rows,
+              parameters(entry.get("parameters"))));
+    }
+    return result;
+  }
+}

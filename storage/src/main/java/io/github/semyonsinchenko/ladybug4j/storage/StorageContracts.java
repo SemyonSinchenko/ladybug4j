@@ -476,6 +476,69 @@ public final class StorageContracts {
               + "process-local rebuild cache held off-heap in DERIVED, pinned per read window, "
               + "evicted when unpinned, and rebuilt on next use");
 
+  /** A rebuilt time-ordered adjacency of one relationship direction and property (change 149). */
+  public static final SupportEntry TEMPORAL_ADJACENCY =
+      implemented(
+          "storage",
+          "TemporalAdjacency",
+          "LBJ-storage-temporal-adjacency",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "per bound node, the committed edges of one stored direction sorted by (value, native "
+              + "position) over an INT64, INT32, DATE or timestamp property, nulls last, as "
+              + "off-heap values, positions and node offsets (16 bytes per edge, 8 per node), "
+              + "with a per-node range search returning native positions in ascending order");
+
+  /** The inclusive physical-value window of a range-bounded extend (change 149). */
+  public static final SupportEntry TEMPORAL_ADJACENCY_BOUNDS =
+      implemented(
+          "storage",
+          "TemporalAdjacencyBounds",
+          "LBJ-storage-temporal-adjacency-bounds",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "optional lower and upper bounds, inclusive or exclusive, normalized to inclusive "
+              + "physical values; an empty window admits no value and nulls are never inside");
+
+  /** The identity of one temporal adjacency (change 149). */
+  public static final SupportEntry TEMPORAL_ADJACENCY_KEY =
+      implemented(
+          "storage",
+          "TemporalAdjacencyKey",
+          "LBJ-storage-temporal-adjacency-key",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "inner relationship table, stored direction and relationship property column");
+
+  /** The lazy temporal adjacencies of one database (change 149). */
+  public static final SupportEntry TEMPORAL_ADJACENCY_STORE =
+      implemented(
+          "storage",
+          "TemporalAdjacencyStore",
+          "LBJ-storage-temporal-adjacency-store",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "one lazy slot per (relationship table, direction, property), built by its first "
+              + "request on that request's thread from one read snapshot and validated before "
+              + "publication, never waited on (other requests read every edge), cancellable "
+              + "every 4,096 bound nodes, held off-heap in DERIVED, pinned by readers, evicted "
+              + "when unpinned and rebuilt on next use; memory denial, eviction, a concurrent "
+              + "build, a disabled store and unsupported types fall back to reading every edge "
+              + "with a disclosed SCAN reason; one store per database, disabled by temporal "
+              + "adjacency OFF, built on first use under AUTO (the default) and also at open for "
+              + "a validated EAGER table.property list; the physical mapper plans it for an "
+              + "extend owning an ordered comparison of such a property with a literal or "
+              + "parameter whose estimated pass fraction is at most 0.5, or whose bound is a "
+              + "parameter, or without an estimate, shown as adjacency=REBUILT(<property>)");
+
+  /** The worker-local range argument of an extend scan (change 149). */
+  public static final SupportEntry TEMPORAL_ADJACENCY_WINDOW =
+      implemented(
+          "storage",
+          "TemporalAdjacencyWindow",
+          "LBJ-storage-temporal-adjacency-window",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "one pin at a time on an attached temporal adjacency; per bound node the in-range "
+              + "positions copy into reused scratch and sort ascending without allocating, so "
+              + "the extend reads only them with the plain extend's rows and order; a node with "
+              + "more than 16,384 in-range edges, or a detached window, reads every edge");
+
   /** Worker-local index read scratch, accounting, and truncation reporting. */
   public static final SupportEntry INDEX_READ_CONTEXT =
       implemented(
@@ -814,6 +877,11 @@ public final class StorageContracts {
         REL_DIRECTION_STATISTICS,
         PLANNER_TABLE_STATISTICS,
         INDEX_STORE,
+        TEMPORAL_ADJACENCY,
+        TEMPORAL_ADJACENCY_BOUNDS,
+        TEMPORAL_ADJACENCY_KEY,
+        TEMPORAL_ADJACENCY_STORE,
+        TEMPORAL_ADJACENCY_WINDOW,
         INDEX_READ_CONTEXT,
         INDEX_METRICS,
         INDEX_METADATA_READER,

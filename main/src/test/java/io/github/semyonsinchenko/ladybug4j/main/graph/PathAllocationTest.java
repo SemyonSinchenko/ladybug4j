@@ -64,7 +64,7 @@ class PathAllocationTest {
                 "id",
                 property("id", LogicalTypeId.INT64),
                 property("name", LogicalTypeId.STRING),
-                property("tags", LogicalTypeId.STRING))
+                property("tags", LogicalType.list(LogicalType.STRING)))
             .rel(
                 "E",
                 "N",
@@ -72,8 +72,6 @@ class PathAllocationTest {
                 property("w", LogicalTypeId.INT64),
                 property("note", LogicalTypeId.STRING))
             .build();
-    catalog =
-        InMemoryTables.withPropertyType(catalog, "N", "tags", LogicalType.list(LogicalType.STRING));
     InMemoryTables.Builder builder = InMemoryTables.builder(catalog);
     Object[] ids = new Object[NODES];
     Object[] names = new Object[NODES];

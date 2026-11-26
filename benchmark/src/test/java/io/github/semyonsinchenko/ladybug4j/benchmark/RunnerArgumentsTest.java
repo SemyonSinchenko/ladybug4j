@@ -311,7 +311,8 @@ class RunnerArgumentsTest {
           Map.entry("codegen.adaptiveBatchThreshold", List.of("100000", "0")),
           Map.entry("scheduler.rowsPerWorker", List.of("8", "0")),
           Map.entry("execution.vectorCapacity", List.of("16384", "3000")),
-          Map.entry("database.exclusiveReads", List.of("true", "yes")));
+          Map.entry("database.exclusiveReads", List.of("true", "yes")),
+          Map.entry("adjacency.temporal", List.of("eager:knows.ts,knows.since", "on")));
 
   @Test
   void everyAllowedEngineOptionIsAcceptedInArgumentOrder() throws IOException {
@@ -388,6 +389,31 @@ class RunnerArgumentsTest {
         "join.chunkShift=12",
         "--engine-option",
         "join.chunkShift=13");
+  }
+
+  @Test
+  void theTemporalAdjacencyOptionTakesOffAutoOrAnEagerList() throws IOException {
+    String queries = validQueries().toString();
+    for (String value : List.of("off", "auto", "eager:knows.ts", "eager:knows.ts, rel.when")) {
+      RunnerOptions options =
+          RunnerOptions.parse(
+              new String[] {
+                "--db", db(), "--queries", queries, "--engine-option", "adjacency.temporal=" + value
+              },
+              directory,
+              "stamp");
+      assertEquals(Map.of("adjacency.temporal", value), options.engineOptions());
+    }
+    for (String value : List.of("OFF", "on", "eager", "eager:", "eager:knows", "eager:a.b,")) {
+      rejected(
+          "--engine-option adjacency.temporal=" + value + " is invalid",
+          "--db",
+          db(),
+          "--queries",
+          queries,
+          "--engine-option",
+          "adjacency.temporal=" + value);
+    }
   }
 
   @Test

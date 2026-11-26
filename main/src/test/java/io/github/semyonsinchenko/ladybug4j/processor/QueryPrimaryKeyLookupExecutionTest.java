@@ -18,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
@@ -159,8 +160,7 @@ class QueryPrimaryKeyLookupExecutionTest {
   private record Keys(long[] tableIds, long[] offsets, boolean[] nulls, List<List<Object>> rows) {}
 
   private static PipelineFixture open() {
-    return PipelineFixture.open(
-        PipelineFixture.fixture("node-scan/scan-deletes-db/scan-deletes-db"));
+    return PipelineFixture.open(NativeFixtures.path("node-scan/scan-deletes-db/scan-deletes-db"));
   }
 
   private static NodeTable dl(PipelineFixture fixture) {
@@ -328,7 +328,7 @@ class QueryPrimaryKeyLookupExecutionTest {
     String query =
         "MATCH (c:Comment)-[:commentHasCreator]->(p:Person) WHERE c.ID = 2000005"
             + " RETURN c.ID, p.firstName, p.lastName;";
-    try (PipelineFixture fixture = PipelineFixture.benchmark()) {
+    try (PipelineFixture fixture = NativeFixtures.benchmarkPipeline()) {
       BoundStatement statement = fixture.bind(query);
       PlannerStatistics collected = fixture.collector.collect(statement);
       NodeTable person = null;

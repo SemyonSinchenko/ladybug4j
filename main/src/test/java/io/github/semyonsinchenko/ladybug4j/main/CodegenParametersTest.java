@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -45,6 +46,7 @@ class CodegenParametersTest {
   private static List<String> scalarRows(String query, QueryParameters values) {
     try (Database database =
             CodegenModesTest.open(
+                NativeFixtures.benchmarkDatabase(),
                 CodegenOptions.defaults().withMode(CodegenOptions.Mode.INTERPRETED));
         Connection connection = database.connect()) {
       return rows(connection, connection.prepare(query, values), values);
@@ -63,7 +65,9 @@ class CodegenParametersTest {
   @Test
   void valuesShareAClassAcrossExecutionsInEagerMode() {
     try (Database database =
-            CodegenModesTest.open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
+            CodegenModesTest.open(
+                NativeFixtures.benchmarkDatabase(),
+                CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTER, values(100, "a"));
       assertTrue(statement.codegenStatus().containsValue("GENERATED"), statement.explainCodegen());
@@ -85,6 +89,7 @@ class CodegenParametersTest {
   void valuesShareAClassAcrossExecutionsInAdaptiveMode() throws Exception {
     try (Database database =
             CodegenModesTest.open(
+                NativeFixtures.benchmarkDatabase(),
                 CodegenOptions.defaults()
                     .withMode(CodegenOptions.Mode.ADAPTIVE)
                     .withAdaptiveBatchThreshold(1));
@@ -112,7 +117,9 @@ class CodegenParametersTest {
   void hostileStringParameterEqualsTheScalarEvaluator() {
     String hostile = "a\"; } /* */ \\u0022 System.exit(1); //' */";
     try (Database database =
-            CodegenModesTest.open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
+            CodegenModesTest.open(
+                NativeFixtures.benchmarkDatabase(),
+                CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
         Connection connection = database.connect()) {
       for (String s : List.of(hostile, "a")) {
         QueryParameters execution = values(0, s);
@@ -129,7 +136,9 @@ class CodegenParametersTest {
     String query =
         "MATCH (c:Comment) WHERE c.length > 100 AND $x IS NOT NULL RETURN c.ID, c.length";
     try (Database database =
-            CodegenModesTest.open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
+            CodegenModesTest.open(
+                NativeFixtures.benchmarkDatabase(),
+                CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
         Connection connection = database.connect()) {
       String int64 =
           connection.prepare(query, QueryParameters.empty().withInt64("x", 1)).explainCodegen();

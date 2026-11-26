@@ -67,7 +67,7 @@ case "$command" in
       --exclude=.gradle/ --exclude=/.agents-memory/ --exclude=/.agents --exclude=/.claude \
       --exclude=/.claude-container --exclude=/.dsh --exclude=/.agent-shell --exclude=/.lb4j-logs \
       --exclude='*.lbdb' --exclude=__pycache__/ --exclude=.venv/ --exclude=agent-key.pem \
-      --exclude='/aws-session-key*' \
+      --exclude='/aws-session-key*' --exclude=/.aws-bench/ \
       "$repo/" "$host:$remote_repo/"
     head="$(git -C "$repo" rev-parse HEAD 2>/dev/null || echo unknown)"
     changes="$(git -C "$repo" status --porcelain 2>/dev/null | wc -l)"

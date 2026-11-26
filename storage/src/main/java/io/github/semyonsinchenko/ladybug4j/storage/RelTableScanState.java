@@ -121,6 +121,12 @@ public final class RelTableScanState implements RelTableScan {
   // Scan predicates over projected relationship properties (change 126), or null; the kept-row
   // scratch holds the indices of the batch rows that pass.
   private final ScanRowFilter rowFilter;
+  // The optional temporal adjacency window (change 149), or null; while a ranged parent is served,
+  // its in-range positions are the window's positions [rangeCursor, rangeCount).
+  private final TemporalAdjacencyWindow window;
+  private boolean rangedParent;
+  private int rangeCursor;
+  private int rangeCount;
   private int[] keptScratch;
   // A staged pass's surviving data rows, their batch row indices, and the slots holding them.
   private long[] stageRows;
@@ -182,6 +188,7 @@ public final class RelTableScanState implements RelTableScan {
       int[] projection,
       SemiMask mask,
       ScanRowFilter rowFilter,
+      TemporalAdjacencyWindow window,
       BufferManager cache,
       long boundRowCount,
       long neighborRowCount,
@@ -196,6 +203,7 @@ public final class RelTableScanState implements RelTableScan {
     this.projection = projection.clone();
     this.mask = mask;
     this.rowFilter = rowFilter;
+    this.window = window;
     this.keptScratch = HeapScratch.emptyInts();
     this.stageRows = HeapScratch.emptyLongs();
     this.stageOrigins = HeapScratch.emptyInts();
@@ -290,6 +298,14 @@ public final class RelTableScanState implements RelTableScan {
     long[] copy = new long[servedCount + 1];
     System.arraycopy(prefixOffsets, 0, copy, 0, servedCount + 1);
     return copy;
+  }
+
+  @Override
+  public long childPositionAt(int child) {
+    if (child < 0 || child >= childCount) {
+      throw new IndexOutOfBoundsException("child " + child + " outside [0, " + childCount + ")");
+    }
+    return rowScratch[child];
   }
 
   /** The page pins of this scan, for accounting and tests. */
@@ -429,6 +445,7 @@ public final class RelTableScanState implements RelTableScan {
       boundCount = captured;
       parentCursor = 0;
       resumeRow = -1;
+      rangedParent = false;
       headerGroup = null;
       failed = false;
       initialized = true;
@@ -609,37 +626,104 @@ public final class RelTableScanState implements RelTableScan {
       long start = parentStart[parentCursor - headerFrom];
       long length = parentLength[parentCursor - headerFrom];
       if (resumeRow < 0) {
-        if (length == 0) {
+        if (length == 0 || (window != null && beginRange(boundOffset, start, length) == 0)) {
           parentCursor++;
           continue;
         }
         resumeRow = start;
       }
       int before = childCount;
-      long listEnd = start + length;
-      if (resumeRow == start && keepsEveryRow(group)) {
-        int last = adjacentParents(start, listEnd);
-        if (last > parentCursor) {
-          expandAdjacent(group, neighbors, start, last);
-          continue;
+      boolean listDone;
+      if (rangedParent) {
+        listDone = expandRange(group, neighbors);
+      } else {
+        long listEnd = start + length;
+        if (resumeRow == start && keepsEveryRow(group)) {
+          int last = adjacentParents(start, listEnd);
+          if (last > parentCursor) {
+            expandAdjacent(group, neighbors, start, last);
+            continue;
+          }
         }
-      }
-      while (resumeRow < listEnd && childCount < batchCapacity) {
-        int take = (int) Math.min(listEnd - resumeRow, batchCapacity - childCount);
-        expandRun(group, neighbors, resumeRow, take);
-        resumeRow += take;
+        while (resumeRow < listEnd && childCount < batchCapacity) {
+          int take = (int) Math.min(listEnd - resumeRow, batchCapacity - childCount);
+          expandRun(group, neighbors, resumeRow, take);
+          resumeRow += take;
+        }
+        listDone = resumeRow >= listEnd;
       }
       if (childCount > before) {
         metrics.recordParentsServed(1);
         servedParents[servedCount++] = boundPositions[parentCursor];
         prefixOffsets[servedCount] = childCount;
       }
-      if (resumeRow < listEnd) {
+      if (!listDone) {
         break;
       }
       parentCursor++;
       resumeRow = -1;
+      rangedParent = false;
     }
+  }
+
+  /**
+   * Begins bound node {@code node}, whose CSR list is {@code [start, start + length)}, through the
+   * temporal adjacency window: {@code -1} when the node reads its whole list, {@code 0} when no
+   * committed edge lies in the window, else the number of in-range positions, which the node then
+   * serves in ascending order through {@link #expandRange}. Positions outside the node's list fail
+   * as a native-format error before any is read: the structure does not match this file.
+   */
+  private int beginRange(long node, long start, long length) {
+    int inRange = window.beginNode(node, metrics);
+    if (inRange <= 0) {
+      return inRange;
+    }
+    long[] positions = window.positions();
+    if (positions[0] < start || positions[inRange - 1] >= start + length) {
+      throw new FormatException(
+          table.tableName()
+              + " "
+              + data.direction().lowerName()
+              + ": temporal adjacency positions ["
+              + positions[0]
+              + ", "
+              + positions[inRange - 1]
+              + "] of bound node "
+              + node
+              + " leave its CSR list ["
+              + start
+              + ", "
+              + (start + length)
+              + ")");
+    }
+    rangedParent = true;
+    rangeCursor = 0;
+    rangeCount = inRange;
+    return inRange;
+  }
+
+  /**
+   * Serves the in-range positions of the current ranged parent from the cursor until the batch is
+   * full: each maximal run of consecutive positions is one {@link #expandRun}, so visibility, the
+   * neighbor mask and the neighbor decode are the plain expansion's. Returns whether the parent is
+   * done.
+   */
+  private boolean expandRange(CsrGroup group, VectorView neighbors) {
+    final long[] positions = window.positions();
+    final int count = rangeCount;
+    int cursor = rangeCursor;
+    while (cursor < count && childCount < batchCapacity) {
+      long first = positions[cursor];
+      int room = Math.min(batchCapacity - childCount, count - cursor);
+      int run = 1;
+      while (run < room && positions[cursor + run] == first + run) {
+        run++;
+      }
+      expandRun(group, neighbors, first, run);
+      cursor += run;
+    }
+    rangeCursor = cursor;
+    return cursor >= count;
   }
 
   /**

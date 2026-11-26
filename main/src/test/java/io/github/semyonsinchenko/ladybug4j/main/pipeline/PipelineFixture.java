@@ -21,7 +21,6 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.PlannerStatisticsCollector;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
-import io.github.semyonsinchenko.ladybug4j.main.planner.OptimizerFixtureDatabase;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassContext;
@@ -42,6 +41,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.ResultBatches;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
 import io.github.semyonsinchenko.ladybug4j.processor.StorageView;
 import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import io.github.semyonsinchenko.ladybug4j.storage.BufferManager;
 import io.github.semyonsinchenko.ladybug4j.storage.CatalogReader;
@@ -53,6 +53,7 @@ import io.github.semyonsinchenko.ladybug4j.storage.RelGroup;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadataReader;
 import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
+import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -82,6 +83,43 @@ public final class PipelineFixture implements AutoCloseable {
   public final IndexStore indexes;
   public final PlannerStatisticsCollector collector;
   public final StorageView storage;
+
+  /** The in-memory tables of {@link #inMemory}, or null for a native file. */
+  public final InMemoryStorage memory;
+
+  private final PlannerStatistics memoryStatistics;
+
+  /**
+   * A fixture over in-memory tables: every native field ({@link #file}, {@link #pageCache}, {@link
+   * #nodeTables}, {@link #relGroups}, {@link #indexes}, {@link #collector}) is null, queries
+   * optimize with {@code statistics}, and executions read the tables through their own transaction.
+   */
+  private PipelineFixture(InMemoryStorage memory, PlannerStatistics statistics) {
+    this.file = null;
+    this.pageCache = null;
+    this.snapshot = memory.catalog();
+    this.nodeTables = null;
+    this.relGroups = null;
+    this.indexes = null;
+    this.collector = null;
+    this.storage = memory.view();
+    this.memory = memory;
+    this.memoryStatistics = statistics;
+  }
+
+  /** A fixture over {@code memory} that optimizes with its exact in-memory statistics. */
+  public static PipelineFixture inMemory(InMemoryStorage memory) {
+    return new PipelineFixture(
+        memory, io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryStatistics.of(memory));
+  }
+
+  private PlannerStatistics statistics(BoundStatement statement) {
+    return memory != null ? memoryStatistics : collector.collect(statement);
+  }
+
+  private Transaction openTransaction() {
+    return memory != null ? memory.transaction() : ReadOnlyTransaction.open(file);
+  }
 
   private PipelineFixture(Path path) {
     PageFile opened = PageFile.open(path);
@@ -130,6 +168,8 @@ public final class PipelineFixture implements AutoCloseable {
               governor,
               scope);
       this.storage = StorageView.of(catalog, tables, groups);
+      this.memory = null;
+      this.memoryStatistics = null;
     } catch (RuntimeException failure) {
       if (cache != null) {
         cache.close();
@@ -139,23 +179,9 @@ public final class PipelineFixture implements AutoCloseable {
     }
   }
 
-  /** The stage-17 optimizer fixture database, checked against its manifest hash first. */
-  public static PipelineFixture benchmark() {
-    MemoryGovernor checkGovernor = new MemoryGovernor(1L << 30, new MemoryMetrics());
-    try (MemoryScope check = MemoryScope.create("hash-check", ScopeRole.QUERY);
-        OptimizerFixtureDatabase verified = OptimizerFixtureDatabase.open(checkGovernor, check)) {
-      // Opening verified the database file against its manifest hash.
-    }
-    return open(OptimizerFixtureDatabase.root().resolve("benchmark-small-db"));
-  }
-
   /** Any native fixture database file. */
   public static PipelineFixture open(Path path) {
     return new PipelineFixture(path);
-  }
-
-  public static Path fixture(String relativePath) {
-    return BinderFixtures.repositoryRoot().resolve("fixtures/native-v49").resolve(relativePath);
   }
 
   public BoundStatement bind(String query) {
@@ -182,7 +208,7 @@ public final class PipelineFixture implements AutoCloseable {
   /** The query bound and optimized with this database's statistics. */
   public LogicalPlan optimize(String query) {
     BoundStatement statement = bind(query);
-    PlannerStatistics statistics = collector.collect(statement);
+    PlannerStatistics statistics = statistics(statement);
     return Optimizer.optimize(statement, Optional.of(statistics), statistics.snapshotId()).plan();
   }
 
@@ -193,7 +219,7 @@ public final class PipelineFixture implements AutoCloseable {
    */
   public LogicalPlan optimizeWithIntersection(String query) {
     BoundStatement statement = bind(query);
-    PlannerStatistics statistics = collector.collect(statement);
+    PlannerStatistics statistics = statistics(statement);
     LogicalOperator graphPlan = null;
     for (LogicalOperator plan :
         JoinOrderEnumerator.enumerate(statement, new CanonicalRetention()).getFirst().plans()) {
@@ -280,7 +306,7 @@ public final class PipelineFixture implements AutoCloseable {
       MemoryGovernor executionGovernor,
       TaskScheduler scheduler,
       StageBindings bindings) {
-    try (ReadOnlyTransaction transaction = ReadOnlyTransaction.open(file)) {
+    try (Transaction transaction = openTransaction()) {
       MemoryScope queryScope = MemoryScope.create("query", ScopeRole.QUERY);
       ExecutionContext context =
           ExecutionContext.create(transaction, executionGovernor, queryScope, options, bindings);
@@ -516,9 +542,11 @@ public final class PipelineFixture implements AutoCloseable {
 
   @Override
   public void close() {
-    indexes.close();
-    pageCache.close();
-    file.close();
+    if (memory == null) {
+      indexes.close();
+      pageCache.close();
+      file.close();
+    }
     scope.close();
   }
 }

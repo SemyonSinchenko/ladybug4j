@@ -7,42 +7,31 @@ import io.github.semyonsinchenko.ladybug4j.function.NullRule;
 import java.util.List;
 
 /**
- * The single renderer of one kernel operation. It turns a {@link KernelDescriptor} and the caller's
- * value and validity expressions into Java code, either as a call to the definition ({@link
- * Form#CALL}) or as the definition's body inlined in a nested block ({@link Form#INLINE}).
+ * The renderer of one kernel operation for the build-time interpreter kernels. It turns a {@link
+ * KernelDescriptor} and the caller's value and validity expressions into Java code that calls the
+ * definition method. Generated stages apply the same null rules around the same calls in bytecode
+ * ({@code codegen.StageBytecodeEmitter}).
  *
- * <p>The null rule is applied here identically for both outputs: a propagating rule skips the
- * definition when an input is null, the three-valued {@code AND} and {@code OR} rules derive
- * validity from both values and validities, and the null-sensitive rule passes the inputs' validity
- * to the definition and always reports a valid result, and the never-null rule passes the arguments
- * unchanged to a definition that reads its inputs' nulls itself. A fallible definition records its
- * failure in the error sink; the emitter checks the sink after the definition and hands the
- * rendered failure-method call to the caller's handler, so the error object exists only on the
- * failure path.
+ * <p>The null rule is applied here: a propagating rule skips the definition when an input is null,
+ * the three-valued {@code AND} and {@code OR} rules derive validity from both values and
+ * validities, and the null-sensitive rule passes the inputs' validity to the definition and always
+ * reports a valid result, and the never-null rule passes the arguments unchanged to a definition
+ * that reads its inputs' nulls itself. A fallible definition records its failure in the error sink;
+ * the emitter checks the sink after the definition and hands the rendered failure-method call to
+ * the caller's handler, so the error object exists only on the failure path.
  *
  * <p>A descriptor with an {@code INT128} or {@code UINT128} output names a {@code Low} and a {@code
  * High} definition (change 123): the operation assigns the caller-declared locals {@code
  * <result>Low} and {@code <result>High}, the low word first, and the high word's definition owns
  * the error sink and the failure method. Only the propagating null rule has 128-bit outputs.
  *
- * <p>Every local the emitter declares contains {@code $}, which definitions may not use, so an
- * inlined body never collides with the renderer's names. The emitter renders no literal value and
- * no operation-specific expression: the definition text comes from {@link KernelBodies}.
+ * <p>Every local the emitter declares contains {@code $}, so it never collides with the caller's
+ * names. The emitter renders no literal value and no operation-specific expression: the
+ * definition's owner, name and parameter types come from {@link KernelBodies}.
  *
  * <p>Lifetime: stateless.
  */
 public final class KernelEmitter {
-
-  /** The emitter ABI version; part of every fused stage's cache key. */
-  public static final int VERSION = 2;
-
-  /** How the definition is rendered. */
-  public enum Form {
-    /** {@code Owner.method(args)}, as the build-time interpreter kernels use. */
-    CALL,
-    /** The extracted body in a nested block, as fused stages use. */
-    INLINE
-  }
 
   /** Renders the statement run when the error sink reports a failure. */
   @FunctionalInterface
@@ -59,7 +48,6 @@ public final class KernelEmitter {
   /**
    * Renders one node.
    *
-   * @param form call or inline
    * @param descriptor the node's kernel; it must name a definition
    * @param arguments the value arguments, one per definition parameter except the sink, in order
    * @param validities one validity expression per descriptor input
@@ -73,7 +61,6 @@ public final class KernelEmitter {
    *     or a definition/argument mismatch
    */
   public static String render(
-      Form form,
       KernelDescriptor descriptor,
       List<String> arguments,
       List<String> validities,
@@ -82,8 +69,8 @@ public final class KernelEmitter {
       String sink,
       String indent,
       FailureHandler onFailure) {
-    if (form == null || descriptor == null || onFailure == null) {
-      throw new IllegalArgumentException("form, descriptor, and failure handler are required");
+    if (descriptor == null || onFailure == null) {
+      throw new IllegalArgumentException("descriptor and failure handler are required");
     }
     KernelMethod definition = descriptor.definition();
     if (definition.isNone()) {
@@ -132,7 +119,6 @@ public final class KernelEmitter {
       case PROPAGATE ->
           propagate(
               out,
-              form,
               descriptor,
               body,
               lowBody,
@@ -144,14 +130,13 @@ public final class KernelEmitter {
               indent,
               onFailure);
       case THREE_VALUED_AND ->
-          threeValued(
-              out, form, body, arguments, validities, result, validity, indent, sink, false);
+          threeValued(out, body, arguments, validities, result, validity, indent, sink, false);
       case THREE_VALUED_OR ->
-          threeValued(out, form, body, arguments, validities, result, validity, indent, sink, true);
+          threeValued(out, body, arguments, validities, result, validity, indent, sink, true);
       case NEVER_NULL_INPUT_SENSITIVE ->
-          inputSensitive(out, form, body, validities, result, validity, indent, sink);
+          inputSensitive(out, body, validities, result, validity, indent, sink);
       case NEVER_NULL -> {
-        definition(out, form, body, arguments, result, indent, sink);
+        definition(out, body, arguments, result, indent, sink);
         out.append(indent).append(validity).append(" = true;\n");
       }
       case IGNORE_NULLS ->
@@ -163,7 +148,6 @@ public final class KernelEmitter {
 
   private static void propagate(
       StringBuilder out,
-      Form form,
       KernelDescriptor descriptor,
       KernelBody body,
       KernelBody lowBody,
@@ -179,10 +163,9 @@ public final class KernelEmitter {
       // the definition runs unconditionally, with no validity locals or branch.
       out.append(indent).append(validity).append(" = true;\n");
       if (lowBody != null) {
-        arguments(
-            out, form, body, arguments, result + "High", sink, indent, lowBody, result + "Low");
+        arguments(out, body, arguments, result + "High", sink, indent, lowBody, result + "Low");
       } else {
-        arguments(out, form, body, arguments, result, sink, indent, null, null);
+        arguments(out, body, arguments, result, sink, indent, null, null);
       }
       if (descriptor.errorBehavior() != ErrorBehavior.NEVER) {
         failure(out, body, arguments.size(), sink, indent, onFailure);
@@ -205,17 +188,9 @@ public final class KernelEmitter {
     out.append(indent).append("if (").append(validity).append(") {\n");
     if (lowBody != null) {
       arguments(
-          out,
-          form,
-          body,
-          arguments,
-          result + "High",
-          sink,
-          indent + "  ",
-          lowBody,
-          result + "Low");
+          out, body, arguments, result + "High", sink, indent + "  ", lowBody, result + "Low");
     } else {
-      arguments(out, form, body, arguments, result, sink, indent + "  ", null, null);
+      arguments(out, body, arguments, result, sink, indent + "  ", null, null);
     }
     if (descriptor.errorBehavior() != ErrorBehavior.NEVER) {
       failure(out, body, arguments.size(), sink, indent + "  ", onFailure);
@@ -230,7 +205,6 @@ public final class KernelEmitter {
    */
   private static void threeValued(
       StringBuilder out,
-      Form form,
       KernelBody body,
       List<String> arguments,
       List<String> validities,
@@ -255,7 +229,7 @@ public final class KernelEmitter {
           .append(validities.get(i))
           .append(";\n");
     }
-    definition(out, form, body, prefixed(arguments.size(), "p$"), result, indent, sink);
+    definition(out, body, prefixed(arguments.size(), "p$"), result, indent, sink);
     String dominant = disjunction ? "" : "!";
     out.append(indent).append(validity).append(" = (v$0 && v$1)");
     out.append(" || (v$0 && ")
@@ -267,7 +241,6 @@ public final class KernelEmitter {
 
   private static void inputSensitive(
       StringBuilder out,
-      Form form,
       KernelBody body,
       List<String> validities,
       String result,
@@ -282,7 +255,7 @@ public final class KernelEmitter {
           .append(validities.get(i))
           .append(";\n");
     }
-    definition(out, form, body, prefixed(validities.size(), "v$"), result, indent, sink);
+    definition(out, body, prefixed(validities.size(), "v$"), result, indent, sink);
     out.append(indent).append(validity).append(" = true;\n");
   }
 
@@ -291,7 +264,6 @@ public final class KernelEmitter {
    */
   private static void arguments(
       StringBuilder out,
-      Form form,
       KernelBody body,
       List<String> arguments,
       String result,
@@ -311,55 +283,31 @@ public final class KernelEmitter {
     }
     if (lowBody != null) {
       // Both words are pure functions of the same arguments; the low word comes first.
-      definition(out, form, lowBody, prefixed(arguments.size(), "a$"), lowResult, indent, sink);
+      definition(out, lowBody, prefixed(arguments.size(), "a$"), lowResult, indent, sink);
     }
-    definition(out, form, body, prefixed(arguments.size(), "a$"), result, indent, sink);
+    definition(out, body, prefixed(arguments.size(), "a$"), result, indent, sink);
   }
 
-  /** Renders the call or the inline block into {@code result}. */
+  /** Renders {@code result = Owner.method(arguments[, sink]);}. */
   private static void definition(
       StringBuilder out,
-      Form form,
       KernelBody body,
       List<String> argumentExprs,
       String result,
       String indent,
       String sink) {
-    if (form == Form.CALL) {
-      out.append(indent)
-          .append(result)
-          .append(" = ")
-          .append(body.owner())
-          .append('.')
-          .append(body.method())
-          .append('(')
-          .append(String.join(", ", argumentExprs));
-      if (body.fallible()) {
-        out.append(", ").append(sink);
-      }
-      out.append(");\n");
-      return;
+    out.append(indent)
+        .append(result)
+        .append(" = ")
+        .append(body.owner())
+        .append('.')
+        .append(body.method())
+        .append('(')
+        .append(String.join(", ", argumentExprs));
+    if (body.fallible()) {
+      out.append(", ").append(sink);
     }
-    out.append(indent).append("{\n");
-    String inner = indent + "  ";
-    for (int i = 0; i < body.parameterTypes().size(); i++) {
-      String argument = i < argumentExprs.size() ? argumentExprs.get(i) : sink;
-      out.append(inner)
-          .append("final ")
-          .append(body.parameterTypes().get(i))
-          .append(' ')
-          .append(body.parameterNames().get(i))
-          .append(" = ")
-          .append(argument)
-          .append(";\n");
-    }
-    if (!body.statements().isEmpty()) {
-      for (String line : body.statements().split("\n", -1)) {
-        out.append(inner).append(line).append('\n');
-      }
-    }
-    out.append(inner).append(result).append(" = (").append(body.resultExpression()).append(");\n");
-    out.append(indent).append("}\n");
+    out.append(");\n");
   }
 
   private static void failure(

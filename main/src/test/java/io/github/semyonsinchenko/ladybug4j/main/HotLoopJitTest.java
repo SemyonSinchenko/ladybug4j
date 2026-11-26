@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.testing.ForkedJvm;
-import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -51,11 +51,9 @@ class HotLoopJitTest {
             HotLoopJitGuard.class,
             List.of("--enable-native-access=ALL-UNNAMED", "--add-modules=jdk.incubator.vector"),
             List.of(
-                TestDatabases.benchmark().toString(),
+                NativeFixtures.benchmarkDatabase().toString(),
                 Integer.toString(ROUNDS),
-                BinderFixtures.repositoryRoot()
-                    .resolve("fixtures/native-v49/mid-scale/mid-scale-db")
-                    .toString(),
+                NativeFixtures.path("mid-scale/mid-scale-db").toString(),
                 Integer.toString(LARGE_ROUNDS)),
             280);
     assertEquals(0, outcome.exitValue(), outcome.output());

@@ -22,9 +22,9 @@ import org.apache.arrow.vector.ipc.ArrowReader;
 /**
  * Smoke driver for the distributable jar, compiled against that jar alone and run on a class path
  * of the jar plus this class. Opens the committed {@code benchmark-small} fixture through {@link
- * ClientSession}, runs a filter query whose stage Janino compiles at prepare time under explicitly
- * selected eager code generation, checks the profile for a generated region, imports the rows
- * through the Arrow C stream, and checks that every export is released.
+ * ClientSession}, runs a filter query whose stage is emitted as a generated class at prepare time
+ * under explicitly selected eager code generation, checks the profile for a generated region,
+ * imports the rows through the Arrow C stream, and checks that every export is released.
  *
  * <p>Arguments: the fixture database directory and the watchdog timeout in seconds. Exits 0 on
  * success, {@value #EXIT_MISMATCH} on any failure, and {@value #EXIT_WATCHDOG} when the watchdog

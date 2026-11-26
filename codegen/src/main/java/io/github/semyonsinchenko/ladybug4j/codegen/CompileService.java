@@ -27,8 +27,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * for the same key joins the waiters. Completion publishes the outcome to each waiter on the thread
  * that completed the future, so the stage becomes visible through the region's volatile field.
  *
- * <p>Compile threads own no native memory: Janino and class definition are heap only, so the close
- * order relative to the memory manager is safe.
+ * <p>Compile threads own no native memory: bytecode emission and class definition are heap only, so
+ * the close order relative to the memory manager is safe.
  *
  * <p>Lifetime: one database; closed by {@link CodegenBackend#close(Duration)}.
  */
@@ -330,7 +330,7 @@ final class CompileService {
         }
       }
       if (request.future.isDone()) {
-        // Timed out or cancelled while queued: discard the result, as a late Janino cook does.
+        // Timed out or cancelled while queued: discard the result, as a late compilation does.
         return;
       }
       long delay = testDelayMillis;
@@ -347,7 +347,7 @@ final class CompileService {
       try {
         StageCompiler.Outcome outcome;
         try {
-          outcome = request.source.compilation.renderAndCompile(options);
+          outcome = request.source.compilation.emitAndDefine(options);
         } catch (RuntimeException failure) {
           outcome =
               StageCompiler.Outcome.failed(
@@ -366,6 +366,7 @@ final class CompileService {
               compilation.fallback() == null ? null : compilation.fallback().name();
           event.renderNanos = compilation.renderNanos;
           event.compileNanos = compilation.compileNanos;
+          event.classBytes = compilation.classBytes;
           event.queueWaitNanos = request.queueWaitNanos;
           event.commit();
         }

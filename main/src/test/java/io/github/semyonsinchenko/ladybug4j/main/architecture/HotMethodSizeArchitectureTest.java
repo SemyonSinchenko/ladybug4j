@@ -132,7 +132,10 @@ class HotMethodSizeArchitectureTest {
           "storage.RebuiltOrderedIndex",
           "storage.RelTableScan",
           "storage.SemiMask",
-          "storage.StructColumn");
+          "storage.StructColumn",
+          "storage.TemporalAdjacency",
+          "storage.TemporalAdjacencyBuilder",
+          "storage.TemporalAdjacencyWindow");
 
   @Test
   void everyHotMethodIsWithinTheBudget() throws IOException {

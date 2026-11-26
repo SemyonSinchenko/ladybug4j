@@ -6,17 +6,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -24,11 +22,11 @@ import org.junit.jupiter.api.Timeout;
 /**
  * Change 124 tasks 4.3 and 4.4 end to end over the native fixture {@code temporal-db}, with 1 and 3
  * workers in interpreted, eager and adaptive execution: {@code ORDER BY} on every timestamp type
- * against native's captured order, grouping, {@code DISTINCT} and {@code MIN}/{@code MAX} against
- * the fixture's stored values with the result columns keeping their timestamp types, and the
- * timestamp window queries, one of which the zone maps answer without reading a page. Stored values
- * come from the fixture's {@code expected-values.json} and {@code api-captures.json}, which the
- * generator verified against native's liblbug rows.
+ * against native's captured order with the result columns keeping their timestamp types, and the
+ * timestamp window queries, one of which the zone maps answer without reading a page. Grouping,
+ * {@code DISTINCT} and {@code MIN}/{@code MAX} over stored values are in {@link
+ * TimestampGroupKeysTest}. Stored values come from the fixture's {@code expected-values.json} and
+ * {@code api-captures.json}, which the generator verified against native's liblbug rows.
  */
 @Timeout(900)
 class TimestampKeysFixtureQueriesTest {
@@ -47,8 +45,7 @@ class TimestampKeysFixtureQueriesTest {
   @BeforeAll
   @SuppressWarnings("unchecked")
   static void readExpectedValues() {
-    Path root =
-        BinderFixtures.repositoryRoot().resolve("fixtures/native-v49/node-scan/temporal-db");
+    Path root = NativeFixtures.path("node-scan/temporal-db");
     temporal = root.resolve("temporal-db");
     Map<String, Object> document =
         (Map<String, Object>) BinderFixtures.MiniJson.parse(root.resolve("expected-values.json"));
@@ -161,66 +158,6 @@ class TimestampKeysFixtureQueriesTest {
                 assertEquals(capturedOrder(label), rows(result), label);
                 assertEquals(typeOf(column), result.columnType(1), label);
               }
-            }
-          }
-        });
-  }
-
-  /**
-   * Hash-aggregate scenarios "Timestamp group keys" and "Timestamp ordering" over stored values:
-   * every timestamp column of table {@code N} grouped with {@code COUNT(*)}, its {@code DISTINCT}
-   * values, and {@code COUNT(DISTINCT)}, {@code MIN} and {@code MAX}, which keep the column's type.
-   */
-  @Test
-  void groupingDistinctMinAndMaxOverEveryTimestampColumn() {
-    forEveryMode(
-        database -> {
-          for (int c = 1; c < columnsN.size(); c++) {
-            String column = columnsN.get(c);
-            LogicalTypeId type = typesN.get(c);
-            List<Long> values = columnN(column);
-            Map<Long, Long> groups = new HashMap<>();
-            Set<Long> distinct = new HashSet<>();
-            Long min = null;
-            Long max = null;
-            for (Long value : values) {
-              groups.merge(value, 1L, Long::sum);
-              if (value != null) {
-                distinct.add(value);
-                min = min == null || value < min ? value : min;
-                max = max == null || value > max ? value : max;
-              }
-            }
-            List<List<Object>> expectedGroups = new ArrayList<>();
-            for (Map.Entry<Long, Long> group : groups.entrySet()) {
-              expectedGroups.add(Arrays.asList(group.getKey(), group.getValue()));
-            }
-            expectedGroups.sort(BY_FIRST);
-            try (QueryResults.Rows result =
-                run(database, "MATCH (n:N) RETURN n." + column + ", count(*)")) {
-              List<List<Object>> actual = rows(result);
-              actual.sort(BY_FIRST);
-              assertEquals(expectedGroups, actual, column);
-              assertEquals(type, result.columnType(0), column);
-            }
-            try (QueryResults.Rows result =
-                run(database, "MATCH (n:N) RETURN DISTINCT n." + column)) {
-              assertEquals(groups.size(), result.rowCount(), column);
-            }
-            try (QueryResults.Rows result =
-                run(
-                    database,
-                    "MATCH (n:N) RETURN count(DISTINCT n."
-                        + column
-                        + "), min(n."
-                        + column
-                        + "), max(n."
-                        + column
-                        + ")")) {
-              assertEquals(
-                  List.of(Arrays.asList((long) distinct.size(), min, max)), rows(result), column);
-              assertEquals(type, result.columnType(1), column);
-              assertEquals(type, result.columnType(2), column);
             }
           }
         });

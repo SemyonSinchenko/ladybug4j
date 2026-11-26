@@ -179,8 +179,10 @@ record RunnerOptions(
                                  codegen.tieredThreshold,
                                  codegen.adaptiveBatchThreshold,
                                  scheduler.rowsPerWorker,
-                                 execution.vectorCapacity and
-                                 database.exclusiveReads. The result
+                                 execution.vectorCapacity,
+                                 database.exclusiveReads and
+                                 adjacency.temporal (off, auto or
+                                 eager:<table.property,...>). The result
                                  file lists them under engineOptions.
         --help                   Print this help and exit.
 

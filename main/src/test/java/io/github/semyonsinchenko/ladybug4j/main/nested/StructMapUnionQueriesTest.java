@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.main.nested;
 
+import static io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog.property;
 import static io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues.list;
 import static io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues.struct;
 import static io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues.union;
@@ -7,17 +8,21 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.StructField;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
-import io.github.semyonsinchenko.ladybug4j.main.Connection;
-import io.github.semyonsinchenko.ladybug4j.main.Database;
-import io.github.semyonsinchenko.ladybug4j.main.QueryResults;
-import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
+import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryQueries;
+import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
+import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -27,50 +32,124 @@ import org.junit.jupiter.api.Timeout;
  * src/function/union}, {@code src/function/comparison_functions.cpp}) and checked against the
  * released oracle while writing them: constructors, field access, map and union functions,
  * comparisons with native's name-sensitive equality, grouping and DISTINCT, over constants and over
- * the native {@code scan-struct-db} fixture. The three recorded divergences from native, where
- * native loses information, are pinned here with native's output named in the assertion message.
+ * an in-memory table shaped like the native {@code scan-struct-db} fixture, with hand-stated rows.
+ * The three recorded divergences from native, where native loses information, are pinned here with
+ * native's output named in the assertion message.
  */
 @Timeout(120)
 class StructMapUnionQueriesTest {
 
-  private static Database database;
-  private static Connection connection;
+  private static final LogicalType ST =
+      LogicalType.struct(
+          List.of(
+              new StructField("a", LogicalType.INT64),
+              new StructField("b", LogicalType.STRING),
+              new StructField("c", LogicalType.list(LogicalType.INT64))));
+  private static final LogicalType MP = LogicalType.map(LogicalType.STRING, LogicalType.INT64);
+  private static final LogicalType U =
+      LogicalType.union(
+          List.of(
+              new StructField("x", LogicalType.INT64), new StructField("y", LogicalType.STRING)));
+  private static final LogicalType U2 =
+      LogicalType.union(
+          List.of(
+              new StructField("a", LogicalType.INT64), new StructField("b", LogicalType.INT64)));
 
-  @BeforeAll
-  static void open() {
-    database = Database.open(PipelineFixture.fixture("node-scan/scan-struct-db/scan-struct-db"));
-    connection = database.connect();
-  }
+  /** Rows of {@code S} with ids 0 to 24. */
+  private static final int ROWS = 25;
 
-  @AfterAll
-  static void close() {
-    connection.close();
-    database.close();
-  }
+  private static final InMemoryStorage STORAGE = storage();
 
-  private static List<Object> row(String query) {
-    try (QueryResults.Rows rows = QueryResults.materialize(connection.query(query))) {
-      assertEquals(1, rows.rowCount(), query);
-      return Arrays.asList(rows.rows().getFirst());
+  private static final PlannerStatistics STATISTICS = InMemoryStatistics.of(STORAGE);
+
+  /**
+   * {@code S(id, st, mp, u, u2)}, each row stated by hand:
+   *
+   * <ul>
+   *   <li>{@code st}: row 0 {@code {748, 'x', [1]}}; rows 1 and 24 null; rows 2, 21, 22, 23 {@code
+   *       {NULL, NULL, NULL}}; rows 3 and 4 the same {@code {1, 'a', [1, 2]}}; row 5 {@code {2,
+   *       'b', []}}; row 6 {@code {2, 'b', NULL}}; rows 7 to 20 distinct {@code {i, 'v<i>', [i]}}.
+   *       So 23 values, 19 distinct.
+   *   <li>{@code mp}: row 0 {@code {xyZaéZ9=974}}; rows 1, 5, 6, 7 empty; row 2 {@code {k=1, k=2}};
+   *       rows 3 and 4 the same {@code {a=1}}; row 8 null; rows 9 to 24 distinct {@code {m<i>=i}}.
+   *       So 24 values, 20 distinct.
+   *   <li>{@code u}: row 0 and rows 21 to 24 {@code x := 0}; row 1 {@code y := 'later'}; row 2 a
+   *       valid {@code x} with a null value; rows 3 to 10 distinct {@code x := i}; rows 11 to 18
+   *       {@code y := 'w<i % 4>'}, four distinct; rows 19 and 20 null. So 23 values, 15 distinct.
+   *   <li>{@code u2}: row 0 {@code b := 0}, every other row {@code a := i}.
+   * </ul>
+   */
+  private static InMemoryStorage storage() {
+    CatalogSnapshot catalog =
+        new TestCatalog()
+            .node(
+                "S",
+                "id",
+                property("id", LogicalTypeId.INT64),
+                property("st", ST),
+                property("mp", MP),
+                property("u", U),
+                property("u2", U2))
+            .build();
+    Object[] ids = new Object[ROWS];
+    Object[] st = new Object[ROWS];
+    Object[] mp = new Object[ROWS];
+    Object[] u = new Object[ROWS];
+    Object[] u2 = new Object[ROWS];
+    for (int i = 0; i < ROWS; i++) {
+      long id = i;
+      ids[i] = id;
+      st[i] =
+          switch (i) {
+            case 0 -> struct(748L, "x", list(1L));
+            case 1, 24 -> null;
+            case 2, 21, 22, 23 -> struct(null, null, null);
+            case 3, 4 -> struct(1L, "a", list(1L, 2L));
+            case 5 -> struct(2L, "b", list());
+            case 6 -> struct(2L, "b", null);
+            default -> struct(id, "v" + i, list(id));
+          };
+      mp[i] =
+          switch (i) {
+            case 0 -> list(struct("xyZa\u00e9Z9", 974L));
+            case 1, 5, 6, 7 -> list();
+            case 2 -> list(struct("k", 1L), struct("k", 2L));
+            case 3, 4 -> list(struct("a", 1L));
+            case 8 -> null;
+            default -> list(struct("m" + i, id));
+          };
+      u[i] =
+          i == 0 || i >= 21
+              ? union(0, 0L)
+              : i == 1
+                  ? union(1, "later")
+                  : i == 2
+                      ? union(0, null)
+                      : i <= 10 ? union(0, id) : i <= 18 ? union(1, "w" + (i % 4)) : null;
+      u2[i] = i == 0 ? union(1, 0L) : union(0, id);
     }
+    return InMemoryStorage.of(
+        InMemoryTables.builder(catalog)
+            .column("S", "id", ids)
+            .column("S", "st", st)
+            .column("S", "mp", mp)
+            .column("S", "u", u)
+            .column("S", "u2", u2)
+            .build());
   }
 
   private static List<List<Object>> rows(String query) {
-    try (QueryResults.Rows rows = QueryResults.materialize(connection.query(query))) {
-      List<List<Object>> out = new ArrayList<>();
-      for (Object[] values : rows.rows()) {
-        out.add(Arrays.asList(values));
-      }
-      return out;
-    }
+    return InMemoryQueries.execute(STORAGE, STATISTICS, query);
+  }
+
+  private static List<Object> row(String query) {
+    List<List<Object>> rows = rows(query);
+    assertEquals(1, rows.size(), query);
+    return rows.getFirst();
   }
 
   private static String failure(String query) {
-    RuntimeException failure =
-        assertThrows(
-            RuntimeException.class,
-            () -> QueryResults.materialize(connection.query(query)).close(),
-            query);
+    RuntimeException failure = assertThrows(RuntimeException.class, () -> rows(query), query);
     for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
       if (cause instanceof ExpressionEvaluationException evaluation) {
         return evaluation.nativeMessage();
@@ -227,32 +306,31 @@ class StructMapUnionQueriesTest {
         new ArrayList<>(rows("MATCH (s:S) WHERE s.id IN [2, 19, 20] RETURN s.u, count(*)"));
     groups.sort(Comparator.comparing(group -> (Long) group.get(1)));
     assertEquals(List.of(Arrays.asList(union(0, null), 1L), Arrays.asList(null, 2L)), groups);
-    assertEquals(List.of(2855L, 2855L), row("MATCH (s:S) RETURN count(DISTINCT s.u), count(s.u)"));
+    assertEquals(List.of(15L, 23L), row("MATCH (s:S) RETURN count(DISTINCT s.u), count(s.u)"));
     assertEquals(
         List.of(2L), row("MATCH (s:S) WHERE s.id IN [2, 2, 19] RETURN count(DISTINCT {k: s.u})"));
   }
 
   /**
-   * Stored structs and maps with repeats, null parents and null fields: the counts are those of the
-   * committed typed fixture values ({@code expected-values.json}). Rows 2, 261, 703 and 1141 store
-   * {@code {a: NULL, b: NULL, c: NULL}}, row 1 a null struct; rows 1, 23, 48 and 63 store an empty
-   * map.
+   * Stored structs and maps with repeats, null parents and null fields, counted by hand from the
+   * rows of {@link #storage()}. Rows 2, 21, 22 and 23 store {@code {a: NULL, b: NULL, c: NULL}},
+   * row 1 a null struct; rows 1, 5, 6 and 7 store an empty map.
    */
   @Test
   void groupingAndDistinctShareKeysOfEqualStoredStructsAndMaps() {
     assertEquals(
-        List.of(2849L, 2866L, 2513L, 2865L),
+        List.of(19L, 23L, 20L, 24L),
         row(
             "MATCH (s:S) RETURN count(DISTINCT s.st), count(s.st), count(DISTINCT s.mp),"
                 + " count(s.mp)"));
     List<List<Object>> structs =
         new ArrayList<>(
-            rows("MATCH (s:S) WHERE s.id IN [0, 1, 2, 261, 703, 1141] RETURN s.st, count(*)"));
+            rows("MATCH (s:S) WHERE s.id IN [0, 1, 2, 21, 22, 23] RETURN s.st, count(*)"));
     structs.sort(Comparator.comparing(group -> (Long) group.get(1)));
     assertEquals(3, structs.size(), structs.toString());
     assertEquals(Arrays.asList(struct(null, null, null), 4L), structs.get(2));
     List<List<Object>> maps =
-        new ArrayList<>(rows("MATCH (s:S) WHERE s.id IN [0, 1, 23, 48, 63] RETURN s.mp, count(*)"));
+        new ArrayList<>(rows("MATCH (s:S) WHERE s.id IN [0, 1, 5, 6, 7] RETURN s.mp, count(*)"));
     maps.sort(Comparator.comparing(group -> (Long) group.get(1)));
     assertEquals(
         List.of(Arrays.asList(list(struct("xyZaéZ9", 974L)), 1L), Arrays.asList(list(), 4L)), maps);

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
@@ -72,7 +73,7 @@ class JfrEventsTest {
 
   private static Database open(int threads) {
     return Database.open(
-        CodegenModesTest.database(),
+        NativeFixtures.benchmarkDatabase(),
         DatabaseOptions.defaults()
             // One morsel per worker, so the small fixture's scans fan out to every thread.
             .withExecution(ExecutionOptions.withThreads(threads).withRowsPerWorker(1))

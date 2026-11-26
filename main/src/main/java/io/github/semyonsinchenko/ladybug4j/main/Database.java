@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main;
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
+import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackend;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
@@ -25,11 +26,17 @@ import io.github.semyonsinchenko.ladybug4j.storage.IndexStore;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
 import io.github.semyonsinchenko.ladybug4j.storage.PageCacheStatus;
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
+import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
+import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.RelGroup;
+import io.github.semyonsinchenko.ladybug4j.storage.RelTable;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadataReader;
+import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyKey;
+import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyStore;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -69,10 +76,13 @@ import java.util.concurrent.locks.LockSupport;
  * cache holds the {@code PAGE_CACHE} pool under the {@code page cache} holder and is that pool's
  * evictor. Rebuilt indexes reserve from its {@code DERIVED} pool under the {@code rebuilt indexes}
  * holder, and the index store is that pool's evictor; planner statistics state reserves under its
- * own {@code planner statistics} {@code DERIVED} holder. Each query's governor is an {@code
- * EXECUTION} child created by its connection; a query's result batches are reserved from the start
- * under its {@code result <executionId>} holder in {@code CLIENT_RESULTS}, which closes once the
- * result and every batch taken from it closed.
+ * own {@code planner statistics} {@code DERIVED} holder. Temporal adjacencies (change 149) reserve
+ * under the {@code temporal adjacency} {@code DERIVED} holder, and their store is a second evictor
+ * of that pool; the eager ones of {@link DatabaseOptions#temporalAdjacency()} are validated and
+ * built during open. Each query's governor is an {@code EXECUTION} child created by its connection;
+ * a query's result batches are reserved from the start under its {@code result <executionId>}
+ * holder in {@code CLIENT_RESULTS}, which closes once the result and every batch taken from it
+ * closed.
  */
 public final class Database implements AutoCloseable {
 
@@ -81,11 +91,13 @@ public final class Database implements AutoCloseable {
   private final RetainedChunkRegistry retainedChunks;
   private final MemoryGovernor indexGovernor;
   private final MemoryGovernor statisticsGovernor;
+  private final MemoryGovernor adjacencyGovernor;
   private final MemoryScope scope;
   private final PageFile file;
   private final BufferManager pageCache;
   private final CatalogSnapshot catalog;
   private final IndexStore indexes;
+  private final TemporalAdjacencyStore temporalAdjacency;
   private final PlannerStatisticsCollector statistics;
   private final StorageView storage;
   private final TaskScheduler scheduler;
@@ -101,11 +113,13 @@ public final class Database implements AutoCloseable {
       MemoryManager memory,
       MemoryGovernor indexGovernor,
       MemoryGovernor statisticsGovernor,
+      MemoryGovernor adjacencyGovernor,
       MemoryScope scope,
       PageFile file,
       BufferManager pageCache,
       CatalogSnapshot catalog,
       IndexStore indexes,
+      TemporalAdjacencyStore temporalAdjacency,
       PlannerStatisticsCollector statistics,
       StorageView storage,
       TaskScheduler scheduler) {
@@ -113,11 +127,13 @@ public final class Database implements AutoCloseable {
     this.memory = memory;
     this.indexGovernor = indexGovernor;
     this.statisticsGovernor = statisticsGovernor;
+    this.adjacencyGovernor = adjacencyGovernor;
     this.scope = scope;
     this.file = file;
     this.pageCache = pageCache;
     this.catalog = catalog;
     this.indexes = indexes;
+    this.temporalAdjacency = temporalAdjacency;
     this.statistics = statistics;
     this.storage = storage;
     this.scheduler = scheduler;
@@ -174,10 +190,12 @@ public final class Database implements AutoCloseable {
       Path path, DatabaseOptions options, MemoryManager memory, Runnable afterOpenReads) {
     MemoryGovernor indexGovernor = derivedGovernor(memory, "rebuilt indexes");
     MemoryGovernor statisticsGovernor = derivedGovernor(memory, "planner statistics");
+    MemoryGovernor adjacencyGovernor = derivedGovernor(memory, "temporal adjacency");
     MemoryScope scope = MemoryScope.create("database", ScopeRole.QUERY);
     PageFile file = null;
     BufferManager pageCache = null;
     IndexStore indexes = null;
+    TemporalAdjacencyStore temporalAdjacency = null;
     try {
       file = PageFile.open(path);
       if (options.exclusiveReads()) {
@@ -222,7 +240,16 @@ public final class Database implements AutoCloseable {
               PlannerStatisticsCollector.snapshotIdOf(header),
               statisticsGovernor,
               scope);
-      StorageView storage = StorageView.of(catalog, nodeTables, relGroups);
+      List<TemporalAdjacencyKey> eager =
+          eagerTemporalAdjacencies(options.temporalAdjacency(), relGroups);
+      temporalAdjacency =
+          new TemporalAdjacencyStore(
+              adjacencyGovernor, scope, options.temporalAdjacency().enabled());
+      memory.registerEvictor(MemoryPool.DERIVED, temporalAdjacency);
+      if (!eager.isEmpty()) {
+        buildEager(temporalAdjacency, eager, relGroups, file.acquireReadSnapshot());
+      }
+      StorageView storage = StorageView.of(catalog, nodeTables, relGroups, temporalAdjacency);
       afterOpenReads.run();
       file.requireUnchanged();
       TaskScheduler scheduler = TaskScheduler.create(options.execution().maxThreads());
@@ -231,16 +258,21 @@ public final class Database implements AutoCloseable {
           memory,
           indexGovernor,
           statisticsGovernor,
+          adjacencyGovernor,
           scope,
           file,
           pageCache,
           snapshot,
           indexes,
+          temporalAdjacency,
           statistics,
           storage,
           scheduler);
     } catch (RuntimeException | Error failure) {
       RuntimeException cleanup = null;
+      if (temporalAdjacency != null) {
+        cleanup = closeRecording(temporalAdjacency, cleanup);
+      }
       if (indexes != null) {
         cleanup = closeRecording(indexes, cleanup);
       }
@@ -256,11 +288,95 @@ public final class Database implements AutoCloseable {
       }
       indexGovernor.close();
       statisticsGovernor.close();
+      adjacencyGovernor.close();
       List<MemoryStatus.HolderStatus> leaked = memory.close();
       if (!leaked.isEmpty()) {
         failure.addSuppressed(new MemoryBudgetLeakException(leaked));
       }
       throw failure;
+    }
+  }
+
+  /**
+   * The keys of the eager list of {@code options}: for each {@code table.property}, every inner
+   * table of the relationship group {@code table} that stores {@code property}, in each stored
+   * direction. Names compare case-insensitively, as the catalog does.
+   *
+   * @throws IllegalArgumentException naming the table and property when {@code table} is no
+   *     relationship table, no inner table stores {@code property}, or its type is not one a
+   *     temporal adjacency supports, naming the type too
+   */
+  private static List<TemporalAdjacencyKey> eagerTemporalAdjacencies(
+      TemporalAdjacencyOptions options, Map<Long, RelGroup> relGroups) {
+    List<TemporalAdjacencyKey> keys = new ArrayList<>();
+    for (String name : options.eager()) {
+      String tableName = TemporalAdjacencyOptions.tableOf(name);
+      String propertyName = TemporalAdjacencyOptions.propertyOf(name);
+      RelGroup group = null;
+      for (RelGroup candidate : relGroups.values()) {
+        if (candidate.name().equalsIgnoreCase(tableName)) {
+          group = candidate;
+        }
+      }
+      if (group == null) {
+        throw new IllegalArgumentException(
+            "temporal adjacency " + name + ": no relationship table " + tableName);
+      }
+      boolean found = false;
+      for (RelTable table : group.tables()) {
+        for (int column = 2; column < table.columnCount(); column++) {
+          if (!table.columnName(column).equalsIgnoreCase(propertyName)) {
+            continue;
+          }
+          found = true;
+          LogicalTypeFrame type = table.columnType(column);
+          if (!TemporalAdjacencyStore.supports(type)) {
+            throw new IllegalArgumentException(
+                "temporal adjacency "
+                    + name
+                    + ": property "
+                    + propertyName
+                    + " of relationship table "
+                    + tableName
+                    + " has type "
+                    + type.type()
+                    + "; supported types are INT64, INT32, DATE and the timestamp types");
+          }
+          for (RelDirection direction : table.storedDirections()) {
+            keys.add(new TemporalAdjacencyKey(table.relTableId(), direction, column));
+          }
+        }
+      }
+      if (!found) {
+        throw new IllegalArgumentException(
+            "temporal adjacency "
+                + name
+                + ": relationship table "
+                + tableName
+                + " has no property "
+                + propertyName);
+      }
+    }
+    return keys;
+  }
+
+  /**
+   * Builds the eager temporal adjacencies {@code keys} inside {@code snapshot}. A build the derived
+   * pool denies is not an open failure: its extends read every edge and report why.
+   */
+  private static void buildEager(
+      TemporalAdjacencyStore store,
+      List<TemporalAdjacencyKey> keys,
+      Map<Long, RelGroup> relGroups,
+      ReadSnapshot snapshot) {
+    for (TemporalAdjacencyKey key : keys) {
+      for (RelGroup group : relGroups.values()) {
+        for (RelTable table : group.tables()) {
+          if (table.relTableId() == key.relTableId()) {
+            store.build(key, table, snapshot, () -> {});
+          }
+        }
+      }
     }
   }
 
@@ -342,6 +458,11 @@ public final class Database implements AutoCloseable {
 
   PlannerStatisticsCollector statistics() {
     return statistics;
+  }
+
+  /** The temporal adjacencies of this database (change 149); disabled under {@code OFF}. */
+  TemporalAdjacencyStore temporalAdjacency() {
+    return temporalAdjacency;
   }
 
   StorageView storage() {
@@ -450,12 +571,14 @@ public final class Database implements AutoCloseable {
     } catch (RuntimeException retainFailure) {
       failure = retainFailure;
     }
+    failure = closeRecording(temporalAdjacency, failure);
     failure = closeRecording(indexes, failure);
     failure = closeRecording(pageCache, failure);
     failure = closeRecording(file, failure);
     failure = closeRecording(scope, failure);
     indexGovernor.close();
     statisticsGovernor.close();
+    adjacencyGovernor.close();
     awaitGovernorsClosed(options.execution().joinTimeout());
     List<MemoryStatus.HolderStatus> leaked = memory.close();
     if (!leaked.isEmpty()) {

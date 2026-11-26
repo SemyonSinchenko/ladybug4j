@@ -91,17 +91,12 @@ class ListDifferentialTest {
                 "T",
                 "id",
                 property("id", LogicalTypeId.INT64),
-                property("l", LogicalTypeId.STRING),
-                property("m", LogicalTypeId.STRING),
+                property("l", LogicalType.list(LogicalType.INT64)),
+                property("m", LogicalType.list(LogicalType.INT64)),
                 property("k", LogicalTypeId.INT64),
-                property("s", LogicalTypeId.STRING),
+                property("s", LogicalType.list(LogicalType.STRING)),
                 property("x", LogicalTypeId.STRING))
             .build();
-    LogicalType ints = LogicalType.list(LogicalType.INT64);
-    catalog = InMemoryTables.withPropertyType(catalog, "T", "l", ints);
-    catalog = InMemoryTables.withPropertyType(catalog, "T", "m", ints);
-    catalog =
-        InMemoryTables.withPropertyType(catalog, "T", "s", LogicalType.list(LogicalType.STRING));
     Map<String, List<Object>> columns = new HashMap<>();
     for (String name : List.of("id", "l", "m", "k", "s", "x")) {
       columns.put(name, new ArrayList<>());

@@ -7,11 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.common.contract.SupportStatus;
-import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerContracts;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerTrace;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassContext;
@@ -25,9 +22,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.ExecutorService;
@@ -39,71 +34,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The optimizer pipeline (tasks 4.1, 7.1): the pass list follows the native order recorded in the
- * fixture manifest with one support entry per native pass, checkpoints name the pass that broke a
- * plan, unchanged passes keep the root object, and output is deterministic under repeated and
- * concurrent optimization.
+ * The optimizer pipeline (tasks 4.1, 7.1): the native pass order is checked in {@link
+ * OptimizerPassOrderTest}; checkpoints name the pass that broke a plan, unchanged passes keep the
+ * root object, and output is deterministic under repeated and concurrent optimization.
  */
 class OptimizerPipelineTest {
-
-  private static final List<String> REQUIRED_PLACEHOLDERS =
-      List.of(
-          "UnwindDedupOptimizer",
-          "ForeignJoinPushDownOptimizer",
-          "OrderByPushDownOptimizer",
-          "AggKeyDependencyOptimizer");
-
-  @SuppressWarnings("unchecked")
-  @Test
-  void passListMatchesTheNativeOrderOfTheManifest() {
-    List<String> nativeOrder = (List<String>) OptimizerFixtureDatabase.manifest().get("passOrder");
-    assertEquals(20, nativeOrder.size());
-    assertEquals(nativeOrder, PassSequence.nativeOrder().nativePassNames());
-    Map<String, SupportEntry> entries = new HashMap<>();
-    for (SupportEntry entry : OptimizerContracts.passes()) {
-      assertTrue(entries.put(entry.contract(), entry) == null, "one entry per pass");
-    }
-    assertEquals(new java.util.TreeSet<>(nativeOrder), new java.util.TreeSet<>(entries.keySet()));
-    for (OptimizerPass pass : PassSequence.nativeOrder().passes()) {
-      if (!pass.isNative()) {
-        continue;
-      }
-      SupportEntry entry = entries.get(pass.nativeName());
-      List<String> subRules = OptimizerContracts.placeholderSubRules(pass.nativeName());
-      if (pass.status() == OptimizerPass.Status.PLACEHOLDER
-          && entry.status() == SupportStatus.PARTIAL) {
-        // CountRelTableOptimizer runs twice: basic rewrite first, degree top-k placeholder second.
-        assertTrue(subRules.contains("second-run degree top-k"), pass.nativeName());
-        continue;
-      }
-      assertEquals(pass.status().name(), entry.status().name(), pass.nativeName());
-      assertEquals(entry.status() == SupportStatus.PARTIAL, !subRules.isEmpty(), pass.nativeName());
-      for (String subRule : subRules) {
-        assertTrue(entry.supportedScope().contains(subRule), entry.supportedScope());
-      }
-    }
-    for (SupportEntry entry : OptimizerContracts.passes()) {
-      if (entry.status() == SupportStatus.PARTIAL) {
-        assertTrue(
-            entry
-                .supportedScope()
-                .endsWith(
-                    "; placeholder sub-rules: "
-                        + String.join(
-                            ", ", OptimizerContracts.placeholderSubRules(entry.contract()))),
-            entry.supportedScope());
-      }
-    }
-    for (String placeholder : REQUIRED_PLACEHOLDERS) {
-      assertEquals(SupportStatus.PLACEHOLDER, entries.get(placeholder).status(), placeholder);
-      assertEquals("", entries.get(placeholder).supportedScope());
-    }
-    // Change 115 implements the group-key predicate pushdown.
-    assertEquals(
-        SupportStatus.IMPLEMENTED, entries.get("GroupKeyPredicatePushDownOptimizer").status());
-    // Change 116 implements the correlated-subquery unnest solver.
-    assertEquals(SupportStatus.IMPLEMENTED, entries.get("CorrelatedSubqueryUnnestSolver").status());
-  }
 
   @Test
   void placeholdersAndNoOpPassesReturnTheSameRoot() {

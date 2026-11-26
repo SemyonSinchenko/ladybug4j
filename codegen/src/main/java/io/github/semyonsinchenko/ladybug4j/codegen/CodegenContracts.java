@@ -38,7 +38,7 @@ public final class CodegenContracts {
           "LBJ-codegen-compiled-stage",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "one generated class per region shape evaluating a batch over a borrowed frame; plain"
-              + " Java row loops with inlined kernel definitions, owning no state or buffer");
+              + " Java row loops calling the kernel definition methods, owning no state or buffer");
 
   /** The database's code generation backend. */
   public static final SupportEntry CODEGEN_BACKEND =
@@ -47,14 +47,13 @@ public final class CodegenContracts {
           "CodegenBackend",
           "LBJ-codegen-backend",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "the kernel emitter's database backend: lowers mapped regions, renders plain Java fused"
-              + " stages from the inlined kernel definitions, compiles eligible ones with Janino"
+          "the kernel emitter's database backend: lowers mapped regions, emits plain Java fused"
+              + " stages as bytecode through the JDK ClassFile API, calling the kernel definition"
+              + " methods, defines eligible ones as hidden classes without a loader of their own"
               + " through a bounded single-flight cache, and falls back to the build-time kernels"
               + " with a recorded reason; interpreted execution is the default mode, and eager,"
               + " tiered, adaptive, and verified compilation are opt-in. Adaptive mode owns one"
-              + " bounded background compile service per database and defines single-class stages"
-              + " as hidden classes without a loader of their own; the compiler falls back to a"
-              + " loader per stage when its output has several classes");
+              + " bounded background compile service per database");
 
   /** The code generation settings. */
   public static final SupportEntry CODEGEN_OPTIONS =
@@ -63,7 +62,7 @@ public final class CodegenContracts {
           "CodegenOptions",
           "LBJ-codegen-options",
           Set.of(),
-          "interpreted (default), eager, tiered, and adaptive modes, cache capacity, source"
+          "interpreted (default), eager, tiered, and adaptive modes, cache capacity, bytecode"
               + " budget, compile timeout, the adaptive batch threshold, compile worker count and"
               + " queue capacity, verification, and test fault injection");
 
@@ -105,7 +104,7 @@ public final class CodegenContracts {
           "StageConstants",
           "LBJ-codegen-stage-constants",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "literal values, UTF-8 constants, and source references; never in generated source");
+          "literal values, UTF-8 constants, and source references; never in generated classes");
 
   /** Precompiled little-endian, bit, and checked UTF-8 helpers. */
   public static final SupportEntry VECTOR_OPS =

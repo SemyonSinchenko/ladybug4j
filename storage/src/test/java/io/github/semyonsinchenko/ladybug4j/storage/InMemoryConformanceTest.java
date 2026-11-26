@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog.Multiplicity;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog.StoredDirections;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestSchemas;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
@@ -21,6 +22,7 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -30,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Compatibility tier: in-memory tables honor the storage read contracts the way native tables do.
@@ -163,7 +166,8 @@ class InMemoryConformanceTest {
             "tag",
             "id",
             property("id", LogicalTypeId.INT64),
-            property("name", LogicalTypeId.STRING));
+            property("name", LogicalTypeId.STRING))
+        .entryOrder("tag", "person");
   }
 
   /** {@code scan-db}: {@code person} and {@code tag} from their full-projection captures. */
@@ -255,7 +259,8 @@ class InMemoryConformanceTest {
   private static TestCatalog csrDeletesSchema() {
     return new TestCatalog()
         .node("del", "id", property("id", LogicalTypeId.INT64))
-        .rel("dr", "del", "del", property("w", LogicalTypeId.INT64));
+        .rel("dr", "del", "del", property("w", LogicalTypeId.INT64))
+        .entryOrder("dr", "del");
   }
 
   /** Node offsets {@code 0..rows-1} as their INT64 keys: the manifest's {@code idEqualsOffset}. */
@@ -331,7 +336,8 @@ class InMemoryConformanceTest {
             StoredDirections.BWD,
             Multiplicity.MANY,
             Multiplicity.MANY,
-            property("w", LogicalTypeId.INT64));
+            property("w", LogicalTypeId.INT64))
+        .entryOrder("bwd_only", "fwd_only", "d");
   }
 
   /**
@@ -830,6 +836,15 @@ class InMemoryConformanceTest {
   // ---------------------------------------------------------------------------------------------
   // Catalog built in code.
 
+  /** The table names in the stored entry order, which the planner breaks some ties by. */
+  private static List<String> entryNames(Catalog catalog) {
+    List<String> names = new ArrayList<>();
+    for (CatalogEntry entry : catalog.tables().entries()) {
+      names.add(entry.name());
+    }
+    return names;
+  }
+
   /** The catalog facts binder, planner, and storage read, per table, as comparable values. */
   private static Map<String, List<Object>> facts(Catalog catalog) {
     Map<String, List<Object>> facts = new java.util.TreeMap<>();
@@ -848,8 +863,9 @@ class InMemoryConformanceTest {
                 definition.name(),
                 definition.type().logicalCode(),
                 definition.type().physicalCode(),
+                definition.type().type(),
                 properties.columnIdOf(definition.propertyId()),
-                definition.defaultExpression().toString()));
+                definition.defaultExpression()));
       }
       switch (entry.payload()) {
         case CatalogEntry.NodeTablePayload node -> table.add(node.primaryKeyName());
@@ -878,7 +894,64 @@ class InMemoryConformanceTest {
         CatalogSnapshot built = schema.getValue().build();
         String what = schema.getKey().getFileName().toString();
         assertEquals(db.catalog.tables().nextOid(), built.catalog().tables().nextOid(), what);
+        assertEquals(entryNames(db.catalog), entryNames(built.catalog()), what);
         assertEquals(facts(db.catalog), facts(built.catalog()), what);
+      }
+    }
+  }
+
+  /**
+   * The shared test schemas that binder, planner, optimizer and {@code main} tests bind against
+   * equal the native schema-only catalogs of the same DDL, with complete logical types (change 146,
+   * design D3).
+   */
+  @Test
+  @SuppressWarnings("unchecked")
+  void sharedTestSchemasMatchTheirNativeCatalogs(@TempDir Path tempDir) {
+    Map<String, Object> manifest =
+        (Map<String, Object>)
+            FormatLedger.tinyJson(
+                new String(
+                    Fixtures.bytes("catalog/catalog-manifest.json"), StandardCharsets.UTF_8));
+    Map<String, Object> databases = (Map<String, Object>) manifest.get("databases");
+    Map<String, CatalogSnapshot> schemas = new LinkedHashMap<>();
+    Map<String, Map<String, Object>> headers = new LinkedHashMap<>();
+    schemas.put("bench-schema-only-db", TestSchemas.benchmark());
+    headers.put(
+        "bench-schema-only-db",
+        (Map<String, Object>)
+            ((Map<String, Object>) databases.get("bench-schema-only-db")).get("header"));
+    Map<String, CatalogSnapshot> typed =
+        Map.of(
+            "integerWidths", TestSchemas.intWidths(),
+            "floatTypes", TestSchemas.floatTypes(),
+            "exactTypes", TestSchemas.exactTypes(),
+            "temporalTypes", TestSchemas.temporalTypes(),
+            "intervalTypes", TestSchemas.intervalTypes(),
+            "parameterizedTypes", TestSchemas.typedDecl());
+    for (Map.Entry<String, CatalogSnapshot> schema : typed.entrySet()) {
+      Map<String, Object> record = (Map<String, Object>) manifest.get(schema.getKey());
+      String name = String.valueOf(record.get("database"));
+      schemas.put(name, schema.getValue());
+      headers.put(name, (Map<String, Object>) record.get("header"));
+    }
+    for (Map.Entry<String, CatalogSnapshot> schema : schemas.entrySet()) {
+      String name = schema.getKey();
+      Path rebuilt = CatalogFixtures.rebuild(headers.get(name), name, tempDir);
+      try (PageFile file = PageFile.open(rebuilt)) {
+        byte[] pageZero;
+        try (PageFile.Lease lease = file.leaseHeaderPage()) {
+          pageZero = lease.readPage(0);
+        }
+        Catalog nativeCatalog =
+            CatalogReader.read(
+                file,
+                DatabaseHeader.decode(
+                    FormatReader.over(pageZero, 0, DatabaseHeader.NATIVE_BYTE_WIDTH)));
+        Catalog built = schema.getValue().catalog();
+        assertEquals(nativeCatalog.tables().nextOid(), built.tables().nextOid(), name);
+        assertEquals(entryNames(nativeCatalog), entryNames(built), name);
+        assertEquals(facts(nativeCatalog), facts(built), name);
       }
     }
   }

@@ -52,7 +52,6 @@ class StringFixtureCoverageTest {
     for (String file :
         List.of(
             "string-kernel-db",
-            "oracle-equals.jsonl",
             "oracle-contains.jsonl",
             "oracle-row-hashes.jsonl",
             "oracle-constant-hashes.jsonl",
@@ -90,16 +89,12 @@ class StringFixtureCoverageTest {
 
   @Test
   void scalarKernelsAgreeWithEveryCapturedNativeEdgeResult() throws Exception {
-    List<String> equals = Files.readAllLines(ROOT.resolve("oracle-equals.jsonl"));
     List<String> contains = Files.readAllLines(ROOT.resolve("oracle-contains.jsonl"));
     List<String> hashes = Files.readAllLines(ROOT.resolve("oracle-row-hashes.jsonl"));
-    assertEquals(8, equals.size());
     assertEquals(8, contains.size());
     assertEquals(8, hashes.size());
     String longNeedle = "this needle is deliberately longer than every short value";
     for (int id = 0; id < 7; id++) {
-      assertEquals(id, number(equals.get(id), "id"));
-      assertEquals(id == 1, bool(equals.get(id), "eq"));
       assertEquals(id == 5, bool(contains.get(id), "repeated"));
       // Native finds no empty needle; Ladybug4j finds it in every value (change 135.17, D4).
       assertFalse(bool(contains.get(id), "empty"));
@@ -107,7 +102,6 @@ class StringFixtureCoverageTest {
       assertEquals(contains(VALUES[id], longNeedle), bool(contains.get(id), "over"));
       assertEquals(unsigned(numberText(hashes.get(id), "hash")), hash(VALUES[id]));
     }
-    assertNull(nullableBool(equals.get(7), "eq"));
     assertNull(nullableBool(contains.get(7), "repeated"));
     assertNull(nullableBool(contains.get(7), "empty"));
     assertNull(nullableBool(contains.get(7), "over"));

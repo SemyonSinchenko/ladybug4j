@@ -11,7 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
-import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,7 +44,7 @@ class PathCodegenModesTest {
 
   private static Database open(CodegenOptions.Mode mode) {
     return Database.open(
-        PipelineFixture.fixture("csr-scan").resolve("graph-values-db/graph-values-db"),
+        NativeFixtures.path("csr-scan").resolve("graph-values-db/graph-values-db"),
         DatabaseOptions.defaults()
             .withCodegen(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1)));
   }

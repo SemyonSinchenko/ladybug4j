@@ -29,7 +29,7 @@ import org.junit.jupiter.api.Test;
 /**
  * The publication boundary's unit contract: which layouts publish, wrapper accounting, address and
  * byte identity with the vector's own leases, field metadata, and the close independence matrix.
- * The full Arrow/FFM/Vector API/Janino round trip lives in the spike acceptance harness.
+ * The full Arrow/FFM/Vector API/emitted-stage round trip lives in the spike acceptance harness.
  */
 class ArrowVectorViewTest {
 

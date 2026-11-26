@@ -98,27 +98,28 @@ class DefinitionsTest {
   }
 
   @Test
-  void andFollowsTheNativeThreeValuedTruthTable() {
-    Map<String, String> bools = new LinkedHashMap<>();
-    for (String[] row : ExpressionCases.records("row")) {
-      bools.put(row[0], row[4]);
-    }
-    for (String[] record : ExpressionCases.records("and")) {
-      Boolean left = ExpressionCases.truth(bools.get(record[0]));
-      Boolean right = ExpressionCases.truth(bools.get(record[1]));
-      boolean leftValue = left != null && left;
-      boolean rightValue = right != null && right;
-      boolean value = BooleanDefinitions.and(leftValue, rightValue);
-      boolean valid =
-          (left != null && right != null)
-              || (left != null && !leftValue)
-              || (right != null && !rightValue);
-      Boolean expected = ExpressionCases.truth(record[2]);
-      if (expected == null) {
-        assertFalse(valid, String.join(" ", record));
-      } else {
-        assertTrue(valid, String.join(" ", record));
-        assertEquals(expected, value, String.join(" ", record));
+  void andFollowsTheThreeValuedTruthTable() {
+    Boolean[] values = {Boolean.TRUE, Boolean.FALSE, null};
+    for (Boolean left : values) {
+      for (Boolean right : values) {
+        boolean leftValue = left != null && left;
+        boolean rightValue = right != null && right;
+        boolean value = BooleanDefinitions.and(leftValue, rightValue);
+        boolean valid =
+            (left != null && right != null)
+                || (left != null && !leftValue)
+                || (right != null && !rightValue);
+        Boolean expected =
+            Boolean.FALSE.equals(left) || Boolean.FALSE.equals(right)
+                ? Boolean.FALSE
+                : left == null || right == null ? null : Boolean.TRUE;
+        String label = left + " AND " + right;
+        if (expected == null) {
+          assertFalse(valid, label);
+        } else {
+          assertTrue(valid, label);
+          assertEquals(expected, value, label);
+        }
       }
     }
   }
@@ -275,32 +276,6 @@ class DefinitionsTest {
   }
 
   @Test
-  void orDefinitionEqualsTheNativeFixture() {
-    Map<String, String> bools = new LinkedHashMap<>();
-    for (String[] row : ExpressionCases.records("row")) {
-      bools.put(row[0], row[4]);
-    }
-    for (String[] record : ExpressionCases.records("or")) {
-      Boolean left = ExpressionCases.truth(bools.get(record[0]));
-      Boolean right = ExpressionCases.truth(bools.get(record[1]));
-      boolean leftValue = left != null && left;
-      boolean rightValue = right != null && right;
-      boolean valid =
-          (left != null && right != null)
-              || (left != null && leftValue)
-              || (right != null && rightValue);
-      Boolean expected = ExpressionCases.truth(record[2]);
-      if (expected == null) {
-        assertFalse(valid, String.join(" ", record));
-      } else {
-        assertTrue(valid, String.join(" ", record));
-        assertEquals(
-            expected, BooleanDefinitions.or(leftValue, rightValue), String.join(" ", record));
-      }
-    }
-  }
-
-  @Test
   void companionsReturnNativeMessages() {
     long max = Long.MAX_VALUE;
     long min = Long.MIN_VALUE;
@@ -335,11 +310,9 @@ class DefinitionsTest {
   }
 
   @Test
-  void isNotNullMatchesTheNativeFixture() {
-    for (String[] record : ExpressionCases.records("is-not-null")) {
-      boolean expected = ExpressionCases.truth(record[2]);
-      assertEquals(expected, NullDefinitions.isNotNull(expected), String.join(" ", record));
-    }
+  void isNotNullIsTheValidity() {
+    assertTrue(NullDefinitions.isNotNull(true));
+    assertFalse(NullDefinitions.isNotNull(false));
   }
 
   @Test

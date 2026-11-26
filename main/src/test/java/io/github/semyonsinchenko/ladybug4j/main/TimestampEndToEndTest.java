@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -61,8 +62,7 @@ class TimestampEndToEndTest {
   @BeforeAll
   @SuppressWarnings("unchecked")
   static void readExpectedValues() {
-    Path root =
-        BinderFixtures.repositoryRoot().resolve("fixtures/native-v49/node-scan/temporal-db");
+    Path root = NativeFixtures.path("node-scan/temporal-db");
     temporal = root.resolve("temporal-db");
     Map<String, Object> tables =
         (Map<String, Object>)
@@ -470,7 +470,7 @@ class TimestampEndToEndTest {
    */
   @Test
   void personNodeValuesCarryTheirTimestampProperty() {
-    Path benchmark = ReadOnlyApiTest.benchmarkDatabase();
+    Path benchmark = NativeFixtures.benchmarkDatabase();
     forEveryMode(
         benchmark,
         database -> {
