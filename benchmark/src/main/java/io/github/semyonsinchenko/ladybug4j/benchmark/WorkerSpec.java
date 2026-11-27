@@ -35,6 +35,9 @@ import java.util.Map;
  * @param recording the flight recording file of this fork; null records nothing beyond the
  *     compilation facts
  * @param engineOptions the measurement-only engine options of {@link EngineOptions}
+ * @param coldOnly whether the fork stops after its cold run ({@code --cold-repeats})
+ * @param series the timed executions after the cold run, without warm-up or stop rule ({@code
+ *     --series}); 0 for the warm-up and measurement rules
  */
 record WorkerSpec(
     int queryIndex,
@@ -57,7 +60,9 @@ record WorkerSpec(
     Duration measureMin,
     Duration measureMax,
     Path recording,
-    Map<String, String> engineOptions) {
+    Map<String, String> engineOptions,
+    boolean coldOnly,
+    int series) {
 
   /** The mode's name in the result document. */
   static String modeName(CodegenOptions.Mode mode) {
@@ -87,6 +92,8 @@ record WorkerSpec(
     json.put("measureMaxNanos", measureMax.toNanos());
     json.put("recording", recording == null ? null : recording.toString());
     json.put("engineOptions", new LinkedHashMap<String, Object>(engineOptions));
+    json.put("coldOnly", coldOnly);
+    json.put("series", series);
     return json;
   }
 
@@ -113,6 +120,8 @@ record WorkerSpec(
         Duration.ofNanos(((Number) json.get("measureMinNanos")).longValue()),
         Duration.ofNanos(((Number) json.get("measureMaxNanos")).longValue()),
         json.get("recording") == null ? null : Path.of((String) json.get("recording")),
-        (Map<String, String>) json.get("engineOptions"));
+        (Map<String, String>) json.get("engineOptions"),
+        (Boolean) json.get("coldOnly"),
+        ((Number) json.get("series")).intValue());
   }
 }

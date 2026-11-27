@@ -17,7 +17,7 @@ CONFIG = Path(__file__).resolve().parent / "harness-config.json"
 SCHEMA = "ladybug4j.harness-config/1"
 
 # Every key the Python kit reads (native_runner.py, remote/session.py, remote/checkpoint2.py,
-# remote/checkpoint3.py, remote/rebaseline.py), with the type of its value.
+# remote/checkpoint3.py, remote/rebaseline.py, remote/campaign150.py), with the type of its value.
 PYTHON_KEYS: dict[str, type] = {
     "runner.default.forks": int,
     "runner.default.warmupMinMillis": int,
@@ -136,6 +136,7 @@ HARD_CODED = {
     "remote/checkpoint2.py": [r'SHALLOW_DISABLED = \("'],
     "remote/checkpoint3.py": [r"CROSS_SESSION_NOISE = \d", r"MAX_FORK_SPREAD = \d", r"over 1\.3"],
     "remote/rebaseline.py": [r"STEADY_\w+ = \d"],
+    "remote/campaign150.py": [r"SPREAD = \d", r"DRIFT = \d", r"FORK_SPREAD_FLAG = \d"],
 }
 
 

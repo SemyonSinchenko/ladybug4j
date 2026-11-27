@@ -78,7 +78,9 @@ class BenchmarkWorkerTest {
         Duration.ZERO,
         measureMax,
         null,
-        Map.of());
+        Map.of(),
+        false,
+        0);
   }
 
   static WorkerSpec quick(String cypher, CodegenOptions.Mode mode) {
@@ -277,7 +279,9 @@ class BenchmarkWorkerTest {
             quick.measureMin(),
             quick.measureMax(),
             null,
-            Map.of());
+            Map.of(),
+            false,
+            0);
     Map<String, Object> outcome = BenchmarkWorker.run(owners, null);
     assertEquals("ok", outcome.get("status"), String.valueOf(outcome.get("message")));
     Map<String, Object> memory = map(outcome.get("memory"));
@@ -395,7 +399,9 @@ class BenchmarkWorkerTest {
         spec.measureMin(),
         spec.measureMax(),
         spec.recording(),
-        options);
+        options,
+        false,
+        0);
   }
 
   @Test
@@ -443,7 +449,9 @@ class BenchmarkWorkerTest {
             quick.measureMin(),
             quick.measureMax(),
             file,
-            Map.of());
+            Map.of(),
+            false,
+            0);
     Map<String, Object> outcome = BenchmarkWorker.run(recorded, null);
     assertEquals("ok", outcome.get("status"), String.valueOf(outcome.get("message")));
     boolean queryEvent = false;
@@ -680,7 +688,9 @@ class BenchmarkWorkerTest {
             minimum,
             quick.measureMax(),
             null,
-            Map.of());
+            Map.of(),
+            false,
+            0);
     Map<String, Object> outcome = BenchmarkWorker.run(timed, null);
     assertEquals("ok", outcome.get("status"), String.valueOf(outcome.get("message")));
     List<?> times = (List<?>) outcome.get("measuredNanos");

@@ -2,8 +2,10 @@ package io.github.semyonsinchenko.ladybug4j.benchmark;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -22,6 +24,9 @@ final class ProcessWorkerLauncher implements WorkerLauncher {
 
   /** How long a forcibly stopped worker may take to exit. */
   private static final Duration STOP_WAIT = Duration.ofSeconds(30);
+
+  /** How long {@code sync} or {@code sudo -n tee} of {@link #dropPageCache} may take. */
+  static final Duration COMMAND_WAIT = Duration.ofSeconds(120);
 
   private final List<String> command;
 
@@ -95,14 +100,17 @@ final class ProcessWorkerLauncher implements WorkerLauncher {
       throws IOException {
     List<String> full = new ArrayList<>(command);
     full.addAll(List.of("--spec", specFile.toString(), "--out", outcomeFile.toString()));
-    Process process =
-        new ProcessBuilder(full).redirectErrorStream(true).redirectOutput(logFile.toFile()).start();
+    ProcessBuilder builder =
+        new ProcessBuilder(full).redirectErrorStream(true).redirectOutput(logFile.toFile());
+    long spawnedEpoch = Ended.epochNanos();
+    long spawned = System.nanoTime();
+    Process process = builder.start();
     try {
       if (process.waitFor(timeout.toNanos(), TimeUnit.NANOSECONDS)) {
-        return new Ended(false, process.exitValue());
+        return new Ended(false, process.exitValue(), spawnedEpoch, System.nanoTime() - spawned);
       }
       stop(process);
-      return new Ended(true, -1);
+      return new Ended(true, -1, spawnedEpoch, System.nanoTime() - spawned);
     } catch (InterruptedException interrupted) {
       stop(process);
       Thread.currentThread().interrupt();
@@ -120,6 +128,66 @@ final class ProcessWorkerLauncher implements WorkerLauncher {
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
       throw new IOException("interrupted while stopping a worker", interrupted);
+    }
+  }
+
+  /**
+   * Writes cached file data to disk with {@code sync}, then empties the page cache by writing
+   * {@code 3} to {@code dropCaches} ({@code /proc/sys/vm/drop_caches} outside tests): directly, or,
+   * when that write is refused and {@code sudo} is true, through {@code sudo -n tee}, which never
+   * asks for a password. Each program runs under {@link #COMMAND_WAIT}.
+   *
+   * @throws IOException naming the step that failed
+   */
+  static void dropPageCache(Path dropCaches, boolean sudo) throws IOException {
+    Process sync =
+        new ProcessBuilder("sync")
+            .redirectErrorStream(true)
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .start();
+    awaitSuccess(sync, "sync");
+    try {
+      Files.writeString(dropCaches, "3\n", StandardCharsets.US_ASCII);
+      return;
+    } catch (IOException direct) {
+      if (!sudo) {
+        throw new IOException("writing " + dropCaches + " failed: " + direct, direct);
+      }
+    }
+    Process tee =
+        new ProcessBuilder("sudo", "-n", "tee", dropCaches.toString())
+            .redirectErrorStream(true)
+            .start();
+    try (OutputStream input = tee.getOutputStream()) {
+      input.write("3\n".getBytes(StandardCharsets.US_ASCII));
+    }
+    awaitSuccess(tee, "sudo -n tee " + dropCaches);
+  }
+
+  /**
+   * Waits up to {@link #COMMAND_WAIT} for {@code process}; fails with its output unless it exited
+   * with code 0.
+   */
+  private static void awaitSuccess(Process process, String label) throws IOException {
+    try {
+      if (!process.waitFor(COMMAND_WAIT.toNanos(), TimeUnit.NANOSECONDS)) {
+        process.destroyForcibly();
+        throw new IOException(label + " did not finish within " + COMMAND_WAIT);
+      }
+    } catch (InterruptedException interrupted) {
+      process.destroyForcibly();
+      Thread.currentThread().interrupt();
+      throw new IOException("interrupted while waiting for " + label, interrupted);
+    }
+    if (process.exitValue() != 0) {
+      // The process has exited, so its short output is complete and reading it cannot block.
+      String output =
+          new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
+      throw new IOException(
+          label
+              + " exited with code "
+              + process.exitValue()
+              + (output.isEmpty() ? "" : ": " + output));
     }
   }
 

@@ -16,7 +16,7 @@ The controller writes one `ladybug4j.benchmark-result/1` document atomically, wi
 `native`, mode `native`, and null JVM, code generation and C2 facts.
 
     native_runner.py --db <file> --queries <file> [options]   measure (see --help)
-    native_runner.py --self-test                              checksum and client order vectors
+    native_runner.py --self-test                              checksum, client order and option tests
     native_runner.py --worker <spec> <outcome>                one worker (internal)
     native_runner.py --load-worker <spec> <outcome>           one load-mode worker (internal)
 
@@ -110,6 +110,19 @@ Options:
                            Default: no restriction.
   --out <file>             Result file. Default:
                            build/perf/<date-time>-native/result.json.
+  --drop-page-cache        Write cached file data to disk and empty the
+                           system's file cache before every process, so
+                           each process reads the database from disk.
+                           Needs root or sudo without a password. Not in
+                           load mode.
+  --cold-repeats <n>       Start n fresh processes per query that each time
+                           only the first run: no warm-up and no measured
+                           runs. Replaces --forks and the warm-up and
+                           measurement options.
+  --series <n>             After the first run, time exactly n runs per
+                           process with no warm-up, and keep every time in
+                           order (at most {seriesLimit}). Replaces the warm-up and
+                           measurement options.
   --help                   Print this help and exit.
 
 Times take a unit: 500ms, 20s or 2m.
@@ -117,6 +130,12 @@ Times take a unit: 500ms, 20s or 2m.
 Queries with parameters are reported as unsupported. The result file has the
 fields of ladybug4j-bench; mode is always native, and the Java and code
 generation facts are null.
+
+cold gives the first run of each process, with the fields of ladybug4j-bench.
+The library returns a query's results all at once, so firstBatchNanos equals
+firstExecutionNanos. processStartToOpenNanos runs from starting the process,
+through starting Python and loading the library, until just before the
+database opens.
 
 In load mode the result file has the fields of a ladybug4j-bench load result;
 verificationNanos lists, per connection, the time spent reading and checking
@@ -143,6 +162,7 @@ def render_help(template: str) -> str:
         "seed": str(harness_config.get("runner.default.seed")),
         "loadWarmup": harness_config.time_text("runner.default.loadWarmupMillis"),
         "loadMeasure": harness_config.time_text("runner.default.loadMeasureMillis"),
+        "seriesLimit": str(2 * harness_config.get("runner.series.completeExecutions")),
     }
     for name, value in values.items():
         template = template.replace("{" + name + "}", value)
@@ -153,7 +173,12 @@ HELP = render_help(HELP_TEMPLATE)
 OPTIONS = ("--db", "--queries", "--forks", "--warmup-min", "--warmup-max", "--window", "--spread",
            "--runs", "--measure-min", "--measure-max", "--fork-timeout", "--threads", "--buffer-pool",
            "--clients", "--seed", "--load-warmup", "--load-measure", "--threads-per-query", "--cpus", "--out",
-           "--help")
+           "--drop-page-cache", "--cold-repeats", "--series", "--help")
+# The warm-up and measurement options that --cold-repeats and --series replace.
+WARM_OPTIONS = ("--warmup-min", "--warmup-max", "--window", "--spread", "--runs", "--measure-min",
+                "--measure-max")
+DROP_CACHES = Path("/proc/sys/vm/drop_caches")
+COMMAND_TIMEOUT_SECONDS = 120
 
 
 class Invalid(Exception):
@@ -411,6 +436,67 @@ def cpu_list(value: str) -> list[int]:
     return sorted(cpus)
 
 
+def option_problems() -> list[str]:
+    """The change 150-0 options: --cold-repeats and --series parse and refuse as the Java runner's
+    RunnerOptions, a page cache that cannot be dropped refuses naming the option, a writable drop
+    file receives `3`."""
+    problems = []
+    with tempfile.TemporaryDirectory(prefix="native-runner-self-test-") as scratch_name:
+        scratch = Path(scratch_name)
+        db = scratch / "db"
+        db.write_bytes(b"")
+        base = ["--db", str(db), "--queries", str(scratch / "queries.json")]
+        options = parse(base + ["--cold-repeats", "3"], scratch, "stamp")
+        if (options["forks"], options["coldRepeats"], options["series"]) != (3, 3, 0):
+            problems.append(f"self-test: --cold-repeats 3 gives {options}")
+        options = parse(base + ["--series", "200", "--forks", "2"], scratch, "stamp")
+        if (options["forks"], options["series"]) != (2, 200):
+            problems.append(f"self-test: --series 200 --forks 2 gives {options}")
+        for args, expected in (
+                (["--cold-repeats", "2", "--series", "5"], "exclude each other"),
+                (["--cold-repeats", "2", "--forks", "2"], "do not also give --forks"),
+                (["--series", "5", "--runs", "3"], "--runs does not apply with --series"),
+                (["--cold-repeats", "2", "--warmup-max", "1s"],
+                 "--warmup-max does not apply with --cold-repeats"),
+                (["--series", "5", "--clients", "2"], "load mode"),
+                (["--drop-page-cache", "--clients", "2"], "--drop-page-cache does not apply"),
+                (["--series", str(SERIES_LIMIT + 1)], f"at most {SERIES_LIMIT}"),
+                (["--series", "0"], "at least 1")):
+            try:
+                parse(base + args, scratch, "stamp")
+                problems.append(f"self-test: {args} was accepted")
+            except Invalid as invalid:
+                if expected not in str(invalid):
+                    problems.append(f"self-test: {args} is refused with '{invalid}'")
+        # Programs are recorded, not run: `sudo` is refused as without passwordless sudo.
+        commands = []
+
+        def recorded(command: list[str], text: str | None) -> None:
+            commands.append(command)
+            if command[0] == "sudo":
+                raise OSError("sudo: a password is required")
+
+        missing = scratch / "missing" / "drop_caches"
+        for sudo in (False, True):
+            commands.clear()
+            try:
+                probe_page_cache(missing, sudo, recorded)
+                problems.append("self-test: a page cache that cannot be dropped was accepted")
+            except Invalid as invalid:
+                if "--drop-page-cache" not in str(invalid):
+                    problems.append(f"self-test: the page-cache refusal says '{invalid}'")
+            expected = [["sync"]] + ([["sudo", "-n", "tee", str(missing)]] if sudo else [])
+            if commands != expected:
+                problems.append(f"self-test: the page-cache drop ran {commands}, not {expected}")
+        drop = scratch / "drop_caches"
+        commands.clear()
+        probe_page_cache(drop, True, recorded)
+        if drop.read_text() != "3\n" or commands != [["sync"]]:
+            problems.append(f"self-test: the page-cache drop wrote {drop.read_text()!r} after "
+                            f"{commands}")
+    return problems
+
+
 def parse(args: list[str], working: Path, stamp: str) -> dict | None:
     """The validated options, or None when only the help was asked for."""
     config = harness_config
@@ -425,7 +511,8 @@ def parse(args: list[str], working: Path, stamp: str) -> dict | None:
                "bufferPool": 0, "clients": 0, "seed": config.get("runner.default.seed"),
                "loadWarmup": config.nanos("runner.default.loadWarmupMillis"),
                "loadMeasure": config.nanos("runner.default.loadMeasureMillis"), "threadsPerQuery": 0,
-               "cpus": None, "out": None}
+               "cpus": None, "out": None, "dropPageCache": False, "coldRepeats": 0, "series": 0}
+    given = set()
     i = 0
     while i < len(args):
         name = args[i]
@@ -433,6 +520,11 @@ def parse(args: list[str], working: Path, stamp: str) -> dict | None:
             raise Invalid(f"unknown option {name}; see --help")
         if name == "--help":
             return None
+        given.add(name)
+        if name == "--drop-page-cache":
+            options["dropPageCache"] = True
+            i += 1
+            continue
         if i + 1 >= len(args):
             raise Invalid(f"{name} needs a value")
         value = args[i + 1]
@@ -476,6 +568,10 @@ def parse(args: list[str], working: Path, stamp: str) -> dict | None:
         elif name == "--cpus":
             cpu_list(value)
             options["cpus"] = value
+        elif name == "--cold-repeats":
+            options["coldRepeats"] = integer(name, value, 1)
+        elif name == "--series":
+            options["series"] = integer(name, value, 1)
         else:
             options["out"] = Path(value)
     if options["db"] is None:
@@ -492,6 +588,23 @@ def parse(args: list[str], working: Path, stamp: str) -> dict | None:
         raise Invalid(f"--seed is out of range: {options['seed']}")
     if options["threadsPerQuery"] and not options["clients"]:
         raise Invalid("--threads-per-query applies only with --clients")
+    if options["dropPageCache"] and options["clients"]:
+        raise Invalid("--drop-page-cache does not apply in load mode (--clients)")
+    if options["coldRepeats"] or options["series"]:
+        repeat = "--cold-repeats" if options["coldRepeats"] else "--series"
+        if options["coldRepeats"] and options["series"]:
+            raise Invalid("--cold-repeats and --series exclude each other")
+        if options["clients"]:
+            raise Invalid(f"{repeat} does not apply in load mode (--clients)")
+        if options["coldRepeats"] and "--forks" in given:
+            raise Invalid("--cold-repeats sets the number of processes; do not also give --forks")
+        for option in WARM_OPTIONS:
+            if option in given:
+                raise Invalid(f"{option} does not apply with {repeat}")
+        if options["series"] > SERIES_LIMIT:
+            raise Invalid(f"--series must be at most {SERIES_LIMIT}, got {options['series']}")
+        if options["coldRepeats"]:
+            options["forks"] = options["coldRepeats"]
     out = options["out"]
     if out is None:
         out = working / "build/perf" / f"{stamp}-native" / "result.json"
@@ -629,6 +742,46 @@ def probe_pinning(cpus: str) -> None:
     if probe.returncode != 0:
         raise Invalid(f"--cpus {cpus}: CPU pinning is unavailable; this machine cannot run on "
                       f"these CPUs")
+
+
+def run_checked(command: list[str], text: str | None) -> None:
+    """Runs `command` with `text` on its standard input under COMMAND_TIMEOUT_SECONDS; raises
+    OSError with its output unless it exits with code 0."""
+    try:
+        done = subprocess.run(command, input=text, capture_output=True, text=True,
+                              timeout=COMMAND_TIMEOUT_SECONDS,
+                              stdin=None if text is not None else subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        raise OSError(f"{' '.join(command)} did not finish within "
+                      f"{COMMAND_TIMEOUT_SECONDS} s") from None
+    if done.returncode != 0:
+        output = (done.stdout + done.stderr).strip()
+        raise OSError(f"{' '.join(command)} exited with code {done.returncode}"
+                      + (f": {output}" if output else ""))
+
+
+def drop_page_cache(target: Path = DROP_CACHES, sudo: bool = True, run=run_checked) -> None:
+    """`sync`, then `3` written to `target`: directly, or through `sudo -n tee` (never a password
+    prompt) when the direct write is refused and `sudo` is true; as the Java runner's
+    `ProcessWorkerLauncher.dropPageCache`. `run` runs each program (the self-test records them).
+    Raises OSError naming the step that failed."""
+    run(["sync"], None)
+    try:
+        target.write_text("3\n")
+        return
+    except OSError as direct:
+        if not sudo:
+            raise OSError(f"writing {target} failed: {direct}") from None
+    run(["sudo", "-n", "tee", str(target)], "3\n")
+
+
+def probe_page_cache(target: Path = DROP_CACHES, sudo: bool = True, run=run_checked) -> None:
+    """Drops the cache once before any fork; raises Invalid naming --drop-page-cache if it cannot."""
+    try:
+        drop_page_cache(target, sudo, run)
+    except OSError as refused:
+        raise Invalid(f"--drop-page-cache: the page cache cannot be dropped ({refused}); it needs "
+                      f"root or sudo without a password") from None
 
 
 def database_facts(path: Path) -> dict:
@@ -911,7 +1064,8 @@ def merge(name: str, forks: list[dict]) -> dict:
         entry[field] = [fork.get(field) for fork in forks]
         if all(value is None for value in entry[field]):
             entry[field] = None
-    if status == "ok":
+    # Cold-only forks (--cold-repeats) measure no warm runs.
+    if status == "ok" and all(fork.get("measuredNanos") is not None for fork in forks):
         entry["warm"] = summarize([time for fork in forks for time in fork["measuredNanos"]])
         # Change 132.2: each process's own median beside the pooled statistics.
         entry["warm"]["forkMedianNanos"] = [summarize(fork["measuredNanos"])["medianNanos"]
@@ -931,8 +1085,11 @@ def run_fork(options: dict, library: Path, workers: Path, index: int, query: dic
             "threads": options["threads"], "bufferPoolBytes": options["bufferPool"],
             "warmupMinNanos": options["warmupMin"], "warmupMaxNanos": options["warmupMax"],
             "window": options["window"], "spread": options["spread"], "runs": options["runs"],
-            "measureMinNanos": options["measureMin"], "measureMaxNanos": options["measureMax"]}
+            "measureMinNanos": options["measureMin"], "measureMaxNanos": options["measureMax"],
+            "coldOnly": bool(options.get("coldRepeats")), "series": options.get("series", 0)}
     write_atomically(spec_file, spec)
+    if options.get("dropPageCache"):
+        drop_page_cache()
     command = [sys.executable, "-I", str(Path(__file__).resolve()), "--worker", str(spec_file),
                str(outcome_file)]
     if options["cpus"]:
@@ -940,6 +1097,8 @@ def run_fork(options: dict, library: Path, workers: Path, index: int, query: dic
     timeout = options["forkTimeout"] / 1e9
     timed_out = False
     with log_file.open("w") as log:
+        spawned_epoch = time.time_ns()
+        spawned = time.perf_counter_ns()
         try:
             ended = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT,
                                    stdin=subprocess.DEVNULL, timeout=timeout)
@@ -947,12 +1106,20 @@ def run_fork(options: dict, library: Path, workers: Path, index: int, query: dic
         except subprocess.TimeoutExpired:
             timed_out = True
             code = None
+        spawn_to_exit = time.perf_counter_ns() - spawned
     outcome = None
     if outcome_file.is_file():
         try:
             outcome = json.loads(outcome_file.read_text())
         except json.JSONDecodeError:
             outcome = None
+    if outcome and isinstance(outcome.get("cold"), dict):
+        cold = outcome["cold"]
+        cold["spawnToExitNanos"] = spawn_to_exit
+        # The spawn instant and the worker's open instant share the wall clock, as in the Java
+        # runner; the kernel's process start time is off by up to a second.
+        cold["processStartToOpenNanos"] = cold["openEpochNanos"] - spawned_epoch \
+            if isinstance(cold.get("openEpochNanos"), int) else None
     if timed_out:
         return {"status": "timeout", "message": f"stopped after the fork timeout of "
                                                 f"{timeout:g} s",
@@ -989,6 +1156,8 @@ def controller(args: list[str]) -> int:
         database = database_facts(options["db"])
         library = pinned_library()
         version = probe_version(library)
+        if options["dropPageCache"]:
+            probe_page_cache()
     except Invalid as invalid:
         print(f"native_runner: {invalid}", file=sys.stderr)
         return 2
@@ -1030,6 +1199,8 @@ def controller(args: list[str]) -> int:
             "measureMinNanos": options["measureMin"], "measureMaxNanos": options["measureMax"],
             "forkTimeoutNanos": options["forkTimeout"],
             "cpus": options["cpus"], "recordings": None,
+            "dropPageCache": options["dropPageCache"], "coldRepeats": options["coldRepeats"],
+            "series": options["series"],
         },
         "engineOptions": {"threads": options["threads"],
                           "bufferPoolBytes": options["bufferPool"] or None},
@@ -1395,6 +1566,8 @@ def worker(spec_file: str, outcome_file: str) -> int:
         return nanos
 
     try:
+        # The controller subtracts its spawn instant: process start to just before the open.
+        open_epoch = time.time_ns()
         start = time.perf_counter_ns()
         native.open(spec["database"], spec["threads"], spec["bufferPoolBytes"])
         opened = time.perf_counter_ns()
@@ -1409,60 +1582,66 @@ def worker(spec_file: str, outcome_file: str) -> int:
         outcome["firstValue"] = reference.first if isinstance(reference.first, (int, type(None))) \
             else str(reference.first)
         executions += 1
+        # The result is materialized when execute returns, so its first batch is its execution.
         outcome["cold"] = {"openNanos": opened - start, "prepareNanos": prepared - opened,
-                           "firstExecutionNanos": nanos,
-                           "totalNanos": prepared - start + nanos}
+                           "firstExecutionNanos": nanos, "firstBatchNanos": nanos,
+                           "totalNanos": prepared - start + nanos,
+                           "openEpochNanos": open_epoch}
         outcome.update(rows=reference.rows, checksum=hex64(reference.ordered),
                        unorderedChecksum=hex64(reference.unordered))
         write_atomically(out, {**outcome, "status": "running"})
+        # --cold-repeats stops after the cold run; --series times its executions without warm-up.
+        if not spec.get("coldOnly"):
+            series_length = spec.get("series", 0)
+            window = spec["window"]
+            recent = [0] * window
+            runs = 0
+            stable = False
+            began = time.perf_counter_ns()
+            elapsed = 0
+            while not series_length and mismatch is None and elapsed < spec["warmupMaxNanos"]:
+                recent[runs % window] = run()
+                runs += 1
+                elapsed = time.perf_counter_ns() - began
+                if elapsed >= spec["warmupMinNanos"] and runs >= window:
+                    ordered = sorted(recent)
+                    median = ordered[window // 2] if window % 2 else \
+                        (ordered[window // 2 - 1] + ordered[window // 2]) / 2
+                    if median > 0 and (ordered[-1] - ordered[0]) / median <= spec["spread"]:
+                        stable = True
+                        break
+            # No JIT here: only the spread can fail, and there is no compilation time.
+            if not series_length:
+                outcome["warmup"] = {"runs": runs, "nanos": elapsed, "stable": stable,
+                                     "unstableBecause": None if stable else "spread",
+                                     "compilationMillis": None}
+            series.warmup_executions = series.executions
 
-        window = spec["window"]
-        recent = [0] * window
-        runs = 0
-        stable = False
-        began = time.perf_counter_ns()
-        elapsed = 0
-        while mismatch is None and elapsed < spec["warmupMaxNanos"]:
-            recent[runs % window] = run()
-            runs += 1
-            elapsed = time.perf_counter_ns() - began
-            if elapsed >= spec["warmupMinNanos"] and runs >= window:
-                ordered = sorted(recent)
-                median = ordered[window // 2] if window % 2 else \
-                    (ordered[window // 2 - 1] + ordered[window // 2]) / 2
-                if median > 0 and (ordered[-1] - ordered[0]) / median <= spec["spread"]:
-                    stable = True
+            measured = []
+            measured_start = process_counters()
+            perf = perf_control()
+            if perf:
+                perf_command(perf, "enable")
+            start_epoch_millis = time.time_ns() // 1_000_000
+            began = time.perf_counter_ns()
+            while mismatch is None:
+                measured.append(run())
+                elapsed = time.perf_counter_ns() - began
+                if len(measured) >= series_length if series_length else \
+                        elapsed >= spec["measureMaxNanos"] or (
+                            len(measured) >= spec["runs"] and elapsed >= spec["measureMinNanos"]):
                     break
-        # No JIT here: only the spread can fail, and there is no compilation time.
-        outcome["warmup"] = {"runs": runs, "nanos": elapsed, "stable": stable,
-                             "unstableBecause": None if stable else "spread",
-                             "compilationMillis": None}
-        series.warmup_executions = series.executions
-
-        measured = []
-        measured_start = process_counters()
-        perf = perf_control()
-        if perf:
-            perf_command(perf, "enable")
-        start_epoch_millis = time.time_ns() // 1_000_000
-        began = time.perf_counter_ns()
-        while mismatch is None:
-            measured.append(run())
-            elapsed = time.perf_counter_ns() - began
-            if elapsed >= spec["measureMaxNanos"] or (
-                    len(measured) >= spec["runs"] and elapsed >= spec["measureMinNanos"]):
-                break
-        if perf:
-            perf_command(perf, "disable")
-            perf[0].close()
-            perf[1].close()
-        measured_end = process_counters()
-        outcome["measuredNanos"] = measured
-        slow, longest = slow_streaks(measured)
-        outcome["measuredWindow"] = {
-            "startEpochMillis": start_epoch_millis, "endEpochMillis": time.time_ns() // 1_000_000,
-            "slowShare": slow / len(measured) if measured else None,
-            "longestSlowStreak": longest if measured else None}
+            if perf:
+                perf_command(perf, "disable")
+                perf[0].close()
+                perf[1].close()
+            measured_end = process_counters()
+            outcome["measuredNanos"] = measured
+            slow, longest = slow_streaks(measured)
+            outcome["measuredWindow"] = {
+                "startEpochMillis": start_epoch_millis, "endEpochMillis": time.time_ns() // 1_000_000,
+                "slowShare": slow / len(measured) if measured else None,
+                "longestSlowStreak": longest if measured else None}
     except (RuntimeError, ValueError) as failure:
         outcome.update(status="failed", message=str(failure), measuredNanos=None)
     finally:
@@ -1474,7 +1653,9 @@ def worker(spec_file: str, outcome_file: str) -> int:
     if outcome["rows"] is not None:
         outcome["orderStable"] = order_stable
     outcome["memory"] = native_memory(peak_rss_bytes())
-    outcome["series"] = series.to_json() if outcome["warmup"] is not None else None
+    timed = outcome["warmup"] is not None or (spec.get("series") and
+                                              outcome["measuredNanos"] is not None)
+    outcome["series"] = series.to_json() if timed else None
     outcome["process"] = process_facts(fork_counters, measured_start, measured_end)
     write_atomically(out, outcome)
     return 0
@@ -1654,11 +1835,11 @@ def main() -> int:
     if args[:1] == ["--probe"] and len(args) == 2:
         return probe(args[1])
     if args == ["--self-test"]:
-        problems = self_test_problems() + order_problems()
+        problems = self_test_problems() + order_problems() + option_problems()
         for problem in problems:
             print(f"FAIL {problem}")
         if not problems:
-            print("checksum and client order self-test OK")
+            print("checksum, client order and option self-test OK")
         return 1 if problems else 0
     return controller(args)
 

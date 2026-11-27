@@ -107,7 +107,109 @@ class RunnerArgumentsTest {
     assertNull(options.cpus());
     assertEquals(directory.resolve("build/perf/20261101-120000-bench/result.json"), options.out());
     assertEquals(List.of(), options.jvmArgs());
+    assertFalse(options.dropPageCache());
+    assertEquals(0, options.coldRepeats());
+    assertEquals(0, options.series());
     assertFalse(options.help());
+  }
+
+  @Test
+  void coldRepeatsSetTheForksAndSeriesKeepThem() throws IOException {
+    String queries = validQueries().toString();
+    RunnerOptions cold =
+        RunnerOptions.parse(
+            new String[] {"--db", db(), "--queries", queries, "--cold-repeats", "3"},
+            directory,
+            "20261126-120000");
+    assertEquals(3, cold.forks());
+    assertEquals(3, cold.coldRepeats());
+    RunnerOptions series =
+        RunnerOptions.parse(
+            new String[] {"--db", db(), "--queries", queries, "--series", "200", "--forks", "2"},
+            directory,
+            "20261126-120000");
+    assertEquals(2, series.forks());
+    assertEquals(200, series.series());
+  }
+
+  @Test
+  void coldRepeatsAndSeriesRefuseWhatTheyReplace() throws IOException {
+    String queries = validQueries().toString();
+    rejected(
+        "--cold-repeats and --series exclude each other",
+        "--db",
+        db(),
+        "--queries",
+        queries,
+        "--cold-repeats",
+        "2",
+        "--series",
+        "5");
+    rejected(
+        "do not also give --forks",
+        "--db",
+        db(),
+        "--queries",
+        queries,
+        "--cold-repeats",
+        "2",
+        "--forks",
+        "2");
+    rejected(
+        "--runs does not apply with --series",
+        "--db",
+        db(),
+        "--queries",
+        queries,
+        "--series",
+        "5",
+        "--runs",
+        "3");
+    rejected(
+        "--warmup-max does not apply with --cold-repeats",
+        "--db",
+        db(),
+        "--queries",
+        queries,
+        "--cold-repeats",
+        "2",
+        "--warmup-max",
+        "1s");
+    rejected(
+        "--series does not apply in load mode",
+        "--db",
+        db(),
+        "--queries",
+        queries,
+        "--series",
+        "5",
+        "--clients",
+        "2");
+    rejected(
+        "--drop-page-cache does not apply in load mode",
+        "--db",
+        db(),
+        "--queries",
+        queries,
+        "--drop-page-cache",
+        "--clients",
+        "2");
+    rejected(
+        "--series must be at most " + ExecutionSeries.LIMIT,
+        "--db",
+        db(),
+        "--queries",
+        queries,
+        "--series",
+        Integer.toString(ExecutionSeries.LIMIT + 1));
+    rejected(
+        "--cold-repeats must be at least 1",
+        "--db",
+        db(),
+        "--queries",
+        queries,
+        "--cold-repeats",
+        "0");
   }
 
   @Test
@@ -464,13 +566,15 @@ class RunnerArgumentsTest {
       args.add(name);
       if (!name.equals("--help")
           && !name.equals("--one-worker-per-pipeline")
-          && !name.equals("--no-execution-region")) {
+          && !name.equals("--no-execution-region")
+          && !name.equals("--drop-page-cache")) {
         args.add(sampleValue(name));
       }
       RunnerOptions parsed = RunnerOptions.parse(args.toArray(String[]::new), directory, "stamp");
       assertEquals(name.equals("--help"), parsed.help(), name);
       assertEquals(name.equals("--one-worker-per-pipeline"), parsed.oneWorkerPerPipeline(), name);
       assertEquals(!name.equals("--no-execution-region"), parsed.executionRegion(), name);
+      assertEquals(name.equals("--drop-page-cache"), parsed.dropPageCache(), name);
     }
   }
 

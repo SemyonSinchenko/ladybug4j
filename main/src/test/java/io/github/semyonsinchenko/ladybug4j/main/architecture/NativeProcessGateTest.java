@@ -37,7 +37,8 @@ import org.junit.jupiter.api.io.TempDir;
  * fixtures (the JIT guards of change 124.11), which fork the running JDK's own {@code java} under a
  * bounded wait, and the benchmark runner's worker launcher and pinning probe (change 102), which
  * start only the running JDK's {@code java}, optionally under {@code taskset}, and {@code taskset}
- * itself; every other call site still fails.
+ * itself, and its page-cache drop (change 150-0), which starts only {@code sync} and {@code sudo -n
+ * tee} under a bounded wait; every other call site still fails.
  */
 class NativeProcessGateTest {
 
@@ -57,7 +58,8 @@ class NativeProcessGateTest {
           "io/github/semyonsinchenko/ladybug4j/main/client/ForkedJvm.run",
           "io/github/semyonsinchenko/ladybug4j/common/testing/ForkedJvm.run",
           "io/github/semyonsinchenko/ladybug4j/benchmark/ProcessWorkerLauncher.launch",
-          "io/github/semyonsinchenko/ladybug4j/benchmark/ProcessWorkerLauncher.probePinning");
+          "io/github/semyonsinchenko/ladybug4j/benchmark/ProcessWorkerLauncher.probePinning",
+          "io/github/semyonsinchenko/ladybug4j/benchmark/ProcessWorkerLauncher.dropPageCache");
 
   record Hit(String className, String method, String call) {
     @Override

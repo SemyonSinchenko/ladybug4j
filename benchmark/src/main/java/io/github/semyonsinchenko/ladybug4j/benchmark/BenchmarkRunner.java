@@ -91,6 +91,17 @@ public final class BenchmarkRunner {
       PrintStream out,
       PrintStream err,
       Function<RunnerOptions, WorkerLauncher> launchers) {
+    return run(args, workingDirectory, out, err, launchers, PageCacheDrop.SYSTEM);
+  }
+
+  /** {@link #run} with {@code pageCache} as the drop of {@code --drop-page-cache}; for tests. */
+  static int run(
+      String[] args,
+      Path workingDirectory,
+      PrintStream out,
+      PrintStream err,
+      Function<RunnerOptions, WorkerLauncher> launchers,
+      PageCacheDrop pageCache) {
     Instant startedAt = Instant.now();
     String stamp =
         DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC).format(startedAt);
@@ -116,12 +127,15 @@ public final class BenchmarkRunner {
         ProcessWorkerLauncher.probePinning(options.cpus());
       }
       database = databaseFacts(options.database());
+      if (options.dropPageCache()) {
+        pageCache.probe();
+      }
     } catch (IllegalArgumentException invalid) {
       err.println("ladybug4j-bench: " + invalid.getMessage());
       return 2;
     }
     try {
-      return new Controller(options, queries, launchers.apply(options), out)
+      return new Controller(options, queries, launchers.apply(options), pageCache, out)
           .run(startedAt, database);
     } catch (IOException failure) {
       throw new UncheckedIOException(failure);
@@ -168,14 +182,21 @@ public final class BenchmarkRunner {
     private final RunnerOptions options;
     private final QueryFile queries;
     private final WorkerLauncher launcher;
+    private final PageCacheDrop pageCache;
     private final PrintStream out;
     private final Path workDirectory;
     private Integer forkProcessors;
 
-    Controller(RunnerOptions options, QueryFile queries, WorkerLauncher launcher, PrintStream out) {
+    Controller(
+        RunnerOptions options,
+        QueryFile queries,
+        WorkerLauncher launcher,
+        PageCacheDrop pageCache,
+        PrintStream out) {
       this.options = options;
       this.queries = queries;
       this.launcher = launcher;
+      this.pageCache = pageCache;
       this.out = out;
       // One directory per result file (change 135.7): two cells writing results side by side,
       // such as one-worker and seven-worker cells, used to overwrite each other's fork outcomes.
@@ -269,16 +290,29 @@ public final class BenchmarkRunner {
                               + "-f"
                               + (fork + 1)
                               + ".jfr"),
-              options.engineOptions());
+              options.engineOptions(),
+              options.coldRepeats() > 0,
+              options.series());
       String base = "q" + (queryIndex + 1) + "-" + WorkerSpec.modeName(mode) + "-fork" + (fork + 1);
       Path specFile = workDirectory.resolve(base + "-spec.json");
       Path outcomeFile = workDirectory.resolve(base + "-outcome.json");
       Path logFile = workDirectory.resolve(base + ".log");
       Files.deleteIfExists(outcomeFile);
       JsonWriter.writeAtomically(specFile, spec.toJson());
-      WorkerLauncher.Ended ended =
-          launcher.launch(specFile, outcomeFile, logFile, options.forkTimeout());
+      WorkerLauncher.Ended ended = launchFork(specFile, outcomeFile, logFile);
       Map<String, Object> outcome = readOutcome(outcomeFile);
+      if (outcome != null && outcome.get("cold") instanceof Map<?, ?> cold) {
+        @SuppressWarnings("unchecked")
+        Map<String, Object> coldRecord = (Map<String, Object>) cold;
+        coldRecord.put("spawnToExitNanos", ended.spawnToExitNanos());
+        // The kernel's own process start time has a one-second boot-time error on Linux, so the
+        // start is the controller's spawn instant, on the same wall clock as the worker's.
+        coldRecord.put(
+            "processStartToOpenNanos",
+            coldRecord.get("openEpochNanos") instanceof Number open
+                ? open.longValue() - ended.spawnedEpochNanos()
+                : null);
+      }
       if (ended.timedOut()) {
         Map<String, Object> timeout = new LinkedHashMap<>();
         timeout.put("status", "timeout");
@@ -302,6 +336,15 @@ public final class BenchmarkRunner {
         forkProcessors = processors.intValue();
       }
       return outcome;
+    }
+
+    /** Starts one worker, after dropping the page cache when {@code --drop-page-cache} asks. */
+    private WorkerLauncher.Ended launchFork(Path specFile, Path outcomeFile, Path logFile)
+        throws IOException {
+      if (options.dropPageCache()) {
+        pageCache.drop();
+      }
+      return launcher.launch(specFile, outcomeFile, logFile, options.forkTimeout());
     }
 
     /** Load mode: one worker JVM per mode, one after another, and the load document. */
@@ -340,8 +383,7 @@ public final class BenchmarkRunner {
         Path logFile = workDirectory.resolve(base + ".log");
         Files.deleteIfExists(outcomeFile);
         JsonWriter.writeAtomically(specFile, spec.toJson());
-        WorkerLauncher.Ended ended =
-            launcher.launch(specFile, outcomeFile, logFile, options.forkTimeout());
+        WorkerLauncher.Ended ended = launchFork(specFile, outcomeFile, logFile);
         Map<String, Object> run = readOutcome(outcomeFile);
         if (ended.timedOut() || run == null) {
           run = new LinkedHashMap<>();
@@ -495,7 +537,12 @@ public final class BenchmarkRunner {
       entry.put("jit", perFork(forks, "jit"));
       entry.put("compilation", perFork(forks, "compilation"));
       entry.put("measuredWindow", perFork(forks, "measuredWindow"));
-      if (status.equals("ok")) {
+      boolean measured = true;
+      for (Map<String, Object> fork : forks) {
+        measured &= fork.get("measuredNanos") != null;
+      }
+      // Cold-only forks (--cold-repeats) measure no warm runs.
+      if (status.equals("ok") && measured) {
         List<Long> times = new ArrayList<>();
         // Change 132.2: each process's own median beside the pooled statistics, so a query whose
         // JVMs settle into different steady states is visible.
@@ -673,6 +720,9 @@ public final class BenchmarkRunner {
       settings.put("cpus", options.cpus());
       settings.put(
           "recordings", options.recordings() == null ? null : options.recordings().toString());
+      settings.put("dropPageCache", options.dropPageCache());
+      settings.put("coldRepeats", options.coldRepeats());
+      settings.put("series", options.series());
       return settings;
     }
   }

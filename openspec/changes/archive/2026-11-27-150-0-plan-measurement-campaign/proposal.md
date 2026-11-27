@@ -1,7 +1,6 @@
 # Proposal
 
-Status: draft for discussion with the maintainer (2026-11-26). Nothing here runs before the
-maintainer approves the scope, the hosts and the budget.
+Status: approved by the maintainer on 2026-11-26, with the decisions in design D7.
 
 Depends on: 149-add-rebuilt-temporal-adjacency (archived, with its gate's default decided) and
 151-1-switch-stages-to-classfile-backend (moved before this change on 2026-11-26, so that the
@@ -52,7 +51,7 @@ SF10. The campaign:
   - an LDBC SF10 dataset pin;
   - a "sparse edge filter" and AML extension query set, added to the temporal workload through a
     spec delta.
-- **An interpreter-only AOT spike** (`design.md` D4), time-boxed on the laptop: a GraalVM
+- **An interpreter-only AOT spike** (`design.md` D4), time-boxed on AWS host A: a GraalVM
   native-image of the benchmark worker with code generation excluded. If it fails, the campaign
   records the blockers and runs the JDK AOT cache (Leyden) and Graal-as-JIT cells instead.
 - **Campaign scripts** under `benchmark/harness/remote/`, one per host role (`design.md` D2):

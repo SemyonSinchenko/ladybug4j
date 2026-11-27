@@ -80,6 +80,46 @@
     {
       "name": "a10_aml_case_score_ctl",
       "path": "a10_aml_case_score_ctl.cypher"
+    },
+    {
+      "name": "a11_sparse_amount_1pct",
+      "path": "a11_sparse_amount_1pct.cypher"
+    },
+    {
+      "name": "a11_sparse_amount_1pct_ctl",
+      "path": "a11_sparse_amount_1pct_ctl.cypher"
+    },
+    {
+      "name": "a12_sparse_amount_0p1pct",
+      "path": "a12_sparse_amount_0p1pct.cypher"
+    },
+    {
+      "name": "a12_sparse_amount_0p1pct_ctl",
+      "path": "a12_sparse_amount_0p1pct_ctl.cypher"
+    },
+    {
+      "name": "a13_sparse_amount_0p01pct",
+      "path": "a13_sparse_amount_0p01pct.cypher"
+    },
+    {
+      "name": "a13_sparse_amount_0p01pct_ctl",
+      "path": "a13_sparse_amount_0p01pct_ctl.cypher"
+    },
+    {
+      "name": "a14_sparse_two_hop_0p1pct",
+      "path": "a14_sparse_two_hop_0p1pct.cypher"
+    },
+    {
+      "name": "a14_sparse_two_hop_0p1pct_ctl",
+      "path": "a14_sparse_two_hop_0p1pct_ctl.cypher"
+    },
+    {
+      "name": "a15_aml_fee_rate_7d",
+      "path": "a15_aml_fee_rate_7d.cypher"
+    },
+    {
+      "name": "a15_aml_fee_rate_7d_ctl",
+      "path": "a15_aml_fee_rate_7d_ctl.cypher"
     }
   ]
 }

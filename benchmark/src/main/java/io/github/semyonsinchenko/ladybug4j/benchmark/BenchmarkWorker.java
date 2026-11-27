@@ -230,9 +230,16 @@ final class BenchmarkWorker {
         cold(outcome);
         boundaries[1] = Instant.now();
         writeProgress(outcome);
-        warmup(outcome);
-        boundaries[2] = Instant.now();
-        measured(outcome);
+        // --cold-repeats stops after the cold run; --series times its executions without warm-up.
+        if (!spec.coldOnly()) {
+          if (spec.series() == 0) {
+            warmup(outcome);
+          } else {
+            series.endWarmup();
+          }
+          boundaries[2] = Instant.now();
+          measured(outcome);
+        }
       } catch (RuntimeException | Error failure) {
         fail(outcome, failure);
       } finally {
@@ -264,7 +271,7 @@ final class BenchmarkWorker {
       memory.put("peakRssBytes", peakRssBytes());
       outcome.put("memory", memory);
     }
-    if (outcome.get("warmup") != null) {
+    if (spec.series() == 0 ? outcome.get("warmup") != null : outcome.get("measuredNanos") != null) {
       outcome.put("series", series.toJson());
     }
     if (mismatch != null) {
@@ -322,6 +329,8 @@ final class BenchmarkWorker {
             spec.queryMemoryLimitBytes(),
             spec.engineOptions());
     drain = new ResultDrain();
+    // The controller subtracts its spawn instant from this: process start to just before open.
+    long openEpoch = WorkerLauncher.Ended.epochNanos();
     long start = System.nanoTime();
     database = Database.open(spec.database(), options);
     long opened = System.nanoTime();
@@ -345,7 +354,9 @@ final class BenchmarkWorker {
     cold.put("openNanos", opened - start);
     cold.put("prepareNanos", prepared - opened);
     cold.put("firstExecutionNanos", executed - prepared);
+    cold.put("firstBatchNanos", drain.firstBatchNanoTime() - prepared);
     cold.put("totalNanos", executed - start);
+    cold.put("openEpochNanos", openEpoch);
     outcome.put("cold", cold);
     outcome.put("rows", referenceRows);
     outcome.put("columnTypes", columnTypes);
@@ -435,10 +446,13 @@ final class BenchmarkWorker {
     long compilationBefore = compilationMillis.getAsLong();
     long minNanos = spec.measureMin().toNanos();
     long start = System.nanoTime();
+    int seriesLength = spec.series();
     while (mismatch == null) {
       times.add(execute(phases.get(MEASURED), true));
       long elapsed = System.nanoTime() - start;
-      if (elapsed >= maxNanos || (times.size() >= spec.runs() && elapsed >= minNanos)) {
+      if (seriesLength > 0
+          ? times.size() >= seriesLength
+          : elapsed >= maxNanos || (times.size() >= spec.runs() && elapsed >= minNanos)) {
         break;
       }
     }

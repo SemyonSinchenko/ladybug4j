@@ -61,6 +61,8 @@ class BenchmarkRunnerTest {
     public Ended launch(Path specFile, Path outcomeFile, Path logFile, Duration timeout)
         throws IOException {
       mostLive = Math.max(mostLive, live.incrementAndGet());
+      long spawnedEpoch = Ended.epochNanos();
+      long spawned = System.nanoTime();
       try {
         Map<?, ?> json = (Map<?, ?>) MiniJson.parse(Files.readString(specFile));
         if (LoadSpec.isLoad(json)) {
@@ -68,7 +70,7 @@ class BenchmarkRunnerTest {
           assertEquals(load, LoadSpec.fromJson(load.toJson()), "the load spec round-trips");
           order.add("load/" + WorkerSpec.modeName(load.mode()));
           JsonWriter.writeAtomically(outcomeFile, LoadWorker.run(load));
-          return new Ended(false, 0);
+          return new Ended(false, 0, spawnedEpoch, System.nanoTime() - spawned);
         }
         WorkerSpec spec = WorkerSpec.fromJson(json);
         assertEquals(spec, WorkerSpec.fromJson(spec.toJson()), "the spec file round-trips");
@@ -78,7 +80,7 @@ class BenchmarkRunnerTest {
           outcome = BenchmarkWorker.run(spec, outcomeFile);
         }
         JsonWriter.writeAtomically(outcomeFile, outcome);
-        return new Ended(false, 0);
+        return new Ended(false, 0, spawnedEpoch, System.nanoTime() - spawned);
       } finally {
         live.decrementAndGet();
       }
@@ -131,8 +133,17 @@ class BenchmarkRunnerTest {
   /** The exit code and the result document of one run. */
   record Result(int exitCode, Map<String, Object> document, String out, String err) {}
 
-  @SuppressWarnings("unchecked")
   private Result run(WorkerLauncher launcher, Path queries, String... extra) throws IOException {
+    List<String> args = new ArrayList<>(QUICK);
+    args.addAll(Arrays.asList(extra));
+    return runWith(launcher, PageCacheDrop.SYSTEM, queries, args.toArray(String[]::new));
+  }
+
+  /** A run with {@code pageCache} as the page-cache drop and without the quick warm-up options. */
+  @SuppressWarnings("unchecked")
+  private Result runWith(
+      WorkerLauncher launcher, PageCacheDrop pageCache, Path queries, String... extra)
+      throws IOException {
     Path out = directory.resolve("out/result.json");
     List<String> args =
         new ArrayList<>(
@@ -143,7 +154,6 @@ class BenchmarkRunnerTest {
                 queries.toString(),
                 "--out",
                 out.toString()));
-    args.addAll(QUICK);
     args.addAll(Arrays.asList(extra));
     ByteArrayOutputStream stdout = new ByteArrayOutputStream();
     ByteArrayOutputStream stderr = new ByteArrayOutputStream();
@@ -153,7 +163,8 @@ class BenchmarkRunnerTest {
             directory,
             new PrintStream(stdout, true, StandardCharsets.UTF_8),
             new PrintStream(stderr, true, StandardCharsets.UTF_8),
-            options -> launcher);
+            options -> launcher,
+            pageCache);
     Map<String, Object> document =
         Files.isRegularFile(out)
             ? (Map<String, Object>) MiniJson.parse(Files.readString(out))
@@ -790,6 +801,136 @@ class BenchmarkRunnerTest {
       }
     }
     assertEquals(all, byClass);
+  }
+
+  // Change 150-0: start-to-ready, cold first batch, page-cache drop, cold repeats and series
+
+  /** 2,353 two-hop knows paths natively: more rows than one batch of 1,024 holds. */
+  private static final String MANY_ROWS =
+      "MATCH (a:Person)-[:knows]->(:Person)-[:knows]->(c:Person) RETURN a.ID, c.ID";
+
+  private static long number(Object value) {
+    return ((Number) value).longValue();
+  }
+
+  @Test
+  void aForkRecordsItsStartToReadyAndItsColdFirstBatch() throws IOException {
+    Result result =
+        run(
+            new RecordingLauncher(spec -> null),
+            queries(entry("many", MANY_ROWS)),
+            "--engine-option",
+            "execution.vectorCapacity=1024");
+    assertEquals(0, result.exitCode(), result.out() + result.err());
+    Map<String, Object> entry = entries(result.document()).getFirst();
+    assertEquals("ok", entry.get("status"), String.valueOf(entry.get("message")));
+    assertTrue(number(entry.get("rows")) > 1024, "several batches: " + entry.get("rows"));
+    Map<String, Object> cold = map(((List<?>) entry.get("cold")).getFirst());
+    long phases =
+        number(cold.get("openNanos"))
+            + number(cold.get("prepareNanos"))
+            + number(cold.get("firstExecutionNanos"));
+    assertTrue(number(cold.get("processStartToOpenNanos")) > 0, cold.toString());
+    assertTrue(number(cold.get("spawnToExitNanos")) >= phases, cold.toString());
+    long firstBatch = number(cold.get("firstBatchNanos"));
+    assertTrue(
+        0 < firstBatch && firstBatch <= number(cold.get("firstExecutionNanos")), cold.toString());
+  }
+
+  @Test
+  void aPageCacheThatCannotBeDroppedRefusesBeforeAnyFork() throws IOException {
+    RecordingLauncher launcher = new RecordingLauncher(spec -> null);
+    Result result =
+        runWith(
+            launcher,
+            new PageCacheDrop(directory.resolve("missing/drop_caches"), false),
+            queries(entry("filter", BenchmarkWorkerTest.FILTER)),
+            "--drop-page-cache");
+    assertEquals(2, result.exitCode(), result.err());
+    assertTrue(result.err().contains("--drop-page-cache"), result.err());
+    assertEquals(List.of(), launcher.order);
+    assertNull(result.document());
+  }
+
+  @Test
+  void thePageCacheIsDroppedBeforeEveryFork() throws IOException {
+    Path drop = directory.resolve("drop_caches");
+    List<String> seen = new ArrayList<>();
+    RecordingLauncher inProcess = new RecordingLauncher(spec -> null);
+    WorkerLauncher checking =
+        (specFile, outcomeFile, logFile, timeout) -> {
+          seen.add(Files.readString(drop));
+          Files.delete(drop);
+          return inProcess.launch(specFile, outcomeFile, logFile, timeout);
+        };
+    Result result =
+        runWith(
+            checking,
+            new PageCacheDrop(drop, false),
+            queries(entry("filter", BenchmarkWorkerTest.FILTER)),
+            "--drop-page-cache",
+            "--cold-repeats",
+            "2");
+    assertEquals(0, result.exitCode(), result.out() + result.err());
+    assertEquals(List.of("3\n", "3\n"), seen);
+    assertEquals(true, map(result.document().get("settings")).get("dropPageCache"));
+  }
+
+  @Test
+  void coldRepeatsRecordOnlyColdRuns() throws IOException {
+    RecordingLauncher launcher = new RecordingLauncher(spec -> null);
+    Result result =
+        runWith(
+            launcher,
+            PageCacheDrop.SYSTEM,
+            queries(entry("filter", BenchmarkWorkerTest.FILTER)),
+            "--cold-repeats",
+            "3",
+            "--threads",
+            "2");
+    assertEquals(0, result.exitCode(), result.out() + result.err());
+    assertEquals(3, launcher.order.size());
+    Map<String, Object> entry = entries(result.document()).getFirst();
+    assertEquals("ok", entry.get("status"));
+    assertEquals(3, ((List<?>) entry.get("cold")).size());
+    for (String warmField : List.of("warm", "warmup", "series", "phaseSplit")) {
+      assertNull(entry.get(warmField), warmField);
+    }
+    Map<String, Object> settings = map(result.document().get("settings"));
+    assertEquals(3L, settings.get("coldRepeats"));
+    assertEquals(3L, settings.get("forks"));
+  }
+
+  @Test
+  void aSeriesRecordsEveryExecutionInOrder() throws IOException {
+    Result result =
+        runWith(
+            new RecordingLauncher(spec -> null),
+            PageCacheDrop.SYSTEM,
+            queries(entry("filter", BenchmarkWorkerTest.FILTER)),
+            "--series",
+            "200",
+            "--forks",
+            "2",
+            "--threads",
+            "2");
+    assertEquals(0, result.exitCode(), result.out() + result.err());
+    Map<String, Object> entry = entries(result.document()).getFirst();
+    assertNull(entry.get("warmup"), "no warm-up in a series");
+    List<?> series = (List<?>) entry.get("series");
+    List<?> splits = (List<?>) entry.get("phaseSplit");
+    assertEquals(2, series.size());
+    for (int fork = 0; fork < 2; fork++) {
+      Map<String, Object> forkSeries = map(series.get(fork));
+      assertEquals(200L, forkSeries.get("executions"));
+      assertEquals(0L, forkSeries.get("warmupExecutions"));
+      assertEquals(false, forkSeries.get("sampled"));
+      assertEquals(
+          map(splits.get(fork)).get("drainedNanos"),
+          forkSeries.get("nanos"),
+          "every execution time, in execution order");
+    }
+    assertEquals(400L, map(entry.get("warm")).get("runs"));
   }
 
   @Test

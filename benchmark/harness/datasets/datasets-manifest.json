@@ -6736,6 +6736,18 @@
         "commentIsLocatedIn": 2052169,
         "organisationIsLocatedIn": 7955
       }
+    },
+    {
+      "scale": "10",
+      "dataset": "ldbc-snb-sf10",
+      "shellTimeoutSeconds": 36000,
+      "downloadTimeoutSeconds": 7200,
+      "extractTimeoutSeconds": 7200,
+      "archive": {
+        "url": "https://datasets.ldbcouncil.org/snb-interactive-v1/social_network-sf10-CsvBasic-StringDateFormatter.tar.zst",
+        "sizeBytes": 2628027481,
+        "sha256": "0089d3851f9ff9beb3cc34c6d58674f3acd005a28b2655722217262e816c90a9"
+      }
     }
   ],
   "huggingFace": [
@@ -7094,6 +7106,46 @@
         "sha256": "752ec7b4796d876f89859b1ec0215e30b5f36481789eff351a8179d07f3f808b"
       },
       {
+        "path": "benchmark/harness/workload/temporal/a11_sparse_amount_1pct.cypher",
+        "sha256": "9ec14f4d36f3a1a3f1fd57e7a9a3ff46f461922d6c2fec0b63d6653ff2486062"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a11_sparse_amount_1pct_ctl.cypher",
+        "sha256": "b8555667d2bf302275de4223f53cd8462f8c7c6a8f23798ce66f14fafde16420"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a12_sparse_amount_0p1pct.cypher",
+        "sha256": "42e1f03526833be6df0b6cde00b5847a3635788a9873dd12e481a79927b9a5e1"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a12_sparse_amount_0p1pct_ctl.cypher",
+        "sha256": "b8555667d2bf302275de4223f53cd8462f8c7c6a8f23798ce66f14fafde16420"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a13_sparse_amount_0p01pct.cypher",
+        "sha256": "b25c3b787db1c8121854dcaa909aeae67671de382d0626a55b11175f0467f588"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a13_sparse_amount_0p01pct_ctl.cypher",
+        "sha256": "b8555667d2bf302275de4223f53cd8462f8c7c6a8f23798ce66f14fafde16420"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a14_sparse_two_hop_0p1pct.cypher",
+        "sha256": "afcff9bafee046224fe3952a53df479ae75f08316b7d3d5be14c9af4764900ab"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a14_sparse_two_hop_0p1pct_ctl.cypher",
+        "sha256": "55ca4933cf6ae4b1911298a4a33c85006bc2e01b54b00c67dc694a3445ffb84c"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a15_aml_fee_rate_7d.cypher",
+        "sha256": "e1e799847cae47906fb3c2da41263aafb8e61373ebb7144a0541b02dc1b780b3"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a15_aml_fee_rate_7d_ctl.cypher",
+        "sha256": "922c1c970c8e4b182252fd54f29ccda6fce7d71e45107bc3a115a671c1f7da62"
+      },
+      {
         "path": "benchmark/harness/workload/temporal/b01_relay_pair.cypher",
         "sha256": "b0df943a24efd0defa67d122734264e67122927f9c34fa82cc116416b3ab5a29"
       },
@@ -7183,7 +7235,7 @@
       },
       {
         "path": "benchmark/harness/workload/temporal/temporal-a.queries.json",
-        "sha256": "5169bc035f623561e72e59d4edfc42181356f1ff7c989609775d5bb3735891aa"
+        "sha256": "ed1eb16c4cbb3e4f342df15ab4d98465e5d70d56401ccb96b31ab47d9b31a326"
       },
       {
         "path": "benchmark/harness/workload/temporal/temporal-b.queries.json",
@@ -7195,7 +7247,7 @@
       },
       {
         "path": "benchmark/harness/workload/temporal/temporal.queries.json",
-        "sha256": "b9cd9e4cfe3f3e1a512c7d75b49e1b7ba22304dbfed4f36ab138c033821f179c"
+        "sha256": "3bbb965154d046e790e1f6d0c9f479751f0e4b9d09f9c8e871333283512ea133"
       }
     ],
     "queries": [
@@ -7361,6 +7413,91 @@
         "control": null,
         "planted": null,
         "orderFixed": true
+      },
+      {
+        "name": "a11_sparse_amount_1pct",
+        "class": "A",
+        "path": "benchmark/harness/workload/temporal/a11_sparse_amount_1pct.cypher",
+        "control": "a11_sparse_amount_1pct_ctl",
+        "planted": null,
+        "orderFixed": false,
+        "plannedShare": 0.01
+      },
+      {
+        "name": "a11_sparse_amount_1pct_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/a11_sparse_amount_1pct_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": false
+      },
+      {
+        "name": "a12_sparse_amount_0p1pct",
+        "class": "A",
+        "path": "benchmark/harness/workload/temporal/a12_sparse_amount_0p1pct.cypher",
+        "control": "a12_sparse_amount_0p1pct_ctl",
+        "planted": null,
+        "orderFixed": false,
+        "plannedShare": 0.001
+      },
+      {
+        "name": "a12_sparse_amount_0p1pct_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/a12_sparse_amount_0p1pct_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": false
+      },
+      {
+        "name": "a13_sparse_amount_0p01pct",
+        "class": "A",
+        "path": "benchmark/harness/workload/temporal/a13_sparse_amount_0p01pct.cypher",
+        "control": "a13_sparse_amount_0p01pct_ctl",
+        "planted": null,
+        "orderFixed": false,
+        "plannedShare": 0.0001
+      },
+      {
+        "name": "a13_sparse_amount_0p01pct_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/a13_sparse_amount_0p01pct_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": false
+      },
+      {
+        "name": "a14_sparse_two_hop_0p1pct",
+        "class": "A",
+        "path": "benchmark/harness/workload/temporal/a14_sparse_two_hop_0p1pct.cypher",
+        "control": "a14_sparse_two_hop_0p1pct_ctl",
+        "planted": null,
+        "orderFixed": false,
+        "plannedShare": 1e-06
+      },
+      {
+        "name": "a14_sparse_two_hop_0p1pct_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/a14_sparse_two_hop_0p1pct_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": false
+      },
+      {
+        "name": "a15_aml_fee_rate_7d",
+        "class": "A",
+        "path": "benchmark/harness/workload/temporal/a15_aml_fee_rate_7d.cypher",
+        "control": "a15_aml_fee_rate_7d_ctl",
+        "planted": null,
+        "orderFixed": false,
+        "plannedShare": null
+      },
+      {
+        "name": "a15_aml_fee_rate_7d_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/a15_aml_fee_rate_7d_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": false
       },
       {
         "name": "b01_relay_pair",
@@ -8004,6 +8141,225 @@
             4
           ],
           "orderFixed": true
+        },
+        "a11_sparse_amount_1pct": {
+          "querySha256": "8d3e4e5e557948fc0902b89dcb31db92f32b96b872cd034ac3703aa5dcbc6d9e",
+          "rows": 1,
+          "columnNames": [
+            "transfers",
+            "cents"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT128"
+          ],
+          "checksum": "df2734566440c98f",
+          "unorderedChecksum": "089f567a1071431e",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false,
+          "share": {
+            "kept": 10042,
+            "control": 1003650,
+            "share": 0.010005479998007273
+          }
+        },
+        "a11_sparse_amount_1pct_ctl": {
+          "querySha256": "abad0cf4a069b080b1d0d53a54b64530f0f62ef3ce2b511f40b4be3c5d4a8e36",
+          "rows": 1,
+          "columnNames": [
+            "transfers",
+            "cents"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT128"
+          ],
+          "checksum": "4e754fc85d0e492c",
+          "unorderedChecksum": "706184e046c80d28",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false
+        },
+        "a12_sparse_amount_0p1pct": {
+          "querySha256": "7471687e33332a3589a0f2f89a8cf4f55f6d9bd9edbc5af41ee6156b2a46750d",
+          "rows": 1,
+          "columnNames": [
+            "transfers",
+            "cents"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT128"
+          ],
+          "checksum": "aa31f627c1efa2dc",
+          "unorderedChecksum": "ce307f77de749631",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false,
+          "share": {
+            "kept": 1038,
+            "control": 1003650,
+            "share": 0.0010342250784636077
+          }
+        },
+        "a12_sparse_amount_0p1pct_ctl": {
+          "querySha256": "abad0cf4a069b080b1d0d53a54b64530f0f62ef3ce2b511f40b4be3c5d4a8e36",
+          "rows": 1,
+          "columnNames": [
+            "transfers",
+            "cents"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT128"
+          ],
+          "checksum": "4e754fc85d0e492c",
+          "unorderedChecksum": "706184e046c80d28",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false
+        },
+        "a13_sparse_amount_0p01pct": {
+          "querySha256": "885075b459a21e2a5e4280492a2fc01a9117601b2dd3a1a994b63bbf5a78ce22",
+          "rows": 1,
+          "columnNames": [
+            "transfers",
+            "cents"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT128"
+          ],
+          "checksum": "974f9f2f8ac82362",
+          "unorderedChecksum": "0cee2b7a25ca1d49",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false,
+          "share": {
+            "kept": 109,
+            "control": 1003650,
+            "share": 0.00010860359687141932
+          }
+        },
+        "a13_sparse_amount_0p01pct_ctl": {
+          "querySha256": "abad0cf4a069b080b1d0d53a54b64530f0f62ef3ce2b511f40b4be3c5d4a8e36",
+          "rows": 1,
+          "columnNames": [
+            "transfers",
+            "cents"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT128"
+          ],
+          "checksum": "4e754fc85d0e492c",
+          "unorderedChecksum": "706184e046c80d28",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false
+        },
+        "a14_sparse_two_hop_0p1pct": {
+          "querySha256": "b46fccd6592b025cbac49663d6e144f75b958889428c88d9a2304acbddbb6d25",
+          "rows": 1,
+          "columnNames": [
+            "paths",
+            "cents"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT128"
+          ],
+          "checksum": "0ba9db86ec22cd56",
+          "unorderedChecksum": "fdaa7cd5013bf306",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false,
+          "share": {
+            "kept": 9,
+            "control": 9916628,
+            "share": 9.075665639570224e-07
+          }
+        },
+        "a14_sparse_two_hop_0p1pct_ctl": {
+          "querySha256": "1ebb384369dbfda5c6f63886e3bc60a7b10ea2cf0602381f2492739ba0f295dc",
+          "rows": 1,
+          "columnNames": [
+            "paths",
+            "cents"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT128"
+          ],
+          "checksum": "6d53f3315da13328",
+          "unorderedChecksum": "b6e79156ade4518a",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false
+        },
+        "a15_aml_fee_rate_7d": {
+          "querySha256": "322969dd7459c94b79a2994adde3592e2f982430bc77dc7ecf27446d9a613075",
+          "rows": 1,
+          "columnNames": [
+            "flagged",
+            "accounts",
+            "cents"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT64",
+            "INT128"
+          ],
+          "checksum": "4af37216937f2007",
+          "unorderedChecksum": "e538d1f037cff416",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false,
+          "share": {
+            "kept": 3101,
+            "control": 1003650,
+            "share": 0.003089722512828177
+          }
+        },
+        "a15_aml_fee_rate_7d_ctl": {
+          "querySha256": "8423931b119eee821d3318da5e5ef2ea59a9fa70171592eb246d64e723099ecd",
+          "rows": 1,
+          "columnNames": [
+            "flagged",
+            "accounts",
+            "cents"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT64",
+            "INT128"
+          ],
+          "checksum": "66d0232c5a6efaf1",
+          "unorderedChecksum": "a84e40cffdad3163",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false
         },
         "b01_relay_pair": {
           "querySha256": "1dfb5f94e2ba74973b844681c41e002ce5af69baa58a54259a8bec6d35659cb4",

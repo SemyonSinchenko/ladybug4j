@@ -48,6 +48,13 @@ import java.util.Map;
  * @param recordings the directory of one flight recording per fork; null records none
  * @param engineOptions the measurement-only engine options of {@link EngineOptions}, validated, in
  *     argument order
+ * @param dropPageCache whether the operating system page cache is synced and dropped before every
+ *     fork ({@code --drop-page-cache}, change 150-0); the controller checks once before any fork
+ *     that it can drop it
+ * @param coldRepeats the cold-only forks per query and mode ({@code --cold-repeats}); 0 when off.
+ *     When set, {@code forks} equals it and every fork stops after its cold run
+ * @param series the timed executions of every fork after its cold run, without warm-up or stop rule
+ *     ({@code --series}); 0 when off
  * @param help whether only the help was asked for
  */
 record RunnerOptions(
@@ -77,6 +84,9 @@ record RunnerOptions(
     List<String> jvmArgs,
     Path recordings,
     Map<String, String> engineOptions,
+    boolean dropPageCache,
+    int coldRepeats,
+    int series,
     boolean help) {
 
   /** Every option the runner accepts; the help names each of them. */
@@ -108,7 +118,23 @@ record RunnerOptions(
           "--jvm-arg",
           "--jfr",
           "--engine-option",
+          "--drop-page-cache",
+          "--cold-repeats",
+          "--series",
           "--help");
+
+  /**
+   * The warm-up and measurement options that {@code --cold-repeats} and {@code --series} replace.
+   */
+  private static final List<String> WARM_OPTIONS =
+      List.of(
+          "--warmup-min",
+          "--warmup-max",
+          "--window",
+          "--spread",
+          "--runs",
+          "--measure-min",
+          "--measure-max");
 
   /**
    * The help text before {@link #renderHelp}; its defaults and limits in braces, such as {@code
@@ -184,6 +210,19 @@ record RunnerOptions(
                                  adjacency.temporal (off, auto or
                                  eager:<table.property,...>). The result
                                  file lists them under engineOptions.
+        --drop-page-cache        Write cached file data to disk and empty the
+                                 system's file cache before every process, so
+                                 each process reads the database from disk.
+                                 Needs root or sudo without a password. Not
+                                 in load mode.
+        --cold-repeats <n>       Start n fresh processes per query and mode that
+                                 each time only the first run: no warm-up and no
+                                 measured runs. Replaces --forks and the
+                                 warm-up and measurement options.
+        --series <n>             After the first run, time exactly n runs per
+                                 process with no warm-up, and keep every time in
+                                 order (at most {seriesLimit}). Replaces the warm-up and
+                                 measurement options.
         --help                   Print this help and exit.
 
       Times take a unit: 500ms, 20s or 2m.
@@ -212,7 +251,13 @@ record RunnerOptions(
         measuredWindow
 
       status is ok, unsupported, failed, timeout or mismatch. cold and warmup list
-      one entry per process. warmup gives runs, nanos, stable, unstableBecause
+      one entry per process. cold gives the first run of each process:
+      openNanos, prepareNanos, firstExecutionNanos (until all results were
+      read), firstBatchNanos (until the first result batch arrived), totalNanos,
+      openEpochNanos (the clock time just before the database opens, in
+      nanoseconds since 1970), processStartToOpenNanos (from starting the
+      process until just before the database opens) and spawnToExitNanos (from
+      starting the process until it ended). warmup gives runs, nanos, stable, unstableBecause
       (spread, compilation or both, when warm-up hit --warmup-max) and
       compilationMillis, the time Java spent compiling code during warm-up.
       warm holds runs, medianNanos, p95Nanos, meanNanos and
@@ -228,7 +273,8 @@ record RunnerOptions(
       per area (pool, holderKind), reason and purpose, with opened and closed.
 
       series lists one entry per process: the time of every warm-up and measured
-      run in order. executions counts them all, and the runs before
+      run in order. With --series, there is no warm-up, and warm covers the
+      whole series. With --cold-repeats, warm, warmup and series are null. executions counts them all, and the runs before
       warmupExecutions are warm-up. Above {seriesLimit} runs, the first {seriesComplete} are kept
       and {seriesComplete} of the rest are picked at random; sampled is then true, and
       index gives the number of each kept run.
@@ -380,6 +426,10 @@ record RunnerOptions(
     List<String> jvmArgs = new ArrayList<>();
     Path recordings = null;
     List<String> engineOptions = new ArrayList<>();
+    boolean dropPageCache = false;
+    int coldRepeats = 0;
+    int series = 0;
+    List<String> given = new ArrayList<>();
     for (int i = 0; i < args.length; i++) {
       String name = args[i];
       if (!OPTIONS.contains(name)) {
@@ -387,6 +437,11 @@ record RunnerOptions(
       }
       if (name.equals("--help")) {
         return helpOnly();
+      }
+      given.add(name);
+      if (name.equals("--drop-page-cache")) {
+        dropPageCache = true;
+        continue;
       }
       if (name.equals("--one-worker-per-pipeline")) {
         oneWorkerPerPipeline = true;
@@ -425,6 +480,8 @@ record RunnerOptions(
         case "--jvm-arg" -> jvmArgs.add(value);
         case "--jfr" -> recordings = Path.of(value);
         case "--engine-option" -> engineOptions.add(value);
+        case "--cold-repeats" -> coldRepeats = positive(name, value);
+        case "--series" -> series = positive(name, value);
         default -> throw new IllegalStateException("option " + name + " has no parser");
       }
     }
@@ -445,6 +502,35 @@ record RunnerOptions(
     if (measureMax.compareTo(measureMin) < 0) {
       throw new IllegalArgumentException(
           "--measure-max " + measureMax + " is shorter than --measure-min " + measureMin);
+    }
+    if (dropPageCache && clients > 0) {
+      throw new IllegalArgumentException(
+          "--drop-page-cache does not apply in load mode (--clients)");
+    }
+    if (coldRepeats > 0 || series > 0) {
+      String repeat = coldRepeats > 0 ? "--cold-repeats" : "--series";
+      if (coldRepeats > 0 && series > 0) {
+        throw new IllegalArgumentException("--cold-repeats and --series exclude each other");
+      }
+      if (clients > 0) {
+        throw new IllegalArgumentException(repeat + " does not apply in load mode (--clients)");
+      }
+      if (coldRepeats > 0 && given.contains("--forks")) {
+        throw new IllegalArgumentException(
+            "--cold-repeats sets the number of processes; do not also give --forks");
+      }
+      for (String option : WARM_OPTIONS) {
+        if (given.contains(option)) {
+          throw new IllegalArgumentException(option + " does not apply with " + repeat);
+        }
+      }
+      if (series > ExecutionSeries.LIMIT) {
+        throw new IllegalArgumentException(
+            "--series must be at most " + ExecutionSeries.LIMIT + ", got " + series);
+      }
+      if (coldRepeats > 0) {
+        forks = coldRepeats;
+      }
     }
     if (recordings != null) {
       recordings = workingDirectory.resolve(recordings).normalize();
@@ -490,6 +576,9 @@ record RunnerOptions(
         jvmArgs,
         recordings,
         validatedEngineOptions,
+        dropPageCache,
+        coldRepeats,
+        series,
         false);
   }
 
@@ -521,6 +610,9 @@ record RunnerOptions(
         List.of(),
         null,
         Map.of(),
+        false,
+        0,
+        0,
         true);
   }
 
