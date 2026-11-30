@@ -137,7 +137,9 @@ class TemporalColumnsTest {
               ParameterValues.empty(),
               zone,
               ExecutionOptions.withThreads(threads),
-              CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1),
+              CodegenOptions.defaults()
+                  .withMode(mode)
+                  .withAdaptiveTimeBudget(java.time.Duration.ZERO),
               1)
           .getFirst()
           .rows();

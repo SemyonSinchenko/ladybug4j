@@ -440,10 +440,12 @@ final class StreamingTask {
     /** A new result-set chunk of the retained set, or one of the execution after a denial. */
     private DataChunk retainedResultChunk() {
       try {
-        return DataChunk.create(context.vectorCapacity(), retained.governor, retained.scope);
+        return DataChunk.create(
+            pipeline.vectorCapacity(context.vectorCapacity()), retained.governor, retained.scope);
       } catch (MemoryLimitExceededException denied) {
         // The set then holds execution memory and is not retained.
-        return DataChunk.create(context.vectorCapacity(), context.governor(), scope);
+        return DataChunk.create(
+            pipeline.vectorCapacity(context.vectorCapacity()), context.governor(), scope);
       }
     }
 
@@ -469,7 +471,9 @@ final class StreamingTask {
           chunk = retainedResultChunk();
           retained.resultChunks.add(chunk);
         } else {
-          chunk = DataChunk.create(context.vectorCapacity(), context.governor(), scope);
+          chunk =
+              DataChunk.create(
+                  pipeline.vectorCapacity(context.vectorCapacity()), context.governor(), scope);
         }
         resultChunk++;
         resultSet.addChunk(chunk);

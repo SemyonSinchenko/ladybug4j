@@ -97,7 +97,10 @@ class ExactNumericFixtureQueriesTest {
     return Database.open(
         exact,
         TestDatabases.options(threads, 1L << 30, Duration.ofSeconds(20))
-            .withCodegen(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1)));
+            .withCodegen(
+                CodegenOptions.defaults()
+                    .withMode(mode)
+                    .withAdaptiveTimeBudget(java.time.Duration.ZERO)));
   }
 
   /** Native's value text of a result cell. */

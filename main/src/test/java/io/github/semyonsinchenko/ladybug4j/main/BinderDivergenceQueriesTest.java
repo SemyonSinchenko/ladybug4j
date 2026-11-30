@@ -59,7 +59,9 @@ class BinderDivergenceQueriesTest {
                 query,
                 ParameterValues.empty(),
                 ExecutionOptions.withThreads(threads),
-                CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1),
+                CodegenOptions.defaults()
+                    .withMode(mode)
+                    .withAdaptiveTimeBudget(java.time.Duration.ZERO),
                 2);
         for (InMemoryQueries.Outcome outcome : runs) {
           assertEquals(expected, text(outcome.rows()), query + " " + mode + " threads " + threads);

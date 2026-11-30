@@ -426,6 +426,11 @@ public final class ScanRelTable implements PhysicalOperator {
     return hash;
   }
 
+  /** Whether this extend's scans evaluate owned predicates over relationship properties. */
+  boolean ownsPredicates() {
+    return !scanPredicates.isEmpty();
+  }
+
   @Override
   public boolean equals(Object other) {
     return this == other;

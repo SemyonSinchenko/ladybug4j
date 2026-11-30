@@ -91,7 +91,9 @@ class IntervalQueriesTest {
         DatabaseOptions.defaults()
             .withExecution(ExecutionOptions.withThreads(config.threads()))
             .withCodegen(
-                CodegenOptions.defaults().withMode(config.mode()).withAdaptiveBatchThreshold(1));
+                CodegenOptions.defaults()
+                    .withMode(config.mode())
+                    .withAdaptiveTimeBudget(java.time.Duration.ZERO));
     Database database = Database.open(path, options);
     return new Open(database, ClientSession.over(database));
   }

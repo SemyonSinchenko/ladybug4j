@@ -296,6 +296,16 @@ public final class BinderContracts {
           "bounds, semantic, the comprehension's intermediate node and relationship, the split"
               + " predicates, and the virtual INT64 path length");
 
+  /** A recognized time-respecting path condition (change 150). */
+  public static final SupportEntry TIME_RESPECTING_CONDITION =
+      implemented(
+          "binder",
+          "TimeRespectingCondition",
+          "LBJ-binder-time-respecting-condition",
+          PLAN,
+          "the order, gap and window conjuncts over one relationship property of a path, as the"
+              + " planner recognized them, or why it declined to rewrite them");
+
   /** Path-value admission of named paths and recursive relationship variables. */
   public static final SupportEntry RECURSIVE_PATH =
       implemented(
@@ -356,6 +366,7 @@ public final class BinderContracts {
         PARAMETER_SIGNATURE,
         PATH_SEMANTIC,
         RECURSIVE_INFO,
+        TIME_RESPECTING_CONDITION,
         RECURSIVE_PATH,
         UNSUPPORTED_EXPRESSIONS,
         UNSUPPORTED_CASTS,

@@ -33,7 +33,7 @@ class CompileServiceTest {
         timeout,
         false,
         CodegenOptions.Fault.NONE,
-        1,
+        java.time.Duration.ZERO,
         threads,
         queue);
   }

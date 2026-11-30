@@ -82,7 +82,10 @@ class FloatingQueriesTest {
     return Database.open(
         floats,
         TestDatabases.options(threads, 1L << 30, Duration.ofSeconds(20))
-            .withCodegen(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1)));
+            .withCodegen(
+                CodegenOptions.defaults()
+                    .withMode(mode)
+                    .withAdaptiveTimeBudget(java.time.Duration.ZERO)));
   }
 
   /** A cell as text: floating values as raw bits, everything else by {@code toString}. */

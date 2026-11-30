@@ -696,6 +696,10 @@ final class GeneratedRegionState implements OperatorLocalState {
       generatedRows = MemorySizes.checkedAdd(generatedRows, inputSelected[d]);
     }
     profile.add(QueryProfile.Metric.GENERATED_ROWS, firstOperator, generatedRows);
+    if (frame.flavorRows != 0) {
+      profile.add(QueryProfile.Metric.VECTOR_FLAVOR_ROWS, firstOperator, frame.flavorRows);
+      frame.flavorRows = 0;
+    }
   }
 
   private long tupleCount(int[] scope, long multiplicity) {

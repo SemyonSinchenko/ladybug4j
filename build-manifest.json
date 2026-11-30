@@ -365,6 +365,16 @@
       },
       {
         "area": "binder",
+        "contract": "TimeRespectingCondition",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-binder-time-respecting-condition",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "the order, gap and window conjuncts over one relationship property of a path, as the planner recognized them, or why it declined to rewrite them"
+      },
+      {
+        "area": "binder",
         "contract": "UnsupportedCasts",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-binder-unsupported-casts",
@@ -605,6 +615,14 @@
           "IMMUTABLE_PLAN"
         ],
         "supportedScope": "per-region stage IR, classification, partition, compilation, one binding per execution (per worker and morsel in adaptive mode, where the binding is published through the shared compile service), and the code generation explain report"
+      },
+      {
+        "area": "codegen",
+        "contract": "VectorFlavors",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-codegen-vector-flavors",
+        "ownership": [],
+        "supportedScope": "Vector API comparison of one whole 64-row word of a 32- or 64-bit column with a constant, called by compiled filter stages on ALL selections"
       },
       {
         "area": "codegen",
@@ -2119,6 +2137,16 @@
           "IMMUTABLE_PLAN"
         ],
         "supportedScope": "used by the variable-length patterns of MATCH"
+      },
+      {
+        "area": "graph",
+        "contract": "TimeRespectingSearch",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-graph-time-respecting-search",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "used by the time-respecting variable-length patterns of MATCH: walks whose consecutive relationship values keep an order, a gap or a window"
       },
       {
         "area": "main",

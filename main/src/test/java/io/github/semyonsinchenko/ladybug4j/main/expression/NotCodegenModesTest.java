@@ -44,7 +44,9 @@ class NotCodegenModesTest {
                 STATISTICS,
                 query,
                 ExecutionOptions.withThreads(1),
-                CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1))
+                CodegenOptions.defaults()
+                    .withMode(mode)
+                    .withAdaptiveTimeBudget(java.time.Duration.ZERO))
             .rows()) {
       rendered.add(row.toString());
     }

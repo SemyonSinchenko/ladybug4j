@@ -115,6 +115,16 @@ public final class CodegenContracts {
           Set.of(),
           "little-endian value and bit-word access plus checked UTF-8 start and length reads");
 
+  /** The compare-to-bitmask flavor of compiled filter stages (change 151.3). */
+  public static final SupportEntry VECTOR_FLAVORS =
+      implemented(
+          "codegen",
+          "VectorFlavors",
+          "LBJ-codegen-vector-flavors",
+          Set.of(),
+          "Vector API comparison of one whole 64-row word of a 32- or 64-bit column with a"
+              + " constant, called by compiled filter stages on ALL selections");
+
   private CodegenContracts() {}
 
   /** Every {@code codegen} support entry in catalog order. */
@@ -128,6 +138,7 @@ public final class CodegenContracts {
         CODEGEN_VERIFICATION_EXCEPTION,
         STAGE_FRAME,
         STAGE_CONSTANTS,
-        VECTOR_OPS);
+        VECTOR_OPS,
+        VECTOR_FLAVORS);
   }
 }

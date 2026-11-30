@@ -214,7 +214,7 @@ The database SHALL support interpreted, eager, tiered, and adaptive compilation 
 - **THEN** the first two executions run scalar, the third runs generated, and all three results are equal
 
 #### Scenario: Explicit adaptive mode
-- **WHEN** a database is opened with adaptive mode and adaptive batch threshold 4, and a statement whose region evaluates 64 batches over several morsels is executed with one worker
+- **WHEN** a database is opened with adaptive mode and an adaptive time budget of zero, and a statement whose region evaluates 64 batches over several morsels is executed with one worker
 - **THEN** the region requests compilation during the execution, the result equals the interpreted result, and the next execution runs the region generated
 
 ### Requirement: One stable stage binding per execution
@@ -345,29 +345,6 @@ A generated stage SHALL partition its nodes into runs, one fused row loop per ru
 #### Scenario: Domain change starts a run
 - **WHEN** a region filters two different unflat row domains
 - **THEN** the explain report shows one run per domain, and the results equal the scalar evaluators'
-
-### Requirement: Adaptive compile trigger
-In adaptive mode a region SHALL start on the build-time kernels and SHALL request its compilation once its evaluated-batch count, summed over every execution of its prepared statement including the running one, reaches the adaptive batch threshold (default 10 000). A region whose stage is already compiled in the database's stage cache SHALL start generated. Adaptive mode MUST NOT compile at prepare or make an execution wait for a compilation.
-
-#### Scenario: Short query never compiles
-- **WHEN** a statement whose eligible region evaluates fewer batches than the threshold is executed once in adaptive mode
-- **THEN** no compilation is requested, every batch runs on the build-time kernels, and the result equals the interpreted result
-
-#### Scenario: Long execution requests compilation
-- **WHEN** an execution's eligible region evaluates more batches than the threshold in adaptive mode
-- **THEN** exactly one compilation is requested for the region during that execution, and the execution does not wait for it
-
-#### Scenario: Count accumulates over executions
-- **WHEN** a prepared statement whose region evaluates 40 % of the threshold per execution is executed three times in adaptive mode
-- **THEN** the third execution requests the compilation, and the first two request none
-
-#### Scenario: Stage already cached
-- **WHEN** a statement is prepared in adaptive mode while the stage cache holds a successfully compiled stage for its region's key
-- **THEN** the region runs generated from its first batch, and no compilation is requested
-
-#### Scenario: Prepare does not compile
-- **WHEN** a statement with an eligible region is prepared in adaptive mode on a cold cache
-- **THEN** no source is rendered or compiled at prepare, and the explain report shows the region eligible with cache status `NOT_COMPILED`
 
 ### Requirement: Background compile service
 Each database SHALL own one compile service with a bounded worker pool separate from query workers, a bounded request queue, and a finite per-compile timeout. Requests for one stage cache key SHALL share one compilation. A queued request SHALL be cancelled when every execution waiting for it was cancelled, and every request when the database closes. A full queue, a timeout, or a failure MUST leave the region interpreted and MUST NOT fail the query.
@@ -599,3 +576,37 @@ A region SHALL run as a generated stage only when every node has a supported cla
 #### Scenario: Region without expressions
 - **WHEN** a region evaluates no expression, such as a projection that only passes references through
 - **THEN** nothing is compiled, its operators run unchanged, and it reports the status `EMPTY`
+
+### Requirement: Adaptive compile trigger by measured time
+In adaptive mode a region SHALL start on the build-time kernels and SHALL request its compilation once the measured time its own scalar operators spent on interpreted batches, without the input they pulled, summed over every execution of its prepared statement, reaches the adaptive time budget (default 200 ms). A cached stage SHALL start generated. Adaptive mode MUST NOT compile at prepare or make an execution wait.
+
+#### Scenario: Short query never compiles
+- **WHEN** a statement whose eligible region spends less interpreted time than the budget is executed once in adaptive mode
+- **THEN** no compilation is requested, every batch runs on the build-time kernels, and the result equals the interpreted result
+
+#### Scenario: Long execution requests compilation
+- **WHEN** an execution's eligible region spends more interpreted time than the budget in adaptive mode
+- **THEN** exactly one compilation is requested for the region during that execution, and the execution does not wait for it
+
+#### Scenario: Time accumulates over executions
+- **WHEN** a prepared statement whose region spends 40 % of the budget per execution under a deterministic test clock is executed three times in adaptive mode
+- **THEN** the third execution requests the compilation, and the first two request none
+
+#### Scenario: Stage already cached
+- **WHEN** a statement is prepared in adaptive mode while the stage cache holds a successfully compiled stage for its region's key
+- **THEN** the region runs generated from its first batch, and no compilation is requested
+
+#### Scenario: Prepare does not compile
+- **WHEN** a statement with an eligible region is prepared in adaptive mode on a cold cache
+- **THEN** no source is rendered or compiled at prepare, and the explain report shows the region eligible with cache status `NOT_COMPILED`, its measured time and its budget
+
+### Requirement: Measured time without per-row cost
+The measured time SHALL be taken with one clock read pair per interpreted batch around the region's scalar operators and one per input pull, accumulated in worker-local primitives, and added to the region's shared total at most once per morsel or per 1 024 batches. The profile SHALL report each adaptive region's measured time.
+
+#### Scenario: Measured time in the profile
+- **WHEN** an adaptive region runs interpreted batches under a test clock
+- **THEN** the profile reports the same measured time for every execution of the statement, and the region line shows it as `interpretedTime`
+
+#### Scenario: Steady-state allocation
+- **WHEN** a warmed adaptive region evaluates further interpreted batches
+- **THEN** the batches allocate no heap beyond the allocation tolerance

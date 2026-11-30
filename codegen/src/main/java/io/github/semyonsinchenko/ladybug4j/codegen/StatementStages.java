@@ -435,8 +435,10 @@ public final class StatementStages {
     if (adaptiveRegion != null) {
       out.append("    adaptive batches=")
           .append(adaptiveRegion.batches())
-          .append(" threshold=")
-          .append(backend.options().adaptiveBatchThreshold())
+          .append(" interpretedMs=")
+          .append(millis(adaptiveRegion.nanos()))
+          .append(" budgetMs=")
+          .append(millis(backend.options().adaptiveTimeBudget().toNanos()))
           .append(" state=")
           .append(adaptiveRegion.state())
           .append('\n');

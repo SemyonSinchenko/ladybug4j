@@ -172,7 +172,9 @@ class StatementStagesTest {
     assertEquals(0, backend.cache().size(), "a cold prepare inserts no cache entry");
     assertEquals("NOT_COMPILED", stages.regionStatus().get(1));
     String report = stages.explain();
-    assertTrue(report.contains("adaptive batches=0 threshold=10000 state=IDLE"), report);
+    assertTrue(
+        report.contains("adaptive batches=0 interpretedMs=0.000 budgetMs=200.000 state=IDLE"),
+        report);
     assertTrue(report.contains("cache NOT_COMPILED"), report);
     assertTrue(backend.close(Duration.ofSeconds(10)));
   }
@@ -208,7 +210,7 @@ class StatementStagesTest {
             Duration.ofMillis(200),
             false,
             CodegenOptions.Fault.NONE,
-            10_000,
+            CodegenOptions.DEFAULT_ADAPTIVE_TIME_BUDGET,
             1,
             16);
     StatementStages stages = prepare(options, INT64_FILTER);

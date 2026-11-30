@@ -30,6 +30,8 @@ final class HandOffTap implements OperatorLocalState {
   private boolean pending;
   private boolean passed;
   private ExpressionEvaluationException error;
+  private java.util.function.LongSupplier clock;
+  private long inputNanos;
 
   HandOffTap(WorkerContext worker, OperatorLocalState input) {
     this.worker = worker;
@@ -38,6 +40,14 @@ final class HandOffTap implements OperatorLocalState {
 
   void attach(AdaptiveRegionState state) {
     this.state = state;
+    this.clock = state.clock();
+  }
+
+  /** The time spent pulling the input since the last call, which the region does not own. */
+  long takeInputNanos() {
+    long taken = inputNanos;
+    inputNanos = 0;
+    return taken;
   }
 
   /** Whether the scalar chain was unwound to hand the stashed batch to the generated state. */
@@ -73,7 +83,10 @@ final class HandOffTap implements OperatorLocalState {
     if (switched) {
       return input.getNextTuple();
     }
-    if (!input.getNextTuple()) {
+    long start = clock.getAsLong();
+    boolean pulled = input.getNextTuple();
+    inputNanos += clock.getAsLong() - start;
+    if (!pulled) {
       return false;
     }
     long morsel = worker.morselCount();

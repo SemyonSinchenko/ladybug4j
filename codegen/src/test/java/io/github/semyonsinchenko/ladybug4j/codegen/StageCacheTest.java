@@ -199,7 +199,8 @@ class StageCacheTest {
     }
     // Settings that only decide when or whether to compile leave the key alone.
     assertEquals(base, StageCacheKey.of(ir, options.withMode(CodegenOptions.Mode.EAGER)));
-    assertEquals(base, StageCacheKey.of(ir, options.withAdaptiveBatchThreshold(1)));
+    assertEquals(
+        base, StageCacheKey.of(ir, options.withAdaptiveTimeBudget(java.time.Duration.ZERO)));
   }
 
   @Test
@@ -410,7 +411,7 @@ class StageCacheTest {
             Duration.ofMillis(50),
             false,
             CodegenOptions.Fault.NONE,
-            10_000,
+            CodegenOptions.DEFAULT_ADAPTIVE_TIME_BUDGET,
             1,
             16);
     StageCache cache = new StageCache(8);

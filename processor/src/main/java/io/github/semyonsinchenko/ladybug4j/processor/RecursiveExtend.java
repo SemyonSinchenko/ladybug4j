@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.graph.PathEnumerator;
 import io.github.semyonsinchenko.ladybug4j.graph.PathSemantic;
 import io.github.semyonsinchenko.ladybug4j.graph.RecursiveGraph;
 import io.github.semyonsinchenko.ladybug4j.graph.RecursiveRun;
+import io.github.semyonsinchenko.ladybug4j.graph.TimeRespectingSearch;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargetType;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
@@ -70,6 +71,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
   private final List<String> names;
   private final List<VectorLayout> layouts;
   private final String description;
+  private final TimeRespecting timeRespecting;
   private final int hash;
 
   /**
@@ -163,14 +165,17 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         stepPredicates,
         names,
         layouts,
-        description);
+        description,
+        null);
   }
 
   /**
    * The constructor of every form. With {@code trackPath} (change 114) each row also carries the
    * path's intermediate node IDs and relationship IDs as two {@code LIST(INTERNAL_ID)} columns
    * after the length, which requires recording; {@code reversePath} reports them from the
-   * destination to the source, for a search that started at the pattern's right node.
+   * destination to the source, for a search that started at the pattern's right node. {@code
+   * timeRespecting}, when not null, runs every source through a {@link TimeRespectingSearch}
+   * (change 150) instead of the frontier runtime; it requires a non-recording walk.
    */
   RecursiveExtend(
       int id,
@@ -192,7 +197,12 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       ExpressionDescription[] stepPredicates,
       List<String> names,
       List<VectorLayout> layouts,
-      String description) {
+      String description,
+      TimeRespecting timeRespecting) {
+    if (timeRespecting != null && (recording || forceEnumeration || trackPath))
+      throw new IllegalArgumentException("timeRespecting requires a non-recording walk");
+    if (timeRespecting != null && timeRespecting.valueColumns().length != graph.steps().size())
+      throw new IllegalArgumentException("timeRespecting: one value column per step");
     if (trackPath && !recording && !emptyPattern)
       throw new IllegalArgumentException("trackPath requires recording steps");
     if (layouts.size() != (trackPath ? 5 : 3))
@@ -225,7 +235,28 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
     this.names = List.copyOf(names);
     this.layouts = List.copyOf(layouts);
     this.description = description;
+    this.timeRespecting = timeRespecting;
     this.hash = 31 * id + PhysicalOperatorType.RECURSIVE_EXTEND.stableCode();
+  }
+
+  /**
+   * An applied time-respecting condition (change 150): the search condition and, per graph step,
+   * the projected column holding the property value.
+   */
+  record TimeRespecting(TimeRespectingSearch.Condition condition, int[] valueColumns) {
+    TimeRespecting {
+      java.util.Objects.requireNonNull(condition, "condition");
+      valueColumns = valueColumns.clone();
+    }
+
+    @Override
+    public int[] valueColumns() {
+      return valueColumns.clone();
+    }
+  }
+
+  TimeRespecting timeRespecting() {
+    return timeRespecting;
   }
 
   boolean enumerating() {
@@ -453,6 +484,10 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         return;
       }
       WorkerContext coordinator = runner.worker(0);
+      if (operator.timeRespecting() != null) {
+        searchTimeRespecting(runner, coordinator);
+        return;
+      }
       RecursiveRun policy =
           new RecursiveRun(
               io.github.semyonsinchenko.ladybug4j.graph.Activation.WALK,
@@ -489,6 +524,72 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         }
         runner.recordPaths(enumerated, emitted);
       }
+    }
+
+    /**
+     * Change 150: one time-respecting search per source on the coordinator. Every entry of a level
+     * at or above the lower bound whose walks pass the condition is emitted once per walk, as the
+     * walk mode emits its level entries.
+     */
+    private void searchTimeRespecting(LevelRunner runner, WorkerContext coordinator) {
+      TimeRespecting plan = operator.timeRespecting();
+      try (TimeRespectingSearch search =
+              new TimeRespectingSearch(
+                  operator.graph(),
+                  plan.condition(),
+                  plan.valueColumns(),
+                  operator.upperBound(),
+                  coordinator.snapshot(),
+                  coordinator.governor(),
+                  runner.execution().queryScope(),
+                  capacity,
+                  stepFactory(runner));
+          Emitter emitter = new Emitter(coordinator.governor(), coordinator.scope(), runner)) {
+        try {
+          forEachSource(
+              runner,
+              null,
+              (table, offset) -> {
+                if (emitter.stopped) return;
+                search.start(table, offset);
+                runner.level(0, 1);
+                while (search.advance(runner.control())) {
+                  int level = search.level();
+                  runner.level(level, search.size());
+                  if (level < operator.lowerBound()) continue;
+                  if (!emitTimeRespecting(search, level, emitter, runner, table, offset)) return;
+                }
+              });
+        } finally {
+          runner.record(search);
+        }
+      }
+      enumerated = emitted;
+    }
+
+    private boolean emitTimeRespecting(
+        TimeRespectingSearch search,
+        int level,
+        Emitter emitter,
+        LevelRunner runner,
+        int sourceTable,
+        long sourceOffset) {
+      long sourceTableId = nodeTableIds[sourceTable];
+      for (int i = 0; i < search.size(); i++) {
+        if (!search.emits(i)) continue;
+        long tableId = nodeTableIds[search.table(i)];
+        long offset = search.offset(i);
+        if (!allows(tableId, offset)) continue;
+        long multiplicity = search.multiplicity(i);
+        for (long copy = 0; copy < multiplicity; copy++) {
+          if (!emitter.append(sourceTableId, sourceOffset, tableId, offset, level)) {
+            if (!emitter.stopped) complete(runner);
+            return false;
+          }
+        }
+      }
+      emitter.flush();
+      return !emitter.stopped;
     }
 
     private void closeRuntime(Throwable failure) {

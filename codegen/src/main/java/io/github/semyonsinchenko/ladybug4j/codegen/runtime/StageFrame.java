@@ -100,6 +100,12 @@ public final class StageFrame {
   public int droppedStep;
 
   /**
+   * Rows the compare-to-bitmask flavor evaluated since the region last reported them (change
+   * 151.3); the generated region state adds them to the profile and resets the count.
+   */
+  public long flavorRows;
+
+  /**
    * A frame for {@code inputs} columns, {@code domains} row domains of {@code words} mask words,
    * the given numbers of scratch columns, outputs, flat values, steps, fallible nodes, and constant
    * slots.

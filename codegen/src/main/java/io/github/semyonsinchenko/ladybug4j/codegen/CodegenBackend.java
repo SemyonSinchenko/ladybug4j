@@ -109,6 +109,16 @@ public final class CodegenBackend {
   }
 
   /**
+   * Test seam: the clock adaptive regions measure their interpreted time with, for regions whose
+   * workers start from now on (change 151.2). Production keeps {@link System#nanoTime}.
+   */
+  public void testClock(java.util.function.LongSupplier clock) {
+    if (compileService != null) {
+      compileService.testClock(clock);
+    }
+  }
+
+  /**
    * Test seam: holds every adaptive compile until {@code gate} opens. Production leaves it null.
    */
   public void testCompileGate(java.util.concurrent.CountDownLatch gate) {

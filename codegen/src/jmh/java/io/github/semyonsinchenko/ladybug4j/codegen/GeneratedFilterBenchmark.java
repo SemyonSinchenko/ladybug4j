@@ -34,21 +34,27 @@ import org.openjdk.jmh.annotations.TearDown;
  * on the region's scalar operators or its generated stage. {@code contains-and-length} is q20's
  * {@code c.content CONTAINS "World War II" AND c.length > 1000}; {@code date} is q08's {@code
  * p.birthday > DATE("1990-01-01")}, folded to a date literal by the optimizer. Each operation
- * reinstalls the input selection first. A smoke measurement, not a benchmark conclusion.
+ * reinstalls the input selection first. {@code int64-lt} is {@code x < 1000} over values 0-1999,
+ * the compare-to-bitmask flavor's grid cell (change 151.3); {@code generated-scalar} is the
+ * generated stage in the forced scalar mode, without the flavor, and {@code nulls} is the share of
+ * null rows in percent. A smoke measurement, not a benchmark conclusion.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.MICROSECONDS)
 public class GeneratedFilterBenchmark {
 
-  @Param({"contains-and-length", "date"})
+  @Param({"contains-and-length", "date", "int64-lt"})
   public String filter;
 
   @Param({"ALL", "BITMASK-10", "BITMASK-25", "BITMASK-50"})
   public String selection;
 
-  @Param({"scalar", "generated"})
+  @Param({"scalar", "generated", "generated-scalar"})
   public String backend;
+
+  @Param({"0"})
+  public int nulls;
 
   private static final FunctionRegistry REGISTRY = FunctionRegistry.builtIn();
   private static final String[] WORDS = {"World War II", "peace", "war", "World", "II", "x"};
@@ -76,6 +82,10 @@ public class GeneratedFilterBenchmark {
       }
       values[1][row] = text.toString().getBytes(StandardCharsets.UTF_8);
       values[2][row] = 5000 + random.nextInt(20000);
+      if (nulls > 0 && random.nextInt(100) < nulls) {
+        values[0][row] = null;
+        values[2][row] = null;
+      }
     }
     SelectionForm form = selection.equals("ALL") ? SelectionForm.ALL : SelectionForm.BITMASK;
     int percent = selection.equals("ALL") ? 100 : Integer.parseInt(selection.substring(8));
@@ -105,8 +115,10 @@ public class GeneratedFilterBenchmark {
             CodegenOptions.HUGE_METHOD_LIMIT,
             java.time.Duration.ofSeconds(30),
             false,
-            CodegenOptions.Fault.NONE,
-            10_000,
+            backend.equals("generated-scalar")
+                ? CodegenOptions.Fault.SCALAR_FLAVORS
+                : CodegenOptions.Fault.NONE,
+            CodegenOptions.DEFAULT_ADAPTIVE_TIME_BUDGET,
             1,
             16);
     state =
@@ -118,24 +130,30 @@ public class GeneratedFilterBenchmark {
 
   private ExpressionStageRegion region() {
     ExpressionDescription predicate =
-        filter.equals("date")
+        filter.equals("int64-lt")
             ? call(
-                "GREATER_THAN",
-                ref(LogicalTypeId.DATE, 2),
-                new ExpressionDescription.Literal(LogicalTypeId.DATE, 7305, source("d")))
-            : call(
-                "AND",
-                call(
-                    "CONTAINS",
-                    ref(LogicalTypeId.STRING, 1),
-                    new ExpressionDescription.Literal(
-                        LogicalTypeId.STRING,
-                        new Utf8ConstantPool().encode("World War II"),
-                        source("s"))),
-                call(
+                "LESS_THAN",
+                ref(LogicalTypeId.INT64, 0),
+                new ExpressionDescription.Literal(LogicalTypeId.INT64, 1000L, source("l")))
+            : filter.equals("date")
+                ? call(
                     "GREATER_THAN",
-                    ref(LogicalTypeId.INT64, 0),
-                    new ExpressionDescription.Literal(LogicalTypeId.INT64, 1000L, source("l"))));
+                    ref(LogicalTypeId.DATE, 2),
+                    new ExpressionDescription.Literal(LogicalTypeId.DATE, 7305, source("d")))
+                : call(
+                    "AND",
+                    call(
+                        "CONTAINS",
+                        ref(LogicalTypeId.STRING, 1),
+                        new ExpressionDescription.Literal(
+                            LogicalTypeId.STRING,
+                            new Utf8ConstantPool().encode("World War II"),
+                            source("s"))),
+                    call(
+                        "GREATER_THAN",
+                        ref(LogicalTypeId.INT64, 0),
+                        new ExpressionDescription.Literal(
+                            LogicalTypeId.INT64, 1000L, source("l"))));
     return new ExpressionStageRegion(
         List.of(1),
         List.of(),

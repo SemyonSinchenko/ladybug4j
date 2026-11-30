@@ -103,7 +103,7 @@ class EmptyNeedleQueriesTest {
         query,
         parameters.toParameterValues(),
         ExecutionOptions.withThreads(threads),
-        CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1),
+        CodegenOptions.defaults().withMode(mode).withAdaptiveTimeBudget(java.time.Duration.ZERO),
         runs);
   }
 

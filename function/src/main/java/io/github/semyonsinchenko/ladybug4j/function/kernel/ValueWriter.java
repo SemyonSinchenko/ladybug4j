@@ -106,6 +106,16 @@ public final class ValueWriter implements AutoCloseable {
     copiedBits = 0;
   }
 
+  /**
+   * Marks a copied fixed-width, boolean or internal-ID value valid. A non-nullable layout, such as
+   * the internal-ID column a list lambda captures, has no validity bitmap to write.
+   */
+  private void markValid(int position) {
+    if (layout.nullable()) {
+      out.setValid(position);
+    }
+  }
+
   /** Copies row {@code row} of {@code source}, a view of this layout, to {@code position}. */
   public void copy(VectorView source, int row, int position) {
     copy(0, source, row, position);
@@ -131,17 +141,17 @@ public final class ValueWriter implements AutoCloseable {
           default -> throw new IllegalStateException("fixed width " + layout.byteWidth());
         }
         copiedBytes += layout.byteWidth();
-        out.setValid(position);
+        markValid(position);
       }
       case BOOLEAN -> {
         out.setBoolean(position, source.getBoolean(row));
         copiedBits++;
-        out.setValid(position);
+        markValid(position);
       }
       case INTERNAL_ID -> {
         out.setId(position, source.tableIdAt(row), source.offsetAt(row));
         copiedBytes += 2L * Long.BYTES;
-        out.setValid(position);
+        markValid(position);
       }
       case UTF8 -> {
         long start = source.utf8Start(row);

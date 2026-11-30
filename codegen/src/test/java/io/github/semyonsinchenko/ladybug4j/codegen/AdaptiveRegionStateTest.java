@@ -25,10 +25,11 @@ import org.junit.jupiter.api.Test;
 /** The adaptive hand-off, its counters, and its steady-state allocation (design D2/D8). */
 class AdaptiveRegionStateTest {
 
-  private static CodegenOptions adaptive(int threshold) {
+  /** Adaptive options whose budget no test run reaches. */
+  private static CodegenOptions adaptive() {
     return CodegenOptions.defaults()
         .withMode(CodegenOptions.Mode.ADAPTIVE)
-        .withAdaptiveBatchThreshold(threshold);
+        .withAdaptiveTimeBudget(java.time.Duration.ofDays(1));
   }
 
   private static StageCompiler.Outcome outcome(RegionCompilation compilation) {
@@ -57,7 +58,7 @@ class AdaptiveRegionStateTest {
                     ref(LogicalTypeId.INT64, 0, 0),
                     literal(LogicalTypeId.INT64, 5L)),
                 0));
-    CodegenOptions options = adaptive(1_000_000);
+    CodegenOptions options = adaptive();
     RegionCompilation compiled = TestStages.compile(region, options);
     RegionHarness.Spec spec =
         new RegionHarness.Spec(
@@ -189,7 +190,7 @@ class AdaptiveRegionStateTest {
                     0,
                     6,
                     false)));
-    CodegenOptions options = adaptive(1_000_000);
+    CodegenOptions options = adaptive();
     RegionCompilation compiled = TestStages.compile(region, options);
     RegionHarness.Spec spec =
         new RegionHarness.Spec(

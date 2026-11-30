@@ -313,7 +313,7 @@ class TemporalAdjacencyPlanTest {
           CodegenOptions.defaults().withMode(CodegenOptions.Mode.TIERED),
           CodegenOptions.defaults()
               .withMode(CodegenOptions.Mode.ADAPTIVE)
-              .withAdaptiveBatchThreshold(1));
+              .withAdaptiveTimeBudget(java.time.Duration.ZERO));
 
   private static List<String> rendered(List<List<Object>> rows, boolean sorted) {
     List<String> out = new ArrayList<>();

@@ -133,10 +133,14 @@ class StageBytecodeEmitterTest {
   }
 
   private static byte[] emit(StageIR ir, String name) {
+    return emit(ir, name, true);
+  }
+
+  private static byte[] emit(StageIR ir, String name, boolean vectorFlavors) {
     var classes = Capabilities.classify(ir);
     Partition partition = Partition.of(ir, classes, CodegenOptions.MAX_NODES_PER_RUN);
     assertNull(partition.ineligible(), ir.canonical());
-    return StageBytecodeEmitter.emit(ir, partition, name, true);
+    return StageBytecodeEmitter.emit(ir, partition, name, true, vectorFlavors);
   }
 
   /** Every text of the class: its constant pool's UTF-8 entries and constant values. */
@@ -234,7 +238,43 @@ class StageBytecodeEmitterTest {
             .toList());
   }
 
+  /**
+   * Change 151.3: with the flavor, a comparison filter also calls {@code VectorFlavors} for whole
+   * words, and two comparisons differ only in that call's comparison code and their definition
+   * calls.
+   */
+  @Test
+  void theFlavorIsOneCallWithTheComparisonCode() {
+    List<String> less = instructions(comparison("LESS_THAN", true));
+    List<String> greater = instructions(comparison("GREATER_THAN", true));
+    assertTrue(less.contains("INVOKESTATIC VectorFlavors.compareInt64Word"), less::toString);
+    assertTrue(less.contains("INVOKESTATIC ComparisonDefinitions.lessThanInt64"), less::toString);
+    assertEquals(less.size(), greater.size());
+    int codes = 0;
+    for (int i = 0; i < less.size(); i++) {
+      String a = less.get(i);
+      String b = greater.get(i);
+      if (a.equals(b)) {
+        continue;
+      }
+      if (a.startsWith("ICONST_") && b.startsWith("ICONST_")) {
+        codes++;
+      } else {
+        assertEquals(
+            "INVOKESTATIC ComparisonDefinitions.lessThanInt64", a, () -> less + "\n" + greater);
+        assertEquals("INVOKESTATIC ComparisonDefinitions.greaterThanInt64", b);
+      }
+    }
+    // One comparison code: the flavor call's.
+    assertEquals(1, codes, () -> less + "\n" + greater);
+  }
+
+  /** The comparison filter's class in its scalar form, without the Vector API flavor. */
   private static byte[] comparison(String name) {
+    return comparison(name, false);
+  }
+
+  private static byte[] comparison(String name, boolean vectorFlavors) {
     return emit(
         StageIRBuilder.build(
             region(
@@ -242,7 +282,8 @@ class StageBytecodeEmitterTest {
                     1,
                     call(name, ref(LogicalTypeId.INT64, 0, 0), literal(LogicalTypeId.INT64, 100L)),
                     0))),
-        "Stage_comparison");
+        "Stage_comparison",
+        vectorFlavors);
   }
 
   /** The run methods' instructions: opcode names, and the target of each call. */

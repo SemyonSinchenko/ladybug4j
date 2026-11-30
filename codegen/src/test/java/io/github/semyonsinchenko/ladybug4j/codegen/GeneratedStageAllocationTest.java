@@ -101,6 +101,24 @@ class GeneratedStageAllocationTest {
     assertTrue(bytes <= BUDGET, form + " filter: " + bytes + " bytes per batch");
   }
 
+  /** Change 151.3: a one-comparison filter over {@code ALL} batches runs the Vector API flavor. */
+  @Tag("allocation")
+  @Test
+  void theCompareFlavorStaysWithinTheShellBudget() {
+    long bytes =
+        perBatch(
+            region(
+                filter(
+                    1,
+                    call(
+                        "GREATER_THAN",
+                        ref(LogicalTypeId.INT64, 0, 0),
+                        literal(LogicalTypeId.INT64, -10_000L)),
+                    0)),
+            SelectionForm.ALL);
+    assertTrue(bytes <= BUDGET, "flavor filter: " + bytes + " bytes per batch");
+  }
+
   @Tag("allocation")
   @Test
   void aGeneratedProjectionStaysWithinTheShellBudget() {

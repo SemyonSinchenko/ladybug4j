@@ -52,7 +52,7 @@ class StructMapUnionCodegenModesTest {
         STATISTICS,
         query,
         ExecutionOptions.withThreads(1),
-        CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1));
+        CodegenOptions.defaults().withMode(mode).withAdaptiveTimeBudget(java.time.Duration.ZERO));
   }
 
   private static List<String> rows(CodegenOptions.Mode mode, String query) {

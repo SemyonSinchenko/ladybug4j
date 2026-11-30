@@ -120,7 +120,10 @@ class ParameterQueriesTest {
       CodegenOptions.Mode mode,
       int threads) {
     CodegenBackend backend =
-        new CodegenBackend(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1));
+        new CodegenBackend(
+            CodegenOptions.defaults()
+                .withMode(mode)
+                .withAdaptiveTimeBudget(java.time.Duration.ZERO));
     try {
       StatementStages stages = backend.prepare(plan);
       MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());

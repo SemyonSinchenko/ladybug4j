@@ -158,6 +158,16 @@ public final class GraphContracts {
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "used by the variable-length patterns of MATCH");
 
+  /** TimeRespectingSearch runtime contract (change 150). */
+  public static final SupportEntry TIME_RESPECTING_SEARCH =
+      implemented(
+          "graph",
+          "TimeRespectingSearch",
+          "LBJ-graph-time-respecting-search",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "used by the time-respecting variable-length patterns of MATCH: walks whose consecutive"
+              + " relationship values keep an order, a gap or a window");
+
   /** Checked walk-count diagnostic. */
   public static final SupportEntry MULTIPLICITY_OVERFLOW =
       implemented(
@@ -189,6 +199,7 @@ public final class GraphContracts {
         LEVEL_SINK,
         FRONTIER_VIEW,
         FRONTIER_RUNTIME,
+        TIME_RESPECTING_SEARCH,
         MULTIPLICITY_OVERFLOW);
   }
 }

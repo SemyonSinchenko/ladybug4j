@@ -92,7 +92,7 @@ class CodegenParametersTest {
                 NativeFixtures.benchmarkDatabase(),
                 CodegenOptions.defaults()
                     .withMode(CodegenOptions.Mode.ADAPTIVE)
-                    .withAdaptiveBatchThreshold(1));
+                    .withAdaptiveTimeBudget(java.time.Duration.ZERO));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTER, values(100, "a"));
       long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);

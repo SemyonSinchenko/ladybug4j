@@ -180,15 +180,36 @@ final class LevelRunner implements LevelExecutor, AutoCloseable {
   }
 
   void level(int level, FrontierView view) {
+    level(level, view.size());
+  }
+
+  /** Emits the level event of one complete level with {@code entries} frontier entries. */
+  void level(int level, long entries) {
     RecursiveLevelEvent event = new RecursiveLevelEvent();
     if (event.isEnabled()) {
       event.executionId = execution.executionId();
       event.pipelineId = pipeline.id();
       event.operatorId = pipeline.sink().id();
       event.level = level;
-      event.entries = view.size();
+      event.entries = entries;
       event.commit();
     }
+  }
+
+  /** Copies a time-respecting search's counters once, after its last source run (change 150). */
+  void record(io.github.semyonsinchenko.ladybug4j.graph.TimeRespectingSearch search) {
+    int id = pipeline.sink().id();
+    QueryProfile p = execution.profile();
+    p.add(QueryProfile.Metric.RECURSIVE_SOURCE_RUNS, id, search.sourceRuns());
+    p.add(QueryProfile.Metric.RECURSIVE_LEVELS, id, search.levels());
+    p.add(QueryProfile.Metric.FRONTIER_ENTRIES, id, search.frontierEntries());
+    p.add(QueryProfile.Metric.RECURSIVE_EDGES_SCANNED, id, search.edgesScanned());
+    p.add(QueryProfile.Metric.EDGE_STEP_ROWS_IN, id, search.edgeStepRowsIn());
+    p.add(QueryProfile.Metric.EDGE_STEP_ROWS_OUT, id, search.edgeStepRowsOut());
+    p.add(QueryProfile.Metric.EDGE_STEP_CALLS, id, search.edgeStepCalls());
+    p.add(QueryProfile.Metric.LEVELS_INLINE, id, search.levels());
+    p.add(QueryProfile.Metric.TIME_RESPECTING_MERGED_ENTRIES, id, search.mergedEntries());
+    p.add(QueryProfile.Metric.TIME_RESPECTING_REJECTED_STEPS, id, search.rejectedSteps());
   }
 
   @Override

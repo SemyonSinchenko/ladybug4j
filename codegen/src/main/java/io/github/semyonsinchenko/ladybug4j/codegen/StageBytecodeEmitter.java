@@ -69,7 +69,7 @@ final class StageBytecodeEmitter {
    * The emitter version, part of every stage cache key. Version 3 is the first bytecode emitter;
    * versions 1 and 2 were the source renderer's, so no key of a source-rendered stage can match.
    */
-  static final int VERSION = 3;
+  static final int VERSION = 4;
 
   /** A stage this emitter cannot emit; the region falls back with {@code EMIT_FAILED}. */
   static final class EmitFailure extends RuntimeException {
@@ -83,6 +83,8 @@ final class StageBytecodeEmitter {
   private static final ClassDesc CD_FRAME = desc(StageFrame.class);
   private static final ClassDesc CD_CONSTANTS = desc(StageConstants.class);
   private static final ClassDesc CD_OPS = desc(VectorOps.class);
+  private static final ClassDesc CD_FLAVORS =
+      desc(io.github.semyonsinchenko.ladybug4j.codegen.runtime.VectorFlavors.class);
   private static final ClassDesc CD_STAGE = desc(CompiledStage.class);
   private static final ClassDesc CD_SINK = desc(ErrorSink.class);
   private static final ClassDesc CD_FAILURE = desc(FunctionValueException.class);
@@ -132,12 +134,20 @@ final class StageBytecodeEmitter {
   /** Whether rows runs also get the counted loop for {@code ALL} selections. */
   private final boolean denseLoops;
 
+  /** Whether a dense word filter of one comparison uses the Vector API flavor (change 151.3). */
+  private final boolean vectorFlavors;
+
   private StageBytecodeEmitter(
-      StageIR ir, Partition partition, String simpleName, boolean denseLoops) {
+      StageIR ir,
+      Partition partition,
+      String simpleName,
+      boolean denseLoops,
+      boolean vectorFlavors) {
     this.ir = ir;
     this.partition = partition;
     this.self = ClassDesc.of(PACKAGE + "." + simpleName);
     this.denseLoops = denseLoops;
+    this.vectorFlavors = vectorFlavors;
     this.failSlot = new int[ir.nodes().size()];
     int next = 0;
     for (StageIR.Node node : ir.nodes()) {
@@ -175,7 +185,20 @@ final class StageBytecodeEmitter {
    *     form
    */
   static byte[] emit(StageIR ir, Partition partition, String simpleName, boolean denseLoops) {
-    return new StageBytecodeEmitter(ir, partition, simpleName, denseLoops).build();
+    return emit(ir, partition, simpleName, denseLoops, true);
+  }
+
+  /**
+   * {@link #emit(StageIR, Partition, String, boolean)} with the Vector API flavor of dense word
+   * filters switched on or off; a test compares both forms of one stage.
+   */
+  static byte[] emit(
+      StageIR ir,
+      Partition partition,
+      String simpleName,
+      boolean denseLoops,
+      boolean vectorFlavors) {
+    return new StageBytecodeEmitter(ir, partition, simpleName, denseLoops, vectorFlavors).build();
   }
 
   private byte[] build() {
@@ -538,6 +561,9 @@ final class StageBytecodeEmitter {
       Label head = cob.newLabel();
       Label increment = cob.newLabel();
       Label exit = cob.newLabel();
+      if (word != null && word.flavor() != null) {
+        flavorWord(word.flavor(), w, hi, exit);
+      }
       cob.labelBinding(head);
       cob.iload(row).iload(hi).if_icmpge(exit);
       cob.iload(row).loadConstant(63).iand().istore(lane);
@@ -556,6 +582,37 @@ final class StageBytecodeEmitter {
             CD_LONG, "bitCount", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_long));
         cob.i2l().ladd().lstore(step);
       }
+    }
+
+    /**
+     * The flavor's whole-word path: when the word's 64 rows all lie inside the batch, {@code keep}
+     * is the comparison word from {@code VectorFlavors} and the counted loop is skipped; a partial
+     * word falls through to the counted loop. The frame counts the rows the flavor evaluated.
+     */
+    private void flavorWord(Flavor flavor, int w, int hi, Label exit) {
+      Label scalar = cob.newLabel();
+      cob.iload(row).iload(w).loadConstant(6).ishl().if_icmpne(scalar);
+      cob.iload(hi).iload(row).isub().loadConstant(64).if_icmpne(scalar);
+      StageIR.Node column = flavor.column();
+      cob.aload(column("data", column.column()));
+      cob.iload(column("base", column.column())).i2l().iload(row).i2l().ladd();
+      value(flavor.constant());
+      cob.loadConstant(flavor.op());
+      boolean wide = column.physicalType() == PhysicalTypeId.INT64;
+      cob.invokestatic(
+          CD_FLAVORS,
+          wide ? "compareInt64Word" : "compareInt32Word",
+          MethodTypeDesc.of(
+              ConstantDescs.CD_long,
+              CD_SEGMENT,
+              ConstantDescs.CD_long,
+              wide ? ConstantDescs.CD_long : ConstantDescs.CD_int,
+              ConstantDescs.CD_int));
+      cob.lstore(keep);
+      cob.aload(FRAME).dup().getfield(CD_FRAME, "flavorRows", ConstantDescs.CD_long);
+      cob.loadConstant(64L).ladd().putfield(CD_FRAME, "flavorRows", ConstantDescs.CD_long);
+      cob.goto_(exit);
+      cob.labelBinding(scalar);
     }
 
     /** The loop over one word's set selection bits. */
@@ -623,7 +680,15 @@ final class StageBytecodeEmitter {
     }
 
     /** A rows run the dense loop evaluates a word at a time: its one refinement and its leaves. */
-    private record WordFilter(int step, Set<Integer> columns, Set<Integer> constants) {}
+    private record WordFilter(
+        int step, Set<Integer> columns, Set<Integer> constants, Flavor flavor) {}
+
+    /**
+     * The compare-to-bitmask flavor of a word filter (change 151.3): the run is one signed 32- or
+     * 64-bit comparison of a plain column with a constant, evaluated by {@code VectorFlavors} on
+     * every whole word of the batch; {@code op} is the comparison with the column on the left.
+     */
+    private record Flavor(StageIR.Node column, StageIR.Node constant, int op) {}
 
     /**
      * The word form of this run (change 135.16 cut 1), or {@code null}. It applies when the run is
@@ -686,7 +751,49 @@ final class StageBytecodeEmitter {
       if (!local.contains(refined.id()) || refined.physicalType() != PhysicalTypeId.BOOL) {
         return null;
       }
-      return new WordFilter(refine.step(), wordColumns, wordConstants);
+      return new WordFilter(
+          refine.step(), wordColumns, wordConstants, vectorFlavors ? flavor(refined) : null);
+    }
+
+    /** The flavor of a word filter whose one node is {@code refined}, or {@code null}. */
+    private Flavor flavor(StageIR.Node refined) {
+      int count = 0;
+      for (StageIR.Event event : run.events()) {
+        if (!(event.action() instanceof StageIR.WriteColumn)) {
+          count++;
+        }
+      }
+      // The refined comparison and its refinement, nothing else.
+      if (count != 2 || refined.op() != StageIR.Op.CALL || refined.inputs().size() != 2) {
+        return null;
+      }
+      int op = VectorFlavorShapes.comparisonCode(refined.kernel());
+      if (op < 0) {
+        return null;
+      }
+      StageIR.Node left = ir.nodes().get(refined.inputs().get(0));
+      StageIR.Node right = ir.nodes().get(refined.inputs().get(1));
+      if (left.constant() && plainColumn(right)) {
+        StageIR.Node swap = left;
+        left = right;
+        right = swap;
+        op = VectorFlavorShapes.flipped(op);
+      }
+      if (!plainColumn(left) || !right.constant()) {
+        return null;
+      }
+      PhysicalTypeId type = left.physicalType();
+      if ((type != PhysicalTypeId.INT64 && type != PhysicalTypeId.INT32)
+          || right.physicalType() != type) {
+        return null;
+      }
+      return new Flavor(left, right, op);
+    }
+
+    private boolean plainColumn(StageIR.Node node) {
+      return node.op() == StageIR.Op.COLUMN
+          && node.domain() != StageIR.FLAT
+          && ir.columns().get(node.column()).encoding() == StageIR.Encoding.PLAIN;
     }
 
     /** Whether a value of {@code type} is one fixed-width local of a word-form run. */

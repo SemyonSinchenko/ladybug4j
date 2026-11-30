@@ -236,7 +236,7 @@ class TemporalAdjacencyDatabaseTest {
           CodegenOptions.defaults().withMode(CodegenOptions.Mode.TIERED),
           CodegenOptions.defaults()
               .withMode(CodegenOptions.Mode.ADAPTIVE)
-              .withAdaptiveBatchThreshold(1));
+              .withAdaptiveTimeBudget(java.time.Duration.ZERO));
 
   /** Three executions of each window query, in order. */
   private static List<Run> runAll(Database database, Window window) {

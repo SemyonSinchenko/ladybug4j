@@ -16,8 +16,9 @@ import java.time.Duration;
  * @param compileTimeout how long a statement waits for a concurrent compilation of its stage
  * @param verify whether every batch also runs on the scalar evaluators and is compared
  * @param fault test and debug fault injection; {@link Fault#NONE} in normal operation
- * @param adaptiveBatchThreshold batches an adaptive region evaluates, summed over the executions of
- *     its prepared statement, before it requests compilation
+ * @param adaptiveTimeBudget the interpreted time an adaptive region spends evaluating its own
+ *     operators, summed over the executions of its prepared statement, before it requests
+ *     compilation; zero requests it after the first flushed batch
  * @param compileThreads the background compile workers of adaptive mode
  * @param compileQueueCapacity the bound of the background compile queue of adaptive mode
  */
@@ -29,7 +30,7 @@ public record CodegenOptions(
     Duration compileTimeout,
     boolean verify,
     Fault fault,
-    int adaptiveBatchThreshold,
+    Duration adaptiveTimeBudget,
     int compileThreads,
     int compileQueueCapacity) {
 
@@ -51,23 +52,30 @@ public record CodegenOptions(
     /** Run scalar for {@code tieredThreshold} executions, then compile before the next one. */
     TIERED,
     /**
-     * Start scalar and compile in the background once a region's batch count reaches its threshold.
+     * Start scalar and compile in the background once a region's interpreted time reaches its
+     * budget.
      */
     ADAPTIVE
   }
 
-  /** Injected failures for tests of the fallback and verification paths. */
+  /** Injected failures and forced forms for tests of the fallback, verification and flavors. */
   public enum Fault {
     NONE,
     /** Every compilation fails as if the class had been rejected at definition. */
     COMPILE_FAILURE,
     /** Generated stages drop the first surviving row of every refined batch. */
-    WRONG_RESULT
+    WRONG_RESULT,
+    /**
+     * Compiled stages use their scalar loops only, without Vector API flavors (change 151.3): the
+     * forced-flavor mode differential tests and benchmarks compare against.
+     */
+    SCALAR_FLAVORS
   }
 
   public CodegenOptions {
-    if (mode == null || compileTimeout == null || fault == null) {
-      throw new IllegalArgumentException("mode, compile timeout, and fault are required");
+    if (mode == null || compileTimeout == null || fault == null || adaptiveTimeBudget == null) {
+      throw new IllegalArgumentException(
+          "mode, compile timeout, fault, and adaptive time budget are required");
     }
     if (tieredThreshold < 0 || cacheCapacity < 1 || maxMethodBytes < 1) {
       throw new IllegalArgumentException(
@@ -81,9 +89,9 @@ public record CodegenOptions(
     if (compileTimeout.isNegative() || compileTimeout.isZero()) {
       throw new IllegalArgumentException("the compile timeout must be positive: " + compileTimeout);
     }
-    if (adaptiveBatchThreshold < 1) {
+    if (adaptiveTimeBudget.isNegative()) {
       throw new IllegalArgumentException(
-          "the adaptive batch threshold must be at least 1: " + adaptiveBatchThreshold);
+          "the adaptive time budget must not be negative: " + adaptiveTimeBudget);
     }
     if (compileThreads < 1) {
       throw new IllegalArgumentException(
@@ -109,13 +117,16 @@ public record CodegenOptions(
         Duration.ofMillis(Limits.CODEGEN_COMPILE_TIMEOUT_MILLIS),
         false,
         Fault.NONE,
-        DEFAULT_ADAPTIVE_BATCH_THRESHOLD,
+        DEFAULT_ADAPTIVE_TIME_BUDGET,
         DEFAULT_COMPILE_THREADS,
         DEFAULT_COMPILE_QUEUE_CAPACITY);
   }
 
-  /** The change 104 tiering policy: no region is compiled before it processed 10 000 batches. */
-  public static final int DEFAULT_ADAPTIVE_BATCH_THRESHOLD = 10_000;
+  /**
+   * The change 151.2 trigger: a region compiles once it spent 200 ms interpreted, the budget change
+   * 135.22 measured best against the former 10 000-batch constant.
+   */
+  public static final Duration DEFAULT_ADAPTIVE_TIME_BUDGET = Duration.ofMillis(200);
 
   /** One background compile worker; the compile pool is separate from the query workers. */
   public static final int DEFAULT_COMPILE_THREADS = 1;
@@ -133,7 +144,7 @@ public record CodegenOptions(
         compileTimeout,
         verify,
         fault,
-        adaptiveBatchThreshold,
+        adaptiveTimeBudget,
         compileThreads,
         compileQueueCapacity);
   }
@@ -148,7 +159,7 @@ public record CodegenOptions(
         compileTimeout,
         verify,
         fault,
-        adaptiveBatchThreshold,
+        adaptiveTimeBudget,
         compileThreads,
         compileQueueCapacity);
   }
@@ -163,13 +174,13 @@ public record CodegenOptions(
         compileTimeout,
         verify,
         fault,
-        adaptiveBatchThreshold,
+        adaptiveTimeBudget,
         compileThreads,
         compileQueueCapacity);
   }
 
-  /** These options with adaptive batch threshold {@code adaptiveBatchThreshold}. */
-  public CodegenOptions withAdaptiveBatchThreshold(int adaptiveBatchThreshold) {
+  /** These options with the adaptive time budget {@code adaptiveTimeBudget}. */
+  public CodegenOptions withAdaptiveTimeBudget(Duration adaptiveTimeBudget) {
     return new CodegenOptions(
         mode,
         tieredThreshold,
@@ -178,7 +189,7 @@ public record CodegenOptions(
         compileTimeout,
         verify,
         fault,
-        adaptiveBatchThreshold,
+        adaptiveTimeBudget,
         compileThreads,
         compileQueueCapacity);
   }
@@ -193,7 +204,7 @@ public record CodegenOptions(
         compileTimeout,
         verify,
         fault,
-        adaptiveBatchThreshold,
+        adaptiveTimeBudget,
         compileThreads,
         compileQueueCapacity);
   }
@@ -208,7 +219,7 @@ public record CodegenOptions(
         compileTimeout,
         verify,
         fault,
-        adaptiveBatchThreshold,
+        adaptiveTimeBudget,
         compileThreads,
         compileQueueCapacity);
   }

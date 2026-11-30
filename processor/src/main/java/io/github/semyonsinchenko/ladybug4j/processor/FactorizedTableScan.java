@@ -244,13 +244,18 @@ public final class FactorizedTableScan implements PhysicalOperator {
     DataChunk[] chunks = worker.chunks().toArray(DataChunk[]::new);
     NestedValues[] readers = RowBuffer.readers(child.layouts(), worker.governor());
     return new StreamingState(id, worker) {
+      // A range longer than this pipeline's chunk (change 151.4: ranges follow the execution's
+      // capacity, a pipeline's chunks may be smaller) is copied in several batches.
+      private int pending = -1;
+      private int pendingOffset;
+
       @Override
       boolean next() {
         worker.checkCancelled(operatorId);
         if (completedEarly()) {
           return false;
         }
-        int range = ranges.next();
+        int range = pending >= 0 ? pending : ranges.next();
         if (range < 0) {
           if (ranges.takeNullRow()) {
             chunk.reset(1);
@@ -264,17 +269,28 @@ public final class FactorizedTableScan implements PhysicalOperator {
           worker.morsels().sourceExhausted();
           return false;
         }
-        int rows = ranges.counts[range];
-        worker
-            .morsels()
-            .morselClaimed(operatorId, ranges.starts[range], ranges.starts[range] + rows, null);
+        int total = ranges.counts[range];
+        int offset = pendingOffset;
+        if (offset == 0) {
+          worker
+              .morsels()
+              .morselClaimed(operatorId, ranges.starts[range], ranges.starts[range] + total, null);
+          profile.add(QueryProfile.Metric.MORSELS, operatorId, 1);
+        }
+        int rows = Math.min(total - offset, chunk.capacity());
+        if (offset + rows < total) {
+          pending = range;
+          pendingOffset = offset + rows;
+        } else {
+          pending = -1;
+          pendingOffset = 0;
+        }
         chunk.reset(rows);
         long copied =
             ranges
                 .tables
                 .get(ranges.tableIndexes[range])
-                .copyRows(ranges.starts[range], rows, vectors, readers);
-        profile.add(QueryProfile.Metric.MORSELS, operatorId, 1);
+                .copyRows(ranges.starts[range] + offset, rows, vectors, readers);
         profile.add(QueryProfile.Metric.BYTES_COPIED, operatorId, copied);
         profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, rows);
         profile.add(

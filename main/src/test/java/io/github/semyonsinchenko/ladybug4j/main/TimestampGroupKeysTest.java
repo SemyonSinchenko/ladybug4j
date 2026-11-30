@@ -122,7 +122,9 @@ class TimestampGroupKeysTest {
                           query,
                           ParameterValues.empty(),
                           ExecutionOptions.withThreads(threads),
-                          CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1),
+                          CodegenOptions.defaults()
+                              .withMode(mode)
+                              .withAdaptiveTimeBudget(java.time.Duration.ZERO),
                           1)
                       .getFirst());
         } catch (RuntimeException | AssertionError failure) {

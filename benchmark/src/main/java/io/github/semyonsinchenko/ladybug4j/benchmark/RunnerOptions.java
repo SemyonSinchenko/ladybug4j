@@ -203,7 +203,8 @@ record RunnerOptions(
                                  join.hashPartitionBits, join.directDensity,
                                  join.directEnabled, aggregate.directorySlots,
                                  codegen.tieredThreshold,
-                                 codegen.adaptiveBatchThreshold,
+                                 codegen.adaptiveTimeBudgetMillis,
+                                 codegen.vectorFlavors,
                                  scheduler.rowsPerWorker,
                                  execution.vectorCapacity,
                                  database.exclusiveReads and

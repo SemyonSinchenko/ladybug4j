@@ -34,7 +34,10 @@ class ListCopiesQueryEventTest {
     return Database.open(
         NativeFixtures.path("optimizer/benchmark-small-db"),
         DatabaseOptions.defaults()
-            .withCodegen(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1)));
+            .withCodegen(
+                CodegenOptions.defaults()
+                    .withMode(mode)
+                    .withAdaptiveTimeBudget(java.time.Duration.ZERO)));
   }
 
   private static List<String> rows(Connection connection, String query) {

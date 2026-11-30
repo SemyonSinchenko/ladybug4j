@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClauseType;
@@ -32,6 +33,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.Existence
 import io.github.semyonsinchenko.ladybug4j.planner.SubqueryGraph.QueryGraphContext;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -167,7 +169,7 @@ public final class Planner {
   /** The regular query of {@code statement}. */
   static BoundRegularQuery supportedQuery(BoundStatement statement) {
     return switch (statement) {
-      case BoundRegularQuery regular -> regular;
+      case BoundRegularQuery regular -> TimeRespectingRewrite.apply(regular);
     };
   }
 
@@ -642,7 +644,8 @@ public final class Planner {
       Set<String> valueNodes,
       List<BoundExpression> correlatedExpressions) {
     List<PlanBuilder> builders =
-        graphBuilders(graphs, carried, predicates, properties, valueNodes, correlatedExpressions);
+        graphBuilders(
+            graphs, carried, predicates, properties, valueNodes, correlatedExpressions, Map.of());
     LogicalOperator plan = null;
     List<BoundExpression> assigned = new ArrayList<>();
     boolean expressionsScanPlanned = false;
@@ -758,6 +761,10 @@ public final class Planner {
       Map<String, List<PropertyExpression>> properties,
       Set<String> valueNodes) {
     OptionalLegs.OptionalLeg leg = match.leg();
+    Map<String, TimeRespectingCondition> timeRespecting = new HashMap<>();
+    for (TimeRespectingCondition condition : match.clause().timeRespecting()) {
+      timeRespecting.put(condition.rel(), condition);
+    }
     if (leg == null) {
       return graphBuilders(
           match.clause().collection().graphs(),
@@ -765,7 +772,8 @@ public final class Planner {
           conjuncts(match.clause()),
           properties,
           valueNodes,
-          null);
+          null,
+          timeRespecting);
     }
     return switch (leg.strategy()) {
       case FIRST_CLAUSE, UNCORRELATED, PRIMARY_KEY_LOOKUP ->
@@ -775,7 +783,8 @@ public final class Planner {
               leg.legPredicates(),
               properties,
               valueNodes,
-              null);
+              null,
+              timeRespecting);
       case UNNEST_LEFT_JOIN ->
           graphBuilders(
               match.clause().collection().graphs(),
@@ -783,7 +792,8 @@ public final class Planner {
               leg.legPredicates(),
               properties,
               valueNodes,
-              null);
+              null,
+              timeRespecting);
       case CORRELATED ->
           graphBuilders(
               match.clause().collection().graphs(),
@@ -791,7 +801,8 @@ public final class Planner {
               leg.legPredicates(),
               properties,
               valueNodes,
-              leg.correlatedExpressions());
+              leg.correlatedExpressions(),
+              timeRespecting);
     };
   }
 
@@ -812,7 +823,8 @@ public final class Planner {
       List<BoundExpression> conjuncts,
       Map<String, List<PropertyExpression>> properties,
       Set<String> valueNodes,
-      List<BoundExpression> correlatedExpressions) {
+      List<BoundExpression> correlatedExpressions,
+      Map<String, TimeRespectingCondition> timeRespecting) {
     boolean[] skip = new boolean[graphs.size()];
     boolean anyPlanned = false;
     for (int g = 0; g < graphs.size(); g++) {
@@ -867,7 +879,8 @@ public final class Planner {
               valueNodes,
               idOnly,
               scanned.isEmpty() ? List.of() : correlatedExpressions,
-              scanned));
+              scanned,
+              timeRespecting));
     }
     return result;
   }

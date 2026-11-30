@@ -31,7 +31,45 @@ Each record states:
 - **Provisional (laptop, 2026-11-13)**: JMH `smoke`, 2048 rows, `ALL` and 50 % `BITMASK`, 10 %
   and 50 % pass: 353-357 ns against 721-2 021 ns for the scalar loop (2.0-5.7x). Not decisive.
 - **Decision**: pending; the change 124.9 gate stopped after its typed phase (maintainer decision
-  2026-11-13), and the AWS measurement moves to change 124.10.
+  2026-11-13), and the AWS measurement moves to change 124.10. Realized in compiled stages by change
+  151.3 (record below); the interpreter keeps its scalar loop.
+
+## Compare-to-bitmask flavor of compiled filter stages (change 151.3)
+
+- **Kernel**: `codegen.runtime.VectorFlavors.compareInt64Word` and `compareInt32Word`, the
+  realization of D10 in compiled stages. `LongVector` and `IntVector` compare one whole 64-row word
+  of a plain column with a broadcast constant (preferred species), and each `VectorMask.toLong()`
+  is ORed into the result word, which the stage ANDs once with validity and selection. Dispatch:
+  the stage's dense branch, chosen per batch from the exact `ALL` selection form, for words whose
+  64 rows lie inside the batch; one signed comparison of an `INT64`/`INT32` column (also
+  `TIMESTAMP`, `DATE`) with a constant, either operand order. Partial words, `BITMASK` and
+  `INDEXED` batches use the stage's scalar loops.
+- **Baseline**: the same compiled stage in the forced scalar mode (`Fault.SCALAR_FLAVORS`), the
+  change 135.16 dense word loop, plus the interpreter.
+- **Machine**: AWS c7i.4xlarge (Xeon 8488C), C1E/C6 disabled, pinned to one CPU (`taskset -c 2`),
+  Temurin 25.0.4.1.
+- **JMH configuration**: `codegen/src/jmh/.../GeneratedFilterBenchmark`, preset `grid` (2 forks, 3
+  x 1 s warmup, 5 x 1 s measurement), 2,048 rows per operation.
+- **Grid**: filter `int64-lt` (`x < 1000` over 0-1999, about 50 % pass) and `date` (`d > date`) x
+  selection `ALL`, `BITMASK-50` x nulls 0 %, 10 % x backend interpreter, generated with flavor,
+  generated forced scalar.
+- **Result** (us/op, 2026-11-28):
+
+  | Cell | Interpreter | Flavor | Forced scalar | Flavor / forced scalar |
+  |---|---|---|---|---|
+  | int64-lt, ALL, nulls 0 | 3.499 | 1.608 | 2.962 | **0.54** |
+  | int64-lt, ALL, nulls 10 | 3.498 | 1.620 | 3.277 | **0.49** |
+  | date, ALL, nulls 0 | 3.408 | 2.655 | 4.001 | **0.66** |
+  | date, ALL, nulls 10 | 3.395 | 2.476 | 3.808 | **0.65** |
+  | int64-lt, BITMASK-50, nulls 0 / 10 | 3.665 / 4.196 | 3.254 / 4.368 | 3.305 / 4.422 | 0.98 / 0.99 (flavor not used) |
+  | date, BITMASK-50, nulls 0 / 10 | 3.484 / 3.571 | 3.185 / 4.136 | 3.209 / 4.136 | 0.99 / 1.00 (flavor not used) |
+
+  Allocation per operation stays within the shell budget (`GeneratedStageAllocationTest
+  .theCompareFlavorStaysWithinTheShellBudget`).
+- **Decision**: keep (2026-11-28). The whole-word cells win 1.5-2.0x over the forced scalar stage,
+  meeting D10's 1.5x threshold, and the end-to-end gate of change 151.3 (its `design.md`) shows no
+  regression beyond the noise rule. The forced scalar `date` stage is slower than the interpreter
+  (1.12-1.17); the flavor brings it to 0.73-0.78 of the interpreter.
 
 ## Key words in the aggregate directory (change 135.3)
 

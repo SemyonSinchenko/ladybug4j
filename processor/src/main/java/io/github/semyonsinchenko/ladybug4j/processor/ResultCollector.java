@@ -402,7 +402,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
     Expansion(WorkerContext worker) {
       this.worker = worker;
       this.profile = worker.profile();
-      this.blockRows = worker.execution().vectorCapacity();
+      this.blockRows = worker.vectorCapacity();
       this.expanded = new DataChunk[expandedChunks.length];
       this.selected = new int[expandedChunks.length][];
       this.selectedCounts = new int[expandedChunks.length];
@@ -544,9 +544,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
               .createChild("collector-" + id + "-worker-" + worker.workerIndex(), ScopeRole.SINK);
       RowBuffer buffer;
       try {
-        buffer =
-            new RowBuffer(
-                layouts, worker.governor(), sinkScope, worker.execution().vectorCapacity());
+        buffer = new RowBuffer(layouts, worker.governor(), sinkScope, worker.vectorCapacity());
       } catch (RuntimeException | Error failure) {
         try {
           sinkScope.close();
@@ -624,7 +622,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       this.worker = worker;
       this.input = input;
       this.profile = worker.profile();
-      this.nextRows = worker.execution().vectorCapacity();
+      this.nextRows = worker.vectorCapacity();
       RootShared shared = (RootShared) worker.execution().sharedState(id);
       this.results = shared.results;
       this.handOff = shared.handOff;
@@ -716,7 +714,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
      */
     private boolean publish(boolean more) {
       RowBuffer rows = batch.rows();
-      nextRows = Math.max(worker.execution().vectorCapacity(), rows.capacity());
+      nextRows = Math.max(worker.vectorCapacity(), rows.capacity());
       nextStringBytes = Math.max(RowBuffer.INITIAL_STRING_BYTES, rows.stringCapacity());
       rows.returnLentNested();
       held = batch;

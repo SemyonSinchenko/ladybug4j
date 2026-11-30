@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpres
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.RecursiveInfo;
+import io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
@@ -62,13 +63,17 @@ final class PlanBuilder {
   /** Unique names of the nodes the expressions scan binds. */
   private final Set<String> expressionsScanNodes;
 
+  /** The match clause's time-respecting conditions by recursive relationship (change 150). */
+  private final Map<String, TimeRespectingCondition> timeRespecting;
+
   PlanBuilder(
       QueryGraphContext context,
       List<BoundExpression> conjuncts,
       Map<String, List<PropertyExpression>> properties,
       Set<String> valueVariables,
       Set<String> idOnlyNodes) {
-    this(context, conjuncts, properties, valueVariables, idOnlyNodes, List.of(), Set.of());
+    this(
+        context, conjuncts, properties, valueVariables, idOnlyNodes, List.of(), Set.of(), Map.of());
   }
 
   PlanBuilder(
@@ -78,8 +83,10 @@ final class PlanBuilder {
       Set<String> valueVariables,
       Set<String> idOnlyNodes,
       List<BoundExpression> correlatedExpressions,
-      Set<String> expressionsScanNodes) {
+      Set<String> expressionsScanNodes,
+      Map<String, TimeRespectingCondition> timeRespecting) {
     this.context = context;
+    this.timeRespecting = Map.copyOf(timeRespecting);
     this.conjuncts = List.copyOf(conjuncts);
     this.properties = properties;
     this.valueVariables = Set.copyOf(valueVariables);
@@ -408,7 +415,8 @@ final class PlanBuilder {
     }
     RecursiveExtend extend =
         new RecursiveExtend(
-            bound, nbr, rel, direction, nodePredicateChild, OptionalLong.empty(), false, false);
+                bound, nbr, rel, direction, nodePredicateChild, OptionalLong.empty(), false, false)
+            .withTimeRespecting(Optional.ofNullable(timeRespecting.get(rel.uniqueName())));
     LogicalOperator probe =
         valueVariables.contains(rel.uniqueName())
             ? pathPropertyProbe(extend.tracking(), rel, bound, direction)

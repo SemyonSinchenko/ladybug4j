@@ -280,7 +280,10 @@ class IntervalInMemoryQueriesTest {
   private static List<List<Object>> run(
       String query, ParameterValues parameters, CodegenOptions.Mode mode, int threads) {
     CodegenBackend backend =
-        new CodegenBackend(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1));
+        new CodegenBackend(
+            CodegenOptions.defaults()
+                .withMode(mode)
+                .withAdaptiveTimeBudget(java.time.Duration.ZERO));
     PhysicalPlan plan =
         InMemoryQueries.map(storage, InMemoryStatistics.of(storage), query, parameters);
     StatementStages stages = backend.prepare(plan);

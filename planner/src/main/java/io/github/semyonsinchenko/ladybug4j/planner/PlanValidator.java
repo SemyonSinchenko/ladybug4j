@@ -605,9 +605,18 @@ public final class PlanValidator {
   /**
    * Native {@code LogicalRecursiveExtend}: its only child is the node-predicate semi-mask plan,
    * rooted at the {@code RECURSIVE_EXTEND_PATH_NODE} masker over a scan and filter of the recursive
-   * node's tables.
+   * node's tables. An applied time-respecting condition (change 150) replaces path tracking: its
+   * extend is a walk without a node predicate that tracks no path.
    */
   private static void checkRecursiveExtend(RecursiveExtend extend) {
+    if (extend.timeRespectingApplied()
+        && (extend.trackPath()
+            || extend.recursive().nodePredicate().isPresent()
+            || extend.recursive().semantic()
+                != io.github.semyonsinchenko.ladybug4j.binder.PathSemantic.WALK)) {
+      throw new PlannerInvariantException(
+          "RECURSIVE_EXTEND with an applied time-respecting condition must be an untracked walk");
+    }
     if (extend.nodePredicateChild().isEmpty() != extend.recursive().nodePredicate().isEmpty()) {
       throw new PlannerInvariantException(
           "RECURSIVE_EXTEND has a node-predicate child exactly when its pattern has one");

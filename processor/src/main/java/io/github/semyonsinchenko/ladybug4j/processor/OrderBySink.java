@@ -395,7 +395,7 @@ final class OrderBySink implements PhysicalOperator {
         listPositions[g] = new int[][] {HeapScratch.emptyInts()};
       }
       this.threshold =
-          bound >= 0 ? reduceThreshold(bound, worker.execution().vectorCapacity()) : Long.MAX_VALUE;
+          bound >= 0 ? reduceThreshold(bound, worker.vectorCapacity()) : Long.MAX_VALUE;
       this.prefilterFirstKey =
           bound >= 0
               && rowChunk != null
@@ -405,7 +405,7 @@ final class OrderBySink implements PhysicalOperator {
 
     private long[] compactScratch() {
       if (compactScratch.length == 0) {
-        compactScratch = new long[worker.execution().vectorCapacity()];
+        compactScratch = new long[worker.vectorCapacity()];
       }
       return compactScratch;
     }
@@ -551,7 +551,7 @@ final class OrderBySink implements PhysicalOperator {
           columns.listLayouts(),
           worker.governor(),
           freshScope(),
-          worker.execution().vectorCapacity());
+          worker.vectorCapacity());
     }
 
     /** Sorts the run and keeps its first {@code bound} rows in a fresh run; sets the boundary. */

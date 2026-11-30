@@ -113,6 +113,8 @@ class KernelCoverageTest {
 
   private static final List<String> PINNED_VECTOR_API_SOURCES =
       List.of(
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/runtime/"
+              + "VectorFlavors.java",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/hash/"
               + "VectorHashFunctions.java",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/string/"

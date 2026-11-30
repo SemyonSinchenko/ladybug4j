@@ -137,7 +137,7 @@ class FilterAcrossFlattenTest {
     CodegenOptions options =
         CodegenOptions.defaults()
             .withMode(CodegenOptions.Mode.ADAPTIVE)
-            .withAdaptiveBatchThreshold(1);
+            .withAdaptiveTimeBudget(java.time.Duration.ZERO);
     try (InMemoryQueries.Prepared statement = prepare(LESS, options)) {
       assertEquals(17, count(statement), "the first, interpreted execution");
       long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(30);

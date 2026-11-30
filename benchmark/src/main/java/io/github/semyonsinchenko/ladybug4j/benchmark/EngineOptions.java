@@ -30,7 +30,8 @@ final class EngineOptions {
           "join.directEnabled",
           "aggregate.directorySlots",
           "codegen.tieredThreshold",
-          "codegen.adaptiveBatchThreshold",
+          "codegen.adaptiveTimeBudgetMillis",
+          "codegen.vectorFlavors",
           "scheduler.rowsPerWorker",
           "execution.vectorCapacity",
           "database.exclusiveReads",
@@ -101,8 +102,15 @@ final class EngineOptions {
         case "aggregate.directorySlots" ->
             execution = execution.withAggregateDirectorySlots(intValue(value));
         case "codegen.tieredThreshold" -> codegen = withTieredThreshold(codegen, intValue(value));
-        case "codegen.adaptiveBatchThreshold" ->
-            codegen = codegen.withAdaptiveBatchThreshold(intValue(value));
+        case "codegen.vectorFlavors" ->
+            codegen =
+                booleanValue(value)
+                    ? codegen
+                    : codegen.withFault(
+                        io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions.Fault
+                            .SCALAR_FLAVORS);
+        case "codegen.adaptiveTimeBudgetMillis" ->
+            codegen = codegen.withAdaptiveTimeBudget(java.time.Duration.ofMillis(longValue(value)));
         case "scheduler.rowsPerWorker" -> execution = execution.withRowsPerWorker(intValue(value));
         case "execution.vectorCapacity" ->
             execution = execution.withVectorCapacity(intValue(value));
@@ -177,7 +185,7 @@ final class EngineOptions {
         codegen.compileTimeout(),
         codegen.verify(),
         codegen.fault(),
-        codegen.adaptiveBatchThreshold(),
+        codegen.adaptiveTimeBudget(),
         codegen.compileThreads(),
         codegen.compileQueueCapacity());
   }

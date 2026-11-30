@@ -134,6 +134,7 @@ native counterpart to claim.
 | `LBJ-binder-query-graph` | `binder.QueryGraph` | `src/include/binder/query/query_graph.h` | connected pattern graph |
 | `LBJ-binder-path-semantic` | `binder.PathSemantic` | `QueryRelTypeUtils::getPathSemantic` in `src/common/enums/query_rel_type.cpp` | walk, trail and acyclic as bound from the pattern keyword |
 | `LBJ-binder-recursive-info` | `binder.RecursiveInfo` | `RecursiveInfo` of `src/include/binder/expression/rel_expression.h` | bounds, semantic, comprehension node and relationship, split predicates, virtual length |
+| `LBJ-binder-time-respecting-condition` | `binder.TimeRespectingCondition` | — (no native counterpart; native enumerates paths and filters them) | recognized order, gap and window conjuncts of a path, or the decline reason |
 | `LBJ-binder-query-graph-collection` | `binder.QueryGraphCollection` | `src/include/binder/query/query_graph.h` (`QueryGraphCollection`) | connected components in native merge order |
 | `LBJ-binder-recursive-path` | `binder.RecursivePath` | recursive pattern surface of `src/include/binder` | deferred: recursive path binding placeholder |
 | `LBJ-binder-stale-binding` | `binder.StaleBindingException` | JVM prepared-statement dependency check | stale catalog or registry rejection |
@@ -165,6 +166,7 @@ native counterpart to claim.
 | `LBJ-codegen-stage-ir` | `codegen.StageIR` | JVM-specific (no native counterpart) | typed, validated SSA IR of one expression-stage region of a mapped pipeline |
 | `LBJ-codegen-statement-stages` | `codegen.StatementStages` | JVM-specific (no native counterpart) | per-statement compilation state, one binding per execution, code generation explain report |
 | `LBJ-codegen-vector-ops` | `codegen.runtime.VectorOps` | JVM-specific (no native counterpart) | little-endian value and bit-word access plus checked UTF-8 start and length reads |
+| `LBJ-codegen-vector-flavors` | `codegen.runtime.VectorFlavors` | JVM-specific (no native counterpart) | Vector API compare-to-bitmask word of compiled filter stages (change 151.3) |
 | `LBJ-codegen-verification-mismatch` | `codegen.CodegenVerificationException` | JVM-specific (no native counterpart) | verification mode: generated and scalar results of a batch disagreed |
 | `LBJ-common-auxiliary-buffer` | `common.AuxiliaryBuffer` | auxiliary buffers of `src/include/common/vector/value_vector.h` | sealed UTF-8 cursor/data and named ID-component view roles; general nested children stay rejected |
 | `LBJ-common-arrow-vector-view` | `common.ArrowVectorView` | `ArrowConverter` in `src/include/common/arrow/arrow_converter.h`; `value_vector.h` befriends `ArrowColumnVector` | explicit zero-copy Arrow wrapper at import/export/result boundaries; fixed widths 1/2/4/8 and Boolean only, slices need byte-aligned bit bases |
@@ -327,6 +329,7 @@ native counterpart to claim.
 | `LBJ-graph-level-sink` | `graph.LevelSink` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
 | `LBJ-graph-frontier-view` | `graph.FrontierView` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
 | `LBJ-graph-frontier-runtime` | `graph.FrontierRuntime` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
+| `LBJ-graph-time-respecting-search` | `graph.TimeRespectingSearch` | — (no native counterpart; native enumerates paths and filters them) | state-carrying walk search of time-respecting patterns |
 | `LBJ-graph-path-semantic` | `graph.PathSemantic` | `PathSemantic` in `src/include/common/enums/path_semantic.h` | walk, trail and acyclic kinds used by variable-length patterns |
 | `LBJ-graph-path-enumerator` | `graph.PathEnumerator` | `PathsOutputWriter::dfsSlow` in `src/function/gds/output_writer.cpp`, parent records of `src/function/gds/bfs_graph.cpp` | path enumeration with native output checks and deterministic ACYCLIC self-loop handling |
 | `LBJ-graph-edge-step-factory` | `graph.EdgeStepFactory` | edge-compute hook of `src/function/gds/rec_joins.cpp` | one predicate edge step per relationship step |

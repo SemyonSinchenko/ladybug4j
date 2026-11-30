@@ -34,6 +34,7 @@ final class AdaptiveRegion implements RegionStatusSource {
   final RegionCompilation compilation;
   private final CodegenOptions options;
   private final AtomicLong batches = new AtomicLong();
+  private final AtomicLong nanos = new AtomicLong();
   private final AtomicInteger state = new AtomicInteger(State.IDLE.ordinal());
   private volatile GeneratedRegionStage published;
   private volatile long compileNanos;
@@ -69,9 +70,20 @@ final class AdaptiveRegion implements RegionStatusSource {
     return batches.addAndGet(delta);
   }
 
-  /** Resets the count after a rejected request, so the next request waits another threshold. */
+  /** The region's accumulated measured interpreted time over every execution of the statement. */
+  long nanos() {
+    return nanos.get();
+  }
+
+  /** Adds the worker's unreported time delta and returns the new total. */
+  long addNanos(long delta) {
+    return nanos.addAndGet(delta);
+  }
+
+  /** Resets the counts after a rejected request, so the next request waits another budget. */
   void resetBatches() {
     batches.set(0);
+    nanos.set(0);
   }
 
   /**

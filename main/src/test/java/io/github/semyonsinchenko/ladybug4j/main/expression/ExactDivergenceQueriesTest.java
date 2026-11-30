@@ -168,7 +168,10 @@ class ExactDivergenceQueriesTest {
   private static List<List<Object>> run(String query, CodegenOptions.Mode mode, int threads) {
     PhysicalPlan plan = InMemoryQueries.map(storage, InMemoryStatistics.of(storage), query);
     CodegenBackend backend =
-        new CodegenBackend(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1));
+        new CodegenBackend(
+            CodegenOptions.defaults()
+                .withMode(mode)
+                .withAdaptiveTimeBudget(java.time.Duration.ZERO));
     try {
       StatementStages stages = backend.prepare(plan);
       if (mode == CodegenOptions.Mode.EAGER) {

@@ -13,10 +13,13 @@ import java.util.List;
  * over a {@link HandOffTap}, the batch counting that feeds the adaptive trigger, and the switch to
  * an adopt-mode {@link GeneratedRegionState} at a morsel boundary.
  *
- * <p>The interpreted path counts each batch it evaluates and adds the unreported delta to the
- * region's shared count once per morsel or per 1 024 batches, so no shared write happens per batch.
- * The switch happens at most once per worker and region, never inside a morsel. In verification
- * mode the scalar chain keeps driving and a dry generated state is compared on every later batch.
+ * <p>The interpreted path counts each batch it evaluates and measures the time the region's own
+ * operators spend on it: one clock read pair per batch around the scalar chain, minus the time the
+ * tap spent pulling the input (change 151.2). It adds the unreported deltas to the region's shared
+ * totals once per morsel or per 1 024 batches, so no shared write happens per batch, and requests
+ * compilation once the time reaches the adaptive time budget. The switch happens at most once per
+ * worker and region, never inside a morsel. In verification mode the scalar chain keeps driving and
+ * a dry generated state is compared on every later batch.
  *
  * <p>Lifetime: one worker of one task ({@code WORKER_LOCAL}); {@link #close()} closes the generated
  * states first, then the scalar states in reverse order, exactly once.
@@ -40,8 +43,12 @@ final class AdaptiveRegionState implements OperatorLocalState {
   private GeneratedRegionState generated;
   private GeneratedRegionState dry;
   private OperatorLocalState current;
+  private final java.util.function.LongSupplier clock;
+  private final long budgetNanos;
   private long localBatches;
   private long reportedBatches;
+  private long localNanos;
+  private long reportedNanos;
   private boolean closed;
 
   AdaptiveRegionState(
@@ -63,6 +70,14 @@ final class AdaptiveRegionState implements OperatorLocalState {
     this.service = service;
     this.firstOperator = region.compilation.region.operatorIds().getFirst();
     this.pipeline = worker.pipeline().id();
+    // A harness without a compile service measures with the system clock.
+    this.clock = service == null ? System::nanoTime : service.clock();
+    this.budgetNanos = options.adaptiveTimeBudget().toNanos();
+  }
+
+  /** The clock the tap measures its input pulls with. */
+  java.util.function.LongSupplier clock() {
+    return clock;
   }
 
   /** Starts the worker on the published path, or on the scalar chain when nothing is published. */
@@ -83,7 +98,16 @@ final class AdaptiveRegionState implements OperatorLocalState {
     while (true) {
       boolean produced;
       try {
-        produced = current.getNextTuple();
+        if (current == scalarLast) {
+          long start = clock.getAsLong();
+          produced = current.getNextTuple();
+          long own = clock.getAsLong() - start - tap.takeInputNanos();
+          if (own > 0) {
+            localNanos += own;
+          }
+        } else {
+          produced = current.getNextTuple();
+        }
       } catch (QueryExecutionException failure) {
         if (dry != null && failure.getCause() instanceof ExpressionEvaluationException expected) {
           requireSameError(expected);
@@ -131,12 +155,15 @@ final class AdaptiveRegionState implements OperatorLocalState {
       return;
     }
     reportedBatches = localBatches;
-    long total = region.addBatches(delta);
-    maybeRequest(total);
+    region.addBatches(delta);
+    long nanosDelta = localNanos - reportedNanos;
+    reportedNanos = localNanos;
+    profile.add(QueryProfile.Metric.INTERPRETED_REGION_NANOS, firstOperator, nanosDelta);
+    maybeRequest(region.addNanos(nanosDelta));
   }
 
-  private void maybeRequest(long total) {
-    if (total < options.adaptiveBatchThreshold()) {
+  private void maybeRequest(long totalNanos) {
+    if (totalNanos < budgetNanos) {
       return;
     }
     if (worker.execution().isCancelled()) {

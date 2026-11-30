@@ -78,7 +78,10 @@ class IntegerWidthQueriesTest {
     return Database.open(
         path,
         TestDatabases.options(threads, 1L << 30, Duration.ofSeconds(20))
-            .withCodegen(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1)));
+            .withCodegen(
+                CodegenOptions.defaults()
+                    .withMode(mode)
+                    .withAdaptiveTimeBudget(java.time.Duration.ZERO)));
   }
 
   /** A result value as an exact integer or a double, in the column's own type. */

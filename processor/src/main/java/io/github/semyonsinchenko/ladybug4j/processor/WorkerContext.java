@@ -147,6 +147,11 @@ public final class WorkerContext {
   }
 
   /** The pipeline this worker runs. */
+  /** The vector capacity of this worker's pipeline (change 151.4). */
+  public int vectorCapacity() {
+    return pipeline.vectorCapacity(execution().vectorCapacity());
+  }
+
   public Pipeline pipeline() {
     return pipeline;
   }

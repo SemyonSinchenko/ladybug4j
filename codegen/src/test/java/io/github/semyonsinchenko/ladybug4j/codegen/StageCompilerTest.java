@@ -63,7 +63,7 @@ class StageCompilerTest {
         Duration.ofSeconds(5),
         false,
         CodegenOptions.Fault.NONE,
-        10_000,
+        CodegenOptions.DEFAULT_ADAPTIVE_TIME_BUDGET,
         1,
         16);
   }

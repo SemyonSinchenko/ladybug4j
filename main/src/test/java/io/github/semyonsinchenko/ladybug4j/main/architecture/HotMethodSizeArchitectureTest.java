@@ -79,6 +79,7 @@ class HotMethodSizeArchitectureTest {
           "function.string.DictionaryStringFilter",
           "function.string.StringKernels",
           "function.string.StringMorselKernels",
+          "graph.TimeRespectingSearch",
           "processor.AggregateMerge",
           "processor.AggregateWorker",
           "processor.CountAntiEdgeChain",

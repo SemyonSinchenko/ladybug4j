@@ -324,8 +324,8 @@ class BenchmarkWorkerTest {
             Map.of(
                 "region.chunkBytes",
                 "1048576",
-                "codegen.adaptiveBatchThreshold",
-                "1000",
+                "codegen.adaptiveTimeBudgetMillis",
+                "50",
                 "scheduler.rowsPerWorker",
                 "8",
                 "execution.vectorCapacity",
@@ -336,7 +336,7 @@ class BenchmarkWorkerTest {
     assertEquals(
         defaults.sizeThresholdBytes(), options.execution().regionSettings().sizeThresholdBytes());
     assertEquals(defaults.capBytes(), options.execution().regionSettings().capBytes());
-    assertEquals(1000, options.codegen().adaptiveBatchThreshold());
+    assertEquals(java.time.Duration.ofMillis(50), options.codegen().adaptiveTimeBudget());
     assertEquals(8, options.execution().rowsPerWorker());
     assertEquals(4096, options.execution().vectorCapacity());
     assertEquals(2, options.execution().maxThreads(), "applied after the thread count");

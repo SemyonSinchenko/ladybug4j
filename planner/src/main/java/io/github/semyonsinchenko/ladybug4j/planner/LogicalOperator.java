@@ -288,10 +288,12 @@ public sealed interface LogicalOperator {
       boolean inputNodeMasked,
       boolean outputNodeMasked,
       boolean trackPath,
+      Optional<io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition> timeRespecting,
       Schema schema)
       implements LogicalOperator {
 
     public RecursiveExtend {
+      Objects.requireNonNull(timeRespecting, "timeRespecting");
       Objects.requireNonNull(boundNode, "boundNode");
       Objects.requireNonNull(nbrNode, "nbrNode");
       Objects.requireNonNull(rel, "rel");
@@ -336,6 +338,7 @@ public sealed interface LogicalOperator {
           false,
           false,
           false,
+          Optional.empty(),
           null);
     }
 
@@ -358,6 +361,7 @@ public sealed interface LogicalOperator {
           inputNodeMasked,
           outputNodeMasked,
           false,
+          Optional.empty(),
           null);
     }
 
@@ -377,7 +381,34 @@ public sealed interface LogicalOperator {
           inputNodeMasked,
           outputNodeMasked,
           true,
+          timeRespecting,
           null);
+    }
+
+    /**
+     * This extend with the time-respecting condition of its path (change 150), when present. An
+     * applied condition replaces the conjuncts it stands for: the extend follows only the edges
+     * that keep its walks passing, and emits only the walks that pass.
+     */
+    public RecursiveExtend withTimeRespecting(
+        Optional<io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition> condition) {
+      return new RecursiveExtend(
+          boundNode,
+          nbrNode,
+          rel,
+          direction,
+          nodePredicateChild,
+          limit,
+          inputNodeMasked,
+          outputNodeMasked,
+          trackPath,
+          condition,
+          null);
+    }
+
+    /** Whether an applied time-respecting condition replaces conjuncts over this path. */
+    public boolean timeRespectingApplied() {
+      return timeRespecting.isPresent() && timeRespecting.get().applied();
     }
 
     /** The intermediate node IDs column of a tracking extend. */
@@ -418,6 +449,7 @@ public sealed interface LogicalOperator {
           inputNodeMasked,
           outputNodeMasked,
           trackPath,
+          timeRespecting,
           null);
     }
 
@@ -466,6 +498,8 @@ public sealed interface LogicalOperator {
       if (trackPath) {
         out.append(" TRACK_PATH");
       }
+      timeRespecting.ifPresent(
+          condition -> out.append(" TIME_RESPECTING(").append(condition.render()).append(')'));
       return out.toString();
     }
   }

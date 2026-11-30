@@ -62,6 +62,7 @@ final class CompileService {
   private volatile boolean closed;
   private volatile CountDownLatch testGate;
   private volatile long testDelayMillis;
+  private volatile java.util.function.LongSupplier clock = System::nanoTime;
 
   CompileService(StageCache cache, CodegenOptions options) {
     this.cache = cache;
@@ -87,6 +88,19 @@ final class CompileService {
   /** A gate a test may hold to keep a compile running; production leaves it {@code null}. */
   void testGate(CountDownLatch gate) {
     this.testGate = gate;
+  }
+
+  /**
+   * The clock adaptive regions measure their interpreted time with, read once by each worker's
+   * region state; {@link System#nanoTime} in production.
+   */
+  java.util.function.LongSupplier clock() {
+    return clock;
+  }
+
+  /** Replaces the clock of regions started from now on, so a test controls measured time. */
+  void testClock(java.util.function.LongSupplier clock) {
+    this.clock = clock;
   }
 
   /** A delay before a compile finishes, so a test can publish it during a long execution. */

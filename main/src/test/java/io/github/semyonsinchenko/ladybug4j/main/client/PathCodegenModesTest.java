@@ -46,7 +46,10 @@ class PathCodegenModesTest {
     return Database.open(
         NativeFixtures.path("csr-scan").resolve("graph-values-db/graph-values-db"),
         DatabaseOptions.defaults()
-            .withCodegen(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1)));
+            .withCodegen(
+                CodegenOptions.defaults()
+                    .withMode(mode)
+                    .withAdaptiveTimeBudget(java.time.Duration.ZERO)));
   }
 
   /** Every row of {@code query} in native shell text, sorted. */

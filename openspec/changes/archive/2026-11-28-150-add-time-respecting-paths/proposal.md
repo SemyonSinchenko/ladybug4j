@@ -38,18 +38,18 @@ recognizes.
 
 - **Recognized forms**, pinned by binder and planner golden tests; `design.md` lists
   them with their exact native semantics:
-  - `all(i IN range(1, length(p) - 1) WHERE rels(p)[i].x <op> rels(p)[i + 1].x)`, with
-    `<op>` one of `<`, `<=`, `>`, `>=`, and equivalent index forms;
+  - `all(i IN range(1, length(p) - 1) WHERE properties(rels(p), 'x')[i + 1] <op>
+    properties(rels(p), 'x')[i])`, with `<op>` one of `<`, `<=`, `>`, `>=`, either operand order
+    (`rels(p)[i].x` does not parse at the tag);
   - gap bounds, e.g. `rels(p)[i + 1].ts - rels(p)[i].ts <= $gap`, conjoined inside the
     same quantifier;
   - total-window bounds over the first and last relationship, e.g.
     `rels(p)[length(p)].ts - rels(p)[1].ts <= $window`, and bounds on the first edge;
-  - `properties(rels(p), 'x')` forms that native defines equivalently, if verified at
-    the tag.
+  - only error-free conjuncts; a declined form keeps its post-filter and `EXPLAIN` says
+    why.
 
-  Any other predicate over `rels(p)` or `nodes(p)` keeps the native evaluation order.
-  It is a post-filter over enumerated paths, and it fails with the path-value
-  placeholder until change 114 lands.
+  Any other predicate over `rels(p)` or `nodes(p)` keeps the native evaluation order, as a
+  post-filter over enumerated paths.
 - **Rewrite:** a recognized conjunct is removed from the post-filter and becomes a step
   predicate of the recursive extend.
   - The frontier carries the last relationship's property value, and the window start
@@ -84,9 +84,9 @@ recognizes.
   - forms that must not be rewritten;
   - native compatibility on the change 103 class C queries;
   - allocation budgets per level.
-- **Measurement:** class C queries against bound and scale, in every mode and with and
-  without the ordered adjacency, next to the native timings of change 103, recorded in
-  `design.md`.
+- **Measurement:** class C queries in every mode against native in the same session,
+  recorded in `design.md`. The generated step kernel, dominance pruning and the ordered
+  adjacency move to a follow-up (design D7).
 
 ## Non-goals
 

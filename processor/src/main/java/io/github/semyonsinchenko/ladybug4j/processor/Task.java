@@ -226,7 +226,9 @@ public final class Task {
         if (descriptor.operatorOwned()) {
           continue;
         }
-        DataChunk chunk = DataChunk.create(context.vectorCapacity(), context.governor(), scope);
+        DataChunk chunk =
+            DataChunk.create(
+                pipeline.vectorCapacity(context.vectorCapacity()), context.governor(), scope);
         resultSet.addChunk(chunk);
         chunks.add(chunk);
         if (descriptor.singleState()) {

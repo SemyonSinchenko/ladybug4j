@@ -107,7 +107,10 @@ class TimestampEndToEndTest {
     return Database.open(
         path,
         TestDatabases.options(threads, 1L << 30, Duration.ofSeconds(20))
-            .withCodegen(CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1)));
+            .withCodegen(
+                CodegenOptions.defaults()
+                    .withMode(mode)
+                    .withAdaptiveTimeBudget(java.time.Duration.ZERO)));
   }
 
   private static QueryResults.Rows run(Database database, String query, QueryParameters values) {

@@ -257,6 +257,71 @@ class GeneratedStageShapesTest {
     return new Case(name, region, CHUNKS, mixedBatches(seed), watched);
   }
 
+  /**
+   * Change 151.3, the compare-to-bitmask flavor: every signed comparison of an {@code INT64} or
+   * {@code INT32} column with a constant, either operand order, equals the scalar evaluators with
+   * the flavor and in the forced scalar mode, over every selection form, tails, word edges, sliced
+   * bases and nulls; the flavor evaluates whole words of {@code ALL} batches only.
+   */
+  @Test
+  void compareFlavorEqualsScalarAndForcedScalar() {
+    String[] ops = {
+      "EQUALS", "NOT_EQUALS", "LESS_THAN", "LESS_THAN_EQUALS", "GREATER_THAN", "GREATER_THAN_EQUALS"
+    };
+    CodegenOptions forced =
+        CodegenOptions.defaults().withFault(CodegenOptions.Fault.SCALAR_FLAVORS);
+    long flavorRows = 0;
+    long forcedFlavorRows = 0;
+    int seed = 1510;
+    for (String op : ops) {
+      List<ExpressionStageRegion> regions =
+          List.of(
+              region(filter(1, call(op, x(), int64(0)), 0)),
+              region(filter(1, call(op, int64(1), x()), 0)),
+              region(
+                  filter(
+                      1,
+                      call(op, ref(LogicalTypeId.INT32, 0, 7), literal(LogicalTypeId.INT32, 3)),
+                      0)),
+              region(
+                  filter(
+                      1,
+                      call(op, literal(LogicalTypeId.INT32, -2), ref(LogicalTypeId.INT32, 0, 7)),
+                      0)));
+      for (ExpressionStageRegion region : regions) {
+        Case c = mixed(op + " flavor", seed++, region);
+        check(c);
+        RegionCompilation withFlavor = TestStages.compile(c.region());
+        RegionCompilation scalarOnly = TestStages.compile(c.region(), forced);
+        for (int n = 0; n < c.batches().size(); n++) {
+          RegionHarness.Spec spec =
+              new RegionHarness.Spec(
+                  c.region(), c.chunks(), List.of(c.batches().get(n)), c.watched());
+          String label = c.name() + " batch " + n;
+          RegionHarness.Run scalar =
+              RegionHarness.run(spec, StageBindings.NONE, 1, -1, c.parameters());
+          RegionHarness.Run flavored = run(spec, withFlavor, c.parameters());
+          RegionHarness.Run plain = run(spec, scalarOnly, c.parameters());
+          assertSameRun(spec, scalar, flavored, label);
+          assertSameRun(spec, scalar, plain, label + " forced scalar");
+          flavorRows += rows(flavored.profile(), QueryProfile.Metric.VECTOR_FLAVOR_ROWS);
+          forcedFlavorRows += rows(plain.profile(), QueryProfile.Metric.VECTOR_FLAVOR_ROWS);
+        }
+      }
+    }
+    assertTrue(flavorRows > 0, "the flavor evaluated no word");
+    assertEquals(0, flavorRows % 64, "the flavor evaluates whole words only");
+    assertEquals(0, forcedFlavorRows, "the forced scalar mode never runs the flavor");
+  }
+
+  private static long rows(QueryProfile profile, QueryProfile.Metric metric) {
+    long total = 0;
+    for (int operator = 0; operator < 4; operator++) {
+      total += profile.get(metric, operator);
+    }
+    return total;
+  }
+
   @Test
   void caseRegionsEqualScalar() {
     List<Case> cases =
@@ -705,7 +770,7 @@ class GeneratedStageShapesTest {
         defaults.compileTimeout(),
         defaults.verify(),
         defaults.fault(),
-        defaults.adaptiveBatchThreshold(),
+        defaults.adaptiveTimeBudget(),
         defaults.compileThreads(),
         defaults.compileQueueCapacity());
   }

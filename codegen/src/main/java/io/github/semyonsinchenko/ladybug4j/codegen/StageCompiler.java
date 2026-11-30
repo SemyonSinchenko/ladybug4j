@@ -70,18 +70,32 @@ final class StageCompiler {
 
   /**
    * Emits and defines the class {@code simpleName} of {@code ir} and {@code partition} under the
-   * bytecode budget {@code maxMethodBytes}.
+   * bytecode budget {@code maxMethodBytes}, with the Vector API flavors.
    */
   static Outcome compile(StageIR ir, Partition partition, String simpleName, int maxMethodBytes) {
+    return compile(ir, partition, simpleName, maxMethodBytes, true);
+  }
+
+  /**
+   * {@link #compile(StageIR, Partition, String, int)}, with or without the Vector API flavors of
+   * dense word filters (change 151.3). The flavor counts against the budget; the set-bit-only form
+   * has none.
+   */
+  static Outcome compile(
+      StageIR ir,
+      Partition partition,
+      String simpleName,
+      int maxMethodBytes,
+      boolean vectorFlavors) {
     long start = System.nanoTime();
     byte[] bytes;
     int largest;
     try {
-      bytes = StageBytecodeEmitter.emit(ir, partition, simpleName, true);
+      bytes = StageBytecodeEmitter.emit(ir, partition, simpleName, true, vectorFlavors);
       largest = largestMethod(bytes);
       if (largest > maxMethodBytes) {
         // Over budget with both rows-loop forms: keep only the set-bit loop.
-        bytes = StageBytecodeEmitter.emit(ir, partition, simpleName, false);
+        bytes = StageBytecodeEmitter.emit(ir, partition, simpleName, false, false);
         largest = largestMethod(bytes);
       }
     } catch (StageBytecodeEmitter.EmitFailure failure) {

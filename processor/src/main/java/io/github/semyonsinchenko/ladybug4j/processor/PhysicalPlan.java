@@ -128,7 +128,8 @@ public final class PhysicalPlan {
               + " sink=#"
               + pipeline.sink().id()
               + " dependsOn="
-              + dependencies);
+              + dependencies
+              + (pipeline.boundNodeBatches() ? " capacity=" + Pipeline.BOUND_NODE_CAPACITY : ""));
       List<PhysicalOperator> operators = pipeline.operators();
       for (int i = operators.size() - 1; i >= 0; i--) {
         PhysicalOperator operator = operators.get(i);

@@ -212,7 +212,12 @@ final class RegionCompilation {
   /** The cache-miss work: emits and defines the class, or injects a compile failure. */
   StageCompiler.Outcome emitAndDefine(CodegenOptions options) {
     StageCompiler.Outcome outcome =
-        StageCompiler.compile(ir, partition, key.className(), options.maxMethodBytes());
+        StageCompiler.compile(
+            ir,
+            partition,
+            key.className(),
+            options.maxMethodBytes(),
+            options.fault() != CodegenOptions.Fault.SCALAR_FLAVORS);
     if (options.fault() == CodegenOptions.Fault.COMPILE_FAILURE) {
       return StageCompiler.Outcome.failed(
           FallbackReason.COMPILE_FAILED,

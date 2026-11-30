@@ -204,7 +204,7 @@ class TimestampQueriesTest {
 
   private static CodegenBackend backend(CodegenOptions.Mode mode) {
     return new CodegenBackend(
-        CodegenOptions.defaults().withMode(mode).withAdaptiveBatchThreshold(1));
+        CodegenOptions.defaults().withMode(mode).withAdaptiveTimeBudget(java.time.Duration.ZERO));
   }
 
   /**

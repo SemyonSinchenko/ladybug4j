@@ -62,7 +62,7 @@ class ExtendPredicateKernelTest {
       new CodegenBackend(
           CodegenOptions.defaults()
               .withMode(CodegenOptions.Mode.ADAPTIVE)
-              .withAdaptiveBatchThreshold(1));
+              .withAdaptiveTimeBudget(java.time.Duration.ZERO));
 
   /** One relationship: endpoints and properties, null for a null property. */
   private record Edge(long src, long dst, Long w, Double x, String s, Long ts) {}

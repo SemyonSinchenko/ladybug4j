@@ -8,11 +8,13 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunction
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.RecursiveInfo;
+import io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
+import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
@@ -23,6 +25,7 @@ import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import io.github.semyonsinchenko.ladybug4j.graph.PathSemantic;
 import io.github.semyonsinchenko.ladybug4j.graph.RecursiveGraph;
+import io.github.semyonsinchenko.ladybug4j.graph.TimeRespectingSearch;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.CorrelatedScans;
 import io.github.semyonsinchenko.ladybug4j.planner.CountChainHop;
@@ -623,7 +626,8 @@ public final class PhysicalMapper {
       ExpressionDescription[] stepPredicates,
       List<String> names,
       List<VectorLayout> layouts,
-      String description) {}
+      String description,
+      RecursiveExtend.TimeRespecting timeRespecting) {}
 
   /** One relationship table of the recursive graph with the directions the extend scans. */
   private record StepDraft(RelTableSource table, List<RelDirection> directions) {}
@@ -656,13 +660,22 @@ public final class PhysicalMapper {
               new ExpressionDescription[0],
               List.of(),
               List.of(),
-              "rel=[] dir=" + recursive.direction() + " empty"));
+              "rel=[] dir=" + recursive.direction() + " empty",
+              null));
       return;
     }
     boolean recording =
         info.semantic() != io.github.semyonsinchenko.ladybug4j.binder.PathSemantic.WALK
             || info.nodePredicate().isPresent()
             || recursive.trackPath();
+    TimeRespectingCondition timeRespecting =
+        recursive.timeRespectingApplied() ? recursive.timeRespecting().get() : null;
+    if (timeRespecting != null && recording) {
+      throw new PlannerInvariantException(
+          "RECURSIVE_EXTEND "
+              + recursive.printExpressions()
+              + " records paths and is time-respecting");
+    }
     Set<Long> bound = tableIds(recursive.boundNode().entries());
     Set<Long> neighbor = tableIds(recursive.nbrNode().entries());
     List<StepDraft> steps = new ArrayList<>();
@@ -722,6 +735,7 @@ public final class PhysicalMapper {
       needsId |= property.isInternalId();
     }
     ExpressionDescription[] predicates = new ExpressionDescription[steps.size()];
+    int[] valueColumns = new int[steps.size()];
     List<RecursiveGraph.RelStep> relSteps = new ArrayList<>(steps.size());
     for (int step = 0; step < steps.size(); step++) {
       StepDraft draft = steps.get(step);
@@ -746,6 +760,22 @@ public final class PhysicalMapper {
           columns.add(column);
         }
         slots.put(property.uniqueName(), slot);
+      }
+      if (timeRespecting != null) {
+        int column = relColumn(table, timeRespecting.property());
+        if (column < 2) {
+          throw new PlannerInvariantException(
+              "time-respecting property "
+                  + timeRespecting.property()
+                  + " is not a column of "
+                  + table.tableName());
+        }
+        int slot = columns.indexOf(column);
+        if (slot < 0) {
+          slot = columns.size();
+          columns.add(column);
+        }
+        valueColumns[step] = slot;
       }
       relSteps.add(
           new RecursiveGraph.RelStep(
@@ -787,6 +817,12 @@ public final class PhysicalMapper {
         .append(info.nodePredicate().isPresent() ? " nodePredicate" : "")
         .append(recursive.inputNodeMasked() ? " inputMask" : "")
         .append(recursive.outputNodeMasked() ? " outputMask" : "");
+    // An applied condition shows its state tuple and tests; a declined one says why (change 150).
+    recursive
+        .timeRespecting()
+        .ifPresent(
+            condition ->
+                description.append(" timeRespecting=[").append(condition.render()).append(']'));
     List<VectorLayout> layouts =
         new ArrayList<>(
             List.of(
@@ -821,7 +857,46 @@ public final class PhysicalMapper {
             predicates,
             List.copyOf(names),
             List.copyOf(layouts),
-            description.toString()));
+            description.toString(),
+            timeRespecting == null
+                ? null
+                : new RecursiveExtend.TimeRespecting(
+                    searchCondition(
+                        timeRespecting,
+                        !recursive.rel().leftNodeName().equals(recursive.boundNode().uniqueName())),
+                    valueColumns)));
+  }
+
+  /**
+   * The runtime form of an applied condition (change 150): comparisons and interval words. A search
+   * from the pattern's right node walks the path's relationships in reverse order.
+   */
+  private static TimeRespectingSearch.Condition searchCondition(
+      TimeRespectingCondition condition, boolean reversed) {
+    return new TimeRespectingSearch.Condition(
+        condition.valueType() == LogicalTypeId.TIMESTAMP,
+        reversed,
+        condition.order().map(PhysicalMapper::searchComparison).orElse(null),
+        condition.gap().map(PhysicalMapper::searchBound).orElse(null),
+        condition.window().map(PhysicalMapper::searchBound).orElse(null));
+  }
+
+  private static TimeRespectingSearch.IntervalBound searchBound(
+      TimeRespectingCondition.IntervalBound bound) {
+    return new TimeRespectingSearch.IntervalBound(
+        searchComparison(bound.comparison()),
+        IntervalMath.word0(bound.bound().months(), bound.bound().days()),
+        bound.bound().micros());
+  }
+
+  private static TimeRespectingSearch.Comparison searchComparison(
+      TimeRespectingCondition.Comparison comparison) {
+    return switch (comparison) {
+      case LESS -> TimeRespectingSearch.Comparison.LESS;
+      case LESS_EQUALS -> TimeRespectingSearch.Comparison.LESS_EQUALS;
+      case GREATER -> TimeRespectingSearch.Comparison.GREATER;
+      case GREATER_EQUALS -> TimeRespectingSearch.Comparison.GREATER_EQUALS;
+    };
   }
 
   private static void addDirection(
@@ -1489,7 +1564,8 @@ public final class PhysicalMapper {
                 prepared.stepPredicates(),
                 prepared.names(),
                 prepared.layouts(),
-                prepared.description()));
+                prepared.description(),
+                prepared.timeRespecting()));
     mappedTargets.put(recursive, physical);
     sinkLayouts.put(physical, layout);
     if (recursive.nodePredicateChild().isPresent()) {
@@ -2903,8 +2979,12 @@ public final class PhysicalMapper {
     if (property.isInternalId()) {
       return 1;
     }
+    return relColumn(table, property.propertyName());
+  }
+
+  private static int relColumn(RelTableSource table, String name) {
     for (int column = 2; column < table.columnCount(); column++) {
-      if (table.columnName(column).equalsIgnoreCase(property.propertyName())) {
+      if (table.columnName(column).equalsIgnoreCase(name)) {
         return column;
       }
     }

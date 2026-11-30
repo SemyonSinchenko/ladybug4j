@@ -710,7 +710,7 @@ The Java runner SHALL record per fork the voluntary and involuntary context swit
 - **THEN** its context switches include those of the worker threads, not only the main thread
 
 ### Requirement: Measurement-only engine options
-The Java runner SHALL accept `--engine-option <name>=<value>` for an allowlist of existing internal settings: `region.chunkBytes`, `join.chunkShift`, `join.hashPartitionBits`, `join.directDensity`, `join.directEnabled`, `aggregate.directorySlots`, `codegen.tieredThreshold`, `codegen.adaptiveBatchThreshold`, `scheduler.rowsPerWorker`, `database.exclusiveReads`, and `adjacency.temporal`. It SHALL reject any other name or an invalid value before running a query, record every option set in the result document, and describe the option as for measurements only.
+The Java runner SHALL accept `--engine-option <name>=<value>` for an allowlist of existing internal settings: `region.chunkBytes`, `join.chunkShift`, `join.hashPartitionBits`, `join.directDensity`, `join.directEnabled`, `aggregate.directorySlots`, `codegen.tieredThreshold`, `codegen.adaptiveTimeBudgetMillis`, `codegen.vectorFlavors`, `scheduler.rowsPerWorker`, `database.exclusiveReads`, and `adjacency.temporal`. It SHALL reject any other name or an invalid value before running a query, record every option set in the result document, and describe the option as for measurements only.
 
 #### Scenario: Unknown option
 - **WHEN** the runner is started with `--engine-option buffer.pool=1g`

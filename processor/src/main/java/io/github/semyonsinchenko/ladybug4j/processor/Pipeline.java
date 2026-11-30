@@ -22,6 +22,14 @@ public final class Pipeline {
   private final List<Pipeline> dependencies;
   private final ResultSetDescriptor descriptor;
   private final List<ExpressionStageRegion> expressionStages;
+  private final boolean boundNodeBatches;
+
+  /**
+   * The vector capacity of a pipeline that serves bound nodes from an extend or a point lookup
+   * (change 151.4): batches of an extend's bound nodes and of lookups get slower with every
+   * doubling above it and faster at it (changes 135.23 and 150.0).
+   */
+  public static final int BOUND_NODE_CAPACITY = 1024;
 
   Pipeline(
       int id,
@@ -39,6 +47,39 @@ public final class Pipeline {
     this.dependencies = List.copyOf(dependencies);
     this.descriptor = descriptor;
     this.expressionStages = List.copyOf(expressionStages);
+    boolean bound = false;
+    boolean filtering = false;
+    for (PhysicalOperator operator : operators) {
+      bound |= servesBoundNodes(operator.type());
+      filtering |= operator instanceof ScanRelTable extend && extend.ownsPredicates();
+    }
+    // An extend that owns predicates decodes and filters long edge lists per bound batch and does
+    // not gain from smaller batches (change 151.4 gate: temporal class A 1.06 at 1,024).
+    this.boundNodeBatches = bound && !filtering;
+  }
+
+  /** Whether an operator of {@code type} serves bound nodes: an extend or a point lookup. */
+  private static boolean servesBoundNodes(PhysicalOperatorType type) {
+    return type == PhysicalOperatorType.SCAN_REL_TABLE
+        || type == PhysicalOperatorType.QUERY_PRIMARY_KEY_LOOKUP
+        || type == PhysicalOperatorType.INDEX_LOOKUP;
+  }
+
+  /**
+   * Whether this pipeline serves bound nodes from an extend or a point lookup and no extend of it
+   * owns predicates.
+   */
+  public boolean boundNodeBatches() {
+    return boundNodeBatches;
+  }
+
+  /**
+   * The vector capacity of this pipeline's chunks under an execution capacity of {@code
+   * executionCapacity}: {@link #BOUND_NODE_CAPACITY} for a pipeline that serves bound nodes, when
+   * smaller, and the execution capacity otherwise. A plan fact, decided at mapping; no estimate.
+   */
+  public int vectorCapacity(int executionCapacity) {
+    return boundNodeBatches ? Math.min(BOUND_NODE_CAPACITY, executionCapacity) : executionCapacity;
   }
 
   /** The pipeline ID: its position in {@link PhysicalPlan#pipelines()}. */

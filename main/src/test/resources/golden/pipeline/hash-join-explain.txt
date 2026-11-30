@@ -1,6 +1,6 @@
 == MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'Place_7' AND p.ID > 0 RETURN p.ID, p.firstName, pl.name
 PHYSICAL PLAN: 11 operators, 2 pipelines, columns=[p.ID, p.firstName, pl.name]
-PIPELINE 0 source=#3 sink=#7 dependsOn=[]
+PIPELINE 0 source=#3 sink=#7 dependsOn=[] capacity=1024
   #7 HASH_JOIN_BUILD keys=[p._ID] at [1:0] payloads=[pl._ID, pl.name] at [0:0, 0:1] lists=[] probe=#8
   #6 SEMI_MASKER key=p._ID at 1:0 tables=[3] targets=[0] targetType=SCAN_NODE sip=BUILD_TO_PROBE
   #5 SCAN_REL_TABLE rel= direction=BWD scans=[personIsLocatedIn:bwd[0]] bound=0:0 flatBound out=chunk 1
@@ -22,13 +22,13 @@ PIPELINE 1 source=#0 sink=#10 dependsOn=[0]
   expression stage [9] in=[] out=[]
 == MATCH (a:Person)-[:knows]->(b:Person), (a)-[:workAt]->(o:Organisation)<-[:workAt]-(b) RETURN a.ID, b.ID, o.ID
 PHYSICAL PLAN: 16 operators, 3 pipelines, columns=[a.ID, b.ID, o.ID]
-PIPELINE 0 source=#7 sink=#9 dependsOn=[]
+PIPELINE 0 source=#7 sink=#9 dependsOn=[] capacity=1024
   #9 HASH_JOIN_BUILD keys=[o._ID, b._ID] at [0:0, 1:0] payloads=[o.ID] at [0:1] lists=[] probe=#10
   #8 SCAN_REL_TABLE rel= direction=BWD scans=[workAt:bwd[0]] bound=0:0 flatBound out=chunk 1
   #7 SCAN_NODE_TABLE tables=[Organisation] alias=o columns=[-1, 0] pushedPredicates=0 out=chunk 0
   chunk 0 flat [_6_o._ID, _6_o.ID]
   chunk 1 unflat [_2_b._ID]
-PIPELINE 1 source=#2 sink=#12 dependsOn=[0]
+PIPELINE 1 source=#2 sink=#12 dependsOn=[0] capacity=1024
   #12 HASH_JOIN_BUILD keys=[b._ID] at [2:0] payloads=[a._ID, a.ID, o._ID, o.ID] at [0:0, 0:1, 1:0, 1:1] lists=[] probe=#13
   #11 SEMI_MASKER key=b._ID at 2:0 tables=[3] targets=[0] targetType=SCAN_NODE sip=BUILD_TO_PROBE
   #10 HASH_JOIN_PROBE keys=[o._ID, b._ID] at [1:0, 2:0] key=flat build=#9 payloads->[1:1] lists->[] sip=NONE
@@ -52,7 +52,7 @@ PIPELINE 2 source=#0 sink=#15 dependsOn=[1]
   expression stage [14] in=[] out=[]
 == MATCH (c:Comment)-[:commentHasCreator]->(p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'Place_7' AND c.ID > 0 AND p.ID > 0 RETURN c.ID, p.ID
 PHYSICAL PLAN: 19 operators, 3 pipelines, columns=[c.ID, p.ID]
-PIPELINE 0 source=#6 sink=#12 dependsOn=[]
+PIPELINE 0 source=#6 sink=#12 dependsOn=[] capacity=1024
   #12 HASH_JOIN_BUILD keys=[c._ID] at [2:0] payloads=[pl._ID, p._ID] at [0:0, 1:0] lists=[] probe=#13
   #11 SEMI_MASKER key=c._ID at 2:0 tables=[0] targets=[3] targetType=SCAN_NODE sip=BUILD_TO_PROBE
   #10 PROJECTION expressions=[pl._ID, p._ID, c._ID] evaluated=[] discardedGroups=[]
@@ -88,7 +88,7 @@ PIPELINE 2 source=#0 sink=#18 dependsOn=[1]
   expression stage [17] in=[] out=[]
 == probe-to-build
 PHYSICAL PLAN: 13 operators, 3 pipelines, columns=[_0_p._ID, _0_p.firstName, _0_p.ID, _2_pl._ID, _2_pl.name]
-PIPELINE 0 source=#2 sink=#7 dependsOn=[]
+PIPELINE 0 source=#2 sink=#7 dependsOn=[] capacity=1024
   #7 RESULT_COLLECTOR accumulate columns=[_0_p._ID, _0_p.firstName, _0_p.ID, _2_pl._ID] payloads=[0:0, 0:1, 0:2, 1:0] expand=[0, 1]
   #6 SEMI_MASKER key=pl._ID at 1:0 tables=[4] targets=[0] targetType=SCAN_NODE sip=PROBE_TO_BUILD
   #5 FLATTEN chunk 1

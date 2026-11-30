@@ -219,10 +219,29 @@ class CodegenModesTest {
     }
   }
 
-  private static CodegenOptions adaptive(int threshold) {
+  private static CodegenOptions adaptive(java.time.Duration budget) {
     return CodegenOptions.defaults()
         .withMode(CodegenOptions.Mode.ADAPTIVE)
-        .withAdaptiveBatchThreshold(threshold);
+        .withAdaptiveTimeBudget(budget);
+  }
+
+  /** Adaptive options that request a compilation after the first flushed batch. */
+  private static CodegenOptions adaptive() {
+    return adaptive(java.time.Duration.ZERO);
+  }
+
+  /** A deterministic test clock: every read advances it by one microsecond. */
+  private static java.util.function.LongSupplier tickClock() {
+    java.util.concurrent.atomic.AtomicLong now = new java.util.concurrent.atomic.AtomicLong();
+    return () -> now.addAndGet(1_000);
+  }
+
+  static long interpretedNanos(QueryProfile profile, Map<Integer, String> status) {
+    long nanos = 0;
+    for (int operator : status.keySet()) {
+      nanos += profile.get(QueryProfile.Metric.INTERPRETED_REGION_NANOS, operator);
+    }
+    return nanos;
   }
 
   private static void awaitStatus(
@@ -246,7 +265,8 @@ class CodegenModesTest {
   @Test
   void adaptiveShortQueryNeverCompiles() throws Exception {
     List<String> expected = scalarRows(FILTERS);
-    try (Database database = open(NativeFixtures.benchmarkDatabase(), adaptive(10_000));
+    try (Database database =
+            open(NativeFixtures.benchmarkDatabase(), adaptive(java.time.Duration.ofDays(1)));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTERS);
       for (String status : statement.codegenStatus().values()) {
@@ -254,7 +274,10 @@ class CodegenModesTest {
       }
       String report = statement.explainCodegen();
       assertTrue(report.startsWith("CODEGEN mode=adaptive "), report);
-      assertTrue(report.contains("adaptive batches=0 threshold=10000 state=IDLE"), report);
+      assertTrue(
+          report.contains(
+              "adaptive batches=0 interpretedMs=0.000 budgetMs=86400000.000 state=IDLE"),
+          report);
       Outcome outcome = run(connection, statement);
       assertEquals(expected, outcome.rows());
       assertEquals(0, generatedBatches(outcome.profile(), statement.codegenStatus()));
@@ -270,7 +293,7 @@ class CodegenModesTest {
   @Timeout(120)
   void adaptiveLongExecutionRequestsCompilationAndTheNextStartsGenerated() throws Exception {
     List<String> expected = scalarRows(NativeFixtures.midScaleDatabase(), MID_SCALE_FILTER);
-    try (Database database = openMidScale(NativeFixtures.midScaleDatabase(), adaptive(1), 1);
+    try (Database database = openMidScale(NativeFixtures.midScaleDatabase(), adaptive(), 1);
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(MID_SCALE_FILTER);
       database.codegen().testCompileDelayMillis(20);
@@ -289,25 +312,40 @@ class CodegenModesTest {
 
   @Test
   @Timeout(120)
-  void adaptiveCountAccumulatesOverExecutions() throws Exception {
+  void adaptiveTimeAccumulatesOverExecutions() throws Exception {
     List<String> expected = scalarRows(FILTERS);
-    try (Database database = open(NativeFixtures.benchmarkDatabase(), adaptive(3));
+    // One execution's measured time under the tick clock, which is the same for every execution.
+    long perExecution;
+    try (Database database =
+            open(NativeFixtures.benchmarkDatabase(), adaptive(java.time.Duration.ofDays(1)));
         Connection connection = database.connect()) {
+      database.codegen().testClock(tickClock());
+      PreparedStatement statement = connection.prepare(FILTERS);
+      perExecution =
+          interpretedNanos(run(connection, statement).profile(), statement.codegenStatus());
+    }
+    assertTrue(perExecution > 0, "measured time " + perExecution);
+    // A budget of 2.5 executions: the third execution's flush reaches it.
+    java.time.Duration budget = java.time.Duration.ofNanos(perExecution * 5 / 2);
+    try (Database database = open(NativeFixtures.benchmarkDatabase(), adaptive(budget));
+        Connection connection = database.connect()) {
+      database.codegen().testClock(tickClock());
       PreparedStatement statement = connection.prepare(FILTERS);
       for (int execution = 1; execution <= 2; execution++) {
         Outcome outcome = run(connection, statement);
         assertEquals(expected, outcome.rows(), "execution " + execution);
+        assertEquals(perExecution, interpretedNanos(outcome.profile(), statement.codegenStatus()));
         assertEquals(
             "NOT_COMPILED",
             statement.codegenStatus().values().iterator().next(),
-            "execution " + execution + " is below the threshold");
+            "execution " + execution + " is below the budget");
       }
       Outcome third = run(connection, statement);
       assertEquals(expected, third.rows());
       assertTrue(
           statement.codegenStatus().values().stream()
               .anyMatch(status -> !status.equals("NOT_COMPILED")),
-          "the third execution reaches the threshold: " + statement.codegenStatus());
+          "the third execution reaches the budget: " + statement.codegenStatus());
       awaitStatus(statement, 60_000, status -> status.containsValue("GENERATED"));
       Outcome fourth = run(connection, statement);
       assertEquals(expected, fourth.rows());
@@ -319,7 +357,7 @@ class CodegenModesTest {
   @Timeout(180)
   void adaptiveSwitchesAtMorselBoundariesWithFourWorkers() throws Exception {
     List<String> expected = scalarRows(NativeFixtures.midScaleDatabase(), MID_SCALE_FILTER);
-    CodegenOptions options = adaptive(1);
+    CodegenOptions options = adaptive();
     long switches = 0;
     for (int repetition = 0; repetition < 20; repetition++) {
       try (Database database = openMidScale(NativeFixtures.midScaleDatabase(), options, 4);
@@ -360,7 +398,7 @@ class CodegenModesTest {
     try (Database database =
             openMidScale(
                 NativeFixtures.midScaleDatabase(),
-                adaptive(1).withVerify(true).withFault(CodegenOptions.Fault.WRONG_RESULT),
+                adaptive().withVerify(true).withFault(CodegenOptions.Fault.WRONG_RESULT),
                 4);
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(MID_SCALE_FILTER);
@@ -388,7 +426,7 @@ class CodegenModesTest {
   @Timeout(120)
   void adaptiveSingleMorselPipelineSwitchesOnTheNextExecution() throws Exception {
     List<String> expected = scalarRows(FILTERS);
-    try (Database database = open(NativeFixtures.benchmarkDatabase(), adaptive(1));
+    try (Database database = open(NativeFixtures.benchmarkDatabase(), adaptive());
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTERS);
       Outcome first = run(connection, statement);
@@ -406,7 +444,7 @@ class CodegenModesTest {
   @Timeout(120)
   void aCompileFinishingAfterTheQueryServesTheNextExecution() throws Exception {
     List<String> expected = scalarRows(FILTERS);
-    try (Database database = open(NativeFixtures.benchmarkDatabase(), adaptive(1));
+    try (Database database = open(NativeFixtures.benchmarkDatabase(), adaptive());
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTERS);
       CountDownLatch gate = new CountDownLatch(1);
@@ -429,7 +467,7 @@ class CodegenModesTest {
   @Test
   @Timeout(120)
   void theProfileReportsCompilingWhenTheQueryEndsFirst() throws Exception {
-    try (Database database = open(NativeFixtures.benchmarkDatabase(), adaptive(1));
+    try (Database database = open(NativeFixtures.benchmarkDatabase(), adaptive());
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTERS);
       CountDownLatch gate = new CountDownLatch(1);
@@ -447,7 +485,7 @@ class CodegenModesTest {
   @Test
   @Timeout(120)
   void closingTheDatabaseStopsTheCompileThreads() throws Exception {
-    try (Database database = open(NativeFixtures.benchmarkDatabase(), adaptive(1));
+    try (Database database = open(NativeFixtures.benchmarkDatabase(), adaptive());
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTERS);
       CountDownLatch gate = new CountDownLatch(1);
@@ -474,7 +512,7 @@ class CodegenModesTest {
     String containsQuery =
         "MATCH (p:Person) WHERE CASE WHEN p.firstName CONTAINS \"a\" THEN true"
             + " ELSE p.ID + 1 < 0 END RETURN p.ID";
-    CodegenOptions options = adaptive(1).withCompileThreads(1).withCompileQueueCapacity(2);
+    CodegenOptions options = adaptive().withCompileThreads(1).withCompileQueueCapacity(2);
     try (Database database = openMidScale(NativeFixtures.midScaleDatabase(), options, 1);
         Connection first = database.connect();
         Connection second = database.connect()) {

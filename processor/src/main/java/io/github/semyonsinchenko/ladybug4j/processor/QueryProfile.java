@@ -62,6 +62,16 @@ public final class QueryProfile {
      * With {@link #GENERATED_BATCHES} it adds up to the batches the region's input produced.
      */
     INTERPRETED_BATCHES,
+    /**
+     * Nanoseconds an adaptive region's own scalar operators spent on its interpreted batches,
+     * without the input they pulled; the adaptive trigger's measured time (change 151.2).
+     */
+    /**
+     * Rows a compiled stage evaluated with its Vector API compare-to-bitmask flavor (change 151.3);
+     * the other generated rows ran the stage's scalar loops.
+     */
+    VECTOR_FLAVOR_ROWS,
+    INTERPRETED_REGION_NANOS,
     /** Workers of an adaptive region that switched from the build-time kernels to a stage. */
     SWITCHED_WORKERS,
     /** Rows entering an operator's scalar evaluators, or the generated stage standing for it. */
@@ -183,7 +193,17 @@ public final class QueryProfile {
     /** Paths a recursive extend's enumerator considered, including those its semantic rejected. */
     RECURSIVE_PATHS_ENUMERATED,
     /** Paths a recursive extend wrote as result rows. */
-    RECURSIVE_PATHS_EMITTED
+    RECURSIVE_PATHS_EMITTED,
+    /**
+     * Frontier entries a time-respecting search folded into an entry of equal node and state by
+     * adding multiplicities (change 150).
+     */
+    TIME_RESPECTING_MERGED_ENTRIES,
+    /**
+     * Entry-edge steps a time-respecting search rejected by its condition: walks that were never
+     * extended (change 150).
+     */
+    TIME_RESPECTING_REJECTED_STEPS
   }
 
   private static final int METRICS = Metric.values().length;
@@ -539,7 +559,9 @@ public final class QueryProfile {
                 .append(operator.type().name())
                 .append(String.format(Locale.ROOT, " self=%.3fms", selfNanos(plan, op) / 1e6));
         for (Metric metric : Metric.values()) {
-          if (metric == Metric.INTERPRETED_BATCHES || metric == Metric.SWITCHED_WORKERS) {
+          if (metric == Metric.INTERPRETED_BATCHES
+              || metric == Metric.INTERPRETED_REGION_NANOS
+              || metric == Metric.SWITCHED_WORKERS) {
             // Adaptive-only fields, printed with the code generation status below.
             continue;
           }
@@ -586,10 +608,11 @@ public final class QueryProfile {
             line.append(
                 String.format(
                     Locale.ROOT,
-                    " queue=%.3fms switched=%d interpreted=%d",
+                    " queue=%.3fms switched=%d interpreted=%d interpretedTime=%.3fms",
                     codegenQueueWaitNanos[op] / 1e6,
                     get(Metric.SWITCHED_WORKERS, op),
-                    get(Metric.INTERPRETED_BATCHES, op)));
+                    get(Metric.INTERPRETED_BATCHES, op),
+                    get(Metric.INTERPRETED_REGION_NANOS, op) / 1e6));
             if (codegenSwitchFailure[op] != null) {
               line.append(" switchFailed=").append(codegenSwitchFailure[op]);
             }
