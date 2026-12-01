@@ -157,7 +157,7 @@ String literals SHALL bind to validated immutable UTF-8 constants interned by on
 
 #### Scenario: Unicode string constant
 - **WHEN** a `WHERE` compares a property with a multibyte string literal
-- **THEN** the bound constant holds the exact UTF-8 bytes, encoding fact, and native hash, and no executable node holds a `String`
+- **THEN** the bound constant holds the exact UTF-8 bytes and native hash, and no executable node holds a `String`
 
 #### Scenario: Shared constant
 - **WHEN** the same string literal occurs twice in one statement

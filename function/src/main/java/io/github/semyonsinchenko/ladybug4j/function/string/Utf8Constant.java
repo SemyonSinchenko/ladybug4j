@@ -15,24 +15,18 @@ import java.nio.charset.StandardCharsets;
 public final class Utf8Constant {
   private final byte[] bytes;
   private final MemorySegment segment;
-  private final StringEncodingFact encodingFact;
   private final long nativeHash;
 
   Utf8Constant(String literal) {
     bytes = literal.getBytes(StandardCharsets.UTF_8);
     MemorySegment mutable = Arena.ofAuto().allocate(bytes.length);
     MemorySegment.copy(MemorySegment.ofArray(bytes), 0, mutable, 0, bytes.length);
-    encodingFact = AsciiVectorKernels.confirmEncoding(mutable, 0, bytes.length);
     nativeHash = StringKernels.hash(mutable, 0, bytes.length, null);
     segment = mutable.asReadOnly();
   }
 
   public int length() {
     return bytes.length;
-  }
-
-  public StringEncodingFact encodingFact() {
-    return encodingFact;
   }
 
   public long nativeHash() {

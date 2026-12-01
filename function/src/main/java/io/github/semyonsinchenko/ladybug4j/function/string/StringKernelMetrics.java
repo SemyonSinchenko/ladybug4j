@@ -3,35 +3,20 @@ package io.github.semyonsinchenko.ladybug4j.function.string;
 /** Mutable evaluation-local string-kernel accounting with an immutable snapshot. */
 public final class StringKernelMetrics {
   public record Snapshot(
-      long vectorRows,
-      long scalarRows,
+      long rows,
       long bytesExamined,
       long comparisonsAvoided,
       long fallbacks,
-      String decisionReason) {}
+      String fallbackReason) {}
 
-  private long vectorRows;
-  private long scalarRows;
+  private long rows;
   private long bytesExamined;
   private long comparisonsAvoided;
   private long fallbacks;
-  private String decisionReason = "not-dispatched";
-  private StringKernelPolicy.Decision decision;
+  private String fallbackReason = "none";
 
-  public void recordScalarRow() {
-    scalarRows = Math.addExact(scalarRows, 1);
-  }
-
-  /** Adds a morsel's vector-path row count at once; kernels count locally per morsel. */
-  public void recordVectorRows(long rows) {
-    if (rows < 0) throw new IllegalArgumentException("negative rows: " + rows);
-    vectorRows = Math.addExact(vectorRows, rows);
-  }
-
-  /** Adds a morsel's scalar-path row count at once; kernels count locally per morsel. */
-  public void recordScalarRows(long rows) {
-    if (rows < 0) throw new IllegalArgumentException("negative rows: " + rows);
-    scalarRows = Math.addExact(scalarRows, rows);
+  public void recordRow() {
+    rows = Math.addExact(rows, 1);
   }
 
   public void recordBytesExamined(long bytes) {
@@ -46,29 +31,12 @@ public final class StringKernelMetrics {
   }
 
   public void recordFallback(String reason) {
+    if (reason == null || reason.isBlank()) throw new IllegalArgumentException("fallback reason");
     fallbacks = Math.addExact(fallbacks, 1);
-    recordDecision(reason);
-  }
-
-  public void recordDecision(String reason) {
-    if (reason == null || reason.isBlank()) throw new IllegalArgumentException("decision reason");
-    decisionReason = reason;
-    decision = null;
-  }
-
-  /**
-   * Records a policy decision by reference; the reason text with its matrix row is built only when
-   * a snapshot is taken, so per-morsel dispatch builds no string.
-   */
-  public void recordDecision(StringKernelPolicy.Decision decision) {
-    if (decision == null) throw new IllegalArgumentException("decision");
-    this.decision = decision;
+    fallbackReason = reason;
   }
 
   public Snapshot snapshot() {
-    String reason =
-        decision == null ? decisionReason : decision.reason() + " [" + decision.matrixRow() + "]";
-    return new Snapshot(
-        vectorRows, scalarRows, bytesExamined, comparisonsAvoided, fallbacks, reason);
+    return new Snapshot(rows, bytesExamined, comparisonsAvoided, fallbacks, fallbackReason);
   }
 }

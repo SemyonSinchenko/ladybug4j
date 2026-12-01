@@ -305,14 +305,10 @@ native counterpart to claim.
 | `LBJ-function-vector-capability` | `function.VectorCapability` | JVM code-generation metadata | vector execution form |
 | `LBJ-function-extension-functions` | `function.ExtensionFunctions` | `src/extension` | deferred: loadable extension functions placeholder |
 | `LBJ-function-kind` | `function.FunctionKind` | `src/include/function/function.h`, `src/include/function/aggregate_function.h` | scalar/aggregate/table kinds |
-| `LBJ-function-ascii-vector-kernels` | `function.string.AsciiVectorKernels` | `src/function/string` | confirmed-ASCII bounded Vector API equality and contains |
 | `LBJ-function-byte-string-view` | `function.string.ByteStringView` | `src/include/common/types/types.h` (`string_t`) | retained bounded byte view |
 | `LBJ-function-dictionary-string-filter` | `function.string.DictionaryStringFilter` | `src/function/string` | one predicate evaluation per readable dictionary entry |
-| `LBJ-function-string-encoding-fact` | `function.string.StringEncodingFact` | JVM execution metadata | conservative ASCII/non-ASCII/unknown fact |
-| `LBJ-function-string-kernel-metrics` | `function.string.StringKernelMetrics` | JVM execution diagnostics | deterministic path and work counters |
-| `LBJ-function-string-kernel-policy` | `function.string.StringKernelPolicy` | JVM SIMD policy | checked-in baseline matrix and conservative dispatch |
+| `LBJ-function-string-kernel-metrics` | `function.string.StringKernelMetrics` | JVM execution diagnostics | deterministic dictionary work counters |
 | `LBJ-function-string-kernels` | `function.string.StringKernels` | `src/include/function/hash/hash_functions.h`, `src/function/string` | v0.22.1 scalar byte equality, length, contains, and hash |
-| `LBJ-function-string-morsel-kernels` | `function.string.StringMorselKernels` | JVM execution adapter | position-preserving projection and selection-refining filter with per-morsel dispatch; never compacts |
 | `LBJ-function-unsupported-string-operations` | `function.string.UnsupportedStringOperations` | deferred native string functions | case, collation, and code-point placeholder |
 | `LBJ-function-utf8-constant` | `function.string.Utf8Constant` | JVM parser/plan constant | immutable encoded literal with native hash |
 | `LBJ-function-utf8-constant-pool` | `function.string.Utf8ConstantPool` | JVM parser/plan constant pool | one encoding per distinct literal |

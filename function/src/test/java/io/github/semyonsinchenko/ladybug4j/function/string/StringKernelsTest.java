@@ -8,7 +8,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 class StringKernelsTest {
@@ -49,89 +48,38 @@ class StringKernelsTest {
   }
 
   @Test
-  void vectorEqualityAndContainsDifferentialRandomizedSeededSlicesAndTails() {
-    long seed = 0x08_2026_10_21L;
-    Random random = new Random(seed);
-    for (int trial = 0; trial < 2000; trial++) {
-      int hlen = random.nextInt(160);
-      int nlen = random.nextInt(40);
-      byte[] hBacking = new byte[hlen + 5];
-      byte[] nBacking = new byte[nlen + 7];
-      for (int i = 0; i < hlen; i++) hBacking[i + 3] = (byte) ('a' + random.nextInt(4));
-      for (int i = 0; i < nlen; i++) nBacking[i + 2] = (byte) ('a' + random.nextInt(4));
-      MemorySegment h = MemorySegment.ofArray(hBacking);
-      MemorySegment n = MemorySegment.ofArray(nBacking);
-      boolean scalarEq = StringKernels.equals(h, 3, hlen, n, 2, nlen, null);
-      boolean vectorEq = AsciiVectorKernels.equals(h, 3, hlen, n, 2, nlen, null);
-      boolean scalarContains = StringKernels.contains(h, 3, hlen, n, 2, nlen, null);
-      boolean vectorContains = AsciiVectorKernels.contains(h, 3, hlen, n, 2, nlen, null);
-      assertEquals(scalarEq, vectorEq, "equals seed=" + seed + " trial=" + trial);
-      assertEquals(scalarContains, vectorContains, "contains seed=" + seed + " trial=" + trial);
-    }
-  }
-
-  @Test
-  void adversarialRepeatedPrefixAndFinalPartialBlockMatch() {
+  void adversarialRepeatedPrefixAndFinalMatch() {
     byte[] haystack = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaab".getBytes(StandardCharsets.UTF_8);
-    byte[] needle = "aaaaab".getBytes(StandardCharsets.UTF_8);
-    assertEquals(contains(haystack, needle), vectorContains(haystack, needle));
-    byte[] finalNeedle = "ab".getBytes(StandardCharsets.UTF_8);
-    assertTrue(vectorContains(haystack, finalNeedle));
+    assertTrue(contains(haystack, "aaaaab".getBytes(StandardCharsets.UTF_8)));
+    assertTrue(contains(haystack, "ab".getBytes(StandardCharsets.UTF_8)));
+    assertFalse(contains(haystack, "aaaaac".getBytes(StandardCharsets.UTF_8)));
   }
 
   @Test
-  void vectorKernelsStayInsideExactSlicesAndShareScalarErrorOrder() {
-    int lanes = AsciiVectorKernels.SPECIES.length();
-    byte[] haystack = new byte[lanes + 3];
-    java.util.Arrays.fill(haystack, (byte) 'a');
-    haystack[haystack.length - 1] = 'b';
+  void kernelsStayInsideMisalignedSlicesAndRejectRangesPastThem() {
+    byte[] haystack = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab".getBytes(StandardCharsets.UTF_8);
     byte[] needle = "ab".getBytes(StandardCharsets.UTF_8);
     MemorySegment exactHaystack = MemorySegment.ofArray(haystack);
     MemorySegment exactNeedle = MemorySegment.ofArray(needle);
-    assertTrue(
-        AsciiVectorKernels.equals(
-            exactHaystack, 0, haystack.length, exactHaystack, 0, haystack.length, null));
-    assertTrue(
-        AsciiVectorKernels.contains(
-            exactHaystack, 0, haystack.length, exactNeedle, 0, needle.length, null));
-
     byte[] backing = new byte[haystack.length + 5];
     System.arraycopy(haystack, 0, backing, 3, haystack.length);
     MemorySegment misaligned = MemorySegment.ofArray(backing).asSlice(3, haystack.length);
     assertTrue(
-        AsciiVectorKernels.equals(
+        StringKernels.equals(
             misaligned, 0, haystack.length, exactHaystack, 0, haystack.length, null));
     assertTrue(
-        AsciiVectorKernels.contains(
+        StringKernels.contains(
             misaligned, 0, haystack.length, exactNeedle, 0, needle.length, null));
-
-    IndexOutOfBoundsException scalarEquals =
-        assertThrows(
-            IndexOutOfBoundsException.class,
-            () ->
-                StringKernels.equals(
-                    exactHaystack, 0, haystack.length, exactNeedle, 0, needle.length + 1, null));
-    IndexOutOfBoundsException vectorEquals =
-        assertThrows(
-            IndexOutOfBoundsException.class,
-            () ->
-                AsciiVectorKernels.equals(
-                    exactHaystack, 0, haystack.length, exactNeedle, 0, needle.length + 1, null));
-    assertEquals(scalarEquals.getMessage(), vectorEquals.getMessage());
-
-    IndexOutOfBoundsException scalarContains =
-        assertThrows(
-            IndexOutOfBoundsException.class,
-            () ->
-                StringKernels.contains(
-                    exactHaystack, 0, haystack.length, exactNeedle, 0, needle.length + 1, null));
-    IndexOutOfBoundsException vectorContains =
-        assertThrows(
-            IndexOutOfBoundsException.class,
-            () ->
-                AsciiVectorKernels.contains(
-                    exactHaystack, 0, haystack.length, exactNeedle, 0, needle.length + 1, null));
-    assertEquals(scalarContains.getMessage(), vectorContains.getMessage());
+    assertThrows(
+        IndexOutOfBoundsException.class,
+        () ->
+            StringKernels.equals(
+                exactHaystack, 0, haystack.length, exactNeedle, 0, needle.length + 1, null));
+    assertThrows(
+        IndexOutOfBoundsException.class,
+        () ->
+            StringKernels.contains(
+                exactHaystack, 0, haystack.length, exactNeedle, 0, needle.length + 1, null));
   }
 
   private static long longField(String json, String name) {
@@ -156,11 +104,6 @@ class StringKernelsTest {
 
   private static boolean contains(byte[] h, byte[] n) {
     return StringKernels.contains(
-        MemorySegment.ofArray(h), 0, h.length, MemorySegment.ofArray(n), 0, n.length, null);
-  }
-
-  private static boolean vectorContains(byte[] h, byte[] n) {
-    return AsciiVectorKernels.contains(
         MemorySegment.ofArray(h), 0, h.length, MemorySegment.ofArray(n), 0, n.length, null);
   }
 

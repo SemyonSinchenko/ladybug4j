@@ -15,10 +15,7 @@ class FunctionContractsTest {
         "function",
         getClass().getClassLoader(),
         FunctionContracts.all(),
-        // The string-policy test fixture shares the package only to reach its test seam.
-        java.util.Set.of(
-            FunctionContracts.class,
-            io.github.semyonsinchenko.ladybug4j.function.string.TestStringPolicies.class),
+        java.util.Set.of(FunctionContracts.class),
         // The key hash and key equality contracts are kernel definitions, inlined by generated
         // stages; the kernel package holds definitions, not public support-contract types.
         java.util.Set.of("HashDefinitions", "ComparisonDefinitions"),

@@ -31,20 +31,9 @@ TYPED_COLUMNS = ("i32", "i64", "u8", "d", "dec18", "dt", "ts", "ss", "sl")
 TYPED_SHAPES = ("scan", "filter-10", "expr", "topk", "agg", "group", "distinct")
 # Design D3: the shapes whose loops change 136 would generate.
 PROFILED_SHAPES = ("group", "agg", "distinct", "topk")
-# Design D4: the whole-fork states of change 135.6.2, and the string kernels' policy shapes.
+# Design D4: the whole-fork states of change 135.6.2.
 FORK_STATES = (("q10", "interpreted"), ("q12", "adaptive"))
 FORK_STATE_FORKS = 16
-STRING_KERNELS = "StringKernelBenchmark"
-# Change 135.12: the policy grid of `StringKernelBenchmark` (every selection form and null share),
-# split across the three hosts by shape. The comparison is vector against scalar within one host.
-STRING_GRID_SHAPES = {
-    "rebaseline-a": ["EQUALS:8", "EQUALS:15", "EQUALS:16", "EQUALS:20", "EQUALS:32", "EQUALS:40",
-                     "EQUALS:63", "EQUALS:64", "EQUALS:100", "EQUALS:128"],
-    "rebaseline-b": ["CONTAINS:8:3", "CONTAINS:15:3", "CONTAINS:15:8", "CONTAINS:16:3",
-                     "CONTAINS:32:3", "CONTAINS:32:12", "CONTAINS:63:3"],
-    "rebaseline-c": ["CONTAINS:32:20", "CONTAINS:63:20", "CONTAINS:64:3", "CONTAINS:128:3",
-                     "CONTAINS:128:12", "CONTAINS:64:20", "CONTAINS:128:20", "CONTAINS:128:40"],
-}
 # The steady-state windows the perf-harness requirement "Checkpoint timing cells use the
 # steady-state windows" asks of every timing cell.
 STEADY_WARMUP_MIN_NANOS = kit.harness_config.nanos("checkpoint.steady.warmupMinMillis")
@@ -65,20 +54,20 @@ PROFILES = {
     "rebaseline-a": {
         "phases": [("build", 40, True), ("datasets", 30, True), ("calibration-1", 25, True),
                    ("ldbc-sf01", 240, True), ("fork-states", 75, False),
-                   ("string-kernels", 75, False), ("calibration-closing", 15, True)],
-        "tags": [], "drops": [("string-kernels", 15), ("fork-states", 30)], "trees": {},
+                   ("calibration-closing", 15, True)],
+        "tags": [], "drops": [("fork-states", 30)], "trees": {},
     },
     "rebaseline-b": {
         "phases": [("build", 40, True), ("datasets", 120, True), ("calibration-1", 25, True),
                    ("ldbc-sf1", 270, True), ("fanout-r", 90, False),
-                   ("string-kernels", 75, False), ("calibration-closing", 15, True)],
-        "tags": [], "drops": [("string-kernels", 15), ("fanout-r", 35)], "trees": {},
+                   ("calibration-closing", 15, True)],
+        "tags": [], "drops": [("fanout-r", 35)], "trees": {},
     },
     "rebaseline-c": {
         "phases": [("build", 40, True), ("datasets", 60, True), ("calibration-1", 25, True),
                    ("typed-r", 200, True), ("profiles-r", 90, False), ("temporal-r", 120, False),
-                   ("string-kernels", 75, False), ("calibration-closing", 15, True)],
-        "tags": [], "drops": [("string-kernels", 15), ("temporal-r", 50), ("profiles-r", 45)],
+                   ("calibration-closing", 15, True)],
+        "tags": [], "drops": [("temporal-r", 50), ("profiles-r", 45)],
         "trees": {},
     },
     # Change 135.18: the typed `medium` subset in the interpreted and eager modes against native,
@@ -103,12 +92,11 @@ PROFILES = {
 }
 EXPECTED = {
     "rebaseline-a": {"build": 5, "datasets": 1, "calibration-1": 3, "ldbc-sf01": 120,
-                     "fork-states": 30, "string-kernels": 45, "calibration-closing": 3},
+                     "fork-states": 30, "calibration-closing": 3},
     "rebaseline-b": {"build": 5, "datasets": 1, "calibration-1": 3, "ldbc-sf1": 150,
-                     "fanout-r": 35, "string-kernels": 30, "calibration-closing": 3},
+                     "fanout-r": 35, "calibration-closing": 3},
     "rebaseline-c": {"build": 5, "datasets": 1, "calibration-1": 3, "typed-r": 90,
-                     "profiles-r": 45, "temporal-r": 50, "string-kernels": 35,
-                     "calibration-closing": 3},
+                     "profiles-r": 45, "temporal-r": 50, "calibration-closing": 3},
     "rebaseline-d": {"build": 5, "datasets": 1, "calibration-1": 3, "typed-large-r": 60,
                      "calibration-closing": 3},
     "rebaseline-e": {"build": 5, "datasets": 1, "calibration-1": 3, "typed-modes-r": 135,
@@ -117,11 +105,11 @@ EXPECTED = {
                      "calibration-closing": 3},
 }
 FAMILIES = {"ldbc-sf01": ["TH1"], "ldbc-sf1": ["TH1"], "fork-states": ["FC1"],
-            "string-kernels": ["CG3"], "fanout-r": ["PR5", "TH1"], "typed-r": ["TH1", "TH2"],
+            "fanout-r": ["PR5", "TH1"], "typed-r": ["TH1", "TH2"],
             "profiles-r": ["DG1"], "temporal-r": ["TH1", "TH2"], "typed-large-r": ["TH1"],
             "typed-modes-r": ["TH1", "TH2"], "typed-recheck-r": ["TH1", "TH2"]}
 PHASE_DATASETS = {"ldbc-sf01": ["ldbc-sf0.1"], "fork-states": ["ldbc-sf0.1"],
-                  "string-kernels": [], "ldbc-sf1": ["ldbc-sf1"], "fanout-r": ["fanout"],
+                  "ldbc-sf1": ["ldbc-sf1"], "fanout-r": ["fanout"],
                   "typed-r": ["types-medium"], "profiles-r": ["types-medium"],
                   "temporal-r": ["temporal-medium"], "typed-large-r": ["types-large"],
                   "typed-modes-r": ["types-medium"], "typed-recheck-r": ["types-medium"]}
@@ -290,16 +278,6 @@ class Rebaseline(c4.Checkpoint4):
             self.bench(f"fork-states-{name}-{mode}", c2.dataset("ldbc-sf0.1"), one, mode, 1,
                        self.cell_options(["--forks", str(forks), *c2.MEASURE]),
                        out / f"{name}-{mode}-t1.json", timeout=forks * 300)
-
-    def phase_string_kernels(self) -> None:
-        """CG3: the string kernels against their scalar loops (JMH, grid preset, GC profiler) for
-        this profile's share of `StringKernelPolicy`'s shapes (change 135.12)."""
-        shapes = STRING_GRID_SHAPES[self.profile_name]
-        params = ("shape=CONTAINS:8:3;form=ALL;nullPercent=0" if self.dry
-                  else "shape=" + ",".join(shapes))
-        self.gradle_jmh("string-kernels-grid", STRING_KERNELS, params,
-                        self.results / "string-kernels", self.cpus(1),
-                        timeout=1800 if self.dry else 5400, preset="grid")
 
 
 # ---- report (design D2) ----

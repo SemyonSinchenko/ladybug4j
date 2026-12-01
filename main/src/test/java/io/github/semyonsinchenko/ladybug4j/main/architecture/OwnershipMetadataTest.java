@@ -116,7 +116,6 @@ class OwnershipMetadataTest {
           owns("LBJ-function-utf8-constant", IMMUTABLE_PLAN),
           owns("LBJ-function-utf8-constant-pool", IMMUTABLE_PLAN),
           owns("LBJ-function-string-kernel-metrics", WORKER_LOCAL),
-          owns("LBJ-function-string-kernel-policy", IMMUTABLE_PLAN),
           owns("LBJ-graph-recursive-graph", IMMUTABLE_PLAN),
           owns("LBJ-graph-recursive-run", IMMUTABLE_PLAN),
           owns("LBJ-graph-activation", IMMUTABLE_PLAN),

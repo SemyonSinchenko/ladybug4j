@@ -91,25 +91,3 @@ Each record states:
   0.671 on `medium`, 0.641 on `large`).
 - **Decision**: keep (2026-11-18); the stored flavor stays for null keys, floating, string and
   nested keys.
-
-## ASCII string `EQUALS` and `CONTAINS` (stage 08; re-measured by change 135.12)
-
-- **Kernel**: `AsciiVectorKernels.equals` and `contains` (Vector API `ByteVector` full-vector loads
-  only, scalar word tails), behind `StringMorselKernels`. `StringKernelPolicy` chooses per morsel
-  from exact batch facts: confirmed ASCII operands, the machine (`BASELINE`), the mean value length,
-  the needle length, the selection form and the null share, against its measured matrix.
-- **Baseline**: the scalar byte loops `StringKernels.equals` and `contains` over the same selection
-  cursor.
-- **Machine**: AWS `c7i.4xlarge` (Xeon Platinum 8488C, 512-bit preferred byte species), shallow
-  idle states only, Temurin 25.0.4.1+1, one pinned CPU.
-- **JMH configuration**: `StringKernelBenchmark`, preset `grid` (2 forks, 3 x 1 s warm-up,
-  5 x 1 s measurement), GC profiler; the change 135.10 kit phase `string-kernels`.
-- **Grid**: one 2,048-row ASCII morsel; `EQUALS` lengths 8-128 and `CONTAINS` haystack:needle 8:3 to
-  128:40 at each policy bucket's edges; `ALL`, `BITMASK` and `INDEXED` (random half of the rows);
-  0 % and 10 % nulls.
-- **Result**: vector faster by a median of 11-77 % in every bucket except `CONTAINS` over values
-  shorter than 16 bytes (5-12 % slower, up to 49 % at 8 bytes); allocation 32-34 B per operation on
-  both paths. Per-bucket table in the change 135.12 design "Results".
-- **Decision**: keep (2026-11-19). The policy enables the vector path in the 42 measured rows whose
-  median gain is at least 10 % and whose worst length loses at most 10 %; `CONTAINS` under 16 bytes
-  stays scalar. Valid for 512-bit machines only; other widths dispatch scalar until measured.

@@ -1508,14 +1508,6 @@
       },
       {
         "area": "function",
-        "contract": "AsciiVectorKernels",
-        "status": "IMPLEMENTED",
-        "diagnosticId": "LBJ-function-ascii-vector-kernels",
-        "ownership": [],
-        "supportedScope": "bounded within-value equality and contains over confirmed ASCII bytes, with unmasked in-bounds vector loads and scalar tails"
-      },
-      {
-        "area": "function",
         "contract": "ByteStore",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-byte-store",
@@ -1824,31 +1816,13 @@
       },
       {
         "area": "function",
-        "contract": "StringEncodingFact",
-        "status": "IMPLEMENTED",
-        "diagnosticId": "LBJ-function-string-encoding-fact",
-        "ownership": [],
-        "supportedScope": "ASCII, VALID_UTF8_NON_ASCII, and conservative UNKNOWN dispatch facts"
-      },
-      {
-        "area": "function",
         "contract": "StringKernelMetrics",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-string-kernel-metrics",
         "ownership": [
           "WORKER_LOCAL"
         ],
-        "supportedScope": "rows by path, bytes, comparisons avoided, and fallbacks"
-      },
-      {
-        "area": "function",
-        "contract": "StringKernelPolicy",
-        "status": "IMPLEMENTED",
-        "diagnosticId": "LBJ-function-string-kernel-policy",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
-        "supportedScope": "baseline machine facts and margin-gated matrix"
+        "supportedScope": "dictionary rows evaluated, bytes, comparisons avoided, and fallbacks with their reason"
       },
       {
         "area": "function",
@@ -1857,14 +1831,6 @@
         "diagnosticId": "LBJ-function-string-kernels",
         "ownership": [],
         "supportedScope": "v0.22.1 equality, inequality, byte length, contains (every value contains the empty needle, beyond native, whose v0.22.1 result is false), and native hash"
-      },
-      {
-        "area": "function",
-        "contract": "StringMorselKernels",
-        "status": "IMPLEMENTED",
-        "diagnosticId": "LBJ-function-string-morsel-kernels",
-        "ownership": [],
-        "supportedScope": "position-preserving projection and selection-refining filter with per-morsel policy dispatch and null propagation; never compacts"
       },
       {
         "area": "function",
@@ -3697,7 +3663,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "per-operator times, rows, morsels, expansions, flattened rows, storage bytes, copies, index mode, scalar/SIMD rows, generated-region vector, scalar-selected, island, and string-path rows, region code generation status and compile time, cancellation checks, early completions and early-completion stops; per-pipeline wall and CPU time and memory high-water"
+        "supportedScope": "per-operator times, rows, morsels, expansions, flattened rows, storage bytes, copies, index mode, scalar/SIMD rows, generated-region vector, scalar-selected and island rows, region code generation status and compile time, cancellation checks, early completions and early-completion stops; per-pipeline wall and CPU time and memory high-water"
       },
       {
         "area": "processor",

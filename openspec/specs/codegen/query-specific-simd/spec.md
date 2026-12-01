@@ -146,11 +146,11 @@ A generated stage SHALL accept `ALL`, `INDEXED`, and `BITMASK` selections, slice
 - **THEN** no error is raised for that lane, and the result equals scalar's
 
 ### Requirement: String predicates use the byte-string kernels
-String equality, inequality, ordering, and containment in generated stages SHALL run the same definitions as the scalar evaluators, which use the stage-08 scalar byte-string semantics. Generated stages SHALL NOT select a string path per batch.
+String equality, inequality, ordering, and containment in generated stages SHALL run the same definitions as the scalar evaluators, which use the stage-08 scalar byte-string semantics. Neither backend SHALL choose between string kernel paths.
 
 #### Scenario: ASCII equality path
 - **WHEN** a filter `t.name = "Jamaica"` runs generated over an ASCII column
-- **THEN** the result equals scalar, and no string kernel path decision is recorded for the region
+- **THEN** the result equals scalar, and the region runs the same equality definition as the interpreted kernel
 
 #### Scenario: Non-ASCII input
 - **WHEN** a containment filter runs over values containing bytes above `0x7F`

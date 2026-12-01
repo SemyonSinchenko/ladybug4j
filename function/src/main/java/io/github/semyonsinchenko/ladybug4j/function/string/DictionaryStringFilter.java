@@ -3,8 +3,6 @@ package io.github.semyonsinchenko.ladybug4j.function.string;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.WritableRegion;
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * Evaluates a byte predicate once per referenced readable dictionary entry and maps row results.
@@ -23,64 +21,12 @@ public final class DictionaryStringFilter {
     ByteStringView openEntry(int entryIndex);
 
     boolean readableForWholeEvaluation();
-
-    /** Changes whenever this entry set is reused with different dictionary bytes. */
-    long generation();
-  }
-
-  /**
-   * Caller-owned memoization of dictionary entry encoding facts. Facts reset when the entry-set
-   * identity or its generation changes, so pooled or reused dictionaries cannot carry facts into
-   * different bytes.
-   */
-  public static final class EncodingFacts {
-    private Entries entries;
-    private long generation;
-    private boolean initialized;
-    private final Map<Integer, StringEncodingFact> facts = new HashMap<>();
-
-    /** Returns the fact for {@code entry}, or null when it has not been confirmed yet. */
-    public synchronized StringEncodingFact get(Entries entries, int entry) {
-      refresh(entries);
-      return facts.get(entry);
-    }
-
-    /** Records a confirmed fact for {@code entry}. */
-    public synchronized void put(Entries entries, int entry, StringEncodingFact fact) {
-      refresh(entries);
-      facts.put(entry, fact);
-    }
-
-    private void refresh(Entries entries) {
-      if (entries == null) {
-        throw new IllegalArgumentException("entries");
-      }
-      long currentGeneration = entries.generation();
-      if (!initialized || this.entries != entries || generation != currentGeneration) {
-        this.entries = entries;
-        this.generation = currentGeneration;
-        facts.clear();
-        initialized = true;
-      }
-    }
   }
 
   private DictionaryStringFilter() {}
 
-  /** Writes row values and Arrow-polarity validity into caller-owned nullable Boolean output. */
-  public static void evaluate(
-      Entries entries,
-      int[] dictionaryIndexes,
-      Predicate predicate,
-      ValueVector output,
-      StringKernelMetrics metrics) {
-    evaluate(entries, dictionaryIndexes, predicate, output, metrics, new EncodingFacts());
-  }
-
   /**
-   * Evaluates with a caller-owned encoding-fact cache. Reuse one {@link EncodingFacts} for repeated
-   * evaluations of the same dictionary; the cache resets when the entry-set identity or generation
-   * changes.
+   * Writes row values and Arrow-polarity validity into caller-owned nullable Boolean output.
    *
    * @throws IllegalArgumentException if the output window does not start at base 0
    */
@@ -89,11 +35,10 @@ public final class DictionaryStringFilter {
       int[] dictionaryIndexes,
       Predicate predicate,
       ValueVector output,
-      StringKernelMetrics metrics,
-      EncodingFacts encodingFacts) {
+      StringKernelMetrics metrics) {
     rejectNonZeroBase(output);
     try {
-      requireArguments(entries, dictionaryIndexes, predicate, output, metrics, encodingFacts);
+      requireArguments(entries, dictionaryIndexes, predicate, output, metrics);
       int entryCount = entries.entryCount();
       if (entryCount < 0) throw new IllegalArgumentException("negative entry count");
       validateIndexes(dictionaryIndexes, entryCount);
@@ -105,21 +50,12 @@ public final class DictionaryStringFilter {
         if (!entries.readableForWholeEvaluation()) {
           metrics.recordFallback("dictionary bytes unavailable for whole-evaluation lifetime");
           for (int row = 0; row < dictionaryIndexes.length; row++) {
-            evaluateRow(
-                entries,
-                dictionaryIndexes[row],
-                predicate,
-                output,
-                writes,
-                row,
-                metrics,
-                encodingFacts);
+            evaluateRow(entries, dictionaryIndexes[row], predicate, output, writes, row, metrics);
           }
           output.clearPublicationTail();
           return;
         }
 
-        metrics.recordDecision("dictionary distinct-entry scalar evaluation");
         java.util.HashMap<Integer, Boolean> entryValues = new java.util.HashMap<>();
         long nonNullRows = 0;
         long evaluatedEntries = 0;
@@ -134,11 +70,10 @@ public final class DictionaryStringFilter {
           Boolean value = entryValues.get(entry);
           if (value == null && !entryValues.containsKey(entry)) {
             try (ByteStringView view = entries.openEntry(entry)) {
-              confirmEncoding(view, encodingFacts, entries, entry);
               value = predicate.test(view);
               entryValues.put(entry, value);
               evaluatedEntries++;
-              metrics.recordScalarRow();
+              metrics.recordRow();
             }
           }
           output.setBoolean(row, value);
@@ -160,30 +95,17 @@ public final class DictionaryStringFilter {
       ValueVector output,
       WritableRegion writes,
       int row,
-      StringKernelMetrics metrics,
-      EncodingFacts encodingFacts) {
+      StringKernelMetrics metrics) {
     writes.checkWrite(row);
     if (entries.isNull(entry)) {
       output.setNull(row);
       return;
     }
     try (ByteStringView view = entries.openEntry(entry)) {
-      confirmEncoding(view, encodingFacts, entries, entry);
       output.setBoolean(row, predicate.test(view));
       output.setNonNull(row);
-      metrics.recordScalarRow();
+      metrics.recordRow();
     }
-  }
-
-  private static void confirmEncoding(
-      ByteStringView view, EncodingFacts encodingFacts, Entries entries, int entry) {
-    StringEncodingFact fact = encodingFacts.get(entries, entry);
-    if (fact == null) {
-      fact = view.confirmEncoding();
-      encodingFacts.put(entries, entry, fact);
-      return;
-    }
-    view.acceptConfirmedEncoding(fact);
   }
 
   private static void rejectNonZeroBase(ValueVector output) {
@@ -197,14 +119,12 @@ public final class DictionaryStringFilter {
       int[] dictionaryIndexes,
       Predicate predicate,
       ValueVector output,
-      StringKernelMetrics metrics,
-      EncodingFacts encodingFacts) {
+      StringKernelMetrics metrics) {
     if (entries == null
         || dictionaryIndexes == null
         || predicate == null
         || output == null
-        || metrics == null
-        || encodingFacts == null) {
+        || metrics == null) {
       throw new IllegalArgumentException("dictionary filter arguments must be non-null");
     }
     if (output.layout().form() != VectorLayout.Form.BOOLEAN || !output.layout().nullable()) {

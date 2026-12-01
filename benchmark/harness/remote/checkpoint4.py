@@ -64,8 +64,7 @@ JIT_JFC = """<?xml version="1.0" encoding="UTF-8"?>
 </configuration>
 """
 # Kernels with a Vector API or SIMD-block path and their scalar counterpart (former 148).
-KERNEL_JMH = ("StringKernelBenchmark|VectorIdHashBenchmark|KernelLoopBenchmark|"
-              "CompareToBitmaskBenchmark")
+KERNEL_JMH = "VectorIdHashBenchmark|KernelLoopBenchmark|CompareToBitmaskBenchmark"
 
 PROFILES = {
     "checkpoint4-a": {

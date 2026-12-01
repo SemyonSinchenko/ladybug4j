@@ -3,15 +3,13 @@
 ## Purpose
 
 Defines UTF-8 byte-view string semantics for query evaluation: bounded byte views over validated
-string storage, immutable UTF-8 query constants with tracked encoding facts, scalar byte-oracle
-kernels matching native Ladybug v0.22.1 behavior, ASCII-specialized manual SIMD equality and
-containment fast paths, dictionary-aware evaluation that compares each distinct value once, and
-the checked-in policy that decides when the vector paths run.
+string storage, immutable UTF-8 query constants, scalar byte-oracle kernels matching native Ladybug
+v0.22.1 behavior, and dictionary-aware evaluation that compares each distinct value once.
 
 ## Requirements
 
 ### Requirement: Byte-view string operands
-String kernels SHALL operate on bounded byte views — a retained buffer lease, byte offset, byte length, and encoding facts — taken from validated UTF-8 offset/data buffers or dictionary entries. Kernels MUST NOT own views or decode bytes, MUST read only inside each declared byte range, and MUST NOT allocate a `java.lang.String` per processed row. Access through a closed lease MUST fail deterministically.
+String kernels SHALL operate on bounded byte views — a retained buffer lease, byte offset, and byte length — taken from validated UTF-8 offset/data buffers or dictionary entries. Kernels MUST NOT own views or decode bytes, MUST read only inside each declared byte range, and MUST NOT allocate a `java.lang.String` per processed row. Access through a closed lease MUST fail deterministically.
 
 #### Scenario: Bounded reads on interior slices
 - **WHEN** kernels evaluate values whose byte ranges sit at interior offsets of a larger buffer
@@ -34,7 +32,7 @@ String kernel entry points for UTF-8 vectors SHALL bind the column data buffer o
 
 #### Scenario: Row bounds remain enforced
 - **WHEN** a kernel reads a row through the whole-column binding
-- **THEN** it reads only the bytes in that row's declared offset and length, and masked loads never access outside the declared range
+- **THEN** it reads only the bytes in that row's declared offset and length
 
 #### Scenario: Sliced and misaligned columns
 - **WHEN** the input vector is a slice or its data buffer starts at an unaligned address
@@ -45,30 +43,15 @@ String kernel entry points for UTF-8 vectors SHALL bind the column data buffer o
 - **THEN** readable entries use bounded per-entry views and no dictionary path copies row bytes
 
 ### Requirement: Immutable UTF-8 query constants
-Query string literals SHALL be encoded exactly once into immutable UTF-8 constant bytes carrying byte length, encoding facts, and the precomputed native string hash. The constant pool SHALL reuse one immutable object per distinct literal, and later stages MUST reference constants through typed slots rather than embedding user query text in generated source.
+Query string literals SHALL be encoded exactly once into immutable UTF-8 constant bytes carrying byte length and the precomputed native string hash. The constant pool SHALL reuse one immutable object per distinct literal, and later stages MUST reference constants through typed slots rather than embedding user query text in generated source.
 
 #### Scenario: One encoding per literal
 - **WHEN** the same query literal is encoded repeatedly
-- **THEN** every encoding yields the same immutable constant object with identical bytes, length, facts, and precomputed hash
+- **THEN** every encoding yields the same immutable constant object with identical bytes, length, and precomputed hash
 
 #### Scenario: Precomputed hash matches native
 - **WHEN** a constant is created for ASCII, multibyte, and empty literals
 - **THEN** its precomputed hash equals the native oracle hash of the same literal bytes
-
-### Requirement: Encoding facts and ASCII confirmation
-The system SHALL track `ASCII`, `VALID_UTF8_NON_ASCII`, and `UNKNOWN` encoding facts per query constant, per dictionary entry, and per data chunk wherever the producer already holds the bytes, and SHALL confirm `ASCII` with a vectorized high-bit block test plus a scalar tail. Facts MUST be conservative: `UNKNOWN` and `VALID_UTF8_NON_ASCII` MUST NOT route to the ASCII fast path.
-
-#### Scenario: ASCII fact confirmed vectorially
-- **WHEN** a fact is computed for ASCII bytes longer than one vector block plus a tail
-- **THEN** the fact is `ASCII` and the block test covered the body with a scalar tail pass
-
-#### Scenario: Non-ASCII fact on multibyte data
-- **WHEN** a fact is computed for bytes containing any high bit
-- **THEN** the fact is `VALID_UTF8_NON_ASCII` and the data does not take the ASCII fast path
-
-#### Scenario: Unknown fact stays conservative
-- **WHEN** a consumer asks for a fast path over values whose fact is `UNKNOWN`
-- **THEN** dispatch selects the general path instead of the ASCII fast path
 
 ### Requirement: Scalar byte-oracle kernels
 The system SHALL implement scalar byte kernels for case-sensitive equality, inequality, byte length, string hashing, and `CONTAINS` with native v0.22.1 byte semantics and null handling, except that `CONTAINS` with an empty needle SHALL be true for every non-null value. The empty-needle rule is a recorded divergence from native `v0.22.1` (corpus intent `beyond-native`), whose `Find::operation` overwrites the result with false. Behavior SHALL otherwise be byte-exact against native fixtures for stored string bytes and against committed pure-JVM byte cases for invalid UTF-8 sequences that the native oracle cannot ingest.
@@ -93,34 +76,8 @@ The system SHALL implement scalar byte kernels for case-sensitive equality, ineq
 - **WHEN** kernels evaluate byte ranges that are not valid UTF-8
 - **THEN** results follow the pinned pure-JVM byte semantics and no decoding error is invented at the kernel layer
 
-### Requirement: Vector ASCII equality kernels
-The system SHALL implement Vector API ASCII equality using block comparisons with masked in-range tails over the validated slice. Vector results MUST agree with the scalar oracle on values, validity, selection, and error order, and no access MAY occur outside the validated slice.
-
-#### Scenario: Dense agreement with scalar oracle
-- **WHEN** ASCII equality runs vectorially over dense, null-bearing, and empty-value morsels
-- **THEN** every per-row result equals the scalar oracle result
-
-#### Scenario: Tails and sliced views
-- **WHEN** equality runs on sliced, misaligned views whose lengths end mid-block
-- **THEN** results equal scalar results and all loads stay within the slice bounds
-
-### Requirement: Vector ASCII containment kernels
-The system SHALL implement Vector API ASCII `CONTAINS` as vectorized candidate-byte detection followed by verification bounded inside the haystack slice, with specialized one-byte and short-needle paths. Vector results MUST agree with the scalar oracle, including adversarial repeated-prefix needles, and no access MAY occur outside the haystack slice.
-
-#### Scenario: One-byte and short-needle paths
-- **WHEN** `CONTAINS` runs vectorially with one-byte and short needles over ASCII haystacks
-- **THEN** per-row results equal the scalar oracle results
-
-#### Scenario: Adversarial repeated-prefix needles
-- **WHEN** needles consist of repeated prefixes of the haystack, such as many matched bytes followed by a mismatch
-- **THEN** vector and scalar results still agree and evaluation stays bounded rather than scanning outside the slice
-
-#### Scenario: Needle at the tail
-- **WHEN** a match starts inside the final partial block of the haystack
-- **THEN** the bounded verification reads only in-range bytes and reports the match correctly
-
 ### Requirement: Non-ASCII routing and String boundaries
-For valid UTF-8 that is not ASCII, the system SHALL use byte kernels for equality and containment, where byte semantics equal native semantics, and SHALL fail code-point-dependent, collation, and case-changing string operations with the stable unsupported-feature diagnostic. `java.lang.String` creation SHALL occur only at parser constants requiring semantic conversion, error construction, API result rows, and TUI rendering — never in kernel evaluation paths.
+Equality and containment SHALL use the byte kernels for every UTF-8 value, ASCII or not, where byte semantics equal native semantics, and the system SHALL fail code-point-dependent, collation, and case-changing string operations with the stable unsupported-feature diagnostic. `java.lang.String` creation SHALL occur only at parser constants requiring semantic conversion, error construction, API result rows, and TUI rendering — never in kernel evaluation paths.
 
 #### Scenario: Non-ASCII byte semantics match native
 - **WHEN** equality or containment runs over valid non-ASCII UTF-8 values
@@ -149,50 +106,16 @@ When a predicate applies to dictionary-backed string data and the dictionary byt
 - **WHEN** the dictionary bytes cannot remain readable for the evaluation
 - **THEN** per-row evaluation produces identical results and the fallback is recorded in the counters
 
-### Requirement: Selection, validity, and cancellation integration
-String kernels SHALL integrate with the execution selection and validity model: every selection form (`ALL`, `BITMASK` and ordered `INDEXED`) MAY take the vector path where the policy's matrix row for that form chooses it, every path SHALL visit selected rows in ascending row order, null validity SHALL yield null outputs, and kernel entries SHALL be bounded per morsel so callers can interleave cancellation checks. Vector and scalar paths MUST agree on values, validity, selection, and error order. Outputs SHALL stay in the input row domain.
-
-#### Scenario: Selection-form equivalence
-- **WHEN** the same predicate evaluates over `ALL`, `BITMASK`, and `INDEXED` selections of the same rows
-- **THEN** outputs carry identical values and validity at identical input row positions
-
-#### Scenario: Indexed selections follow the matrix
-- **WHEN** a morsel under an `INDEXED` selection is dispatched
-- **THEN** the decision comes from the matrix row of its operation, length buckets, `INDEXED` form and null bucket, not from a rule that precedes the matrix
-
-#### Scenario: Cancellation between morsels
-- **WHEN** a caller cancels between per-morsel kernel entries
-- **THEN** the caller stops without further kernel invocations and no partial output is published
-
 ### Requirement: Kernel accounting
-The system SHALL record per predicate evaluation the rows processed via the ASCII vector path and the scalar path, bytes examined, and dictionary comparisons avoided, and SHALL expose the counters deterministically.
+The system SHALL record per dictionary predicate evaluation the rows evaluated, the bytes examined, the dictionary comparisons avoided, and the per-row fallbacks with their reason, and SHALL expose the counters deterministically. No counter SHALL name a vector or scalar string path.
 
 #### Scenario: Counters are stable and attributed
-- **WHEN** the same predicate evaluation runs twice over the same input
-- **THEN** both runs report identical path row counts, bytes examined, and comparisons avoided, and the recorded path matches the policy decision
+- **WHEN** the same dictionary predicate evaluation runs twice over the same input
+- **THEN** both runs report identical rows evaluated, bytes examined, comparisons avoided, and fallbacks
 
-### Requirement: SIMD enablement policy
-A checked-in policy SHALL decide vector versus scalar dispatch from the baseline machine and the benchmark matrix — input-length buckets, selection form and density, null density, warmup and sample counts — and SHALL enable a vector path only where the measured median improvement meets a recorded minimum margin, no measured length of the bucket loses by more than that margin, and the vector loop allocates nothing per row; otherwise it selects scalar and records the reason. Rows still marked unmeasured SHALL be justified or revised from the focused hot-path measurement suite, recorded with its exact scope.
-
-#### Scenario: Policy is checked in and deterministic
-- **WHEN** the policy is consulted with the same machine facts and input shape
-- **THEN** it returns the same path decision and the decision records the matching matrix row
-
-#### Scenario: Scalar fallback reports its reason
-- **WHEN** a shape falls below the margin or has no measured matrix entry
-- **THEN** dispatch selects scalar and reports the reason in the kernel counters
-
-#### Scenario: Performance never gates correctness
-- **WHEN** the policy selects the scalar path for every shape
-- **THEN** all acceptance correctness results still hold with vector paths unused
-
-#### Scenario: Matrix rows trace to measurements
-- **WHEN** a policy row is enabled, disabled, or left unmeasured
-- **THEN** the design of the change that set it records the focused measurement or the reason no measurement applies, with machine, JDK, and parameters
-
-#### Scenario: Enabled vector rows allocate nothing per row
-- **WHEN** warmed vector projections and filters run over `ALL`, `BITMASK` and `INDEXED` selections of values longer than one 512-bit vector
-- **THEN** each morsel allocates at most the per-morsel constant of the scalar loops, independent of the row count
+#### Scenario: Counters name no string path
+- **WHEN** a counter snapshot is taken after a dictionary predicate evaluation
+- **THEN** it holds no vector-path or scalar-path row count and no path decision
 
 ### Requirement: Position-preserving string projections
 A string kernel that produces a per-row value SHALL write each result at the input row's position in an output vector sharing the input row domain, and SHALL publish the input selection unchanged for that output. Rows outside the selection MUST NOT become logically visible.
@@ -227,17 +150,13 @@ A consumer that requires results compacted into a dense row domain SHALL request
 - **WHEN** any string projection or filter runs over any selection form
 - **THEN** the `COMPACT` counters are unchanged
 
-### Requirement: Single-pass allocation-free kernel dispatch
-A string kernel entry SHALL decide its path from batch-level facts available without a separate pass over row bytes, and SHALL NOT rescan the whole vector per batch to confirm encoding. When no producer or cached fact establishes `ASCII`, dispatch SHALL be scalar. Recording a decision MUST NOT build a string per morsel.
+### Requirement: String kernel selection and cancellation
+String kernels SHALL integrate with the execution selection and validity model: every selection form (`ALL`, `BITMASK` and ordered `INDEXED`) SHALL be accepted, every evaluation SHALL visit selected rows in ascending row order, null validity SHALL yield null outputs, and kernel entries SHALL be bounded per morsel so callers can interleave cancellation checks. Outputs SHALL stay in the input row domain.
 
-#### Scenario: No full-vector rescan
-- **WHEN** a predicate evaluates many morsels of one batch whose encoding fact is `UNKNOWN`
-- **THEN** no row byte is examined outside the selected rows' predicate evaluation and dispatch is scalar
+#### Scenario: Selection-form equivalence
+- **WHEN** the same predicate evaluates over `ALL`, `BITMASK`, and `INDEXED` selections of the same rows
+- **THEN** outputs carry identical values and validity at identical input row positions
 
-#### Scenario: Producer-declared ASCII fact
-- **WHEN** a producer declares the batch `ASCII` and the policy enables the vector path for the shape
-- **THEN** the vector path runs without a confirmation rescan
-
-#### Scenario: Kernel loop allocation budget
-- **WHEN** a warmed string projection or filter evaluates many morsels
-- **THEN** measured heap allocation per morsel does not grow with row count and includes no `String`
+#### Scenario: Cancellation between morsels
+- **WHEN** a caller cancels between per-morsel kernel entries
+- **THEN** the caller stops without further kernel invocations and no partial output is published

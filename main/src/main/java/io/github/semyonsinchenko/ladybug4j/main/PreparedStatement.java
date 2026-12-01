@@ -119,9 +119,9 @@ public final class PreparedStatement {
 
   /**
    * The code generation report of the newest plan: per pipeline and region, its operators, row
-   * domains, vector blocks and scalar islands with their nodes and species, string paths, selection
-   * handling, materialized values, status or fallback reason, cache status, class size in bytes,
-   * and render and compile times on lines of their own starting with {@code time}.
+   * domains, vector blocks and scalar islands with their nodes and species, selection handling,
+   * materialized values, status or fallback reason, cache status, class size in bytes, and render
+   * and compile times on lines of their own starting with {@code time}.
    *
    * @throws BinderException as {@link #plan()} does
    */

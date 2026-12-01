@@ -117,8 +117,6 @@ class KernelCoverageTest {
               + "VectorFlavors.java",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/hash/"
               + "VectorHashFunctions.java",
-          "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/string/"
-              + "AsciiVectorKernels.java",
           "main/src/main/java/io/github/semyonsinchenko/ladybug4j/main/MainContracts.java",
           "main/src/main/java/io/github/semyonsinchenko/ladybug4j/main/StartupValidator.java");
 

@@ -27,6 +27,12 @@ One of the two, decided in this change's design from a bounded measurement:
 The choice weighs the end-to-end share of string predicates (0-1.9 % of the LDBC queries, change 132)
 and a typed string-filter smoke measurement against the maintenance and inlining cost.
 
+**Decided: Remove** (design D1). Wiring cannot take the vector path on any query: no execution vector
+carries an `ASCII` encoding fact, and the policy dispatches every unconfirmed operand scalar. A
+producer fact would be a new change, and no measurement inside this change's scope can alter the
+outcome, so the smoke measurement is not run. The encoding facts, whose only consumer is the removed
+ASCII path, go with it (design D3).
+
 ## Non-goals
 
 - A per-batch string path in generated stages.
@@ -38,9 +44,17 @@ and a typed string-filter smoke measurement against the maintenance and inlining
 None.
 
 ### Modified Capabilities
-- `function/byte-strings`: SIMD enablement policy and kernel accounting (wired or removed).
+- `function/byte-strings`: the SIMD enablement policy, the vector ASCII kernels, encoding facts and
+  path-dispatch requirements are removed; kernel accounting, byte views, constants, non-ASCII
+  routing and selection integration lose their vector-path and encoding-fact clauses.
+- `codegen/query-specific-simd`: "String predicates use the byte-string kernels" no longer mentions
+  per-batch string path selection, which no backend has any longer.
+- `binder/query-binding`: "Immutable typed constants" no longer requires an encoding fact on string
+  constants.
 
 ## Impact
 
-`function` (string kernels), `expression` (interpreted string predicates, if wired),
+`function` (string kernels, the vector ID hash's machine facts), `binder` and `main` tests that read
+encoding facts, `codegen` and `main` architecture test lists, the change 135.10 benchmark kit
+(`StringKernelBenchmark` phase), `support-matrix.json`, `build-manifest.json`,
 `docs/not-for-humans/kernel-decisions.md`.

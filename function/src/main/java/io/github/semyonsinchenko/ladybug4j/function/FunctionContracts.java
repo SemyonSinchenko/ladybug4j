@@ -33,15 +33,6 @@ public final class FunctionContracts {
           Set.of(StateOwnership.BATCH_LOCAL),
           "retained lease plus checked byte offset and length");
 
-  /** Conservative byte encoding facts. */
-  public static final SupportEntry STRING_ENCODING_FACT =
-      implemented(
-          "function",
-          "StringEncodingFact",
-          "LBJ-function-string-encoding-fact",
-          Set.of(),
-          "ASCII, VALID_UTF8_NON_ASCII, and conservative UNKNOWN dispatch facts");
-
   /** Immutable encoded UTF-8 literal. */
   public static final SupportEntry UTF8_CONSTANT =
       implemented(
@@ -70,16 +61,6 @@ public final class FunctionContracts {
           "v0.22.1 equality, inequality, byte length, contains (every value contains the empty"
               + " needle, beyond native, whose v0.22.1 result is false), and native hash");
 
-  /** Confirmed-ASCII Vector API kernels. */
-  public static final SupportEntry ASCII_VECTOR_KERNELS =
-      implemented(
-          "function",
-          "AsciiVectorKernels",
-          "LBJ-function-ascii-vector-kernels",
-          Set.of(),
-          "bounded within-value equality and contains over confirmed ASCII bytes, with unmasked"
-              + " in-bounds vector loads and scalar tails");
-
   /** Dictionary-aware predicate evaluation. */
   public static final SupportEntry DICTIONARY_STRING_FILTER =
       implemented(
@@ -97,26 +78,7 @@ public final class FunctionContracts {
           "StringKernelMetrics",
           "LBJ-function-string-kernel-metrics",
           Set.of(StateOwnership.WORKER_LOCAL),
-          "rows by path, bytes, comparisons avoided, and fallbacks");
-
-  /** Checked-in deterministic SIMD policy. */
-  public static final SupportEntry STRING_KERNEL_POLICY =
-      implemented(
-          "function",
-          "StringKernelPolicy",
-          "LBJ-function-string-kernel-policy",
-          Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "baseline machine facts and margin-gated matrix");
-
-  /** Selection and validity integration for one bounded morsel. */
-  public static final SupportEntry STRING_MORSEL_KERNELS =
-      implemented(
-          "function",
-          "StringMorselKernels",
-          "LBJ-function-string-morsel-kernels",
-          Set.of(),
-          "position-preserving projection and selection-refining filter with per-morsel policy"
-              + " dispatch and null propagation; never compacts");
+          "dictionary rows evaluated, bytes, comparisons avoided, and fallbacks with their reason");
 
   /** Deferred code-point, case, and collation string operations. */
   public static final SupportEntry UNSUPPORTED_STRING_OPERATIONS =
@@ -641,15 +603,11 @@ public final class FunctionContracts {
     return List.of(
         FUNCTION_KIND,
         BYTE_STRING_VIEW,
-        STRING_ENCODING_FACT,
         UTF8_CONSTANT,
         UTF8_CONSTANT_POOL,
         STRING_KERNELS,
-        ASCII_VECTOR_KERNELS,
         DICTIONARY_STRING_FILTER,
         STRING_KERNEL_METRICS,
-        STRING_KERNEL_POLICY,
-        STRING_MORSEL_KERNELS,
         UNSUPPORTED_STRING_OPERATIONS,
         FUNCTION_DESCRIPTOR,
         REWRITE_FUNCTION_SET,

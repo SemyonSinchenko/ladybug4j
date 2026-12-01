@@ -47,7 +47,6 @@ class RowReferenceEvaluatorIndependenceTest {
     for (String line : imports) {
       assertFalse(line.contains("ladybug4j.expression"), line);
       assertFalse(line.contains("ladybug4j.function.hash"), line);
-      assertFalse(line.contains("StringMorselKernels"), line);
       assertFalse(line.contains("ladybug4j.common.vector"), line);
     }
     String source = Files.readString(SOURCE);

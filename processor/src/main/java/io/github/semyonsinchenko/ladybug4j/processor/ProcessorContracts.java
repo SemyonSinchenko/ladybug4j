@@ -317,8 +317,8 @@ public final class ProcessorContracts {
           "LBJ-processor-query-profile",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "per-operator times, rows, morsels, expansions, flattened rows, storage bytes, copies,"
-              + " index mode, scalar/SIMD rows, generated-region vector, scalar-selected, island,"
-              + " and string-path rows, region code generation status and compile time,"
+              + " index mode, scalar/SIMD rows, generated-region vector, scalar-selected and"
+              + " island rows, region code generation status and compile time,"
               + " cancellation checks, early completions and early-completion stops;"
               + " per-pipeline wall and CPU time and memory high-water");
 

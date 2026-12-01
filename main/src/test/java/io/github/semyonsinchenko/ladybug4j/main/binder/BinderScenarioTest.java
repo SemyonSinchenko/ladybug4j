@@ -38,7 +38,6 @@ import io.github.semyonsinchenko.ladybug4j.function.Determinism;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.SideEffect;
-import io.github.semyonsinchenko.ladybug4j.function.string.StringEncodingFact;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
 import io.github.semyonsinchenko.ladybug4j.parser.UnsupportedSyntax;
@@ -535,7 +534,6 @@ class BinderScenarioTest {
     assertTrue(
         java.util.Arrays.equals(
             "Zoë 😀".getBytes(StandardCharsets.UTF_8), value.value().copyBytes()));
-    assertEquals(StringEncodingFact.VALID_UTF8_NON_ASCII, value.value().encodingFact());
     byte[] expected = "Zoë 😀".getBytes(StandardCharsets.UTF_8);
     assertEquals(
         StringKernels.hash(MemorySegment.ofArray(expected), 0, expected.length, null),

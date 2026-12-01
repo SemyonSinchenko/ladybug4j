@@ -14,9 +14,9 @@ import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
-import io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.util.Locale;
 import jdk.incubator.vector.LongVector;
 import jdk.incubator.vector.VectorMask;
 import jdk.incubator.vector.VectorOperators;
@@ -53,8 +53,8 @@ public final class VectorHashFunctions {
    * preferred species (AVX2). There the vector internal-ID path made a 2048-row batch 39 to 55
    * percent shorter, above the 10 percent margin. No other machine has a measurement.
    */
-  public static final StringKernelPolicy.MachineFacts VECTOR_ID_HASH_MEASURED =
-      new StringKernelPolicy.MachineFacts("x86_64-linux", 25, 256);
+  public static final MachineFacts VECTOR_ID_HASH_MEASURED =
+      new MachineFacts("x86_64-linux", 25, 256);
 
   /**
    * Whether hash joins take the vector internal-ID path by default on the running machine: only
@@ -63,16 +63,38 @@ public final class VectorHashFunctions {
    * switch it per execution.
    */
   public static final boolean VECTOR_ID_HASH_DEFAULT =
-      vectorIdHashMeasured(
-          new StringKernelPolicy.MachineFacts(
-              StringKernelPolicy.currentMachineFacts().cpu(),
-              Runtime.version().feature(),
-              LONGS.vectorBitSize()));
+      vectorIdHashMeasured(MachineFacts.current(LONGS.vectorBitSize()));
+
+  /**
+   * The facts a vector-path measurement is valid for: the normalized architecture and OS, the JDK
+   * feature release, and the preferred species width in bits.
+   */
+  public record MachineFacts(String cpu, int jdkFeature, int vectorBits) {
+    public MachineFacts {
+      if (cpu == null || cpu.isBlank() || jdkFeature <= 0 || vectorBits <= 0) {
+        throw new IllegalArgumentException("invalid machine facts");
+      }
+    }
+
+    /** The running machine's facts, with {@code vectorBits} from the caller's species. */
+    public static MachineFacts current(int vectorBits) {
+      String architecture = System.getProperty("os.arch", "unknown").toLowerCase(Locale.ROOT);
+      String os = System.getProperty("os.name", "unknown").toLowerCase(Locale.ROOT);
+      String normalizedOs = os.contains("linux") ? "linux" : os.replaceAll("[^a-z0-9]+", "-");
+      String normalizedArchitecture =
+          switch (architecture) {
+            case "amd64", "x86_64" -> "x86_64";
+            default -> architecture;
+          };
+      return new MachineFacts(
+          normalizedArchitecture + "-" + normalizedOs, Runtime.version().feature(), vectorBits);
+    }
+  }
 
   private VectorHashFunctions() {}
 
   /** Whether {@code machine} has a measurement that recorded a benefit of the vector ID path. */
-  public static boolean vectorIdHashMeasured(StringKernelPolicy.MachineFacts machine) {
+  public static boolean vectorIdHashMeasured(MachineFacts machine) {
     return VECTOR_ID_HASH_MEASURED.equals(machine);
   }
 

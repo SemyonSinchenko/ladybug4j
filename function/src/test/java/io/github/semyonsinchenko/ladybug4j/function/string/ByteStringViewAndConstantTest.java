@@ -20,8 +20,8 @@ class ByteStringViewAndConstantTest {
         MemorySegment bytes = authority.segment();
         MemorySegment.copy(
             MemorySegment.ofArray("xxhelloyy".getBytes(StandardCharsets.UTF_8)), 0, bytes, 0, 9);
-        ByteStringView view = ByteStringView.retain(authority, 2, 5, StringEncodingFact.ASCII);
-        ByteStringView empty = ByteStringView.retain(authority, 9, 0, StringEncodingFact.ASCII);
+        ByteStringView view = ByteStringView.retain(authority, 2, 5);
+        ByteStringView empty = ByteStringView.retain(authority, 9, 0);
         assertEquals(
             "hello",
             new String(view.bytes().toArray(ValueLayout.JAVA_BYTE), StandardCharsets.UTF_8));
@@ -45,8 +45,6 @@ class ByteStringViewAndConstantTest {
       assertEquals(0xdc2cf837ca89d8edL, pool.encode("é").nativeHash());
       assertEquals(0L, pool.encode("").nativeHash());
       assertSame(ascii.bytes(), ascii.bytes());
-      assertEquals(StringEncodingFact.ASCII, ascii.encodingFact());
-      assertEquals(StringEncodingFact.VALID_UTF8_NON_ASCII, pool.encode("é").encodingFact());
       byte[] copy = ascii.copyBytes();
       copy[0] = 'z';
       assertArrayEquals(new byte[] {'a'}, ascii.copyBytes());
@@ -71,15 +69,10 @@ class ByteStringViewAndConstantTest {
           MemoryOwner.allocate(allocator, bytes.length, MemoryPurpose.DATA, governor, scope);
       try (BufferLease authority = owner.lease()) {
         MemorySegment.copy(MemorySegment.ofArray(bytes), 0, authority.segment(), 0, bytes.length);
-        try (ByteStringView empty =
-                ByteStringView.retain(authority, 0, 0, StringEncodingFact.ASCII);
-            ByteStringView ascii =
-                ByteStringView.retain(authority, 0, 5, StringEncodingFact.ASCII);
-            ByteStringView sameAscii =
-                ByteStringView.retain(authority, 0, 5, StringEncodingFact.ASCII);
-            ByteStringView cafe =
-                ByteStringView.retain(
-                    authority, 5, bytes.length - 5, StringEncodingFact.VALID_UTF8_NON_ASCII)) {
+        try (ByteStringView empty = ByteStringView.retain(authority, 0, 0);
+            ByteStringView ascii = ByteStringView.retain(authority, 0, 5);
+            ByteStringView sameAscii = ByteStringView.retain(authority, 0, 5);
+            ByteStringView cafe = ByteStringView.retain(authority, 5, bytes.length - 5)) {
           assertEquals(0, StringKernels.byteLength(empty));
           assertEquals(5, StringKernels.byteLength(ascii));
           assertEquals(5, StringKernels.byteLength(cafe), "native length counts UTF-8 bytes");
@@ -91,21 +84,6 @@ class ByteStringViewAndConstantTest {
       }
       owner.close();
     }
-  }
-
-  @Test
-  void unknownNeverPermitsAsciiFastPathAndHighBitTailIsDetected() {
-    int lanes = AsciiVectorKernels.SPECIES.length();
-    byte[] bytes = new byte[lanes + 3];
-    java.util.Arrays.fill(bytes, (byte) 'a');
-    assertEquals(
-        StringEncodingFact.ASCII,
-        AsciiVectorKernels.confirmEncoding(MemorySegment.ofArray(bytes), 0, bytes.length));
-    bytes[bytes.length - 1] = (byte) 0x80;
-    assertEquals(
-        StringEncodingFact.VALID_UTF8_NON_ASCII,
-        AsciiVectorKernels.confirmEncoding(MemorySegment.ofArray(bytes), 0, bytes.length));
-    assertFalse(StringEncodingFact.UNKNOWN.permitsAsciiFastPath());
   }
 
   @Test
