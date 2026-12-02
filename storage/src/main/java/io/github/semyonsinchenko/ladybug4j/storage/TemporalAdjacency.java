@@ -253,10 +253,15 @@ public final class TemporalAdjacency {
    * they never precede a non-null value inside the window.
    */
   long lowerIndex(long from, long to, TemporalAdjacencyBounds bounds) {
-    if (bounds.isEmpty()) {
+    return lowerIndex(from, to, bounds.low(), bounds.high());
+  }
+
+  /** {@link #lowerIndex(long, long, TemporalAdjacencyBounds)} of the window {@code [low, high]}. */
+  long lowerIndex(long from, long to, long lowBound, long highBound) {
+    if (lowBound > highBound) {
       return from;
     }
-    long target = bounds.low();
+    long target = lowBound;
     long low = from;
     long high = to;
     while (low < high) {
@@ -276,10 +281,15 @@ public final class TemporalAdjacency {
    * that entry on in (value, flagged position) order.
    */
   long upperIndex(long from, long to, TemporalAdjacencyBounds bounds) {
-    if (bounds.isEmpty()) {
+    return upperIndex(from, to, bounds.low(), bounds.high());
+  }
+
+  /** {@link #upperIndex(long, long, TemporalAdjacencyBounds)} of the window {@code [low, high]}. */
+  long upperIndex(long from, long to, long lowBound, long highBound) {
+    if (lowBound > highBound) {
       return from;
     }
-    long target = bounds.high();
+    long target = highBound;
     long low = from;
     long high = to;
     while (low < high) {

@@ -42,16 +42,21 @@ import java.util.Set;
  * <ul>
  *   <li>pairwise: {@code all(i IN range(1, length(p) - 1) WHERE <atoms>)}, the atoms an {@code AND}
  *       of at most one order {@code X[i + 1] <op> X[i]} (either operand order) and at most one gap
- *       {@code X[i + 1] - X[i] <op> <interval literal>} (either operand order);
- *   <li>window: {@code X[length(p)] - X[1] <op> <interval literal>} (either operand order).
+ *       {@code X[i + 1] - X[i] <op> <bound>} (either operand order); since change 150.1 also {@code
+ *       all(i IN range(2, length(p)) WHERE ...)} over {@code X[i]} and {@code X[i - 1]};
+ *   <li>window: {@code X[length(p)] - X[1] <op> <bound>} (either operand order).
  * </ul>
  *
+ * <p>A bound is a literal or a query parameter of the difference's type: an {@code INTERVAL} for
+ * {@code TIMESTAMP} values, an {@code INT64} day count for {@code DATE} values (change 150.1).
+ *
  * <p>The rewrite takes only error-free conjuncts (change 135.15's rule): the comparisons, the
- * in-range list extracts of a lower bound of at least 1, and {@code TIMESTAMP} differences, which
- * never fail. It declines, keeping the conjuncts and recording why, for a {@code TRAIL} or {@code
- * ACYCLIC} pattern, a node predicate, a lower bound of 0, a property type other than {@code
- * TIMESTAMP} or {@code INT64} (gap and window: other than {@code TIMESTAMP}), a relationship table
- * without the property, and a path whose value something else still reads.
+ * in-range list extracts of a lower bound of at least 1, and {@code TIMESTAMP} and {@code DATE}
+ * differences, which never fail. It declines, keeping the conjuncts and recording why, for a {@code
+ * TRAIL} or {@code ACYCLIC} pattern, a node predicate, a lower bound of 0, a property type other
+ * than {@code TIMESTAMP}, {@code DATE}, {@code INT64} or {@code INT32} (gap and window: other than
+ * {@code TIMESTAMP} or {@code DATE}), a relationship table without the property, and a path whose
+ * value something else still reads.
  */
 final class TimeRespectingRewrite {
 
@@ -265,7 +270,8 @@ final class TimeRespectingRewrite {
             pairwise == null ? Optional.empty() : pairwise.gap(),
             window == null ? Optional.empty() : Optional.of(window.bound()),
             replaced,
-            Optional.empty());
+            Optional.empty(),
+            TimeRespectingCondition.ResultForm.WALKS);
     String reason = declineReason(condition, rel, info);
     return reason == null ? condition : condition.decline(reason);
   }
@@ -282,12 +288,22 @@ final class TimeRespectingRewrite {
       return "lower bound 0";
     }
     LogicalTypeId type = condition.valueType();
-    if (type != LogicalTypeId.TIMESTAMP && type != LogicalTypeId.INT64) {
+    if (type != LogicalTypeId.TIMESTAMP
+        && type != LogicalTypeId.DATE
+        && type != LogicalTypeId.INT64
+        && type != LogicalTypeId.INT32) {
       return "property type " + type;
     }
-    if ((condition.gap().isPresent() || condition.window().isPresent())
-        && type != LogicalTypeId.TIMESTAMP) {
+    boolean differences = condition.gap().isPresent() || condition.window().isPresent();
+    if (differences && type != LogicalTypeId.TIMESTAMP && type != LogicalTypeId.DATE) {
       return "a " + type + " difference may overflow";
+    }
+    LogicalTypeId boundType =
+        type == LogicalTypeId.TIMESTAMP ? LogicalTypeId.INTERVAL : LogicalTypeId.INT64;
+    for (Optional<IntervalBound> bound : List.of(condition.gap(), condition.window())) {
+      if (bound.isPresent() && bound.get().bound().type().id() != boundType) {
+        return "a " + bound.get().bound().type().id() + " bound of " + type + " differences";
+      }
     }
     PropertyExpression property = relProperty(info.rel(), condition.property());
     if (property == null || property.type().id() != type) {
@@ -320,10 +336,16 @@ final class TimeRespectingRewrite {
       return null;
     }
     ScalarFunctionExpression range = function(all.children().get(0), "RANGE");
-    if (range == null
-        || range.children().size() != 2
-        || !isInteger(range.children().get(0), 1)
-        || !isLengthMinusOne(range.children().get(1), info)) {
+    if (range == null || range.children().size() != 2) {
+      return null;
+    }
+    // range(1, length(p) - 1) pairs X[i + 1] with X[i]; range(2, length(p)) X[i] with X[i - 1].
+    boolean fromTwo;
+    if (isInteger(range.children().get(0), 1) && isLengthMinusOne(range.children().get(1), info)) {
+      fromTwo = false;
+    } else if (isInteger(range.children().get(0), 2) && isLength(range.children().get(1), info)) {
+      fromTwo = true;
+    } else {
       return null;
     }
     if (!(all.children().get(1) instanceof LambdaExpression lambda)
@@ -331,7 +353,7 @@ final class TimeRespectingRewrite {
         || lambda.variables().size() != 1) {
       return null;
     }
-    String variable = lambda.variables().getFirst().uniqueName();
+    Index variable = new Index(lambda.variables().getFirst().uniqueName(), fromTwo);
     String property = null;
     LogicalTypeId type = null;
     Comparison order = null;
@@ -358,11 +380,11 @@ final class TimeRespectingRewrite {
         continue;
       }
       Difference difference = difference(left, rel, variable, info, NEXT, PREVIOUS);
-      BoundValue.IntervalValue bound = interval(right);
+      BoundExpression bound = bound(right);
       Comparison oriented = comparison;
       if (difference == null) {
         difference = difference(right, rel, variable, info, NEXT, PREVIOUS);
-        bound = interval(left);
+        bound = bound(left);
         oriented = comparison.flipped();
       }
       if (difference == null || bound == null || gap != null) {
@@ -382,7 +404,7 @@ final class TimeRespectingRewrite {
         conjunct, property, type, Optional.ofNullable(order), Optional.ofNullable(gap));
   }
 
-  /** {@code X[length(p)] - X[1] <op> <interval>} in either operand order, or null. */
+  /** {@code X[length(p)] - X[1] <op> <bound>} in either operand order, or null. */
   private static Window window(BoundExpression conjunct, RelExpression rel, RecursiveInfo info) {
     Comparison comparison = comparison(conjunct);
     if (comparison == null) {
@@ -391,10 +413,10 @@ final class TimeRespectingRewrite {
     BoundExpression left = conjunct.children().get(0);
     BoundExpression right = conjunct.children().get(1);
     Difference difference = difference(left, rel, null, info, LAST, FIRST);
-    BoundValue.IntervalValue bound = interval(right);
+    BoundExpression bound = bound(right);
     if (difference == null) {
       difference = difference(right, rel, null, info, LAST, FIRST);
-      bound = interval(left);
+      bound = bound(left);
       comparison = comparison.flipped();
     }
     if (difference == null || bound == null) {
@@ -420,11 +442,17 @@ final class TimeRespectingRewrite {
 
   private record Difference(String property, LogicalTypeId type) {}
 
+  /**
+   * The lambda variable of a pairwise form: {@code i} names the previous element and {@code i + 1}
+   * the next one, or, {@code fromTwo}, {@code i - 1} the previous and {@code i} the next.
+   */
+  private record Index(String variable, boolean fromTwo) {}
+
   /** {@code X[a] - X[b]} with indexes {@code a} and {@code b}, or null. */
   private static Difference difference(
       BoundExpression expression,
       RelExpression rel,
-      String variable,
+      Index variable,
       RecursiveInfo info,
       int minuend,
       int subtrahend) {
@@ -446,7 +474,7 @@ final class TimeRespectingRewrite {
 
   /** The element {@code properties(rels(p), 'x')[k]} of the path over {@code rel}, or null. */
   private static Element element(
-      BoundExpression expression, RelExpression rel, String variable, RecursiveInfo info) {
+      BoundExpression expression, RelExpression rel, Index variable, RecursiveInfo info) {
     ScalarFunctionExpression extract = function(expression, "LIST_EXTRACT");
     if (extract == null || extract.children().size() != 2) {
       return null;
@@ -484,17 +512,26 @@ final class TimeRespectingRewrite {
   /**
    * Which element an index names: {@link #NEXT}, {@link #PREVIOUS}, {@link #LAST}, {@link #FIRST}.
    */
-  private static int index(BoundExpression index, String variable, RecursiveInfo info) {
+  private static int index(BoundExpression index, Index variable, RecursiveInfo info) {
     if (variable != null) {
-      if (index instanceof VariableExpression v && v.uniqueName().equals(variable)) {
-        return PREVIOUS;
+      String name = variable.variable();
+      if (index instanceof VariableExpression v && v.uniqueName().equals(name)) {
+        return variable.fromTwo() ? NEXT : PREVIOUS;
+      }
+      if (variable.fromTwo()) {
+        ScalarFunctionExpression minus = function(index, "-");
+        return minus != null
+                && minus.children().size() == 2
+                && isVariable(minus.children().get(0), name)
+                && isInteger(minus.children().get(1), 1)
+            ? PREVIOUS
+            : 0;
       }
       ScalarFunctionExpression plus = function(index, "+");
       if (plus != null && plus.children().size() == 2) {
         BoundExpression a = plus.children().get(0);
         BoundExpression b = plus.children().get(1);
-        if ((isVariable(a, variable) && isInteger(b, 1))
-            || (isInteger(a, 1) && isVariable(b, variable))) {
+        if ((isVariable(a, name) && isInteger(b, 1)) || (isInteger(a, 1) && isVariable(b, name))) {
           return NEXT;
         }
       }
@@ -509,6 +546,12 @@ final class TimeRespectingRewrite {
 
   private static boolean isVariable(BoundExpression expression, String variable) {
     return expression instanceof VariableExpression v && v.uniqueName().equals(variable);
+  }
+
+  /** {@code length(p)}: the length property. */
+  private static boolean isLength(BoundExpression expression, RecursiveInfo info) {
+    return expression instanceof PropertyExpression length
+        && length.uniqueName().equals(info.length().uniqueName());
   }
 
   /** {@code length(p) - 1}: the length property minus the integer 1. */
@@ -528,11 +571,23 @@ final class TimeRespectingRewrite {
         && integer.value() == value;
   }
 
-  private static BoundValue.IntervalValue interval(BoundExpression expression) {
-    return expression instanceof LiteralExpression literal
-            && literal.value() instanceof BoundValue.IntervalValue interval
-        ? interval
-        : null;
+  /**
+   * A difference bound: an {@code INTERVAL} or {@code INT64} literal, or a parameter of either
+   * type; {@link #declineReason} matches its type to the property's.
+   */
+  private static BoundExpression bound(BoundExpression expression) {
+    if (expression instanceof LiteralExpression literal
+        && (literal.value() instanceof BoundValue.IntervalValue
+            || (literal.value() instanceof BoundValue.IntegerValue integer
+                && integer.type() == LogicalTypeId.INT64))) {
+      return expression;
+    }
+    if (expression instanceof BoundExpression.ParameterExpression parameter
+        && (parameter.type().id() == LogicalTypeId.INTERVAL
+            || parameter.type().id() == LogicalTypeId.INT64)) {
+      return expression;
+    }
+    return null;
   }
 
   private static Comparison comparison(BoundExpression expression) {

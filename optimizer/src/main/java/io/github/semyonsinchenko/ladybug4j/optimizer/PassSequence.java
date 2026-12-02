@@ -59,6 +59,7 @@ public final class PassSequence {
             new RemoveUnnecessaryDistinctOptimizer(),
             new FactorizationRewriter(),
             new RemoveUnnecessaryOrderByOptimizer(),
+            new TimeRespectingResultForm(),
             new EstimateAttach());
     List<PlanValidator.Checkpoint> checkpoints = new ArrayList<>();
     for (int i = 0; i < passes.size(); i++) {

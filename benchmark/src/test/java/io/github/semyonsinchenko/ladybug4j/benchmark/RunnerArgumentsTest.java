@@ -415,7 +415,11 @@ class RunnerArgumentsTest {
           Map.entry("scheduler.rowsPerWorker", List.of("8", "0")),
           Map.entry("execution.vectorCapacity", List.of("16384", "3000")),
           Map.entry("database.exclusiveReads", List.of("true", "yes")),
-          Map.entry("adjacency.temporal", List.of("eager:knows.ts,knows.since", "on")));
+          Map.entry("adjacency.temporal", List.of("eager:knows.ts,knows.since", "on")),
+          Map.entry("graph.timeRespecting.sourceBatch", List.of("1", "-1")),
+          Map.entry("graph.timeRespecting.resultForms", List.of("false", "maybe")),
+          Map.entry("graph.timeRespecting.dominance", List.of("false", "maybe")),
+          Map.entry("graph.timeRespecting.orderedSteps", List.of("false", "maybe")));
 
   @Test
   void everyAllowedEngineOptionIsAcceptedInArgumentOrder() throws IOException {

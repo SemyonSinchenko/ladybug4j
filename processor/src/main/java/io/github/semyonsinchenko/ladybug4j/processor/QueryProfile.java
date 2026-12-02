@@ -203,7 +203,15 @@ public final class QueryProfile {
      * Entry-edge steps a time-respecting search rejected by its condition: walks that were never
      * extended (change 150).
      */
-    TIME_RESPECTING_REJECTED_STEPS
+    TIME_RESPECTING_REJECTED_STEPS,
+    /** Source batches a time-respecting search ran (change 150.1). */
+    TIME_RESPECTING_SOURCE_BATCHES,
+    /** Batches after which a time-respecting search halved its batch size by the entry cap. */
+    TIME_RESPECTING_BATCH_SPLITS,
+    /** Sources of a distinct-sources extend whose search stopped at their first emission. */
+    TIME_RESPECTING_SOURCES_COMPLETED_EARLY,
+    /** Entries a time-respecting search dropped because an entry of equal node dominated them. */
+    TIME_RESPECTING_DOMINATED_ENTRIES
   }
 
   private static final int METRICS = Metric.values().length;

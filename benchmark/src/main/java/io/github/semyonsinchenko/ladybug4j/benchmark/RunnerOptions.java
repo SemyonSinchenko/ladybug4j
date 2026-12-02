@@ -207,9 +207,13 @@ record RunnerOptions(
                                  codegen.vectorFlavors,
                                  scheduler.rowsPerWorker,
                                  execution.vectorCapacity,
-                                 database.exclusiveReads and
+                                 database.exclusiveReads,
                                  adjacency.temporal (off, auto or
-                                 eager:<table.property,...>). The result
+                                 eager:<table.property,...>),
+                                 graph.timeRespecting.sourceBatch,
+                                 graph.timeRespecting.resultForms,
+                                 graph.timeRespecting.dominance and
+                                 graph.timeRespecting.orderedSteps. The result
                                  file lists them under engineOptions.
         --drop-page-cache        Write cached file data to disk and empty the
                                  system's file cache before every process, so

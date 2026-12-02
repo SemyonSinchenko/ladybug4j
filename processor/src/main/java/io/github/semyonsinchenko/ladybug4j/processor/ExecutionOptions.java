@@ -49,6 +49,8 @@ import java.time.Duration;
  *     scan, and recursive runtime of the execution sizes its batches and per-batch scratch from it.
  *     Not a user setting: benchmarks set it (change 135.23); the default is {@link
  *     #DEFAULT_VECTOR_CAPACITY}
+ * @param timeRespecting the time-respecting search mechanisms of change 150.1; not user settings:
+ *     measurements and differential tests switch them, the defaults run every kept mechanism
  */
 public record ExecutionOptions(
     int maxThreads,
@@ -64,7 +66,8 @@ public record ExecutionOptions(
     boolean executionRegion,
     ExecutionRegion.Settings regionSettings,
     int rowsPerWorker,
-    int vectorCapacity) {
+    int vectorCapacity,
+    TimeRespectingSettings timeRespecting) {
 
   /** Ten minutes: the default execution deadline. */
   public static final Duration DEFAULT_QUERY_TIMEOUT =
@@ -132,6 +135,9 @@ public record ExecutionOptions(
 
   public ExecutionOptions {
     checkVectorCapacity(vectorCapacity);
+    if (timeRespecting == null) {
+      throw new IllegalArgumentException("timeRespecting is required");
+    }
     if (rowsPerWorker < 1 || rowsPerWorker > MAX_ROWS_PER_WORKER) {
       throw new IllegalArgumentException(
           "rowsPerWorker outside [1, " + MAX_ROWS_PER_WORKER + "]: " + rowsPerWorker);
@@ -223,7 +229,8 @@ public record ExecutionOptions(
         true,
         null,
         DEFAULT_ROWS_PER_WORKER,
-        DEFAULT_VECTOR_CAPACITY);
+        DEFAULT_VECTOR_CAPACITY,
+        TimeRespectingSettings.DEFAULTS);
   }
 
   /** The defaults: available processors, ten minutes, and thirty seconds. */
@@ -252,7 +259,8 @@ public record ExecutionOptions(
         executionRegion,
         regionSettings,
         rowsPerWorker,
-        vectorCapacity);
+        vectorCapacity,
+        timeRespecting);
   }
 
   /** These options with hash-table entry references of {@code chunkIndex << shift | localRow}. */
@@ -271,7 +279,8 @@ public record ExecutionOptions(
         executionRegion,
         regionSettings,
         rowsPerWorker,
-        vectorCapacity);
+        vectorCapacity,
+        timeRespecting);
   }
 
   /** These options with {@code 2^bits} hash-table partitions. */
@@ -290,7 +299,8 @@ public record ExecutionOptions(
         executionRegion,
         regionSettings,
         rowsPerWorker,
-        vectorCapacity);
+        vectorCapacity,
+        timeRespecting);
   }
 
   /** These options with the vector internal-ID hash path on or off. */
@@ -309,7 +319,8 @@ public record ExecutionOptions(
         executionRegion,
         regionSettings,
         rowsPerWorker,
-        vectorCapacity);
+        vectorCapacity,
+        timeRespecting);
   }
 
   /** These options with worker aggregate directories of {@code slots} slots. */
@@ -328,7 +339,8 @@ public record ExecutionOptions(
         executionRegion,
         regionSettings,
         rowsPerWorker,
-        vectorCapacity);
+        vectorCapacity,
+        timeRespecting);
   }
 
   /** These options with every pipeline capped at one worker, or uncapped. */
@@ -347,7 +359,8 @@ public record ExecutionOptions(
         executionRegion,
         regionSettings,
         rowsPerWorker,
-        vectorCapacity);
+        vectorCapacity,
+        timeRespecting);
   }
 
   /** These options with one region per execution, or one arena per owner. */
@@ -366,7 +379,8 @@ public record ExecutionOptions(
         enabled,
         regionSettings,
         rowsPerWorker,
-        vectorCapacity);
+        vectorCapacity,
+        timeRespecting);
   }
 
   /**
@@ -388,7 +402,8 @@ public record ExecutionOptions(
         executionRegion,
         settings,
         rowsPerWorker,
-        vectorCapacity);
+        vectorCapacity,
+        timeRespecting);
   }
 
   /** These options with {@code rows} rows per worker of a source that reports its work. */
@@ -407,7 +422,8 @@ public record ExecutionOptions(
         executionRegion,
         regionSettings,
         rows,
-        vectorCapacity);
+        vectorCapacity,
+        timeRespecting);
   }
 
   /** These options with execution vectors and chunks of {@code capacity} rows. */
@@ -426,6 +442,80 @@ public record ExecutionOptions(
         executionRegion,
         regionSettings,
         rowsPerWorker,
-        capacity);
+        capacity,
+        timeRespecting);
+  }
+
+  /** These options with the time-respecting search mechanisms {@code settings}. */
+  public ExecutionOptions withTimeRespecting(TimeRespectingSettings settings) {
+    return new ExecutionOptions(
+        maxThreads,
+        queryTimeout,
+        joinTimeout,
+        joinChunkShift,
+        hashPartitionBits,
+        directJoinDensity,
+        directJoinEnabled,
+        vectorIdHash,
+        aggregateDirectorySlots,
+        singleWorkerPipelines,
+        executionRegion,
+        regionSettings,
+        rowsPerWorker,
+        vectorCapacity,
+        settings);
+  }
+
+  /**
+   * The mechanisms of the time-respecting search (change 150.1, design D1), each switchable so one
+   * build can run the ablation gate and the differential tests.
+   *
+   * @param sourceBatch the most sources one search batch holds; {@code 0} means the execution's
+   *     vector capacity, {@code 1} is change 150's one search per source
+   * @param resultForms whether an extend marked with a distinct result form emits one row per
+   *     passing entry (and stops a distinct source at its first) instead of one per walk
+   * @param dominance whether a marked extend drops dominated entries; needs {@code resultForms}
+   * @param orderedSteps whether steps read each bound node's edges inside its range of the temporal
+   *     adjacency, when the adjacency is available; opt-in
+   */
+  public record TimeRespectingSettings(
+      int sourceBatch, boolean resultForms, boolean dominance, boolean orderedSteps) {
+
+    /**
+     * Batches of the vector capacity, result forms and dominance; ordered steps are opt-in: they
+     * lost the change 150.1 gate on short adjacency lists and are meant for hub-heavy graphs.
+     */
+    public static final TimeRespectingSettings DEFAULTS =
+        new TimeRespectingSettings(0, true, true, false);
+
+    /** Change 150's search: one source per batch, one row per walk, every edge read. */
+    public static final TimeRespectingSettings CHANGE_150 =
+        new TimeRespectingSettings(1, false, false, false);
+
+    public TimeRespectingSettings {
+      if (sourceBatch < 0 || sourceBatch > MAX_VECTOR_CAPACITY) {
+        throw new IllegalArgumentException(
+            "sourceBatch outside [0, " + MAX_VECTOR_CAPACITY + "]: " + sourceBatch);
+      }
+      if (dominance && !resultForms) {
+        throw new IllegalArgumentException("dominance needs resultForms");
+      }
+    }
+
+    public TimeRespectingSettings withSourceBatch(int sources) {
+      return new TimeRespectingSettings(sources, resultForms, dominance, orderedSteps);
+    }
+
+    public TimeRespectingSettings withResultForms(boolean enabled) {
+      return new TimeRespectingSettings(sourceBatch, enabled, dominance && enabled, orderedSteps);
+    }
+
+    public TimeRespectingSettings withDominance(boolean enabled) {
+      return new TimeRespectingSettings(sourceBatch, resultForms, enabled, orderedSteps);
+    }
+
+    public TimeRespectingSettings withOrderedSteps(boolean enabled) {
+      return new TimeRespectingSettings(sourceBatch, resultForms, dominance, enabled);
+    }
   }
 }

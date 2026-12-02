@@ -98,4 +98,26 @@ class ExecutionOptionsTest {
     assertEquals(expected, ExecutionOptions.DEFAULT_VECTOR_CAPACITY);
     assertEquals(expected, ExecutionOptions.defaults().vectorCapacity());
   }
+
+  @Test
+  void theTimeRespectingSettingsDefaultToTheKeptMechanismsAndKeepTheirRules() {
+    ExecutionOptions options = ExecutionOptions.withThreads(1);
+    assertEquals(ExecutionOptions.TimeRespectingSettings.DEFAULTS, options.timeRespecting());
+    assertEquals(false, options.timeRespecting().orderedSteps(), "ordered steps are opt-in");
+    ExecutionOptions.TimeRespectingSettings base =
+        ExecutionOptions.TimeRespectingSettings.CHANGE_150;
+    assertEquals(base, options.withTimeRespecting(base).timeRespecting());
+    assertEquals(base, options.withTimeRespecting(base).withVectorCapacity(4096).timeRespecting());
+    assertEquals(3, base.withSourceBatch(3).sourceBatch());
+    for (int sources : new int[] {-1, (1 << 16) + 1}) {
+      IllegalArgumentException failure =
+          assertThrows(IllegalArgumentException.class, () -> base.withSourceBatch(sources));
+      assertEquals("sourceBatch outside [0, 65536]: " + sources, failure.getMessage());
+    }
+    IllegalArgumentException failure =
+        assertThrows(IllegalArgumentException.class, () -> base.withDominance(true));
+    assertEquals("dominance needs resultForms", failure.getMessage());
+    assertEquals(
+        false, ExecutionOptions.TimeRespectingSettings.DEFAULTS.withResultForms(false).dominance());
+  }
 }

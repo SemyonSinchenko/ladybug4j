@@ -16,6 +16,10 @@ import java.util.Optional;
  * <p>{@code declined}, when present, says why the conjuncts were not rewritten: they then stay in
  * the predicate, and the condition is kept only so {@code EXPLAIN} can say why.
  *
+ * <p>{@code form} is what the extend's consumers read (change 150.1): the planner creates every
+ * condition with {@link ResultForm#WALKS}, and the optimizer's result-form pass marks it once it
+ * has proven the consumers insensitive to row multiplicity.
+ *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */
 public record TimeRespectingCondition(
@@ -26,7 +30,30 @@ public record TimeRespectingCondition(
     Optional<IntervalBound> gap,
     Optional<IntervalBound> window,
     List<BoundExpression> conjuncts,
-    Optional<String> declined) {
+    Optional<String> declined,
+    ResultForm form) {
+
+  /**
+   * What the consumers of a rewritten extend read. {@code WALKS}: anything, so one row per walk.
+   * {@code DISTINCT_ENDPOINTS}: a set of rows, so one row per passing state. {@code
+   * DISTINCT_SOURCES}: a set of bound nodes, so one row per source.
+   */
+  public enum ResultForm {
+    WALKS("walks"),
+    DISTINCT_ENDPOINTS("distinct-endpoints"),
+    DISTINCT_SOURCES("distinct-sources");
+
+    private final String label;
+
+    ResultForm(String label) {
+      this.label = label;
+    }
+
+    /** The {@code EXPLAIN} label. */
+    public String label() {
+      return label;
+    }
+  }
 
   /** A comparison of a left value with a right value. */
   public enum Comparison {
@@ -56,15 +83,42 @@ public record TimeRespectingCondition(
     }
   }
 
-  /** {@code difference <comparison> bound}, with the bound in native interval form. */
-  public record IntervalBound(Comparison comparison, BoundValue.IntervalValue bound) {
+  /**
+   * {@code difference <comparison> bound}. {@code bound} is a literal or a query parameter (change
+   * 150.1) of the difference's type: an {@code INTERVAL} for {@code TIMESTAMP} values, an {@code
+   * INT64} day count for {@code DATE} values. A parameter is read once per execution.
+   */
+  public record IntervalBound(Comparison comparison, BoundExpression bound) {
     public IntervalBound {
       Objects.requireNonNull(comparison, "comparison");
       Objects.requireNonNull(bound, "bound");
+      boolean literal =
+          bound instanceof BoundExpression.LiteralExpression constant
+              && (constant.value() instanceof BoundValue.IntervalValue
+                  || constant.value() instanceof BoundValue.IntegerValue);
+      if (!literal && !(bound instanceof BoundExpression.ParameterExpression)) {
+        throw new IllegalArgumentException("bound: an interval or integer literal, or a parameter");
+      }
+    }
+
+    /** The literal value, or empty for a parameter. */
+    public Optional<BoundValue> literal() {
+      return bound instanceof BoundExpression.LiteralExpression constant
+          ? Optional.of(constant.value())
+          : Optional.empty();
+    }
+
+    /** The parameter, or empty for a literal. */
+    public Optional<BoundExpression.ParameterExpression> parameter() {
+      return bound instanceof BoundExpression.ParameterExpression parameter
+          ? Optional.of(parameter)
+          : Optional.empty();
     }
 
     public String render() {
-      return comparison.symbol() + " " + bound.render();
+      return comparison.symbol()
+          + " "
+          + literal().map(BoundValue::render).orElseGet(() -> "$" + parameter().get().name());
     }
   }
 
@@ -77,6 +131,7 @@ public record TimeRespectingCondition(
     Objects.requireNonNull(window, "window");
     conjuncts = List.copyOf(conjuncts);
     Objects.requireNonNull(declined, "declined");
+    Objects.requireNonNull(form, "form");
     if (order.isEmpty() && gap.isEmpty() && window.isEmpty()) {
       throw new IllegalArgumentException("a time-respecting condition tests something");
     }
@@ -90,7 +145,13 @@ public record TimeRespectingCondition(
   /** This condition declined for {@code reason}. */
   public TimeRespectingCondition decline(String reason) {
     return new TimeRespectingCondition(
-        rel, property, valueType, order, gap, window, conjuncts, Optional.of(reason));
+        rel, property, valueType, order, gap, window, conjuncts, Optional.of(reason), form);
+  }
+
+  /** This condition with the result form {@code marked}. */
+  public TimeRespectingCondition withForm(ResultForm marked) {
+    return new TimeRespectingCondition(
+        rel, property, valueType, order, gap, window, conjuncts, declined, marked);
   }
 
   /** The {@code EXPLAIN} text: the state tuple and the tests, or why the rewrite declined. */

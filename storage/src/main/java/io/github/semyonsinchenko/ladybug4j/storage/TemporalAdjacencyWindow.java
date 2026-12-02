@@ -18,8 +18,14 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
  * than {@link #POSITION_LIMIT} is read plainly, which keeps the scratch bounded; its rows are the
  * same.
  *
+ * <p>A recursive search narrows each bound node by its own range (change 150.1, design D5): {@link
+ * #setNodeRanges} gives the inclusive range of every bound node of the next batch, and {@link
+ * #beginNode} uses a node's own range in place of the fixed bounds until {@link #clearNodeRanges}.
+ * A list too short to narrow reads every edge before any range lookup; a longer node whose own
+ * range is empty reads no edge.
+ *
  * <p>Lifetime: one scan, one worker ({@code WORKER_LOCAL}); it holds at most one pin, released by
- * {@link #release()} or {@link #close()}. The bounds are immutable.
+ * {@link #release()} or {@link #close()}. The fixed bounds are immutable.
  */
 public final class TemporalAdjacencyWindow implements AutoCloseable {
 
@@ -54,6 +60,11 @@ public final class TemporalAdjacencyWindow implements AutoCloseable {
   private long buildNanos;
   private long[] positions = HeapScratch.emptyLongs();
   private int positionCount;
+  // Per-node ranges of the current bound batch: ascending node offsets and inclusive bounds.
+  private long[] rangeNodes = HeapScratch.emptyLongs();
+  private long[] rangeLows = HeapScratch.emptyLongs();
+  private long[] rangeHighs = HeapScratch.emptyLongs();
+  private int rangeCount;
 
   public TemporalAdjacencyWindow(TemporalAdjacencyBounds bounds) {
     this(bounds, MIN_NARROWED_LIST, MAX_KEPT_SHARE_DIVISOR);
@@ -149,11 +160,25 @@ public final class TemporalAdjacencyWindow implements AutoCloseable {
     long first = attached.entryStart(node);
     long end = attached.entryEnd(node);
     long length = end - first;
+    // A short list reads contiguously before any range lookup, so most nodes of a sparse graph
+    // pay nothing for per-node ranges (change 150.1 gate: about 10 edges per node).
     if (length < minNarrowedList) {
       return -1;
     }
-    long low = attached.lowerIndex(first, end, bounds);
-    long high = attached.upperIndex(low, end, bounds);
+    long lowBound = bounds.low();
+    long highBound = bounds.high();
+    int range =
+        rangeCount == 0 ? -1 : java.util.Arrays.binarySearch(rangeNodes, 0, rangeCount, node);
+    if (range >= 0) {
+      lowBound = rangeLows[range];
+      highBound = rangeHighs[range];
+    }
+    if (range >= 0 && lowBound > highBound) {
+      metrics.recordAdjacencyEdgesSkipped(length);
+      return 0;
+    }
+    long low = attached.lowerIndex(first, end, lowBound, highBound);
+    long high = attached.upperIndex(low, end, lowBound, highBound);
     long count = high - low;
     if (count > POSITION_LIMIT || count * maxKeptShareDivisor > length) {
       return -1;
@@ -165,6 +190,27 @@ public final class TemporalAdjacencyWindow implements AutoCloseable {
     TemporalAdjacency.sortAscending(positions, 0, inRange);
     positionCount = inRange;
     return inRange;
+  }
+
+  /**
+   * Narrows the bound nodes {@code nodes[0, count)}, ascending and distinct, to the inclusive
+   * ranges {@code [lows[i], highs[i]]} until the next call or {@link #clearNodeRanges}; {@code low
+   * > high} is an empty range. Copies the arrays into reused scratch, at most {@code limit}
+   * entries.
+   */
+  public void setNodeRanges(long[] nodes, long[] lows, long[] highs, int count, int limit) {
+    rangeNodes = HeapScratch.ensure(rangeNodes, count, limit);
+    rangeLows = HeapScratch.ensure(rangeLows, count, limit);
+    rangeHighs = HeapScratch.ensure(rangeHighs, count, limit);
+    System.arraycopy(nodes, 0, rangeNodes, 0, count);
+    System.arraycopy(lows, 0, rangeLows, 0, count);
+    System.arraycopy(highs, 0, rangeHighs, 0, count);
+    rangeCount = count;
+  }
+
+  /** Returns every bound node to the fixed bounds. */
+  public void clearNodeRanges() {
+    rangeCount = 0;
   }
 
   /** The ascending in-range positions of the node {@link #beginNode} began last. */

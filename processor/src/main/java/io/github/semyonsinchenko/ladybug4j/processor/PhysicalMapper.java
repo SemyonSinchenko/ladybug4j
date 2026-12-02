@@ -821,8 +821,15 @@ public final class PhysicalMapper {
     recursive
         .timeRespecting()
         .ifPresent(
-            condition ->
-                description.append(" timeRespecting=[").append(condition.render()).append(']'));
+            condition -> {
+              description.append(" timeRespecting=[").append(condition.render()).append(']');
+              if (condition.form() != TimeRespectingCondition.ResultForm.WALKS) {
+                description.append(" form=").append(condition.form().label());
+              }
+              if (orderedSteps(condition)) {
+                description.append(" orderedSteps");
+              }
+            });
     List<VectorLayout> layouts =
         new ArrayList<>(
             List.of(
@@ -864,29 +871,85 @@ public final class PhysicalMapper {
                     searchCondition(
                         timeRespecting,
                         !recursive.rel().leftNodeName().equals(recursive.boundNode().uniqueName())),
-                    valueColumns)));
+                    valueColumns,
+                    searchForm(timeRespecting.form()),
+                    orderedSteps(timeRespecting) ? storage.temporalAdjacency() : null)));
   }
 
   /**
-   * The runtime form of an applied condition (change 150): comparisons and interval words. A search
-   * from the pattern's right node walks the path's relationships in reverse order.
+   * Whether an applied condition's steps may read through the temporal adjacency (change 150.1,
+   * design D5): an order or a gap bounds every step after the first, and the store is enabled.
    */
-  private static TimeRespectingSearch.Condition searchCondition(
+  private boolean orderedSteps(TimeRespectingCondition condition) {
+    return condition.applied()
+        && (condition.order().isPresent() || condition.gap().isPresent())
+        && storage.temporalAdjacency() != null
+        && storage.temporalAdjacency().enabled();
+  }
+
+  private static TimeRespectingSearch.ResultForm searchForm(
+      TimeRespectingCondition.ResultForm form) {
+    return switch (form) {
+      case WALKS -> TimeRespectingSearch.ResultForm.WALKS;
+      case DISTINCT_ENDPOINTS -> TimeRespectingSearch.ResultForm.DISTINCT_ENDPOINTS;
+      case DISTINCT_SOURCES -> TimeRespectingSearch.ResultForm.DISTINCT_SOURCES;
+    };
+  }
+
+  /**
+   * The runtime form of an applied condition (change 150): comparisons and interval words, or a
+   * parameter slot per bound (change 150.1). A search from the pattern's right node walks the
+   * path's relationships in reverse order.
+   */
+  private static RecursiveExtend.PlannedCondition searchCondition(
       TimeRespectingCondition condition, boolean reversed) {
-    return new TimeRespectingSearch.Condition(
-        condition.valueType() == LogicalTypeId.TIMESTAMP,
+    // The rewrite admits TIMESTAMP, DATE, INT64 and INT32 values only.
+    TimeRespectingSearch.Values values =
+        condition.valueType() == LogicalTypeId.TIMESTAMP
+            ? TimeRespectingSearch.Values.TIMESTAMP
+            : condition.valueType() == LogicalTypeId.DATE
+                ? TimeRespectingSearch.Values.DATE
+                : TimeRespectingSearch.Values.INTEGER;
+    return new RecursiveExtend.PlannedCondition(
+        values,
         reversed,
         condition.order().map(PhysicalMapper::searchComparison).orElse(null),
         condition.gap().map(PhysicalMapper::searchBound).orElse(null),
         condition.window().map(PhysicalMapper::searchBound).orElse(null));
   }
 
-  private static TimeRespectingSearch.IntervalBound searchBound(
+  private static RecursiveExtend.PlannedBound searchBound(
       TimeRespectingCondition.IntervalBound bound) {
-    return new TimeRespectingSearch.IntervalBound(
-        searchComparison(bound.comparison()),
-        IntervalMath.word0(bound.bound().months(), bound.bound().days()),
-        bound.bound().micros());
+    TimeRespectingSearch.Comparison comparison = searchComparison(bound.comparison());
+    if (bound.parameter().isPresent()) {
+      BoundExpression.ParameterExpression parameter = bound.parameter().get();
+      return new RecursiveExtend.PlannedBound(
+          null, comparison, parameter.index(), sourceOf(parameter));
+    }
+    TimeRespectingSearch.IntervalBound literal =
+        switch (bound.literal().get()) {
+          case BoundValue.IntervalValue interval ->
+              new TimeRespectingSearch.IntervalBound(
+                  comparison,
+                  IntervalMath.word0(interval.months(), interval.days()),
+                  interval.micros());
+          case BoundValue.IntegerValue days ->
+              new TimeRespectingSearch.IntervalBound(comparison, 0, days.value());
+          case BoundValue.NullValue _,
+              BoundValue.BooleanValue _,
+              BoundValue.Int128Value _,
+              BoundValue.Uint128Value _,
+              BoundValue.DecimalValue _,
+              BoundValue.DoubleValue _,
+              BoundValue.FloatValue _,
+              BoundValue.DateValue _,
+              BoundValue.StringValue _,
+              BoundValue.TimestampValue _,
+              BoundValue.StringListValue _ ->
+              throw new PlannerInvariantException(
+                  "time-respecting bound " + bound.render() + " is not an interval or a day count");
+        };
+    return new RecursiveExtend.PlannedBound(literal, comparison, -1, null);
   }
 
   private static TimeRespectingSearch.Comparison searchComparison(

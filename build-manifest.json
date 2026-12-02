@@ -371,7 +371,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "the order, gap and window conjuncts over one relationship property of a path, as the planner recognized them, or why it declined to rewrite them"
+        "supportedScope": "the order, gap and window conjuncts over one TIMESTAMP, DATE, INT64 or INT32 relationship property of a path, with literal or parameter bounds, as the planner recognized them, or why it declined to rewrite them, and the result form the optimizer proved for the extend's consumers"
       },
       {
         "area": "binder",
@@ -2112,7 +2112,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "used by the time-respecting variable-length patterns of MATCH: walks whose consecutive relationship values keep an order, a gap or a window"
+        "supportedScope": "used by the time-respecting variable-length patterns of MATCH: walks whose consecutive relationship values keep an order, a gap or a window, searched over batches of sources, once per distinct endpoint or source with dominated states dropped where the consumers allow it, and, when switched on, through the temporal adjacency where it narrows the steps"
       },
       {
         "area": "main",

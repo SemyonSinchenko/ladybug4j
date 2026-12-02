@@ -303,8 +303,10 @@ public final class BinderContracts {
           "TimeRespectingCondition",
           "LBJ-binder-time-respecting-condition",
           PLAN,
-          "the order, gap and window conjuncts over one relationship property of a path, as the"
-              + " planner recognized them, or why it declined to rewrite them");
+          "the order, gap and window conjuncts over one TIMESTAMP, DATE, INT64 or INT32"
+              + " relationship property of a path, with literal or parameter bounds, as the planner"
+              + " recognized them, or why it declined to rewrite them, and the result form the"
+              + " optimizer proved for the extend's consumers");
 
   /** Path-value admission of named paths and recursive relationship variables. */
   public static final SupportEntry RECURSIVE_PATH =

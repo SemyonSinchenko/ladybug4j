@@ -16,6 +16,10 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTableScan;
+import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyBounds;
+import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyKey;
+import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyStore;
+import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyWindow;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
@@ -23,12 +27,20 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * The state-carrying walk search of a time-respecting path (change 150): one source per {@link
- * #start}, then one level per {@link #advance}. A level entry is (node, first value, last value,
- * multiplicity), where the values are the path's first and last relationship property values. A
- * step follows only the edges whose value satisfies the {@link Condition} against the entry's
- * state, so the search reaches exactly the walks whose every prefix can still pass; entries with
- * equal node and state merge by adding multiplicities, so walks are never enumerated one by one.
+ * The state-carrying walk search of a time-respecting path (change 150): one batch of sources per
+ * {@link #startBatch}, then one level per {@link #advance}, then {@link #finishBatch}. A level
+ * entry is (source, node, first value, last value, multiplicity), where the values are the path's
+ * first and last relationship property values and the source is the entry's index in its batch
+ * (change 150.1). A step follows only the edges whose value satisfies the {@link Condition} against
+ * the entry's state, so the search reaches exactly the walks whose every prefix can still pass;
+ * entries with equal source, node and state merge by adding multiplicities, so walks are never
+ * enumerated one by one. A level is sorted by node first, so every source of the batch shares one
+ * neighbour scan per node.
+ *
+ * <p>Every level at or above the lower bound records its passing entries in an emission buffer.
+ * {@link #finishBatch} orders it by source with a stable counting sort, so the emissions come by
+ * source, then level, then entry order (node, first, last): exactly the order of one search per
+ * source. The {@link ResultForm} of the extend decides what an emission stands for.
  *
  * <p>The condition is evaluated through the same per-value definitions as the expression it
  * replaces: signed comparison of the 64-bit values, and for {@code TIMESTAMP} values the interval
@@ -44,6 +56,55 @@ import java.util.Objects;
  */
 public final class TimeRespectingSearch implements AutoCloseable {
 
+  /**
+   * What the extend's consumers read (change 150.1, design D3). {@code WALKS}: one emission per
+   * passing entry carrying its walk count. {@code DISTINCT_ENDPOINTS}: multiplicities are ignored,
+   * each passing entry is emitted once. {@code DISTINCT_SOURCES}: only the source is read, so a
+   * source is emitted once, at its first passing entry, and its search stops there.
+   */
+  public enum ResultForm {
+    WALKS,
+    DISTINCT_ENDPOINTS,
+    DISTINCT_SOURCES
+  }
+
+  /**
+   * The run shape of an extend: {@code minLevel} is the lower bound, the first level that emits;
+   * {@code dominance} drops dominated entries and needs a marked form; {@code maxBatch} is the most
+   * sources one batch holds.
+   */
+  public record Mode(int minLevel, ResultForm form, boolean dominance, int maxBatch) {
+    public Mode {
+      Objects.requireNonNull(form, "form");
+      if (minLevel < 1) throw new IllegalArgumentException("minLevel: below 1");
+      if (dominance && form == ResultForm.WALKS)
+        throw new IllegalArgumentException("dominance needs a distinct result form");
+      if (maxBatch < 1) throw new IllegalArgumentException("maxBatch: below 1");
+    }
+
+    /** One row per walk from level 1, one source per batch: change 150's search. */
+    public static Mode walks() {
+      return new Mode(1, ResultForm.WALKS, false, 1);
+    }
+  }
+
+  /**
+   * The temporal adjacency a search reads its steps through (change 150.1, design D5), and the
+   * cancellation check a build of it runs. Used only with a pairwise conjunct.
+   */
+  public record OrderedSteps(TemporalAdjacencyStore store, Runnable cancellation) {
+    public OrderedSteps {
+      Objects.requireNonNull(store, "store");
+      Objects.requireNonNull(cancellation, "cancellation");
+    }
+  }
+
+  /**
+   * The level size above which the next batch takes half as many sources: 2^20 entries, 56 MiB of
+   * entry columns (design D2).
+   */
+  public static final int ENTRY_CAP = 1 << 20;
+
   /** A comparison of a left value with a right value. Immutable plan metadata. */
   public enum Comparison {
     LESS,
@@ -53,7 +114,20 @@ public final class TimeRespectingSearch implements AutoCloseable {
   }
 
   /**
-   * An interval bound: a difference passes when {@code difference <comparison> (word0, micros)}.
+   * The value kind of a condition (change 150.1): signed integers ({@code INT64}, or {@code INT32}
+   * widened), which only compare; {@code TIMESTAMP} microseconds, whose differences are intervals;
+   * {@code DATE} days, whose differences are day counts. Neither difference ever fails.
+   */
+  public enum Values {
+    INTEGER,
+    TIMESTAMP,
+    DATE
+  }
+
+  /**
+   * A difference bound: a difference passes when {@code difference <comparison> bound}. For {@code
+   * TIMESTAMP} values the bound is the interval {@code (word0, micros)}; for {@code DATE} values
+   * {@code word0} is 0 and {@code micros} holds the bound in days.
    */
   public record IntervalBound(Comparison comparison, long word0, long micros) {
     public IntervalBound {
@@ -64,27 +138,26 @@ public final class TimeRespectingSearch implements AutoCloseable {
   /**
    * The recognized conjuncts of one path. {@code order} relates each edge's value to the previous
    * edge's ({@code next <order> previous}); {@code gap} bounds {@code next - previous}; {@code
-   * window} bounds {@code last - first}. Gap and window need {@code TIMESTAMP} values, whose
-   * difference never fails. Any of the three may be null, but not all.
+   * window} bounds {@code last - first}. Gap and window need {@code TIMESTAMP} or {@code DATE}
+   * values, whose difference never fails. Any of the three may be null, but not all.
    *
    * <p>{@code reversed} says the search walks the path's relationships in reverse order, as a
    * search from the pattern's right node does: the walk's next edge is the path's previous one, so
    * every comparison and difference takes its operands the other way round.
    */
   public record Condition(
-      boolean timestamps,
-      boolean reversed,
-      Comparison order,
-      IntervalBound gap,
-      IntervalBound window) {
+      Values values, boolean reversed, Comparison order, IntervalBound gap, IntervalBound window) {
     public Condition {
       if (order == null && gap == null && window == null)
         throw new IllegalArgumentException("condition: nothing to test");
-      if ((gap != null || window != null) && !timestamps)
-        throw new IllegalArgumentException("condition: gap and window need TIMESTAMP values");
+      Objects.requireNonNull(values, "values");
+      if ((gap != null || window != null) && values == Values.INTEGER)
+        throw new IllegalArgumentException(
+            "condition: gap and window need TIMESTAMP or DATE values");
     }
 
-    boolean pairwise() {
+    /** Whether an order or a gap relates every edge to the previous one. */
+    public boolean pairwise() {
       return order != null || gap != null;
     }
 
@@ -104,11 +177,20 @@ public final class TimeRespectingSearch implements AutoCloseable {
   // Entry columns, one long each.
   private static final int TABLE = 0;
   private static final int OFFSET = 1;
-  private static final int FIRST = 2;
-  private static final int LAST = 3;
-  private static final int MULTIPLICITY = 4;
-  private static final int FLAGS = 5;
-  private static final int COLUMNS = 6;
+  private static final int SOURCE = 2;
+  private static final int FIRST = 3;
+  private static final int LAST = 4;
+  private static final int MULTIPLICITY = 5;
+  private static final int FLAGS = 6;
+  private static final int COLUMNS = 7;
+
+  // Emission columns.
+  private static final int EMITTED_SOURCE = 0;
+  private static final int EMITTED_TABLE = 1;
+  private static final int EMITTED_OFFSET = 2;
+  private static final int EMITTED_MULTIPLICITY = 3;
+  private static final int EMITTED_LEVEL = 4;
+  private static final int EMISSION_COLUMNS = 5;
 
   /** The last value is null; the entry never extends under a pairwise condition. */
   private static final long LAST_NULL = 1;
@@ -116,11 +198,93 @@ public final class TimeRespectingSearch implements AutoCloseable {
   /** The entry's path passes the window, or there is none; it may be emitted. */
   private static final long EMITS = 2;
 
+  /** Another entry of the same level, source and node dominates this one; it is dropped. */
+  private static final long DOMINATED = 4;
+
+  /**
+   * Which value of a state coordinate a walk prefers (design D4): every conjunct reading the
+   * coordinate passes at least as often for a {@code LOW} (or {@code HIGH}) value; {@code EQUAL}
+   * when two conjuncts prefer opposite directions; {@code FREE} when no conjunct reads it.
+   */
+  enum Preference {
+    FREE,
+    LOW,
+    HIGH,
+    EQUAL;
+
+    Preference and(Preference other) {
+      if (this == FREE || this == other) return other;
+      if (other == FREE) return this;
+      return EQUAL;
+    }
+
+    Preference flipped() {
+      return switch (this) {
+        case LOW -> HIGH;
+        case HIGH -> LOW;
+        case FREE, EQUAL -> this;
+      };
+    }
+
+    static Preference lowWhen(boolean low) {
+      return low ? LOW : HIGH;
+    }
+  }
+
+  /**
+   * The preference of the first value: only the window reads it, now and for every extension. In
+   * path order the window bounds {@code last - first}; a reversed walk's first value is the path's
+   * last, so the direction flips.
+   */
+  static Preference firstPreference(Condition condition) {
+    if (condition.window() == null) return Preference.FREE;
+    Preference forward = Preference.lowWhen(!upper(condition.window().comparison()));
+    return condition.reversed() ? forward.flipped() : forward;
+  }
+
+  /**
+   * The preference of the last value: the order and the gap read it against the next edge, the
+   * window against the first value at emission.
+   */
+  static Preference lastPreference(Condition condition) {
+    Preference forward = Preference.FREE;
+    if (condition.order() != null)
+      forward = forward.and(Preference.lowWhen(!upper(condition.order())));
+    if (condition.gap() != null)
+      forward = forward.and(Preference.lowWhen(!upper(condition.gap().comparison())));
+    if (condition.window() != null)
+      forward = forward.and(Preference.lowWhen(upper(condition.window().comparison())));
+    return condition.reversed() ? forward.flipped() : forward;
+  }
+
+  /** Whether {@code comparison} bounds its left operand from above ({@code <} or {@code <=}). */
+  private static boolean upper(Comparison comparison) {
+    return comparison == Comparison.LESS || comparison == Comparison.LESS_EQUALS;
+  }
+
   private final RecursiveGraph graph;
   private final Condition condition;
   private final boolean pairwise;
   private final boolean windowPrunes;
   private final int maxLevel;
+  private final Mode mode;
+  private final boolean marked;
+  private final boolean dominance;
+  private final Preference firstPreference;
+  private final Preference lastPreference;
+
+  /** The level sort orders by last before first, so runs of equal last are adjacent. */
+  private final boolean lastBeforeFirst;
+
+  private final int entryCap;
+  private final boolean orderedSteps;
+  // Per bound batch: the bound nodes and their inclusive next-value ranges, for ordered steps.
+  private final long[] boundNodes;
+  private final long[] rangeLows;
+  private final long[] rangeHighs;
+  // The gap and window bounds in value units (microseconds or days), saturated (design D5).
+  private final long gapMicros;
+  private final long windowMicros;
   private final MemoryGovernor governor;
   private final MemoryScope scope;
   private final int vectorCapacity;
@@ -134,12 +298,20 @@ public final class TimeRespectingSearch implements AutoCloseable {
   private final int[] groupStart;
   private final int[] groupEnd;
   private final SelectionCursor selection = new SelectionCursor();
-  private final Level[] levelBuffers = {new Level(), new Level()};
+  private final Level[] levelBuffers = {new Level(COLUMNS), new Level(COLUMNS)};
+  private final Level emissions = new Level(EMISSION_COLUMNS);
+  private final Level ordered = new Level(EMISSION_COLUMNS);
+  private final int[] batchTables;
+  private final long[] batchOffsets;
+  private final boolean[] done;
+  private final int[] sourceCounts;
+  private int batchSize;
+  private int largestLevel;
   private int parity;
   private int level;
   private boolean closed;
   private long sourceRuns, levels, totalEntries, edgesScanned, stepCalls, rowsIn, rowsOut;
-  private long merged, rejected;
+  private long merged, rejected, batches, batchSplits, completedEarly, dominated;
 
   /**
    * Opens one scan per step and direction. {@code valueColumns[step]} is the neighbour-chunk vector
@@ -151,6 +323,37 @@ public final class TimeRespectingSearch implements AutoCloseable {
       Condition condition,
       int[] valueColumns,
       int maxLevel,
+      Mode mode,
+      OrderedSteps ordered,
+      ReadSnapshot snapshot,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      int vectorCapacity,
+      EdgeStepFactory stepFactory) {
+    this(
+        graph,
+        condition,
+        valueColumns,
+        maxLevel,
+        mode,
+        ordered,
+        ENTRY_CAP,
+        snapshot,
+        governor,
+        scope,
+        vectorCapacity,
+        stepFactory);
+  }
+
+  /** {@code entryCap} replaces {@link #ENTRY_CAP}, so tests can split small batches. */
+  TimeRespectingSearch(
+      RecursiveGraph graph,
+      Condition condition,
+      int[] valueColumns,
+      int maxLevel,
+      Mode mode,
+      OrderedSteps ordered,
+      int entryCap,
       ReadSnapshot snapshot,
       MemoryGovernor governor,
       MemoryScope scope,
@@ -169,6 +372,25 @@ public final class TimeRespectingSearch implements AutoCloseable {
     this.pairwise = condition.pairwise();
     this.windowPrunes = condition.windowPrunes();
     this.maxLevel = maxLevel;
+    this.mode = Objects.requireNonNull(mode, "mode");
+    if (mode.minLevel() > maxLevel) throw new IllegalArgumentException("minLevel above maxLevel");
+    if (entryCap < 4) throw new IllegalArgumentException("entryCap: below 4");
+    this.marked = mode.form() != ResultForm.WALKS;
+    this.dominance = mode.dominance();
+    this.firstPreference = firstPreference(condition);
+    this.lastPreference = lastPreference(condition);
+    this.lastBeforeFirst = dominance && lastPreference == Preference.EQUAL;
+    this.entryCap = entryCap;
+    this.orderedSteps = ordered != null && condition.pairwise();
+    this.boundNodes = orderedSteps ? new long[vectorCapacity] : null;
+    this.rangeLows = orderedSteps ? new long[vectorCapacity] : null;
+    this.rangeHighs = orderedSteps ? new long[vectorCapacity] : null;
+    this.gapMicros = condition.gap() == null ? 0 : boundUnits(condition.gap());
+    this.windowMicros = condition.window() == null ? 0 : boundUnits(condition.window());
+    this.batchTables = new int[mode.maxBatch()];
+    this.batchOffsets = new long[mode.maxBatch()];
+    this.done = new boolean[mode.maxBatch()];
+    this.sourceCounts = new int[mode.maxBatch() + 1];
     this.vectorCapacity = vectorCapacity;
     this.groupStart = new int[vectorCapacity];
     this.groupEnd = new int[vectorCapacity];
@@ -193,7 +415,15 @@ public final class TimeRespectingSearch implements AutoCloseable {
       for (int step = 0; step < graph.steps().size(); step++) {
         RecursiveGraph.RelStep spec = graph.steps().get(step);
         for (RelDirection direction : spec.directions())
-          opened.add(new Scan(step, spec, direction, valueColumns[step], snapshot, stepFactory));
+          opened.add(
+              new Scan(
+                  step,
+                  spec,
+                  direction,
+                  valueColumns[step],
+                  snapshot,
+                  stepFactory,
+                  orderedSteps ? ordered : null));
       }
     } catch (RuntimeException | Error failure) {
       for (Scan scan : opened) scan.close();
@@ -210,19 +440,45 @@ public final class TimeRespectingSearch implements AutoCloseable {
     this.scans = opened.toArray(Scan[]::new);
   }
 
-  /** Starts a run at level 0 with the one source entry; {@code table} is a graph node index. */
+  /** Starts a batch of the one source; {@code table} is a graph node index. */
   public void start(int table, long offset) {
+    batchTables[0] = table;
+    batchOffsets[0] = offset;
+    startBatch(batchTables, batchOffsets, 1);
+  }
+
+  /**
+   * Starts a batch at level 0 with one entry per source {@code (tables[i], offsets[i])}, {@code i <
+   * count}; the sources must be distinct and in ascending (table, offset) order, as an extend
+   * visits them. {@code tables} are graph node indexes. Copies the arrays.
+   */
+  public void startBatch(int[] tables, long[] offsets, int count) {
     ensureOpen();
-    if (table < 0 || table >= tableIds.length) throw new IllegalArgumentException("table");
-    if (offset < 0 || offset > graph.nodes().get(table).maxOffset())
-      throw new IllegalArgumentException("offset");
-    sourceRuns++;
+    if (count < 1 || count > mode.maxBatch()) throw new IllegalArgumentException("count");
+    for (int i = 0; i < count; i++) {
+      int table = tables[i];
+      long offset = offsets[i];
+      if (table < 0 || table >= tableIds.length) throw new IllegalArgumentException("table");
+      if (offset < 0 || offset > graph.nodes().get(table).maxOffset())
+        throw new IllegalArgumentException("offset");
+      if (i > 0 && (table < tables[i - 1] || (table == tables[i - 1] && offset <= offsets[i - 1])))
+        throw new IllegalArgumentException("sources: not ascending and distinct");
+    }
+    if (tables != batchTables) System.arraycopy(tables, 0, batchTables, 0, count);
+    if (offsets != batchOffsets) System.arraycopy(offsets, 0, batchOffsets, 0, count);
+    java.util.Arrays.fill(done, 0, count, false);
+    batchSize = count;
+    largestLevel = count;
+    sourceRuns += count;
+    batches++;
     level = 0;
     parity = 0;
+    emissions.size = 0;
+    ordered.size = 0;
     Level current = levelBuffers[0];
     current.size = 0;
-    current.ensure(1);
-    current.append(table, offset, 0, 0, 1, 0);
+    current.ensure(count);
+    for (int i = 0; i < count; i++) current.append(batchTables[i], batchOffsets[i], i, 0, 0, 1, 0);
   }
 
   /**
@@ -249,6 +505,7 @@ public final class TimeRespectingSearch implements AutoCloseable {
             && current.get(OFFSET, end) == offset) end++;
         if (mayExtend(current, from, end)) {
           put(boundOffsets, count, offset);
+          if (orderedSteps && level > 0) range(current, from, end, count, offset);
           groupStart[count] = from;
           groupEnd[count] = end;
           count++;
@@ -258,12 +515,198 @@ public final class TimeRespectingSearch implements AutoCloseable {
       if (count > 0 && !expand(current, next, (int) table, count, control)) return false;
     }
     merge(next);
+    if (dominance) dropDominated(next);
     parity ^= 1;
     level++;
     levels++;
     totalEntries += next.size;
     markEmissions(next);
+    if (level >= mode.minLevel()) recordEmissions(next);
+    largestLevel = Math.max(largestLevel, next.size);
     return next.size > 0;
+  }
+
+  /**
+   * Appends the passing entries of the level just computed to the emission buffer. Under {@code
+   * DISTINCT_SOURCES} a source emits once and its entries leave the level, so its search ends.
+   */
+  private void recordEmissions(Level entries) {
+    emissions.ensure(emissions.size + entries.size);
+    boolean sources = mode.form() == ResultForm.DISTINCT_SOURCES;
+    int out = 0;
+    for (int i = 0; i < entries.size; i++) {
+      int source = (int) entries.get(SOURCE, i);
+      if ((entries.get(FLAGS, i) & EMITS) != 0 && !done[source]) {
+        emissions.appendEmission(
+            source,
+            entries.get(TABLE, i),
+            entries.get(OFFSET, i),
+            marked ? 1 : entries.get(MULTIPLICITY, i),
+            level);
+        if (sources) {
+          done[source] = true;
+          completedEarly++;
+        }
+      }
+    }
+    if (!sources) return;
+    for (int i = 0; i < entries.size; i++) {
+      if (done[(int) entries.get(SOURCE, i)]) continue;
+      if (out != i) entries.copy(i, out);
+      out++;
+    }
+    entries.size = out;
+  }
+
+  /**
+   * Orders the batch's emissions by source, keeping level and entry order within a source: a stable
+   * counting sort over the batch's source indexes.
+   */
+  public void finishBatch() {
+    ensureOpen();
+    int n = emissions.size;
+    java.util.Arrays.fill(sourceCounts, 0, batchSize + 1, 0);
+    for (int i = 0; i < n; i++) sourceCounts[(int) emissions.get(EMITTED_SOURCE, i) + 1]++;
+    for (int s = 0; s < batchSize; s++) sourceCounts[s + 1] += sourceCounts[s];
+    ordered.ensure(n);
+    for (int i = 0; i < n; i++) {
+      int to = sourceCounts[(int) emissions.get(EMITTED_SOURCE, i)]++;
+      for (int c = 0; c < EMISSION_COLUMNS; c++) ordered.put(c, to, emissions.get(c, i));
+    }
+    ordered.size = n;
+  }
+
+  /** The emissions of the finished batch, in source, level and entry order. */
+  public int emissionCount() {
+    return ordered.size;
+  }
+
+  /** The batch index of emission {@code i}'s source. */
+  public int emittedSource(int i) {
+    return (int) ordered.get(EMITTED_SOURCE, i);
+  }
+
+  /** The graph node index of emission {@code i}'s node. */
+  public int emittedTable(int i) {
+    return (int) ordered.get(EMITTED_TABLE, i);
+  }
+
+  public long emittedOffset(int i) {
+    return ordered.get(EMITTED_OFFSET, i);
+  }
+
+  /** The walks emission {@code i} stands for: 1 under a distinct result form. */
+  public long emittedMultiplicity(int i) {
+    return ordered.get(EMITTED_MULTIPLICITY, i);
+  }
+
+  /** The path length of emission {@code i}. */
+  public int emittedLevel(int i) {
+    return (int) ordered.get(EMITTED_LEVEL, i);
+  }
+
+  /**
+   * The source count of the next batch after one of {@code current} sources (design D2): half when
+   * the batch's largest level passed the entry cap, twice when it stayed below a quarter of it, at
+   * most {@code max}.
+   */
+  public int nextBatchSize(int current, int max) {
+    if (largestLevel > entryCap && current > 1) {
+      batchSplits++;
+      return current / 2;
+    }
+    if (largestLevel < entryCap / 4) return Math.min(max, current * 2);
+    return Math.min(max, current);
+  }
+
+  /**
+   * The hull of the next values that can pass for the entries {@code [from, end)} of bound node
+   * {@code node} (design D5): the order, the gap and, where it prunes, the window each bound the
+   * next value from the entry's state; the node's range is the union of its entries' ranges. Every
+   * read edge is still tested against every entry, so a range only has to contain the passing
+   * values. Null-valued entries never extend under a pairwise condition.
+   */
+  private void range(Level current, int from, int end, int position, long node) {
+    long low = Long.MAX_VALUE;
+    long high = Long.MIN_VALUE;
+    for (int i = from; i < end; i++) {
+      if ((current.get(FLAGS, i) & LAST_NULL) != 0) continue;
+      long last = current.get(LAST, i);
+      long entryLow = Long.MIN_VALUE;
+      long entryHigh = Long.MAX_VALUE;
+      boolean reversed = condition.reversed();
+      Comparison order = condition.order();
+      if (order != null) {
+        // Path order compares next <op> previous; a reversed walk's edge is the path's previous.
+        boolean edgeAbove = reversed ? upper(order) : !upper(order);
+        boolean strict = order == Comparison.GREATER || order == Comparison.LESS;
+        if (edgeAbove) entryLow = strict ? saturatingAdd(last, 1) : last;
+        else entryHigh = strict ? saturatingAdd(last, -1) : last;
+      }
+      IntervalBound gap = condition.gap();
+      if (gap != null) {
+        // Forward: edge - last <op> g; reversed: last - edge <op> g.
+        long bound = reversed ? saturatingAdd(last, -gapMicros) : saturatingAdd(last, gapMicros);
+        boolean edgeBelow = reversed != upper(gap.comparison());
+        boolean strict =
+            gap.comparison() == Comparison.LESS || gap.comparison() == Comparison.GREATER;
+        if (edgeBelow) entryHigh = Math.min(entryHigh, strict ? saturatingAdd(bound, -1) : bound);
+        else entryLow = Math.max(entryLow, strict ? saturatingAdd(bound, 1) : bound);
+      }
+      if (windowPrunes) {
+        long first = current.get(FIRST, i);
+        IntervalBound window = condition.window();
+        boolean strict = window.comparison() == Comparison.LESS;
+        // Forward: edge - first < w; reversed: first - edge < w.
+        if (reversed) {
+          long bound = saturatingAdd(first, -windowMicros);
+          entryLow = Math.max(entryLow, strict ? saturatingAdd(bound, 1) : bound);
+        } else {
+          long bound = saturatingAdd(first, windowMicros);
+          entryHigh = Math.min(entryHigh, strict ? saturatingAdd(bound, -1) : bound);
+        }
+      }
+      low = Math.min(low, entryLow);
+      high = Math.max(high, entryHigh);
+    }
+    boundNodes[position] = node;
+    rangeLows[position] = low;
+    rangeHighs[position] = high;
+  }
+
+  /** {@code a + b}, saturated at the {@code long} range. */
+  private static long saturatingAdd(long a, long b) {
+    long sum = a + b;
+    if (((a ^ sum) & (b ^ sum)) < 0) return a < 0 ? Long.MIN_VALUE : Long.MAX_VALUE;
+    return sum;
+  }
+
+  /**
+   * The bound in value units: days for {@code DATE} values; for {@code TIMESTAMP} values the
+   * interval's normalized key in microseconds, saturated: one month is 30 days and one day 24
+   * hours, as {@link IntervalMath#compare} orders intervals, so a timestamp difference passes
+   * exactly when its microseconds compare so with this value.
+   */
+  private long boundUnits(IntervalBound bound) {
+    if (condition.values() == Values.DATE) return bound.micros();
+    long months = (int) bound.word0();
+    long days = bound.word0() >> 32;
+    java.math.BigInteger total =
+        java.math.BigInteger.valueOf(months)
+            .multiply(java.math.BigInteger.valueOf(IntervalMath.DAYS_PER_MONTH))
+            .add(java.math.BigInteger.valueOf(days))
+            .multiply(java.math.BigInteger.valueOf(IntervalMath.MICROS_PER_DAY))
+            .add(java.math.BigInteger.valueOf(bound.micros()));
+    if (total.bitLength() >= 64) return total.signum() < 0 ? Long.MIN_VALUE : Long.MAX_VALUE;
+    return total.longValue();
+  }
+
+  /** The access path of the steps' temporal adjacency, or {@code null} without ordered steps. */
+  public String adjacencyAccessPath() {
+    for (Scan scan : scans) {
+      if (scan.window != null) return scan.window.accessPath();
+    }
+    return null;
   }
 
   /** Whether any entry of the group may extend: a pairwise condition never extends a null value. */
@@ -311,6 +754,13 @@ public final class TimeRespectingSearch implements AutoCloseable {
     for (int i = 0; i < count; i++) put(boundTables, i, boundTableId);
     for (Scan scan : scans) {
       if (scan.source != table) continue;
+      if (scan.window != null) {
+        if (level == 0) {
+          scan.window.clearNodeRanges();
+        } else {
+          scan.window.setNodeRanges(boundNodes, rangeLows, rangeHighs, count, vectorCapacity);
+        }
+      }
       scan.scan.init(bound.vector(0));
       int rows;
       while ((rows = scan.scan.next(scan.neighbours)) >= 0) {
@@ -366,7 +816,7 @@ public final class TimeRespectingSearch implements AutoCloseable {
       if (target < 0 || target > maxOffset) throw new IllegalArgumentException("neighbour offset");
       boolean valid =
           !nullable || (validity.get(ValueLayout.JAVA_BYTE, row >>> 3) & (1 << (row & 7))) != 0;
-      long value = valid ? get(values, row) : 0;
+      long value = valid ? (scan.wide ? get(values, row) : values.getAtIndex(LE_INT, row)) : 0;
       int parent = parentRows.getAtIndex(LE_INT, row);
       for (int e = groupStart[parent]; e < groupEnd[parent]; e++) {
         step(current, next, e, scan.target, target, valid, value);
@@ -387,10 +837,18 @@ public final class TimeRespectingSearch implements AutoCloseable {
           return;
         }
         next.ensure(next.size + 1);
-        next.append(targetTable, target, 0, 0, current.get(MULTIPLICITY, e), LAST_NULL);
+        next.append(
+            targetTable,
+            target,
+            current.get(SOURCE, e),
+            0,
+            0,
+            current.get(MULTIPLICITY, e),
+            LAST_NULL);
         return;
       }
-      first = value;
+      // Only the window reads the first value; without one, states that differ only there merge.
+      first = condition.window() == null ? 0 : value;
     } else {
       first = current.get(FIRST, e);
       if (pairwise) {
@@ -406,7 +864,13 @@ public final class TimeRespectingSearch implements AutoCloseable {
     }
     next.ensure(next.size + 1);
     next.append(
-        targetTable, target, first, value, current.get(MULTIPLICITY, e), valid ? 0 : LAST_NULL);
+        targetTable,
+        target,
+        current.get(SOURCE, e),
+        first,
+        value,
+        current.get(MULTIPLICITY, e),
+        valid ? 0 : LAST_NULL);
   }
 
   /** The pairwise test of a walk edge {@code next} after {@code previous}, in path order. */
@@ -429,7 +893,10 @@ public final class TimeRespectingSearch implements AutoCloseable {
         : differencePasses(condition.window(), last, first);
   }
 
-  private static boolean differencePasses(IntervalBound bound, long left, long right) {
+  private boolean differencePasses(IntervalBound bound, long left, long right) {
+    // DATE days are widened 32-bit values, so their difference fits a long.
+    if (condition.values() == Values.DATE)
+      return compare(bound.comparison(), Long.compare(left - right, bound.micros()));
     int sign =
         IntervalMath.compare(
             IntervalMath.timestampDifferenceWord0(left, right),
@@ -466,7 +933,10 @@ public final class TimeRespectingSearch implements AutoCloseable {
     }
   }
 
-  /** Sorts by (table, offset, first, last, flags) and merges equal states. */
+  /**
+   * Sorts by (table, offset, source, first, last, flags) and merges equal states. A marked extend
+   * reads no multiplicity, so its entries keep multiplicity 1 and never overflow.
+   */
   private void merge(Level entries) {
     int n = entries.size;
     if (n < 2) return;
@@ -474,8 +944,9 @@ public final class TimeRespectingSearch implements AutoCloseable {
     int out = 0;
     for (int i = 1; i < n; i++) {
       if (entries.sameState(out, i)) {
-        entries.put(
-            MULTIPLICITY, out, sum(entries.get(MULTIPLICITY, out), entries.get(MULTIPLICITY, i)));
+        if (!marked)
+          entries.put(
+              MULTIPLICITY, out, sum(entries.get(MULTIPLICITY, out), entries.get(MULTIPLICITY, i)));
         merged++;
       } else {
         out++;
@@ -483,6 +954,92 @@ public final class TimeRespectingSearch implements AutoCloseable {
       }
     }
     entries.size = out + 1;
+  }
+
+  /**
+   * Drops every entry another entry of its (node, source) group dominates (design D4): at least as
+   * good in both state values under their preferences, and equal where the preference is {@code
+   * EQUAL}. The level is sorted, and equal states merged, so within a group the entries run in
+   * ascending order of the sort's leading value; the sweep visits them from the preferred end and
+   * keeps an entry only when no earlier one is as good. Null-valued entries take no part. Order is
+   * kept, so the emissions of the survivors keep their positions.
+   */
+  private void dropDominated(Level entries) {
+    int n = entries.size;
+    int from = 0;
+    while (from < n) {
+      int end = from + 1;
+      while (end < n
+          && entries.get(TABLE, end) == entries.get(TABLE, from)
+          && entries.get(OFFSET, end) == entries.get(OFFSET, from)
+          && entries.get(SOURCE, end) == entries.get(SOURCE, from)) end++;
+      if (end - from > 1) markDominated(entries, from, end);
+      from = end;
+    }
+    int out = 0;
+    for (int i = 0; i < n; i++) {
+      if ((entries.get(FLAGS, i) & DOMINATED) != 0) {
+        dominated++;
+        continue;
+      }
+      if (out != i) entries.copy(i, out);
+      out++;
+    }
+    entries.size = out;
+  }
+
+  /**
+   * Marks the dominated entries of one group {@code [from, end)}. The sort's leading coordinate
+   * (first, or last when {@link #lastBeforeFirst}) forms runs of equal values; the trailing one is
+   * ascending within a run. A run's best trailing value dominates the rest of its run; across runs,
+   * an entry is dominated when an earlier visited run held a trailing value at least as good,
+   * unless the leading coordinate must be equal.
+   */
+  private void markDominated(Level entries, int from, int end) {
+    int leading = lastBeforeFirst ? LAST : FIRST;
+    int trailing = lastBeforeFirst ? FIRST : LAST;
+    Preference leadingPreference = lastBeforeFirst ? lastPreference : firstPreference;
+    Preference trailingPreference = lastBeforeFirst ? firstPreference : lastPreference;
+    if (trailingPreference == Preference.EQUAL || trailingPreference == Preference.FREE) return;
+    boolean crossRuns = leadingPreference == Preference.LOW || leadingPreference == Preference.HIGH;
+    boolean backwards = leadingPreference == Preference.HIGH;
+    boolean lowTrailing = trailingPreference == Preference.LOW;
+    boolean haveBest = false;
+    long best = 0;
+    int runStart = backwards ? end - 1 : from;
+    while (backwards ? runStart >= from : runStart < end) {
+      int runEnd = runStart;
+      long value = entries.get(leading, runStart);
+      // [low, high] is the run in array order.
+      int low = runStart;
+      int high = runStart;
+      if (backwards) {
+        while (low - 1 >= from && entries.get(leading, low - 1) == value) low--;
+        runEnd = low - 1;
+      } else {
+        while (high + 1 < end && entries.get(leading, high + 1) == value) high++;
+        runEnd = high + 1;
+      }
+      boolean first = true;
+      long runBest = 0;
+      for (int k = 0; k <= high - low; k++) {
+        int i = lowTrailing ? low + k : high - k;
+        if ((entries.get(FLAGS, i) & LAST_NULL) != 0) continue;
+        long trailingValue = entries.get(trailing, i);
+        boolean beaten =
+            !first || (haveBest && (lowTrailing ? best <= trailingValue : best >= trailingValue));
+        if (beaten) entries.put(FLAGS, i, entries.get(FLAGS, i) | DOMINATED);
+        if (first) {
+          runBest = trailingValue;
+          first = false;
+        }
+      }
+      if (crossRuns && !first) {
+        if (!haveBest || (lowTrailing ? runBest < best : runBest > best)) best = runBest;
+        haveBest = true;
+      }
+      runStart = runEnd;
+    }
   }
 
   private static long sum(long a, long b) {
@@ -535,6 +1092,26 @@ public final class TimeRespectingSearch implements AutoCloseable {
     return rejected;
   }
 
+  /** Batches started. */
+  public long sourceBatches() {
+    return batches;
+  }
+
+  /** Batches after which the next one took half as many sources. */
+  public long batchSplits() {
+    return batchSplits;
+  }
+
+  /** Entries dropped because another entry of their level, source and node dominated them. */
+  public long dominatedEntries() {
+    return dominated;
+  }
+
+  /** Sources of a {@code DISTINCT_SOURCES} extend whose search stopped at their first emission. */
+  public long sourcesCompletedEarly() {
+    return completedEarly;
+  }
+
   @Override
   public void close() {
     if (closed) return;
@@ -542,6 +1119,8 @@ public final class TimeRespectingSearch implements AutoCloseable {
     try {
       for (Scan scan : scans) scan.close();
       for (Level buffer : levelBuffers) buffer.close();
+      emissions.close();
+      ordered.close();
       bound.close();
       release(parents);
     } finally {
@@ -568,24 +1147,29 @@ public final class TimeRespectingSearch implements AutoCloseable {
     }
   }
 
-  /** One level's entries: {@link #COLUMNS} column-major long arrays in one grown allocation. */
+  /** Column-major long arrays in one grown allocation: a level's entries, or emissions. */
   private final class Level {
+    final int columns;
     ScratchBuffers.Allocation allocation;
     MemorySegment data;
     int size, capacity;
+
+    Level(int columns) {
+      this.columns = columns;
+    }
 
     void ensure(int required) {
       if (required <= capacity) return;
       int grown = capacity == 0 ? 64 : capacity;
       while (grown < required) grown = Math.multiplyExact(grown, 2);
-      long bytes = Math.multiplyExact(Math.multiplyExact((long) grown, COLUMNS), Long.BYTES);
+      long bytes = Math.multiplyExact(Math.multiplyExact((long) grown, columns), Long.BYTES);
       ScratchBuffers.Allocation replacement =
           capacity == 0
               ? ScratchBuffers.allocate(bytes, governor, scope)
               : ScratchBuffers.allocateGrown(bytes, governor, scope);
       MemorySegment target = replacement.segment();
       if (size > 0)
-        for (int c = 0; c < COLUMNS; c++)
+        for (int c = 0; c < columns; c++)
           MemorySegment.copy(
               data,
               (long) c * capacity * Long.BYTES,
@@ -606,23 +1190,41 @@ public final class TimeRespectingSearch implements AutoCloseable {
       data.setAtIndex(LE_LONG, (long) column * capacity + i, value);
     }
 
-    void append(long table, long offset, long first, long last, long multiplicity, long flags) {
+    void append(
+        long table,
+        long offset,
+        long source,
+        long first,
+        long last,
+        long multiplicity,
+        long flags) {
       int i = size++;
       put(TABLE, i, table);
       put(OFFSET, i, offset);
+      put(SOURCE, i, source);
       put(FIRST, i, first);
       put(LAST, i, last);
       put(MULTIPLICITY, i, multiplicity);
       put(FLAGS, i, flags);
     }
 
+    void appendEmission(long source, long table, long offset, long multiplicity, long length) {
+      int i = size++;
+      put(EMITTED_SOURCE, i, source);
+      put(EMITTED_TABLE, i, table);
+      put(EMITTED_OFFSET, i, offset);
+      put(EMITTED_MULTIPLICITY, i, multiplicity);
+      put(EMITTED_LEVEL, i, length);
+    }
+
     void copy(int from, int to) {
-      for (int c = 0; c < COLUMNS; c++) put(c, to, get(c, from));
+      for (int c = 0; c < columns; c++) put(c, to, get(c, from));
     }
 
     boolean sameState(int a, int b) {
       return get(TABLE, a) == get(TABLE, b)
           && get(OFFSET, a) == get(OFFSET, b)
+          && get(SOURCE, a) == get(SOURCE, b)
           && get(FIRST, a) == get(FIRST, b)
           && get(LAST, a) == get(LAST, b)
           && get(FLAGS, a) == get(FLAGS, b);
@@ -633,14 +1235,18 @@ public final class TimeRespectingSearch implements AutoCloseable {
       if (c != 0) return c;
       c = Long.compare(get(OFFSET, a), get(OFFSET, b));
       if (c != 0) return c;
-      c = Long.compare(get(FIRST, a), get(FIRST, b));
+      c = Long.compare(get(SOURCE, a), get(SOURCE, b));
       if (c != 0) return c;
-      c = Long.compare(get(LAST, a), get(LAST, b));
+      int leading = lastBeforeFirst ? LAST : FIRST;
+      int trailing = lastBeforeFirst ? FIRST : LAST;
+      c = Long.compare(get(leading, a), get(leading, b));
+      if (c != 0) return c;
+      c = Long.compare(get(trailing, a), get(trailing, b));
       return c != 0 ? c : Long.compare(get(FLAGS, a), get(FLAGS, b));
     }
 
     void swap(int a, int b) {
-      for (int c = 0; c < COLUMNS; c++) {
+      for (int c = 0; c < columns; c++) {
         long t = get(c, a);
         put(c, a, get(c, b));
         put(c, b, t);
@@ -680,7 +1286,11 @@ public final class TimeRespectingSearch implements AutoCloseable {
     RelTableScan scan;
     DataChunk neighbours;
     EdgeStep step;
+    TemporalAdjacencyWindow window;
     final int source, target, valueColumn;
+
+    /** Whether the value column is 64-bit; otherwise a 32-bit column widened on read. */
+    boolean wide;
 
     Scan(
         int stepIndex,
@@ -688,17 +1298,24 @@ public final class TimeRespectingSearch implements AutoCloseable {
         RelDirection direction,
         int valueColumn,
         ReadSnapshot snapshot,
-        EdgeStepFactory factory) {
+        EdgeStepFactory factory,
+        OrderedSteps ordered) {
       source = direction == RelDirection.FWD ? spec.sourceTable() : spec.targetTable();
       target = direction == RelDirection.FWD ? spec.targetTable() : spec.sourceTable();
       this.valueColumn = valueColumn;
       try {
-        scan = spec.table().scan(snapshot, direction, spec.columns(), null, null, governor, scope);
+        if (ordered != null) window = new TemporalAdjacencyWindow(TemporalAdjacencyBounds.ALL);
+        scan =
+            spec.table()
+                .scan(snapshot, direction, spec.columns(), null, null, window, governor, scope);
         if (valueColumn < 1
             || valueColumn >= spec.columns().size()
             || scan.vectorLayouts().get(valueColumn).form() != VectorLayout.Form.FIXED_WIDTH
-            || scan.vectorLayouts().get(valueColumn).byteWidth() != 8)
-          throw new IllegalArgumentException("valueColumn: expected fixed-width 64-bit property");
+            || (scan.vectorLayouts().get(valueColumn).byteWidth() != 8
+                && scan.vectorLayouts().get(valueColumn).byteWidth() != 4))
+          throw new IllegalArgumentException(
+              "valueColumn: expected fixed-width 32- or 64-bit property");
+        wide = scan.vectorLayouts().get(valueColumn).byteWidth() == 8;
         neighbours = DataChunk.create(vectorCapacity, governor, scope);
         for (int c = 0; c < spec.columns().size(); c++)
           neighbours.setVector(
@@ -712,6 +1329,18 @@ public final class TimeRespectingSearch implements AutoCloseable {
         neighbours.packedSliceWriter().begin(vectorCapacity, vectorCapacity);
         neighbours.reset(0);
         if (factory != null) step = factory.create(0, stepIndex, neighbours);
+        if (window != null) {
+          // Pinned until the search closes (design D5); unavailable, it reads every edge.
+          ordered
+              .store()
+              .attach(
+                  new TemporalAdjacencyKey(
+                      spec.table().relTableId(), direction, spec.columns().get(valueColumn)),
+                  spec.table(),
+                  snapshot,
+                  ordered.cancellation(),
+                  window);
+        }
       } catch (RuntimeException | Error failure) {
         close();
         throw failure;
@@ -726,6 +1355,7 @@ public final class TimeRespectingSearch implements AutoCloseable {
       } finally {
         if (neighbours != null) neighbours.close();
         if (scan != null) scan.close();
+        if (window != null) window.close();
       }
     }
   }

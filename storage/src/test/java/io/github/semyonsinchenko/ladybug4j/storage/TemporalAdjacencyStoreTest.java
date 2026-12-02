@@ -560,4 +560,91 @@ class TemporalAdjacencyStoreTest {
       store.close();
     }
   }
+
+  /**
+   * Change 150.1, design D5: one bound batch whose nodes each read their own range, one of them
+   * empty; every node's rows equal its plain rows filtered by that range, every requested column
+   * included, in native order.
+   */
+  @Test
+  void eachBoundNodeReadsItsOwnRange() {
+    MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    try (InMemoryTables tables = TemporalAdjacencyFixtures.tables();
+        MemoryScope scope = MemoryScope.create("temporal-node-ranges", ScopeRole.QUERY)) {
+      TemporalAdjacencyStore store = new TemporalAdjacencyStore(governor, scope, true);
+      RelTableSource source = tables.relTable("E");
+      List<Integer> columns =
+          List.of(0, TemporalAdjacencyFixtures.WEIGHT, TemporalAdjacencyFixtures.TS);
+      long[] nodes = {1, 2, 5, 9};
+      long[] lows = {10, 0, 7, 30};
+      long[] highs = {12, 49, 6, 30};
+      List<String> plain =
+          TemporalAdjacencyFixtures.extend(
+              source,
+              InMemoryReads.snapshot(),
+              RelDirection.FWD,
+              columns,
+              null,
+              null,
+              nodes,
+              governor,
+              scope,
+              new ScanMetrics());
+      List<String> expected = new java.util.ArrayList<>();
+      for (String row : plain) {
+        long node = Long.parseLong(row.substring(0, row.indexOf('|')));
+        String[] values = row.substring(row.indexOf('[') + 1, row.length() - 1).split(", ");
+        long weight = Long.parseLong(values[1]);
+        int i = java.util.Arrays.binarySearch(nodes, node);
+        if (weight >= lows[i] && weight <= highs[i]) {
+          expected.add(row);
+        }
+      }
+      ScanMetrics metrics = new ScanMetrics();
+      List<String> ranged;
+      try (TemporalAdjacencyWindow window =
+          new TemporalAdjacencyWindow(TemporalAdjacencyBounds.ALL, 0, 1)) {
+        store.attach(
+            key(source, RelDirection.FWD, TemporalAdjacencyFixtures.WEIGHT),
+            source,
+            InMemoryReads.snapshot(),
+            NO_CANCELLATION,
+            window);
+        assertEquals(TemporalAdjacencyWindow.REBUILT, window.accessPath());
+        window.setNodeRanges(nodes, lows, highs, nodes.length, nodes.length);
+        ranged =
+            TemporalAdjacencyFixtures.extend(
+                source,
+                InMemoryReads.snapshot(),
+                RelDirection.FWD,
+                columns,
+                null,
+                window,
+                nodes,
+                governor,
+                scope,
+                metrics);
+        window.clearNodeRanges();
+        assertEquals(
+            plain,
+            TemporalAdjacencyFixtures.extend(
+                source,
+                InMemoryReads.snapshot(),
+                RelDirection.FWD,
+                columns,
+                null,
+                window,
+                nodes,
+                governor,
+                scope,
+                new ScanMetrics()),
+            "cleared ranges read the fixed bounds");
+      }
+      assertEquals(expected, ranged);
+      assertTrue(expected.size() > 10, "rows " + expected.size());
+      assertTrue(ranged.stream().noneMatch(row -> row.startsWith("5|")), "empty range");
+      assertTrue(metrics.adjacencyEdgesSkipped() > 0, "skipped edges");
+      store.close();
+    }
+  }
 }

@@ -723,7 +723,7 @@ The execution profile SHALL report, per iterative operator, the number of source
 - **THEN** the profile reports one source run, two levels with their entry counts, the edges scanned, one inline and one dispatched level
 
 ### Requirement: Recursive extend results
-A recursive extend SHALL produce one row per path that its pattern matches, with the bound node ID, the neighbour node ID and the path length, as native does with path tracking off. With path tracking on, each row SHALL also carry the path's intermediate node IDs and relationship IDs in pattern order. The multiset of rows SHALL equal native's for every bound, direction, semantic, predicate and table set the binder admits. A dependent pipeline SHALL read the rows through a factorized-table scan.
+A recursive extend SHALL produce one row per path that its pattern matches, with the bound node ID, the neighbour node ID and the path length, as native does with path tracking off. With path tracking on, each row SHALL also carry the path's intermediate node IDs and relationship IDs in pattern order. The multiset of rows SHALL equal native's for every bound, direction, semantic, predicate and table set the binder admits, except for a time-respecting extend marked with a distinct result form, whose query result SHALL equal native's. A dependent pipeline SHALL read the rows through a factorized-table scan.
 
 #### Scenario: Multiplicity in counts
 - **WHEN** `MATCH (a)-[:R*1..3]->(b) WHERE a.id = 0 RETURN count(*)` runs on a graph with parallel edges and cycles
@@ -745,8 +745,12 @@ A recursive extend SHALL produce one row per path that its pattern matches, with
 - **WHEN** `MATCH p = (a)-[:R*1..3]->(b) WHERE a.id = 0 RETURN p` and `... RETURN b.id, length(p)` run on a graph with parallel edges and cycles
 - **THEN** both return the same number of rows per destination and length, and each path's relationship IDs form a walk from `a` to `b`
 
+#### Scenario: Marked extends keep query results
+- **WHEN** c01 and c03 run with their extends marked distinct-sources and distinct-endpoints
+- **THEN** the extends emit fewer rows than walks, and both query results equal native's
+
 ### Requirement: Recursive extend sources
-A recursive extend SHALL run one search per source node, in ascending table and offset order. Its sources SHALL be the visible nodes of its bound node tables, restricted to its input-node mask when it has one. A deleted node MUST NOT be a source.
+A recursive extend SHALL run one search per source node, in ascending table and offset order; a time-respecting extend SHALL run its sources in batches in that order. Its sources SHALL be the visible nodes of its bound node tables, restricted to its input-node mask when it has one. A deleted node MUST NOT be a source.
 
 #### Scenario: Input mask restricts sources
 - **WHEN** `MATCH (a:Person)-[:knows*1..2]->(b:Person) WHERE a.ID = 1 RETURN count(*)` runs with build-to-probe SIP
@@ -755,6 +759,10 @@ A recursive extend SHALL run one search per source node, in ascending table and 
 #### Scenario: Deleted source with zero lower bound
 - **WHEN** a `*0..1` pattern runs over a node table with a deleted node
 - **THEN** the deleted node produces no row, not even the length-0 row
+
+#### Scenario: Batched sources honour the input mask
+- **WHEN** c03 (`a.id < 1000`) runs with build-to-probe SIP over a graph with more accounts than one batch
+- **THEN** the profile reports exactly one source run per account with `id < 1000`, and the source batches that hold them
 
 ### Requirement: Recursive relationship predicates per neighbour batch
 A recursive extend SHALL evaluate its relationship predicate once per neighbour batch, through the edge-step hook, before targets are recorded. An edge for which the predicate is false or null SHALL not be followed. A property that a relationship table lacks SHALL read as null.
@@ -1212,7 +1220,7 @@ A projection SHALL compute each unique name of its items once, and every item wi
 - **THEN** each returns its columns with equal values in the repeated columns, the values of the query with each item once
 
 ### Requirement: Recursive extend with step state
-A `RECURSIVE_EXTEND` with an applied time-respecting condition SHALL run every source through the state-carrying search on the coordinator, emit each passing level entry at or above the lower bound once per walk, keep the input and output masks and the limit, and lease its level buffers from the execution's governor.
+A `RECURSIVE_EXTEND` with an applied time-respecting condition SHALL run its sources in batches through the state-carrying search on the coordinator, emit each passing level entry at or above the lower bound once per walk, or once when the extend is marked with a distinct result form, keep the input and output masks and the limit, and lease its level buffers from the execution's governor.
 
 #### Scenario: Limit completes early
 - **WHEN** a rewritten query has `LIMIT 5`
@@ -1221,6 +1229,10 @@ A `RECURSIVE_EXTEND` with an applied time-respecting condition SHALL run every s
 #### Scenario: Cancellation reaches every level
 - **WHEN** the stop signal is set before a level is computed
 - **THEN** the search returns without the level
+
+#### Scenario: Limit with batched sources
+- **WHEN** a rewritten query whose extend carries limit 5 runs from more sources than one batch holds
+- **THEN** it returns 5 rows and starts no further source batch after the limit is reached
 
 ### Requirement: Vector capacity per pipeline
 A pipeline that contains an extend (`SCAN_REL_TABLE`) or a point lookup (`QUERY_PRIMARY_KEY_LOOKUP`, `INDEX_LOOKUP`), and no extend that owns scan predicates, SHALL create its chunks with the smaller of 1,024 rows and the execution vector capacity; every other pipeline SHALL use the execution vector capacity. The choice is a plan fact decided at mapping, never an estimate, and `EXPLAIN` SHALL show `capacity=1024` on such a pipeline's line.

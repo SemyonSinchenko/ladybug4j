@@ -240,18 +240,83 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
   }
 
   /**
-   * An applied time-respecting condition (change 150): the search condition and, per graph step,
-   * the projected column holding the property value.
+   * An applied time-respecting condition (change 150): the search condition, per graph step the
+   * projected column holding the property value, and the result form the optimizer proved for the
+   * extend's consumers (change 150.1), and the database's temporal adjacency store when ordered
+   * steps may read through it, else {@code null}.
    */
-  record TimeRespecting(TimeRespectingSearch.Condition condition, int[] valueColumns) {
+  record TimeRespecting(
+      PlannedCondition condition,
+      int[] valueColumns,
+      TimeRespectingSearch.ResultForm form,
+      io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyStore adjacency) {
     TimeRespecting {
       java.util.Objects.requireNonNull(condition, "condition");
+      java.util.Objects.requireNonNull(form, "form");
       valueColumns = valueColumns.clone();
     }
 
     @Override
     public int[] valueColumns() {
       return valueColumns.clone();
+    }
+  }
+
+  /**
+   * A time-respecting condition as planned: its gap or window bound may be a query parameter
+   * (change 150.1), so the search condition is resolved once per execution.
+   */
+  record PlannedCondition(
+      TimeRespectingSearch.Values values,
+      boolean reversed,
+      TimeRespectingSearch.Comparison order,
+      PlannedBound gap,
+      PlannedBound window) {
+
+    /**
+     * The search condition of one execution, or {@code null} when a parameter bound is null: its
+     * conjunct is then null for every walk, so no row passes.
+     */
+    TimeRespectingSearch.Condition resolve(
+        io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters parameters) {
+      TimeRespectingSearch.IntervalBound resolvedGap = gap == null ? null : gap.resolve(parameters);
+      TimeRespectingSearch.IntervalBound resolvedWindow =
+          window == null ? null : window.resolve(parameters);
+      if ((gap != null && resolvedGap == null) || (window != null && resolvedWindow == null)) {
+        return null;
+      }
+      return new TimeRespectingSearch.Condition(
+          values, reversed, order, resolvedGap, resolvedWindow);
+    }
+  }
+
+  /**
+   * A gap or window bound: {@code literal}, or query parameter {@code parameter} compared with
+   * {@code comparison}. An {@code INTERVAL} parameter's value is its two execution words, an {@code
+   * INT64} day count a {@code Long}.
+   */
+  record PlannedBound(
+      TimeRespectingSearch.IntervalBound literal,
+      TimeRespectingSearch.Comparison comparison,
+      int parameter,
+      io.github.semyonsinchenko.ladybug4j.expression.SourceRef source) {
+
+    TimeRespectingSearch.IntervalBound resolve(
+        io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters parameters) {
+      if (literal != null) return literal;
+      Object value = parameters.value(parameter, source);
+      return switch (value) {
+        case null -> null;
+        case io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128 interval ->
+            new TimeRespectingSearch.IntervalBound(comparison, interval.low(), interval.high());
+        case Long days -> new TimeRespectingSearch.IntervalBound(comparison, 0, days);
+        default ->
+            throw new IllegalStateException(
+                "time-respecting bound "
+                    + source.renderedText()
+                    + ": unexpected parameter value "
+                    + value.getClass().getSimpleName());
+      };
     }
   }
 
@@ -527,69 +592,128 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
     }
 
     /**
-     * Change 150: one time-respecting search per source on the coordinator. Every entry of a level
-     * at or above the lower bound whose walks pass the condition is emitted once per walk, as the
-     * walk mode emits its level entries.
+     * Changes 150 and 150.1: the time-respecting search on the coordinator, over batches of sources
+     * in source order. A finished batch's emissions come by source, level and entry, the order of
+     * one search per source; each is written once per walk, or once under a distinct result form.
      */
     private void searchTimeRespecting(LevelRunner runner, WorkerContext coordinator) {
       TimeRespecting plan = operator.timeRespecting();
+      TimeRespectingSearch.Condition condition = plan.condition().resolve(context.parameters());
+      if (condition == null) return;
+      ExecutionOptions.TimeRespectingSettings settings = context.options().timeRespecting();
+      int maxBatch = settings.sourceBatch() == 0 ? capacity : settings.sourceBatch();
+      TimeRespectingSearch.ResultForm form =
+          settings.resultForms() ? plan.form() : TimeRespectingSearch.ResultForm.WALKS;
+      TimeRespectingSearch.Mode mode =
+          new TimeRespectingSearch.Mode(
+              operator.lowerBound(),
+              form,
+              settings.dominance() && form != TimeRespectingSearch.ResultForm.WALKS,
+              maxBatch);
       try (TimeRespectingSearch search =
               new TimeRespectingSearch(
                   operator.graph(),
-                  plan.condition(),
+                  condition,
                   plan.valueColumns(),
                   operator.upperBound(),
+                  mode,
+                  settings.orderedSteps() && plan.adjacency() != null
+                      ? new TimeRespectingSearch.OrderedSteps(
+                          plan.adjacency(), () -> coordinator.checkCancelled(operator.id()))
+                      : null,
                   coordinator.snapshot(),
                   coordinator.governor(),
                   runner.execution().queryScope(),
                   capacity,
                   stepFactory(runner));
           Emitter emitter = new Emitter(coordinator.governor(), coordinator.scope(), runner)) {
+        SourceBatch batch =
+            new SourceBatch(search, emitter, runner, maxBatch, operator.limit() != Long.MAX_VALUE);
         try {
-          forEachSource(
-              runner,
-              null,
-              (table, offset) -> {
-                if (emitter.stopped) return;
-                search.start(table, offset);
-                runner.level(0, 1);
-                while (search.advance(runner.control())) {
-                  int level = search.level();
-                  runner.level(level, search.size());
-                  if (level < operator.lowerBound()) continue;
-                  if (!emitTimeRespecting(search, level, emitter, runner, table, offset)) return;
-                }
-              });
+          forEachSource(runner, null, batch::add);
+          batch.run();
         } finally {
           runner.record(search);
+          coordinator.profile().recordAdjacencyMode(operator.id(), search.adjacencyAccessPath());
         }
       }
       enumerated = emitted;
     }
 
-    private boolean emitTimeRespecting(
-        TimeRespectingSearch search,
-        int level,
-        Emitter emitter,
-        LevelRunner runner,
-        int sourceTable,
-        long sourceOffset) {
-      long sourceTableId = nodeTableIds[sourceTable];
-      for (int i = 0; i < search.size(); i++) {
-        if (!search.emits(i)) continue;
-        long tableId = nodeTableIds[search.table(i)];
-        long offset = search.offset(i);
-        if (!allows(tableId, offset)) continue;
-        long multiplicity = search.multiplicity(i);
-        for (long copy = 0; copy < multiplicity; copy++) {
-          if (!emitter.append(sourceTableId, sourceOffset, tableId, offset, level)) {
-            if (!emitter.stopped) complete(runner);
-            return false;
+    /**
+     * The sources of the next time-respecting batch (design D2). A batch starts at {@code maxBatch}
+     * sources, or at one under a pushed-down limit, and its size then follows {@link
+     * TimeRespectingSearch#nextBatchSize}.
+     */
+    private final class SourceBatch {
+      private final TimeRespectingSearch search;
+      private final Emitter emitter;
+      private final LevelRunner runner;
+      private final int maxBatch;
+      private final int[] tables;
+      private final long[] offsets;
+      private int size;
+      private int count;
+      private boolean finished;
+
+      SourceBatch(
+          TimeRespectingSearch search,
+          Emitter emitter,
+          LevelRunner runner,
+          int maxBatch,
+          boolean limited) {
+        this.search = search;
+        this.emitter = emitter;
+        this.runner = runner;
+        this.maxBatch = maxBatch;
+        this.tables = new int[maxBatch];
+        this.offsets = new long[maxBatch];
+        this.size = limited ? 1 : maxBatch;
+      }
+
+      void add(int table, long offset) {
+        if (finished) return;
+        tables[count] = table;
+        offsets[count] = offset;
+        if (++count == size) run();
+      }
+
+      /** Searches and emits the collected sources; a no-op without any. */
+      void run() {
+        if (finished || count == 0) return;
+        search.startBatch(tables, offsets, count);
+        runner.level(0, count);
+        while (search.advance(runner.control())) runner.level(search.level(), search.size());
+        if (runner.control().stopRequested()) {
+          finished = true;
+          return;
+        }
+        search.finishBatch();
+        finished = !emit();
+        size = search.nextBatchSize(count, maxBatch);
+        count = 0;
+      }
+
+      /** Writes the batch's emissions; false at the limit or after a stop. */
+      private boolean emit() {
+        for (int i = 0; i < search.emissionCount(); i++) {
+          long tableId = nodeTableIds[search.emittedTable(i)];
+          long offset = search.emittedOffset(i);
+          if (!allows(tableId, offset)) continue;
+          int source = search.emittedSource(i);
+          long sourceTableId = nodeTableIds[tables[source]];
+          long multiplicity = search.emittedMultiplicity(i);
+          int length = search.emittedLevel(i);
+          for (long copy = 0; copy < multiplicity; copy++) {
+            if (!emitter.append(sourceTableId, offsets[source], tableId, offset, length)) {
+              if (!emitter.stopped) complete(runner);
+              return false;
+            }
           }
         }
+        emitter.flush();
+        return !emitter.stopped;
       }
-      emitter.flush();
-      return !emitter.stopped;
     }
 
     private void closeRuntime(Throwable failure) {

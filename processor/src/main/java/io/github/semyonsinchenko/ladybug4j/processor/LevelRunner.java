@@ -210,6 +210,13 @@ final class LevelRunner implements LevelExecutor, AutoCloseable {
     p.add(QueryProfile.Metric.LEVELS_INLINE, id, search.levels());
     p.add(QueryProfile.Metric.TIME_RESPECTING_MERGED_ENTRIES, id, search.mergedEntries());
     p.add(QueryProfile.Metric.TIME_RESPECTING_REJECTED_STEPS, id, search.rejectedSteps());
+    p.add(QueryProfile.Metric.TIME_RESPECTING_SOURCE_BATCHES, id, search.sourceBatches());
+    p.add(QueryProfile.Metric.TIME_RESPECTING_BATCH_SPLITS, id, search.batchSplits());
+    p.add(
+        QueryProfile.Metric.TIME_RESPECTING_SOURCES_COMPLETED_EARLY,
+        id,
+        search.sourcesCompletedEarly());
+    p.add(QueryProfile.Metric.TIME_RESPECTING_DOMINATED_ENTRIES, id, search.dominatedEntries());
   }
 
   @Override

@@ -35,7 +35,11 @@ final class EngineOptions {
           "scheduler.rowsPerWorker",
           "execution.vectorCapacity",
           "database.exclusiveReads",
-          "adjacency.temporal");
+          "adjacency.temporal",
+          "graph.timeRespecting.sourceBatch",
+          "graph.timeRespecting.resultForms",
+          "graph.timeRespecting.dominance",
+          "graph.timeRespecting.orderedSteps");
 
   private EngineOptions() {}
 
@@ -83,6 +87,7 @@ final class EngineOptions {
   static DatabaseOptions apply(DatabaseOptions options, Map<String, String> set) {
     ExecutionOptions execution = options.execution();
     CodegenOptions codegen = options.codegen();
+    ExecutionOptions.TimeRespectingSettings timeRespecting = execution.timeRespecting();
     for (Map.Entry<String, String> entry : set.entrySet()) {
       String value = entry.getValue();
       switch (entry.getKey()) {
@@ -117,12 +122,30 @@ final class EngineOptions {
         // Applied after the loop: database options, not execution options.
         case "database.exclusiveReads" -> booleanValue(value);
         case "adjacency.temporal" -> temporalAdjacency(value);
+        // Collected first and checked together after the loop, so their order does not matter.
+        case "graph.timeRespecting.sourceBatch" ->
+            timeRespecting =
+                new ExecutionOptions.TimeRespectingSettings(
+                    intValue(value),
+                    timeRespecting.resultForms(),
+                    timeRespecting.dominance(),
+                    timeRespecting.orderedSteps());
+        case "graph.timeRespecting.resultForms" ->
+            timeRespecting =
+                new ExecutionOptions.TimeRespectingSettings(
+                    timeRespecting.sourceBatch(),
+                    booleanValue(value),
+                    false,
+                    timeRespecting.orderedSteps());
+        case "graph.timeRespecting.dominance", "graph.timeRespecting.orderedSteps" ->
+            booleanValue(value);
         default -> throw new IllegalArgumentException("unknown engine option " + entry.getKey());
       }
     }
+    timeRespecting = withSwitches(timeRespecting, set);
     String adjacency = set.get("adjacency.temporal");
     return options
-        .withExecution(execution)
+        .withExecution(execution.withTimeRespecting(timeRespecting))
         .withCodegen(codegen)
         .withExclusiveReads(exclusiveReads(set))
         .withTemporalAdjacency(
@@ -152,6 +175,24 @@ final class EngineOptions {
         "'" + value + "' is not off, auto or eager:<table.property,...>");
   }
 
+  /**
+   * {@code settings} with the dominance and ordered-step switches of {@code values}; dominance
+   * keeps its default only while result forms are on, since it needs them.
+   */
+  private static ExecutionOptions.TimeRespectingSettings withSwitches(
+      ExecutionOptions.TimeRespectingSettings settings, Map<String, String> values) {
+    String dominance = values.get("graph.timeRespecting.dominance");
+    String ordered = values.get("graph.timeRespecting.orderedSteps");
+    boolean resultForms = settings.resultForms();
+    boolean dominanceDefault =
+        resultForms && ExecutionOptions.TimeRespectingSettings.DEFAULTS.dominance();
+    return new ExecutionOptions.TimeRespectingSettings(
+        settings.sourceBatch(),
+        resultForms,
+        dominance == null ? dominanceDefault : booleanValue(dominance),
+        ordered == null ? settings.orderedSteps() : booleanValue(ordered));
+  }
+
   /** The {@code database.exclusiveReads} value of {@code values}, false when absent. */
   private static boolean exclusiveReads(Map<String, String> values) {
     String value = values.get("database.exclusiveReads");
@@ -173,7 +214,8 @@ final class EngineOptions {
         execution.executionRegion(),
         execution.regionSettings(),
         execution.rowsPerWorker(),
-        execution.vectorCapacity());
+        execution.vectorCapacity(),
+        execution.timeRespecting());
   }
 
   private static CodegenOptions withTieredThreshold(CodegenOptions codegen, int threshold) {
