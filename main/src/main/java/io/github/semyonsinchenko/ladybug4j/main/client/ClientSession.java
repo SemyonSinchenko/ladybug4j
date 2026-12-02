@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.PreparedStatement;
 import io.github.semyonsinchenko.ladybug4j.main.QueryParameters;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
+import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
 import io.github.semyonsinchenko.ladybug4j.parser.Completions;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
@@ -21,6 +22,8 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.DateTimeException;
 import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -124,13 +127,19 @@ public final class ClientSession implements AutoCloseable {
    * @param codegenMode exactly one of {@code INTERPRETED}, {@code EAGER}, {@code TIERED}, {@code
    *     ADAPTIVE}, and {@code VERIFY}, which is eager compilation with every batch verified against
    *     the scalar evaluators; case-sensitive
+   * @param optimizerRules the names of built-in opt-in optimizer rules to switch on (change 161),
+   *     each one of {@link #optInOptimizerRules()}; empty for none
    * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a null or invalid path, a
-   *     budget below the minimum, a negative worker count, or another mode name; {@link
-   *     ClientErrorCodes#OPEN} for a pending WAL or shadow artifact or an unsupported or malformed
-   *     file. Nothing stays open
+   *     budget below the minimum, a negative worker count, another mode name, or a null, unknown or
+   *     repeated rule name; {@link ClientErrorCodes#OPEN} for a pending WAL or shadow artifact or
+   *     an unsupported or malformed file. Nothing stays open
    */
   public static ClientSession open(
-      String databasePath, long memoryBudgetBytes, int maxThreads, String codegenMode) {
+      String databasePath,
+      long memoryBudgetBytes,
+      int maxThreads,
+      String codegenMode,
+      String[] optimizerRules) {
     if (databasePath == null) {
       throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "database path is null");
     }
@@ -140,7 +149,8 @@ public final class ClientSession implements AutoCloseable {
     } catch (InvalidPathException invalid) {
       throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, invalid.getMessage());
     }
-    DatabaseOptions options = openOptions(memoryBudgetBytes, maxThreads, codegenMode);
+    DatabaseOptions options =
+        openOptions(memoryBudgetBytes, maxThreads, codegenMode, optimizerRules);
     Database database;
     try {
       database = Database.open(path, options);
@@ -161,7 +171,7 @@ public final class ClientSession implements AutoCloseable {
 
   /** The default database options with the checked engine options of {@link #open}. */
   private static DatabaseOptions openOptions(
-      long memoryBudgetBytes, int maxThreads, String codegenMode) {
+      long memoryBudgetBytes, int maxThreads, String codegenMode, String[] optimizerRules) {
     if (memoryBudgetBytes < Limits.MIN_MEMORY_BUDGET_BYTES) {
       throw new ClientException(
           ClientErrorCodes.INVALID_ARGUMENT,
@@ -190,7 +200,31 @@ public final class ClientSession implements AutoCloseable {
     return DatabaseOptions.defaults()
         .withMemoryBudgetBytes(memoryBudgetBytes)
         .withExecution(execution)
-        .withCodegen(codegen);
+        .withCodegen(codegen)
+        .withOptimizerRules(optimizerRules(optimizerRules));
+  }
+
+  /**
+   * The names of the built-in opt-in optimizer rules a client may switch on with {@link #open}, in
+   * registry order.
+   */
+  public static String[] optInOptimizerRules() {
+    return OptimizerRules.builtInOptInNames().toArray(String[]::new);
+  }
+
+  /** The opt-in rules {@code names}, checked here so a bad name opens nothing. */
+  private static OptimizerRules optimizerRules(String[] names) {
+    if (names == null || Arrays.asList(names).contains(null)) {
+      throw new ClientException(
+          ClientErrorCodes.INVALID_ARGUMENT, "optimizer rules are null or hold a null name");
+    }
+    OptimizerRules rules = OptimizerRules.of(List.of(names), List.of());
+    try {
+      rules.sequence();
+    } catch (IllegalArgumentException invalid) {
+      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, invalid.getMessage());
+    }
+    return rules;
   }
 
   /** The code generation modes a client opens with; names are exact and case-sensitive. */

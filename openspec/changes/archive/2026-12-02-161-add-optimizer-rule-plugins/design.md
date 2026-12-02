@@ -20,7 +20,7 @@
 **Goals:**
 - One public rule interface for built-in opt-in rules and user rules, dogfooded by ordered steps.
 - Opt-in built-in rules switched on by name, per database.
-- The checkpoints, the determinism and the plan cache stay sound for every configured sequence.
+- The checkpoints, the determinism and every cache stay sound for every configured sequence.
 
 **Non-Goals:**
 - Physical, execution or code-generation plugins. Rules rewrite logical plans only.
@@ -40,7 +40,7 @@ public interface OptimizerRule {
   String name();                     // unique; never the name of a pass of the default sequence
   Placement placement();             // BEFORE or AFTER an anchor: a pass name of the default sequence
   LogicalOperator apply(LogicalOperator root, RuleContext context);
-  default String version() { return ""; }   // part of the plan cache identity
+  default String version() { return ""; }   // part of the rule-set identity
 }
 ```
 
@@ -65,8 +65,15 @@ public interface OptimizerRule {
 - `DatabaseOptions.optimizerRules(OptimizerRules)` holds the enabled opt-in names and the user
   rule objects in registration order.
 - The open validates names, anchors and duplicates before any query runs.
-- The plan cache key adds `rulesIdentity`: the ordered list of rule names, with each user rule's
-  `version()` string (a default method returning `""`), hashed once at open.
+- `OptimizerRules.identity()` names the configured rule set: the enabled built-in rules in
+  registry order, then each user rule's name and `version()` (a default method returning `""`).
+- No cache key needs it (finding during implementation, accepted by the maintainer on 2026-12-02).
+  The draft assumed a plan cache shared across databases, and there is none: logical plans live
+  in each `PreparedStatement`, which belongs to one connection of one `Database`; generated stages
+  are cached per `Database`, keyed by their stage IR, which already reflects what a rule changed;
+  and a database's rule set is fixed when it opens. So no plan or stage can reach a database with
+  another rule set. The requirement states that property instead of a key, and the identity serves
+  disclosure.
 
 ### D4. Failure isolation
 
@@ -97,8 +104,10 @@ default"; it does not explain the anchors.
   types.
 - [A user rule makes wrong plans that pass the checkpoints] → disclosed in the trace as a user rule;
   the result guarantee binds built-ins only.
-- [The plan cache serves a plan of another configuration] → the rule-set identity in the key, with
-  a test.
+- [A cache serves a plan of another configuration] → impossible while plans and stage caches are
+  per database and rule sets fixed at open (D3); a test prepares one statement on two databases
+  over the same file with different rule sets. A later cross-database plan cache must key on the
+  rule-set identity.
 
 ## Open Questions
 

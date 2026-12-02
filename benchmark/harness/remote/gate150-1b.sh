@@ -19,9 +19,10 @@ PART=$2
 DRY=${3:-}
 O=$HOME/g1501b-$PART
 TR=graph.timeRespecting
-A="--engine-option $TR.resultForms=false --engine-option $TR.orderedSteps=false"
-ABC="--engine-option $TR.orderedSteps=false"
-ABCD="--engine-option $TR.orderedSteps=true"
+# Ordered steps are the opt-in optimizer rule of change 161, off unless named.
+A="--engine-option $TR.resultForms=false"
+ABC=""
+ABCD="--engine-option optimizer.rules=TimeRespectingOrderedSteps"
 queries() { # queries <out> <filter label:amount bound or none>...
   python3 - "$@" <<'PY'
 import json, sys

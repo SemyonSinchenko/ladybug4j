@@ -878,10 +878,12 @@ public final class PhysicalMapper {
 
   /**
    * Whether an applied condition's steps may read through the temporal adjacency (change 150.1,
-   * design D5): an order or a gap bounds every step after the first, and the store is enabled.
+   * design D5): the opt-in rule {@code TimeRespectingOrderedSteps} marked it (change 161), an order
+   * or a gap bounds every step after the first, and the store is enabled.
    */
   private boolean orderedSteps(TimeRespectingCondition condition) {
     return condition.applied()
+        && condition.orderedSteps()
         && (condition.order().isPresent() || condition.gap().isPresent())
         && storage.temporalAdjacency() != null
         && storage.temporalAdjacency().enabled();

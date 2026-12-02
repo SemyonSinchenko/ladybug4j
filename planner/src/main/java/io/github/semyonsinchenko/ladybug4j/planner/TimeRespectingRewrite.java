@@ -271,7 +271,8 @@ final class TimeRespectingRewrite {
             window == null ? Optional.empty() : Optional.of(window.bound()),
             replaced,
             Optional.empty(),
-            TimeRespectingCondition.ResultForm.WALKS);
+            TimeRespectingCondition.ResultForm.WALKS,
+            false);
     String reason = declineReason(condition, rel, info);
     return reason == null ? condition : condition.decline(reason);
   }

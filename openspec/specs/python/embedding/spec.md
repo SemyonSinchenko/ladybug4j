@@ -213,7 +213,7 @@ The package SHALL offer `Database(path, *, threads=None, codegen=None)` with `me
 - **THEN** the result holds the row for `ID` 42, while `None` and an empty mapping run a query without parameters as before
 
 ### Requirement: Database engine options
-`Database` SHALL accept the keyword options `threads` and `codegen`. `threads` SHALL be a positive worker count, by default the engine default. `codegen` SHALL be one of `interpreted`, `eager`, `tiered`, `adaptive`, and `verify`, by default the engine's default mode (today `interpreted`), where `adaptive` compiles a query part in the background once it has run, and `verify` is eager compilation with scalar verification. Invalid values SHALL fail with `LBJ-python-invalid-argument` before anything is opened.
+`Database` SHALL accept the keyword options `threads`, `codegen` and `optimizer_rules`. `threads` SHALL be a positive worker count, by default the engine default. `codegen` SHALL be one of `interpreted`, `eager`, `tiered`, `adaptive`, and `verify`, by default the engine's default mode (today `interpreted`), where `adaptive` compiles a query part in the background once it has run, and `verify` is eager compilation with scalar verification. `optimizer_rules` SHALL be a list of opt-in rule names to switch on, by default none. Invalid values SHALL fail with `LBJ-python-invalid-argument` before anything is opened.
 
 #### Scenario: Options reach the engine
 - **WHEN** a database is opened with `threads=2` and `codegen="interpreted"`
@@ -230,6 +230,10 @@ The package SHALL offer `Database(path, *, threads=None, codegen=None)` with `me
 #### Scenario: Invalid codegen mode
 - **WHEN** a database is opened with `codegen="fast"`
 - **THEN** opening fails with `LBJ-python-invalid-argument` listing the accepted modes, and no session is opened
+
+#### Scenario: Opt-in optimizer rules
+- **WHEN** a database is opened with `optimizer_rules=["TimeRespectingOrderedSteps"]`, and another with `optimizer_rules=["NoSuchRule"]`
+- **THEN** the first opens with that rule switched on, and the second fails with `LBJ-python-invalid-argument` listing the opt-in rules, and no session is opened
 
 ### Requirement: Results are forward-only streams
 A `QueryResult` SHALL hold the query's exported stream from `execute` until it is read to its end or closed. It SHALL be read at most once, either whole by `get_as_arrow`, `get_as_df`, or `get_as_pl`, or batch by batch by `read_next_batch`. A whole read after any read, and `read_next_batch` after a whole read, SHALL fail with `LBJ-python-result-consumed`. Closing an unread or partly read result SHALL cancel its query and release its stream.

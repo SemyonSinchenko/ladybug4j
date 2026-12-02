@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
@@ -70,6 +71,20 @@ public final class InMemoryQueries {
       String cypher,
       ParameterValues values,
       String zone) {
+    return map(storage, statistics, cypher, values, zone, PassSequence.nativeOrder());
+  }
+
+  /**
+   * {@link #map(InMemoryStorage, PlannerStatistics, String, ParameterValues, String)} optimized
+   * with {@code sequence}, such as a database's configured sequence.
+   */
+  public static PhysicalPlan map(
+      InMemoryStorage storage,
+      PlannerStatistics statistics,
+      String cypher,
+      ParameterValues values,
+      String zone,
+      PassSequence sequence) {
     List<Statement> statements = Parser.parseQuery(cypher);
     if (statements.size() != 1) {
       throw new IllegalArgumentException("one statement, got " + statements.size());
@@ -84,7 +99,8 @@ public final class InMemoryQueries {
             zone);
     LogicalPlan reference = Planner.plan(bound);
     LogicalPlan plan =
-        Optimizer.optimize(bound, reference, Optional.of(statistics), statistics.snapshotId())
+        Optimizer.optimize(
+                bound, reference, Optional.of(statistics), statistics.snapshotId(), sequence)
             .plan();
     return PhysicalMapper.map(plan, storage.view());
   }
@@ -116,6 +132,32 @@ public final class InMemoryQueries {
     return executeRepeatedly(
             storage, statistics, cypher, ParameterValues.empty(), options, codegen, 1)
         .getFirst();
+  }
+
+  /**
+   * {@link #execute(InMemoryStorage, PlannerStatistics, String, ExecutionOptions, CodegenOptions)}
+   * optimized with {@code sequence}.
+   */
+  public static Outcome execute(
+      InMemoryStorage storage,
+      PlannerStatistics statistics,
+      String cypher,
+      ExecutionOptions options,
+      CodegenOptions codegen,
+      PassSequence sequence) {
+    PhysicalPlan plan = map(storage, statistics, cypher, ParameterValues.empty(), "UTC", sequence);
+    CodegenBackend backend = new CodegenBackend(codegen);
+    Prepared statement;
+    try {
+      statement =
+          new Prepared(storage, plan, ExecutionParameters.NONE, backend, backend.prepare(plan));
+    } catch (RuntimeException | Error failure) {
+      PipelineFixture.closeBackend(backend);
+      throw failure;
+    }
+    try (statement) {
+      return statement.execute(options);
+    }
   }
 
   /**

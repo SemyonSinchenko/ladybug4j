@@ -1,4 +1,5 @@
-"""``Database`` engine options: the worker count and the code generation mode."""
+"""``Database`` engine options: the worker count, the code generation mode, and the opt-in
+optimizer rules."""
 
 from __future__ import annotations
 
@@ -73,4 +74,38 @@ def test_invalid_codegen_opens_nothing(codegen):
         ladybug4j.Database(BENCHMARK_DB, codegen=codegen)
     assert raised.value.code == "LBJ-python-invalid-argument"
     assert "interpreted, eager, tiered, adaptive, verify" in raised.value.message
+    assert len(_jvm._open_databases) == opened
+
+
+# A time-respecting path search over the bulk fixture's timestamped ``knows`` relationships.
+INCREASING = (
+    "MATCH p = (a:person)-[:knows*2..2]->(b:person) WHERE all(i IN range(1, length(p) - 1)"
+    " WHERE properties(rels(p), 'ts')[i + 1] > properties(rels(p), 'ts')[i]) RETURN count(*)"
+)
+
+
+def test_opt_in_optimizer_rules(jvm):
+    assert _bridge.opt_in_optimizer_rules() == ("TimeRespectingOrderedSteps",)
+    with ladybug4j.Database(BULK_DB, optimizer_rules=["TimeRespectingOrderedSteps"]) as database:
+        connection = ladybug4j.Connection(database)
+        assert " orderedSteps" in connection.explain(INCREASING)
+        ordered = connection.execute(INCREASING).get_as_arrow()
+    with ladybug4j.Database(BULK_DB) as database:
+        connection = ladybug4j.Connection(database)
+        assert "orderedSteps" not in connection.explain(INCREASING)
+        assert connection.execute(INCREASING).get_as_arrow().equals(ordered)
+
+
+@pytest.mark.parametrize(
+    "rules",
+    [["NoSuchRule"], "TimeRespectingOrderedSteps", [1], ["TimeRespectingOrderedSteps"] * 2],
+)
+def test_invalid_optimizer_rules_open_nothing(jvm, rules):
+    opened = len(_jvm._open_databases)
+    with pytest.raises(ladybug4j.Ladybug4jError) as raised:
+        ladybug4j.Database(BENCHMARK_DB, optimizer_rules=rules)
+    assert raised.value.code == "LBJ-python-invalid-argument"
+    assert "optimizer" in raised.value.message
+    if rules == ["NoSuchRule"]:
+        assert "'NoSuchRule' is not one of TimeRespectingOrderedSteps" in raised.value.message
     assert len(_jvm._open_databases) == opened

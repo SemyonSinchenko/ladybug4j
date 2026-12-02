@@ -103,7 +103,6 @@ class ExecutionOptionsTest {
   void theTimeRespectingSettingsDefaultToTheKeptMechanismsAndKeepTheirRules() {
     ExecutionOptions options = ExecutionOptions.withThreads(1);
     assertEquals(ExecutionOptions.TimeRespectingSettings.DEFAULTS, options.timeRespecting());
-    assertEquals(false, options.timeRespecting().orderedSteps(), "ordered steps are opt-in");
     ExecutionOptions.TimeRespectingSettings base =
         ExecutionOptions.TimeRespectingSettings.CHANGE_150;
     assertEquals(base, options.withTimeRespecting(base).timeRespecting());

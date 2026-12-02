@@ -419,7 +419,7 @@ class RunnerArgumentsTest {
           Map.entry("graph.timeRespecting.sourceBatch", List.of("1", "-1")),
           Map.entry("graph.timeRespecting.resultForms", List.of("false", "maybe")),
           Map.entry("graph.timeRespecting.dominance", List.of("false", "maybe")),
-          Map.entry("graph.timeRespecting.orderedSteps", List.of("false", "maybe")));
+          Map.entry("optimizer.rules", List.of("TimeRespectingOrderedSteps", "NoSuchRule")));
 
   @Test
   void everyAllowedEngineOptionIsAcceptedInArgumentOrder() throws IOException {

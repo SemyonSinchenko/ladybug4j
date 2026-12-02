@@ -2,28 +2,62 @@ package io.github.semyonsinchenko.ladybug4j.optimizer;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * The deterministic record of one optimization (design D11): the statistics state, then every pass
  * in order with its status, whether it changed the plan, and one reason line per decision it took
- * or declined.
+ * or declined. A configured rule (change 161) appears at its position with its origin and
+ * placement.
  *
  * <p>Lifetime: immutable diagnostics ({@code IMMUTABLE_PLAN}).
  */
 public final class OptimizerTrace {
 
-  /** One pass of the sequence, 1-based {@code position}. */
+  /** Where a configured rule comes from. */
+  public enum RuleOrigin {
+    /** A built-in rule, off by default, switched on by name. */
+    BUILT_IN_OPT_IN("opt-in rule"),
+    /** A rule object the database configuration registered. */
+    USER("user rule");
+
+    private final String label;
+
+    RuleOrigin(String label) {
+      this.label = label;
+    }
+
+    /** The trace label. */
+    public String label() {
+      return label;
+    }
+  }
+
+  /** The origin and placement of a configured rule. */
+  public record Rule(RuleOrigin origin, OptimizerRule.Placement placement) {
+    public Rule {
+      Objects.requireNonNull(origin, "origin");
+      Objects.requireNonNull(placement, "placement");
+    }
+  }
+
+  /**
+   * One pass of the sequence, 1-based {@code position}; {@code rule} is present for a configured
+   * rule.
+   */
   public record Entry(
       int position,
       String name,
       boolean nativePass,
       OptimizerPass.Status status,
+      Optional<Rule> rule,
       boolean changed,
       List<String> reasons) {
 
     public Entry {
       Objects.requireNonNull(name, "name");
       Objects.requireNonNull(status, "status");
+      Objects.requireNonNull(rule, "rule");
       reasons = List.copyOf(reasons);
     }
   }
@@ -45,19 +79,21 @@ public final class OptimizerTrace {
   }
 
   /**
-   * The statistics line, then {@code <n> <Name> IMPLEMENTED|PLACEHOLDER changed|unchanged} per
-   * pass, each reason indented below its pass.
+   * The statistics line, then {@code <n> <Name> IMPLEMENTED|PARTIAL|PLACEHOLDER changed|unchanged}
+   * per pass and {@code <n> <Name> opt-in rule|user rule before|after <anchor> changed|unchanged}
+   * per configured rule, each reason indented below its entry.
    */
   public String render() {
     StringBuilder out = new StringBuilder(statisticsState).append('\n');
     for (Entry entry : entries) {
-      out.append(entry.position())
-          .append(' ')
-          .append(entry.name())
-          .append(' ')
-          .append(entry.status())
-          .append(entry.changed() ? " changed" : " unchanged")
-          .append('\n');
+      out.append(entry.position()).append(' ').append(entry.name()).append(' ');
+      if (entry.rule().isPresent()) {
+        Rule rule = entry.rule().get();
+        out.append(rule.origin().label()).append(' ').append(rule.placement().render());
+      } else {
+        out.append(entry.status());
+      }
+      out.append(entry.changed() ? " changed" : " unchanged").append('\n');
       for (String reason : entry.reasons()) {
         out.append("    ").append(reason).append('\n');
       }

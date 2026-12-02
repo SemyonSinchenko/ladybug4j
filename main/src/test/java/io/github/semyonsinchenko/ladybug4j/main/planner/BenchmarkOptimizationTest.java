@@ -7,6 +7,8 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryGraph.Planted;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
+import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountRelTable;
@@ -36,10 +38,14 @@ import org.junit.jupiter.api.TestFactory;
  * The 30 benchmark queries through the optimizer (task 7.1): with the fixture database's statistics
  * every optimized plan passes the before-physical-mapping checkpoint with one estimate per
  * operator, and on seeded graphs each returns the reference result with the graph's statistics and
- * without statistics, where its join encoding equals the reference plan's. Determinism under
- * repeated and concurrent optimization is {@code OptimizerPipelineTest}'s.
+ * without statistics, where its join encoding equals the reference plan's, and with every built-in
+ * opt-in optimizer rule switched on (change 161). Determinism under repeated and concurrent
+ * optimization is {@code OptimizerPipelineTest}'s.
  */
 class BenchmarkOptimizationTest {
+
+  private static final PassSequence EVERY_OPT_IN_RULE =
+      OptimizerRules.of(OptimizerRules.builtInOptInNames(), List.of()).sequence();
 
   static InMemoryGraph graph(BoundStatement statement, int query, long seed) {
     Map<String, List<Planted>> planted = PlanEquivalenceTest.planted(statement);
@@ -152,6 +158,17 @@ class BenchmarkOptimizationTest {
                             LogicalPlanInterpreter.execute(reference, graph),
                             LogicalPlanInterpreter.execute(plan, graph),
                             label);
+                        OptimizedPlan withRules =
+                            Optimizer.optimize(
+                                statement,
+                                Optional.of(statistics),
+                                TestStatistics.SNAPSHOT,
+                                EVERY_OPT_IN_RULE);
+                        PlanEquivalenceTest.assertSameResult(
+                            PlanEquivalenceTest.part(statement).projectionBody(),
+                            LogicalPlanInterpreter.execute(reference, graph),
+                            LogicalPlanInterpreter.execute(withRules.plan(), graph),
+                            "every opt-in rule " + label);
                         LogicalPlan unoptimized =
                             Optimizer.optimize(statement, Optional.empty(), TestStatistics.SNAPSHOT)
                                 .plan();

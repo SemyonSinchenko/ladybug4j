@@ -1,0 +1,187 @@
+package io.github.semyonsinchenko.ladybug4j.optimizer;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * The optimizer rules of one database configuration (change 161, design D3): the built-in opt-in
+ * rules switched on by name, and user rule objects in registration order. Nothing is discovered
+ * from the class path. {@link #sequence()} validates the configuration and builds the configured
+ * pass sequence: the default sequence with the enabled built-in rules first, in registry order,
+ * then the user rules, each at its anchor.
+ *
+ * <p>Lifetime: immutable configuration ({@code IMMUTABLE_PLAN}).
+ */
+public final class OptimizerRules {
+
+  private static final OptimizerRules NONE = new OptimizerRules(List.of(), List.of());
+
+  /** The built-in opt-in rules, in the order they run at one anchor. */
+  private static final List<OptimizerRule> OPT_IN = List.of(new TimeRespectingOrderedSteps());
+
+  private final List<String> optIn;
+  private final List<OptimizerRule> user;
+
+  private OptimizerRules(List<String> optIn, List<OptimizerRule> user) {
+    this.optIn = List.copyOf(optIn);
+    this.user = List.copyOf(user);
+  }
+
+  /** No configured rules: the default sequence. */
+  public static OptimizerRules none() {
+    return NONE;
+  }
+
+  /**
+   * The built-in opt-in rules {@code optInNames} switched on and the user rules {@code userRules}
+   * registered in their order. Names and anchors are validated by {@link #sequence()}.
+   */
+  public static OptimizerRules of(List<String> optInNames, List<OptimizerRule> userRules) {
+    return new OptimizerRules(optInNames, userRules);
+  }
+
+  /** The built-in opt-in rules, each off unless switched on by name. */
+  public static List<OptimizerRule> builtInOptIn() {
+    return OPT_IN;
+  }
+
+  /** The names of {@link #builtInOptIn()}. */
+  public static List<String> builtInOptInNames() {
+    List<String> names = new ArrayList<>();
+    for (OptimizerRule rule : OPT_IN) {
+      names.add(rule.name());
+    }
+    return List.copyOf(names);
+  }
+
+  /** These rules with the built-in opt-in rule {@code name} switched on as well. */
+  public OptimizerRules withOptIn(String name) {
+    List<String> names = new ArrayList<>(optIn);
+    names.add(name);
+    return new OptimizerRules(names, user);
+  }
+
+  /** These rules with {@code rule} registered after the user rules already registered. */
+  public OptimizerRules withUserRule(OptimizerRule rule) {
+    List<OptimizerRule> rules = new ArrayList<>(user);
+    rules.add(rule);
+    return new OptimizerRules(optIn, rules);
+  }
+
+  /** The switched-on opt-in names, as given. */
+  public List<String> optInNames() {
+    return optIn;
+  }
+
+  /** The user rules in registration order. */
+  public List<OptimizerRule> userRules() {
+    return user;
+  }
+
+  /**
+   * The default sequence with these rules at their anchors.
+   *
+   * @throws IllegalArgumentException naming the rule and the name when an opt-in name is unknown, a
+   *     name is used twice or equals a pass of the default sequence, or an anchor is not a pass of
+   *     the default sequence
+   */
+  public PassSequence sequence() {
+    PassSequence base = PassSequence.nativeOrder();
+    Set<String> passNames = new HashSet<>();
+    for (OptimizerPass pass : base.passes()) {
+      passNames.add(pass.nativeName());
+    }
+    Set<String> used = new HashSet<>();
+    List<RulePass> configured = new ArrayList<>();
+    for (String name : optIn) {
+      if (!builtInOptInNames().contains(name)) {
+        throw new IllegalArgumentException(
+            "unknown opt-in optimizer rule '"
+                + name
+                + "'; the opt-in rules are "
+                + String.join(", ", builtInOptInNames()));
+      }
+      if (!used.add(name)) {
+        throw new IllegalArgumentException("optimizer rule '" + name + "' is enabled twice");
+      }
+    }
+    for (OptimizerRule rule : OPT_IN) {
+      if (used.contains(rule.name())) {
+        configured.add(new RulePass(rule, OptimizerTrace.RuleOrigin.BUILT_IN_OPT_IN));
+      }
+    }
+    for (OptimizerRule rule : user) {
+      Objects.requireNonNull(rule, "user rule");
+      String name = Objects.requireNonNull(rule.name(), "user rule name");
+      if (name.isBlank()) {
+        throw new IllegalArgumentException("an optimizer rule has a blank name");
+      }
+      if (passNames.contains(name)) {
+        throw new IllegalArgumentException(
+            "optimizer rule '" + name + "' clashes with the optimizer pass of that name");
+      }
+      if (!used.add(name)) {
+        throw new IllegalArgumentException(
+            "optimizer rule name '" + name + "' clashes with another rule of that name");
+      }
+      configured.add(new RulePass(rule, OptimizerTrace.RuleOrigin.USER));
+    }
+    PassSequence sequence = base;
+    for (RulePass rule : configured) {
+      OptimizerRule.Placement placement =
+          Objects.requireNonNull(rule.rule().placement(), "placement of " + rule.nativeName());
+      if (!passNames.contains(placement.anchor())) {
+        throw new IllegalArgumentException(
+            "optimizer rule '"
+                + rule.nativeName()
+                + "' is placed "
+                + placement.render()
+                + ", which is not a pass of the optimizer");
+      }
+      sequence = sequence.withRule(rule);
+    }
+    return sequence;
+  }
+
+  /**
+   * The identity of the configured rule set (design D3): the enabled built-in rules in registry
+   * order, then each user rule's name and {@link OptimizerRule#version()}, in registration order;
+   * empty for {@link #none()}.
+   */
+  public String identity() {
+    StringBuilder out = new StringBuilder();
+    for (OptimizerRule rule : OPT_IN) {
+      if (optIn.contains(rule.name())) {
+        out.append(out.isEmpty() ? "" : ";").append(rule.name());
+      }
+    }
+    for (OptimizerRule rule : user) {
+      out.append(out.isEmpty() ? "" : ";")
+          .append("user:")
+          .append(rule.name())
+          .append('@')
+          .append(rule.version());
+    }
+    return out.toString();
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return other instanceof OptimizerRules that
+        && optIn.equals(that.optIn)
+        && user.equals(that.user);
+  }
+
+  @Override
+  public int hashCode() {
+    return 31 * optIn.hashCode() + user.hashCode();
+  }
+
+  @Override
+  public String toString() {
+    return identity().isEmpty() ? "no optimizer rules" : identity();
+  }
+}

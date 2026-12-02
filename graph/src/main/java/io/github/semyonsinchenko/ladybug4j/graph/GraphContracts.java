@@ -168,8 +168,9 @@ public final class GraphContracts {
           "used by the time-respecting variable-length patterns of MATCH: walks whose consecutive"
               + " relationship values keep an order, a gap or a window, searched over batches of"
               + " sources, once per distinct endpoint or source with dominated states dropped where"
-              + " the consumers allow it, and, when switched on, through the temporal adjacency"
-              + " where it narrows the steps");
+              + " the consumers allow it, and, when the opt-in optimizer rule"
+              + " TimeRespectingOrderedSteps marks the extend, through the temporal adjacency where"
+              + " it narrows the steps");
 
   /** Checked walk-count diagnostic. */
   public static final SupportEntry MULTIPLICITY_OVERFLOW =

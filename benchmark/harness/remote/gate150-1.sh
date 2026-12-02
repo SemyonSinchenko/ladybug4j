@@ -18,12 +18,13 @@ DRY=${3:-}
 O=$HOME/g1501-$SCALE
 TR=graph.timeRespecting
 BASE="--engine-option $TR.sourceBatch=1 --engine-option $TR.resultForms=false"
-BASE="$BASE --engine-option $TR.dominance=false --engine-option $TR.orderedSteps=false"
+BASE="$BASE --engine-option $TR.dominance=false"
 A="--engine-option $TR.sourceBatch=0 --engine-option $TR.resultForms=false"
-A="$A --engine-option $TR.dominance=false --engine-option $TR.orderedSteps=false"
+A="$A --engine-option $TR.dominance=false"
 AB="--engine-option $TR.resultForms=true --engine-option $TR.dominance=false"
-AB="$AB --engine-option $TR.orderedSteps=false"
-ABC="--engine-option $TR.dominance=true --engine-option $TR.orderedSteps=false"
+ABC="--engine-option $TR.dominance=true"
+# Ordered steps are the opt-in optimizer rule of change 161; every other run leaves it off.
+ABCD="--engine-option optimizer.rules=TimeRespectingOrderedSteps"
 KEPT=""
 run() { # run <name> <queries> <modes> <threads> <forks> <engine options...>
   local name=$1 queries=$2 modes=$3 threads=$4 forks=$5
@@ -75,7 +76,7 @@ run base "$O/c.json" interpreted 1 2 $BASE
 run a "$O/c.json" interpreted 1 2 $A
 run ab "$O/c.json" interpreted 1 2 $AB
 run abc "$O/c.json" interpreted 1 2 $ABC
-run abcd "$O/c.json" interpreted 1 2 $KEPT
+run abcd "$O/c.json" interpreted 1 2 $ABCD
 run kept-eager "$O/c.json" eager 1 2 $KEPT
 run kept-t8 "$O/c.json" interpreted 8 1 $KEPT
 run ctl-base "$O/ctl.json" interpreted 1 1 $BASE

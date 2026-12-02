@@ -12,8 +12,9 @@ import java.util.Set;
 
 /**
  * The {@code optimizer} contract catalog: one support entry for every public contract type of this
- * module ({@link #contracts()}), and one entry per native {@code v0.22.1} optimizer pass, named by
- * its native class, marked implemented, partial, or placeholder ({@link #passes()}).
+ * module ({@link #contracts()}), one entry per native {@code v0.22.1} optimizer pass, named by its
+ * native class, marked implemented, partial, or placeholder ({@link #passes()}), and one entry per
+ * built-in opt-in rule ({@link #optInRules()}).
  */
 public final class OptimizerContracts {
 
@@ -50,7 +51,43 @@ public final class OptimizerContracts {
           "LBJ-optimizer-pass-sequence",
           PLAN,
           "the 20 native Optimizer::optimize positions in native order, with join order and "
-              + "planner SIP prohibitions first and the existence rewrite after top-k");
+              + "planner SIP prohibitions first and the existence rewrite after top-k; a "
+              + "database's configured sequence adds its opt-in and user rules before or after "
+              + "named passes, with every checkpoint at its position");
+
+  /** The public optimizer rule interface. */
+  public static final SupportEntry OPTIMIZER_RULE =
+      implemented(
+          "optimizer",
+          "OptimizerRule",
+          "LBJ-optimizer-rule",
+          PLAN,
+          "a named logical-plan rewrite placed before or after a pass of the default sequence, "
+              + "reading only the plan and a read-only context; built-in opt-in rules and user "
+              + "rules share it; a throwing rule fails the query with a planner error naming it; "
+              + "unstable like every 0.0.0.x API");
+
+  /** The read-only context of a rule. */
+  public static final SupportEntry RULE_CONTEXT =
+      implemented(
+          "optimizer",
+          "RuleContext",
+          "LBJ-optimizer-rule-context",
+          LOCAL,
+          "the bound statement, the usable statistics snapshot, and trace reason lines; no "
+              + "storage, memory, governor or execution state");
+
+  /** The rules of one database configuration. */
+  public static final SupportEntry OPTIMIZER_RULES =
+      implemented(
+          "optimizer",
+          "OptimizerRules",
+          "LBJ-optimizer-rules",
+          PLAN,
+          "built-in opt-in rules switched on by name and user rule objects registered "
+              + "explicitly, never discovered from the class path; unknown names, unknown anchors, "
+              + "names used twice or equal to a pass fail before any query runs; an identity of "
+              + "the configured rule set");
 
   /** Per-optimization pass inputs. */
   public static final SupportEntry PASS_CONTEXT =
@@ -69,8 +106,9 @@ public final class OptimizerContracts {
           "OptimizerTrace",
           "LBJ-optimizer-trace",
           PLAN,
-          "statistics state, then every pass in order with status, changed or unchanged, and "
-              + "one reason per decision taken or declined");
+          "statistics state, then every pass and configured rule in order with status or rule "
+              + "origin and placement, changed or unchanged, and one reason per decision taken or "
+              + "declined");
 
   /** The optimization result. */
   public static final SupportEntry OPTIMIZED_PLAN =
@@ -126,6 +164,9 @@ public final class OptimizerContracts {
         OPTIMIZER,
         OPTIMIZER_PASS,
         PASS_SEQUENCE,
+        OPTIMIZER_RULE,
+        RULE_CONTEXT,
+        OPTIMIZER_RULES,
         PASS_CONTEXT,
         OPTIMIZER_TRACE,
         OPTIMIZED_PLAN,
@@ -212,10 +253,28 @@ public final class OptimizerContracts {
                 + "statistics are usable"));
   }
 
+  /**
+   * One entry per built-in opt-in rule (change 161), in registry order: off by default, switched on
+   * by name in the database options.
+   */
+  public static List<SupportEntry> optInRules() {
+    return List.of(
+        implemented(
+            "optimizer",
+            "TimeRespectingOrderedSteps",
+            "LBJ-optimizer-rule-time-respecting-ordered-steps",
+            Set.of(),
+            "opt-in rule, off by default, after TimeRespectingResultForm: marks each"
+                + " time-respecting extend with an order or a gap, so its steps after the first"
+                + " read only the edges of each bound node that can pass, through the temporal"
+                + " adjacency when it is available; preserves results"));
+  }
+
   /** Every {@code optimizer} support entry in catalog order. */
   public static List<SupportEntry> all() {
     List<SupportEntry> all = new ArrayList<>(contracts());
     all.addAll(passes());
+    all.addAll(optInRules());
     return List.copyOf(all);
   }
 

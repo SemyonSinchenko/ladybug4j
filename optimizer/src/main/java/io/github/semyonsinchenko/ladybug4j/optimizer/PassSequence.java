@@ -15,7 +15,8 @@ import java.util.Optional;
  * runs. Native passes not implemented in this stage are placeholders.
  *
  * <p>Checkpoints belong to positions of the sequence, not to pass objects, so a replaced or
- * inserted pass cannot move or drop them.
+ * inserted pass cannot move or drop them. {@link OptimizerRules#sequence()} adds configured rules
+ * to this sequence at their anchors (change 161).
  *
  * <p>Lifetime: immutable configuration ({@code IMMUTABLE_PLAN}).
  */
@@ -147,6 +148,33 @@ public final class PassSequence {
     int index = indexOf(name, 0) + 1;
     List<OptimizerPass> inserted = new ArrayList<>(passes);
     inserted.add(index, pass);
+    List<PlanValidator.Checkpoint> checkpoints = new ArrayList<>(checkpointsAfter);
+    checkpoints.add(index, checkpoints.get(index - 1));
+    checkpoints.set(index - 1, null);
+    return new PassSequence(inserted, checkpoints);
+  }
+
+  /**
+   * This pipeline with the configured rule {@code rule} at its placement (change 161, design D2):
+   * right before its anchor, or after its anchor and the rules already placed after it, so rules at
+   * one anchor run in the order they are added. A checkpoint after the anchor moves behind the
+   * rule, as {@link #insertAfter} moves it.
+   *
+   * @throws IllegalArgumentException when no pass has the anchor's name
+   */
+  PassSequence withRule(RulePass rule) {
+    OptimizerRule.Placement placement = rule.rule().placement();
+    if (placement.side() == OptimizerRule.Placement.Side.BEFORE) {
+      return insertBefore(placement.anchor(), rule);
+    }
+    int index = indexOf(placement.anchor(), 0) + 1;
+    while (index < passes.size()
+        && passes.get(index) instanceof RulePass placed
+        && placed.rule().placement().equals(placement)) {
+      index++;
+    }
+    List<OptimizerPass> inserted = new ArrayList<>(passes);
+    inserted.add(index, rule);
     List<PlanValidator.Checkpoint> checkpoints = new ArrayList<>(checkpointsAfter);
     checkpoints.add(index, checkpoints.get(index - 1));
     checkpoints.set(index - 1, null);

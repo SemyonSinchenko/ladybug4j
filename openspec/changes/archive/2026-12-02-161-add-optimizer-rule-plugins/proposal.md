@@ -35,8 +35,8 @@ not break.
 - **Ordered steps become an opt-in rule** (`TimeRespectingOrderedSteps`). It marks the extend in
   the plan, and the execution switch `TimeRespectingSettings.orderedSteps` is removed.
 - **Safety:** every configured sequence still runs the validation checkpoints at their positions.
-  A failing or throwing rule fails the query with a planner error naming the rule. The plan cache
-  key includes the configured rule set. The trace lists every rule, built-in or user, with its
+  A failing or throwing rule fails the query with a planner error naming the rule. No cached plan
+  is shared between databases with different rule sets. The trace lists every rule, built-in or user, with its
   origin.
 - **Python:** `Database(..., optimizer_rules=[...])` enables opt-in built-in rules by name. User rules
   are Java objects, so they are registered only through the Java API.
@@ -60,7 +60,7 @@ not break.
 ## Impact
 
 - Code: `optimizer` (rule interface, registry, `PassSequence` with configured rules), `main`
-  (`DatabaseOptions`, plan cache key), `processor` (the ordered-steps mark replaces the execution
+  (`DatabaseOptions`, the rule-set identity), `processor` (the ordered-steps mark replaces the execution
   switch), `python` (the option and its validation), `benchmark` (the engine option
   `graph.timeRespecting.orderedSteps` becomes `optimizer.rules`).
 - Public API: `OptimizerRule`, its context and placement types, and the `LogicalOperator` records

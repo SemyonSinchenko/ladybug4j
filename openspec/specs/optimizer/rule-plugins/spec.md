@@ -1,10 +1,10 @@
-# Spec Delta
+# rule-plugins Specification
 
 ## Purpose
 
 Lets the optimizer's rewrite rules, built-in and user-written, share one public rule interface, so a database can switch opt-in rules on for its data and add its own rules without changing the engine.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: One rule interface
 An optimizer rule SHALL have a unique name, a placement, and a rewrite from a logical plan root to a logical plan root that reads only the plan and a read-only rule context. Built-in opt-in rules and user rules SHALL use this one interface. The built-in opt-in rules SHALL be exactly `TimeRespectingOrderedSteps`.
@@ -50,11 +50,11 @@ A rule that throws, or returns a plan that fails a validation checkpoint, SHALL 
 - **THEN** that query fails with the planner error naming the rule, and the next query that the rule leaves unchanged succeeds
 
 ### Requirement: Configured sequences are deterministic
-For one database configuration, the sequence of rules SHALL be fixed, the plan of a statement SHALL depend only on the statement, the statistics and that sequence, and the plan cache key SHALL include an identity of the configured rule set.
+For one database configuration, the sequence of rules SHALL be fixed, the plan of a statement SHALL depend only on the statement, the statistics and that sequence, and no cached plan or generated stage SHALL be shared between databases with different rule sets. The configured rule set SHALL have an identity that discloses it.
 
 #### Scenario: Different rule sets do not share plans
 - **WHEN** one statement is prepared on two databases over the same files, one with an opt-in rule enabled
-- **THEN** the two plans differ where the rule applies, and neither database serves the other's cached plan
+- **THEN** the two plans differ where the rule applies, each database keeps planning with its own rules whichever prepared the statement first, and both return equal results
 
 ### Requirement: Rules are disclosed
 The pass trace SHALL list every configured rule at its position with its origin (built-in opt-in or user) and whether it changed the plan, next to the passes of the default sequence. The optimizer support output SHALL list every built-in opt-in rule.

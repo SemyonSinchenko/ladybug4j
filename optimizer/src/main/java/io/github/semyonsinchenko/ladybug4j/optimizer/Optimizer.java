@@ -12,15 +12,15 @@ import java.util.Optional;
 
 /**
  * The optimizer entry point (design D1, D3): plans one bound statement, or takes its already
- * planned reference plan, then runs {@link PassSequence#nativeOrder()} over it. The returned plan
- * passed the before-physical-mapping checkpoint, and it carries an estimate per operator when the
- * statistics were usable.
+ * planned reference plan, then runs {@link PassSequence#nativeOrder()}, or a sequence configured
+ * with {@link OptimizerRules}, over it. The returned plan passed the before-physical-mapping
+ * checkpoint, and it carries an estimate per operator when the statistics were usable.
  *
  * <p>The optimizer reads statistics only from the immutable snapshot it is given; it reads no
  * storage, allocates no native memory, and mutates neither the statement, the statistics, nor any
  * plan. Concurrent optimizations share no state. A checkpoint violation throws {@link
- * PlannerInvariantException} naming the last pass that changed the plan; no partial plan is
- * returned.
+ * PlannerInvariantException} naming the last pass or rule that changed the plan, and a rule that
+ * throws fails with one naming the rule; no partial plan is returned.
  */
 public final class Optimizer {
 
@@ -59,7 +59,8 @@ public final class Optimizer {
     return optimize(statement, Planner.plan(statement), statistics, snapshotId, sequence);
   }
 
-  private static OptimizedPlan optimize(
+  /** {@link #optimize(BoundStatement, LogicalPlan, Optional, long)} with an explicit pipeline. */
+  public static OptimizedPlan optimize(
       BoundStatement statement,
       LogicalPlan reference,
       Optional<PlannerStatistics> statistics,
@@ -67,21 +68,28 @@ public final class Optimizer {
       PassSequence sequence) {
     PassContext context = PassContext.create(statement, statistics, snapshotId);
     LogicalOperator root = reference.root();
-    String lastChanged = "planner";
+    String lastChanged = "optimizer pass planner";
     List<OptimizerTrace.Entry> entries = new ArrayList<>();
     List<OptimizerPass> passes = sequence.passes();
     for (int i = 0; i < passes.size(); i++) {
       OptimizerPass pass = passes.get(i);
+      RulePass rule = pass instanceof RulePass configured ? configured : null;
       LogicalOperator before = root;
       try {
         root = pass.apply(root, context);
       } catch (PlannerInvariantException e) {
+        if (rule != null) {
+          throw e;
+        }
         throw new PlannerInvariantException(
             "optimizer pass " + pass.nativeName() + ": " + e.getMessage(), e);
       }
       boolean changed = root != before;
       if (changed) {
-        lastChanged = pass.nativeName();
+        lastChanged =
+            rule == null
+                ? "optimizer pass " + pass.nativeName()
+                : "optimizer rule " + pass.nativeName() + " (" + rule.origin().label() + ")";
       }
       entries.add(
           new OptimizerTrace.Entry(
@@ -89,6 +97,9 @@ public final class Optimizer {
               pass.nativeName(),
               pass.isNative(),
               pass.status(),
+              rule == null
+                  ? Optional.empty()
+                  : Optional.of(new OptimizerTrace.Rule(rule.origin(), rule.rule().placement())),
               changed,
               context.takeReasons()));
       Optional<PlanValidator.Checkpoint> checkpoint = sequence.checkpointAfter(i);
@@ -102,9 +113,7 @@ public final class Optimizer {
       plan = plan.withEstimates(context.estimates(root).get());
     } else if (context.estimatesAttached()) {
       throw new PlannerInvariantException(
-          "optimizer pass "
-              + lastChanged
-              + ": changed the plan after estimate attach, so its estimates would be lost");
+          lastChanged + ": changed the plan after estimate attach, so its estimates would be lost");
     }
     if (context.planningEstimator().isPresent()) {
       // Change 135.8: the order of each scan's predicate stages, from native's selectivities.
@@ -122,8 +131,7 @@ public final class Optimizer {
     try {
       PlanValidator.validate(plan, statement, checkpoint);
     } catch (PlannerInvariantException e) {
-      throw new PlannerInvariantException(
-          "optimizer pass " + lastChanged + ": " + e.getMessage(), e);
+      throw new PlannerInvariantException(lastChanged + ": " + e.getMessage(), e);
     }
   }
 }

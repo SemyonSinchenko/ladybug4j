@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ExecutionRegion;
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.TemporalAdjacencyOptions;
+import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -39,7 +40,7 @@ final class EngineOptions {
           "graph.timeRespecting.sourceBatch",
           "graph.timeRespecting.resultForms",
           "graph.timeRespecting.dominance",
-          "graph.timeRespecting.orderedSteps");
+          "optimizer.rules");
 
   private EngineOptions() {}
 
@@ -126,19 +127,14 @@ final class EngineOptions {
         case "graph.timeRespecting.sourceBatch" ->
             timeRespecting =
                 new ExecutionOptions.TimeRespectingSettings(
-                    intValue(value),
-                    timeRespecting.resultForms(),
-                    timeRespecting.dominance(),
-                    timeRespecting.orderedSteps());
+                    intValue(value), timeRespecting.resultForms(), timeRespecting.dominance());
         case "graph.timeRespecting.resultForms" ->
             timeRespecting =
                 new ExecutionOptions.TimeRespectingSettings(
-                    timeRespecting.sourceBatch(),
-                    booleanValue(value),
-                    false,
-                    timeRespecting.orderedSteps());
-        case "graph.timeRespecting.dominance", "graph.timeRespecting.orderedSteps" ->
-            booleanValue(value);
+                    timeRespecting.sourceBatch(), booleanValue(value), false);
+        case "graph.timeRespecting.dominance" -> booleanValue(value);
+        // Applied after the loop: database options, not execution options.
+        case "optimizer.rules" -> optimizerRules(value).sequence();
         default -> throw new IllegalArgumentException("unknown engine option " + entry.getKey());
       }
     }
@@ -148,6 +144,10 @@ final class EngineOptions {
         .withExecution(execution.withTimeRespecting(timeRespecting))
         .withCodegen(codegen)
         .withExclusiveReads(exclusiveReads(set))
+        .withOptimizerRules(
+            set.containsKey("optimizer.rules")
+                ? optimizerRules(set.get("optimizer.rules"))
+                : options.optimizerRules())
         .withTemporalAdjacency(
             adjacency == null ? options.temporalAdjacency() : temporalAdjacency(adjacency));
   }
@@ -176,21 +176,34 @@ final class EngineOptions {
   }
 
   /**
-   * {@code settings} with the dominance and ordered-step switches of {@code values}; dominance
-   * keeps its default only while result forms are on, since it needs them.
+   * The opt-in optimizer rules of {@code optimizer.rules} (change 161): a comma-separated list of
+   * built-in opt-in rule names, or empty for none. The names are checked by the sequence they
+   * build.
+   */
+  private static OptimizerRules optimizerRules(String value) {
+    List<String> names = new ArrayList<>();
+    if (!value.isEmpty()) {
+      for (String name : value.split(",", -1)) {
+        names.add(name.strip());
+      }
+    }
+    return OptimizerRules.of(names, List.of());
+  }
+
+  /**
+   * {@code settings} with the dominance switch of {@code values}; dominance keeps its default only
+   * while result forms are on, since it needs them.
    */
   private static ExecutionOptions.TimeRespectingSettings withSwitches(
       ExecutionOptions.TimeRespectingSettings settings, Map<String, String> values) {
     String dominance = values.get("graph.timeRespecting.dominance");
-    String ordered = values.get("graph.timeRespecting.orderedSteps");
     boolean resultForms = settings.resultForms();
     boolean dominanceDefault =
         resultForms && ExecutionOptions.TimeRespectingSettings.DEFAULTS.dominance();
     return new ExecutionOptions.TimeRespectingSettings(
         settings.sourceBatch(),
         resultForms,
-        dominance == null ? dominanceDefault : booleanValue(dominance),
-        ordered == null ? settings.orderedSteps() : booleanValue(ordered));
+        dominance == null ? dominanceDefault : booleanValue(dominance));
   }
 
   /** The {@code database.exclusiveReads} value of {@code values}, false when absent. */

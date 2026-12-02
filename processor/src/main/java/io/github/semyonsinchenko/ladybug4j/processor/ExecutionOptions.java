@@ -475,22 +475,19 @@ public record ExecutionOptions(
    * @param resultForms whether an extend marked with a distinct result form emits one row per
    *     passing entry (and stops a distinct source at its first) instead of one per walk
    * @param dominance whether a marked extend drops dominated entries; needs {@code resultForms}
-   * @param orderedSteps whether steps read each bound node's edges inside its range of the temporal
-   *     adjacency, when the adjacency is available; opt-in
    */
-  public record TimeRespectingSettings(
-      int sourceBatch, boolean resultForms, boolean dominance, boolean orderedSteps) {
+  public record TimeRespectingSettings(int sourceBatch, boolean resultForms, boolean dominance) {
 
     /**
-     * Batches of the vector capacity, result forms and dominance; ordered steps are opt-in: they
-     * lost the change 150.1 gate on short adjacency lists and are meant for hub-heavy graphs.
+     * Batches of the vector capacity, result forms and dominance. Ordered steps are not an
+     * execution setting: the opt-in optimizer rule {@code TimeRespectingOrderedSteps} marks the
+     * extends that use them (change 161).
      */
-    public static final TimeRespectingSettings DEFAULTS =
-        new TimeRespectingSettings(0, true, true, false);
+    public static final TimeRespectingSettings DEFAULTS = new TimeRespectingSettings(0, true, true);
 
-    /** Change 150's search: one source per batch, one row per walk, every edge read. */
+    /** Change 150's search: one source per batch, one row per walk. */
     public static final TimeRespectingSettings CHANGE_150 =
-        new TimeRespectingSettings(1, false, false, false);
+        new TimeRespectingSettings(1, false, false);
 
     public TimeRespectingSettings {
       if (sourceBatch < 0 || sourceBatch > MAX_VECTOR_CAPACITY) {
@@ -503,19 +500,15 @@ public record ExecutionOptions(
     }
 
     public TimeRespectingSettings withSourceBatch(int sources) {
-      return new TimeRespectingSettings(sources, resultForms, dominance, orderedSteps);
+      return new TimeRespectingSettings(sources, resultForms, dominance);
     }
 
     public TimeRespectingSettings withResultForms(boolean enabled) {
-      return new TimeRespectingSettings(sourceBatch, enabled, dominance && enabled, orderedSteps);
+      return new TimeRespectingSettings(sourceBatch, enabled, dominance && enabled);
     }
 
     public TimeRespectingSettings withDominance(boolean enabled) {
-      return new TimeRespectingSettings(sourceBatch, resultForms, enabled, orderedSteps);
-    }
-
-    public TimeRespectingSettings withOrderedSteps(boolean enabled) {
-      return new TimeRespectingSettings(sourceBatch, resultForms, dominance, enabled);
+      return new TimeRespectingSettings(sourceBatch, resultForms, enabled);
     }
   }
 }

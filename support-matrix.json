@@ -1719,7 +1719,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-graph-time-respecting-search",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "used by the time-respecting variable-length patterns of MATCH: walks whose consecutive relationship values keep an order, a gap or a window, searched over batches of sources, once per distinct endpoint or source with dominated states dropped where the consumers allow it, and, when switched on, through the temporal adjacency where it narrows the steps"
+      "supportedScope": "used by the time-respecting variable-length patterns of MATCH: walks whose consecutive relationship values keep an order, a gap or a window, searched over batches of sources, once per distinct endpoint or source with dominated states dropped where the consumers allow it, and, when the opt-in optimizer rule TimeRespectingOrderedSteps marks the extend, through the temporal adjacency where it narrows the steps"
     },
     {
       "area": "main",
@@ -2079,7 +2079,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-optimizer-pass-sequence",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "the 20 native Optimizer::optimize positions in native order, with join order and planner SIP prohibitions first and the existence rewrite after top-k"
+      "supportedScope": "the 20 native Optimizer::optimize positions in native order, with join order and planner SIP prohibitions first and the existence rewrite after top-k; a database's configured sequence adds its opt-in and user rules before or after named passes, with every checkpoint at its position"
     },
     {
       "area": "optimizer",
@@ -2107,11 +2107,43 @@
     },
     {
       "area": "optimizer",
+      "contract": "OptimizerRule",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-optimizer-rule",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "a named logical-plan rewrite placed before or after a pass of the default sequence, reading only the plan and a read-only context; built-in opt-in rules and user rules share it; a throwing rule fails the query with a planner error naming it; unstable like every 0.0.0.x API"
+    },
+    {
+      "area": "optimizer",
+      "contract": "RuleContext",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-optimizer-rule-context",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "the bound statement, the usable statistics snapshot, and trace reason lines; no storage, memory, governor or execution state"
+    },
+    {
+      "area": "optimizer",
+      "contract": "TimeRespectingOrderedSteps",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-optimizer-rule-time-respecting-ordered-steps",
+      "ownership": [],
+      "supportedScope": "opt-in rule, off by default, after TimeRespectingResultForm: marks each time-respecting extend with an order or a gap, so its steps after the first read only the edges of each bound node that can pass, through the temporal adjacency when it is available; preserves results"
+    },
+    {
+      "area": "optimizer",
+      "contract": "OptimizerRules",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-optimizer-rules",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "built-in opt-in rules switched on by name and user rule objects registered explicitly, never discovered from the class path; unknown names, unknown anchors, names used twice or equal to a pass fail before any query runs; an identity of the configured rule set"
+    },
+    {
+      "area": "optimizer",
       "contract": "OptimizerTrace",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-optimizer-trace",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "statistics state, then every pass in order with status, changed or unchanged, and one reason per decision taken or declined"
+      "supportedScope": "statistics state, then every pass and configured rule in order with status or rule origin and placement, changed or unchanged, and one reason per decision taken or declined"
     },
     {
       "area": "parser",

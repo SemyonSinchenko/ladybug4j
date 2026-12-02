@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
+import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import java.lang.management.ManagementFactory;
 import java.time.Duration;
@@ -28,6 +29,8 @@ import java.time.Duration;
  *     lock, a native read-write process cannot open the database
  * @param temporalAdjacency whether temporal adjacencies are built (change 149): {@code AUTO} by
  *     default
+ * @param optimizerRules the opt-in and user optimizer rules added to the default pass sequence
+ *     (change 161), none by default; validated when the database opens
  */
 public record DatabaseOptions(
     ExecutionOptions execution,
@@ -36,7 +39,8 @@ public record DatabaseOptions(
     Duration memoryWaitTimeout,
     CodegenOptions codegen,
     boolean exclusiveReads,
-    TemporalAdjacencyOptions temporalAdjacency) {
+    TemporalAdjacencyOptions temporalAdjacency,
+    OptimizerRules optimizerRules) {
 
   /** The default per-query native memory limit: unlimited, so the effective limit is the budget. */
   public static final long DEFAULT_QUERY_MEMORY_LIMIT = Limits.DEFAULT_QUERY_MEMORY_BYTES;
@@ -49,9 +53,11 @@ public record DatabaseOptions(
     if (execution == null
         || codegen == null
         || memoryWaitTimeout == null
-        || temporalAdjacency == null) {
+        || temporalAdjacency == null
+        || optimizerRules == null) {
       throw new IllegalArgumentException(
-          "execution, memory wait timeout, codegen, and temporal adjacency options are required");
+          "execution, memory wait timeout, codegen, temporal adjacency, and optimizer rule options"
+              + " are required");
     }
     if (queryMemoryLimitBytes <= 0) {
       throw new IllegalArgumentException(
@@ -67,7 +73,9 @@ public record DatabaseOptions(
     }
   }
 
-  /** Options without exclusive reads and with temporal adjacency {@code AUTO}. */
+  /**
+   * Options without exclusive reads or optimizer rules, and with temporal adjacency {@code AUTO}.
+   */
   public DatabaseOptions(
       ExecutionOptions execution,
       long queryMemoryLimitBytes,
@@ -81,7 +89,8 @@ public record DatabaseOptions(
         memoryWaitTimeout,
         codegen,
         false,
-        TemporalAdjacencyOptions.auto());
+        TemporalAdjacencyOptions.auto(),
+        OptimizerRules.none());
   }
 
   /**
@@ -127,7 +136,8 @@ public record DatabaseOptions(
         memoryWaitTimeout,
         codegen,
         exclusiveReads,
-        temporalAdjacency);
+        temporalAdjacency,
+        optimizerRules);
   }
 
   /** These options with the per-query limit {@code queryMemoryLimitBytes}. */
@@ -139,7 +149,8 @@ public record DatabaseOptions(
         memoryWaitTimeout,
         codegen,
         exclusiveReads,
-        temporalAdjacency);
+        temporalAdjacency,
+        optimizerRules);
   }
 
   /** These options with the memory budget {@code memoryBudgetBytes}. */
@@ -151,7 +162,8 @@ public record DatabaseOptions(
         memoryWaitTimeout,
         codegen,
         exclusiveReads,
-        temporalAdjacency);
+        temporalAdjacency,
+        optimizerRules);
   }
 
   /** These options with the memory wait {@code memoryWaitTimeout}. */
@@ -163,7 +175,8 @@ public record DatabaseOptions(
         memoryWaitTimeout,
         codegen,
         exclusiveReads,
-        temporalAdjacency);
+        temporalAdjacency,
+        optimizerRules);
   }
 
   /** These options with {@code codegen}. */
@@ -175,7 +188,8 @@ public record DatabaseOptions(
         memoryWaitTimeout,
         codegen,
         exclusiveReads,
-        temporalAdjacency);
+        temporalAdjacency,
+        optimizerRules);
   }
 
   /** These options with exclusive reads on or off; see {@code exclusiveReads}. */
@@ -187,7 +201,8 @@ public record DatabaseOptions(
         memoryWaitTimeout,
         codegen,
         exclusiveReads,
-        temporalAdjacency);
+        temporalAdjacency,
+        optimizerRules);
   }
 
   /** These options with {@code temporalAdjacency}; see {@link TemporalAdjacencyOptions}. */
@@ -199,6 +214,20 @@ public record DatabaseOptions(
         memoryWaitTimeout,
         codegen,
         exclusiveReads,
-        temporalAdjacency);
+        temporalAdjacency,
+        optimizerRules);
+  }
+
+  /** These options with {@code optimizerRules}; see {@link OptimizerRules}. */
+  public DatabaseOptions withOptimizerRules(OptimizerRules optimizerRules) {
+    return new DatabaseOptions(
+        execution,
+        queryMemoryLimitBytes,
+        memoryBudgetBytes,
+        memoryWaitTimeout,
+        codegen,
+        exclusiveReads,
+        temporalAdjacency,
+        optimizerRules);
   }
 }

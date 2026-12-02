@@ -18,9 +18,12 @@ import java.util.Optional;
  * (design D2); otherwise they are reported missing or stale and every cardinality-based decision is
  * skipped.
  *
+ * <p>Its {@link RuleContext} view is what configured rules see (change 161); the planning estimator
+ * and the attached estimates stay internal to the passes.
+ *
  * <p>Lifetime: confined to one optimization on one thread ({@code WORKER_LOCAL}).
  */
-public final class PassContext {
+public final class PassContext implements RuleContext {
 
   private final BoundStatement statement;
   private final PlannerStatistics statistics;
@@ -65,11 +68,13 @@ public final class PassContext {
         statement, statistics.get(), "statistics usable for snapshot " + snapshotId);
   }
 
+  @Override
   public BoundStatement statement() {
     return statement;
   }
 
   /** The statistics snapshot, present only when usable. */
+  @Override
   public Optional<PlannerStatistics> statistics() {
     return Optional.ofNullable(statistics);
   }
@@ -85,6 +90,7 @@ public final class PassContext {
   }
 
   /** Records one decision the running pass took or declined. */
+  @Override
   public void reason(String reason) {
     reasons.add(Objects.requireNonNull(reason, "reason"));
   }

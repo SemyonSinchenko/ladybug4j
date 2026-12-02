@@ -213,8 +213,9 @@ record RunnerOptions(
                                  graph.timeRespecting.sourceBatch,
                                  graph.timeRespecting.resultForms,
                                  graph.timeRespecting.dominance and
-                                 graph.timeRespecting.orderedSteps. The result
-                                 file lists them under engineOptions.
+                                 optimizer.rules (opt-in rule names, comma-
+                                 separated). The result file lists them under
+                                 engineOptions.
         --drop-page-cache        Write cached file data to disk and empty the
                                  system's file cache before every process, so
                                  each process reads the database from disk.

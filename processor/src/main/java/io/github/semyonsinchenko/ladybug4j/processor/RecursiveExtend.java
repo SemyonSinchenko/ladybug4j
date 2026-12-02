@@ -242,8 +242,8 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
   /**
    * An applied time-respecting condition (change 150): the search condition, per graph step the
    * projected column holding the property value, and the result form the optimizer proved for the
-   * extend's consumers (change 150.1), and the database's temporal adjacency store when ordered
-   * steps may read through it, else {@code null}.
+   * extend's consumers (change 150.1), and the database's temporal adjacency store when the opt-in
+   * rule marked ordered steps and the store is enabled (change 161), else {@code null}.
    */
   record TimeRespecting(
       PlannedCondition condition,
@@ -617,7 +617,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
                   plan.valueColumns(),
                   operator.upperBound(),
                   mode,
-                  settings.orderedSteps() && plan.adjacency() != null
+                  plan.adjacency() != null
                       ? new TimeRespectingSearch.OrderedSteps(
                           plan.adjacency(), () -> coordinator.checkCancelled(operator.id()))
                       : null,

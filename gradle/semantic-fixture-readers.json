@@ -430,6 +430,11 @@
       "reason": "operator timing only under a requested Connection profile (reclassified from D8 migrate during apply)"
     },
     {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.OptimizerRulesDatabaseTest",
+      "storage": "api-over-file",
+      "reason": "DatabaseOptions optimizer rules: their open-time validation, the opt-in TimeRespectingOrderedSteps plans and rows against the default sequence over the native knows.ts CSR, and a throwing user rule through Connection (change 161)"
+    },
+    {
       "class": "io.github.semyonsinchenko.ladybug4j.main.PerExecutionSetupTest",
       "storage": "measured-native-decode",
       "reason": "per-execution setup cost measured over native mid-scale scans"

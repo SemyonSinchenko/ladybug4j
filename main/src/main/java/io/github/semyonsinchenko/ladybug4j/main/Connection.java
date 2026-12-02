@@ -190,7 +190,12 @@ public final class Connection implements AutoCloseable {
       LogicalPlan reference = Planner.plan(bound);
       phases.begin(PreparePhaseEvent.Phase.OPTIMIZE);
       LogicalPlan plan =
-          Optimizer.optimize(bound, reference, Optional.of(statistics), statistics.snapshotId())
+          Optimizer.optimize(
+                  bound,
+                  reference,
+                  Optional.of(statistics),
+                  statistics.snapshotId(),
+                  database.optimizerSequence())
               .plan();
       phases.begin(PreparePhaseEvent.Phase.MAP);
       PhysicalPlan physical = PhysicalMapper.map(plan, database.storage());

@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.main.client;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -43,7 +44,8 @@ class ClientSessionOpenOptionsTest {
 
   @Test
   void optionsAreApplied() {
-    try (ClientSession session = ClientSession.open(benchmark(), 256 * MIB, 2, "INTERPRETED")) {
+    try (ClientSession session =
+        ClientSession.open(benchmark(), 256 * MIB, 2, "INTERPRETED", new String[0])) {
       Database database = session.database();
       assertEquals(268_435_456L, database.memoryStatus().budgetBytes());
       assertEquals(2, database.options().execution().maxThreads());
@@ -68,7 +70,8 @@ class ClientSessionOpenOptionsTest {
 
   @Test
   void zeroWorkersIsTheEngineDefault() {
-    try (ClientSession session = ClientSession.open(benchmark(), 256 * MIB, 0, "EAGER")) {
+    try (ClientSession session =
+        ClientSession.open(benchmark(), 256 * MIB, 0, "EAGER", new String[0])) {
       assertEquals(
           Runtime.getRuntime().availableProcessors(),
           session.database().options().execution().maxThreads());
@@ -77,7 +80,8 @@ class ClientSessionOpenOptionsTest {
 
   @Test
   void verifyModeCompilesEagerlyAndVerifies() {
-    try (ClientSession session = ClientSession.open(benchmark(), 256 * MIB, 1, "VERIFY")) {
+    try (ClientSession session =
+        ClientSession.open(benchmark(), 256 * MIB, 1, "VERIFY", new String[0])) {
       CodegenOptions codegen = session.database().options().codegen();
       assertEquals(CodegenOptions.Mode.EAGER, codegen.mode());
       assertTrue(codegen.verify());
@@ -94,7 +98,8 @@ class ClientSessionOpenOptionsTest {
 
   @Test
   void adaptiveModeOpensAdaptive() {
-    try (ClientSession session = ClientSession.open(benchmark(), 256 * MIB, 1, "ADAPTIVE")) {
+    try (ClientSession session =
+        ClientSession.open(benchmark(), 256 * MIB, 1, "ADAPTIVE", new String[0])) {
       CodegenOptions codegen = session.database().options().codegen();
       assertEquals(CodegenOptions.Mode.ADAPTIVE, codegen.mode());
       assertFalse(codegen.verify());
@@ -110,7 +115,8 @@ class ClientSessionOpenOptionsTest {
   void theDefaultModeNameIsTheEngineDefaultAndOpens() {
     String mode = ClientSession.defaultCodegenMode();
     assertEquals(CodegenOptions.defaults().mode().name(), mode);
-    try (ClientSession session = ClientSession.open(benchmark(), 256 * MIB, 1, mode)) {
+    try (ClientSession session =
+        ClientSession.open(benchmark(), 256 * MIB, 1, mode, new String[0])) {
       assertEquals(CodegenOptions.defaults().mode(), session.database().options().codegen().mode());
     }
   }
@@ -118,7 +124,8 @@ class ClientSessionOpenOptionsTest {
   @Test
   void eagerAndTieredKeepVerificationOff() {
     for (String mode : List.of("EAGER", "TIERED")) {
-      try (ClientSession session = ClientSession.open(benchmark(), 256 * MIB, 1, mode)) {
+      try (ClientSession session =
+          ClientSession.open(benchmark(), 256 * MIB, 1, mode, new String[0])) {
         CodegenOptions codegen = session.database().options().codegen();
         assertEquals(CodegenOptions.Mode.valueOf(mode), codegen.mode());
         assertFalse(codegen.verify());
@@ -129,7 +136,8 @@ class ClientSessionOpenOptionsTest {
   @Test
   void theMinimumBudgetIsAccepted() {
     try (ClientSession session =
-        ClientSession.open(benchmark(), Limits.MIN_MEMORY_BUDGET_BYTES, 1, "EAGER")) {
+        ClientSession.open(
+            benchmark(), Limits.MIN_MEMORY_BUDGET_BYTES, 1, "EAGER", new String[0])) {
       assertEquals(Limits.MIN_MEMORY_BUDGET_BYTES, session.database().memoryStatus().budgetBytes());
     }
   }
@@ -138,24 +146,71 @@ class ClientSessionOpenOptionsTest {
   void aBudgetBelowTheMinimumFails() {
     ClientException failure =
         fails(
-            () -> ClientSession.open(benchmark(), Limits.MIN_MEMORY_BUDGET_BYTES - 1, 1, "EAGER"));
+            () ->
+                ClientSession.open(
+                    benchmark(), Limits.MIN_MEMORY_BUDGET_BYTES - 1, 1, "EAGER", new String[0]));
     assertTrue(failure.getMessage().contains("67108864"), failure.getMessage());
   }
 
   @Test
   void aNegativeWorkerCountFails() {
-    ClientException failure = fails(() -> ClientSession.open(benchmark(), 256 * MIB, -1, "EAGER"));
+    ClientException failure =
+        fails(() -> ClientSession.open(benchmark(), 256 * MIB, -1, "EAGER", new String[0]));
     assertTrue(failure.getMessage().contains("-1"), failure.getMessage());
   }
 
   @Test
   void unknownAndLowerCaseModesFail() {
     for (String mode : new String[] {"eager", "FAST", "", null}) {
-      ClientException failure = fails(() -> ClientSession.open(benchmark(), 256 * MIB, 1, mode));
+      ClientException failure =
+          fails(() -> ClientSession.open(benchmark(), 256 * MIB, 1, mode, new String[0]));
       assertTrue(
           failure.getMessage().contains("INTERPRETED, EAGER, TIERED, ADAPTIVE, VERIFY"),
           failure.getMessage());
     }
+  }
+
+  @Test
+  void optInOptimizerRulesAreSwitchedOnByName() {
+    assertArrayEquals(
+        new String[] {"TimeRespectingOrderedSteps"}, ClientSession.optInOptimizerRules());
+    try (ClientSession session =
+        ClientSession.open(
+            benchmark(),
+            256 * MIB,
+            1,
+            "INTERPRETED",
+            new String[] {"TimeRespectingOrderedSteps"})) {
+      assertEquals(
+          "TimeRespectingOrderedSteps", session.database().options().optimizerRules().identity());
+    }
+    try (ClientSession session =
+        ClientSession.open(benchmark(), 256 * MIB, 1, "INTERPRETED", new String[0])) {
+      assertEquals("", session.database().options().optimizerRules().identity());
+    }
+  }
+
+  @Test
+  void unknownRepeatedOrNullRuleNamesFail() {
+    ClientException unknown =
+        fails(
+            () ->
+                ClientSession.open(
+                    benchmark(), 256 * MIB, 1, "EAGER", new String[] {"NoSuchRule"}));
+    assertTrue(
+        unknown.getMessage().contains("'NoSuchRule'")
+            && unknown.getMessage().contains("TimeRespectingOrderedSteps"),
+        unknown.getMessage());
+    fails(
+        () ->
+            ClientSession.open(
+                benchmark(),
+                256 * MIB,
+                1,
+                "EAGER",
+                new String[] {"TimeRespectingOrderedSteps", "TimeRespectingOrderedSteps"}));
+    fails(() -> ClientSession.open(benchmark(), 256 * MIB, 1, "EAGER", new String[] {null}));
+    fails(() -> ClientSession.open(benchmark(), 256 * MIB, 1, "EAGER", null));
   }
 
   @Test
@@ -166,13 +221,19 @@ class ClientSessionOpenOptionsTest {
     Files.write(copy.resolveSibling("benchmark-small-db.wal"), new byte[] {7});
     String path = copy.toString();
     ClientException open =
-        assertThrows(ClientException.class, () -> ClientSession.open(path, 256 * MIB, 1, "EAGER"));
+        assertThrows(
+            ClientException.class,
+            () -> ClientSession.open(path, 256 * MIB, 1, "EAGER", new String[0]));
     assertEquals(ClientErrorCodes.OPEN, open.code());
-    fails(() -> ClientSession.open(path, Limits.MIN_MEMORY_BUDGET_BYTES - 1, 1, "EAGER"));
-    fails(() -> ClientSession.open(path, 256 * MIB, -1, "EAGER"));
-    fails(() -> ClientSession.open(path, 256 * MIB, 1, "FAST"));
+    fails(
+        () ->
+            ClientSession.open(
+                path, Limits.MIN_MEMORY_BUDGET_BYTES - 1, 1, "EAGER", new String[0]));
+    fails(() -> ClientSession.open(path, 256 * MIB, -1, "EAGER", new String[0]));
+    fails(() -> ClientSession.open(path, 256 * MIB, 1, "FAST", new String[0]));
+    fails(() -> ClientSession.open(path, 256 * MIB, 1, "EAGER", new String[] {"NoSuchRule"}));
     Path missing = directory.resolve("missing");
-    fails(() -> ClientSession.open(missing.toString(), 256 * MIB, 1, "fast"));
+    fails(() -> ClientSession.open(missing.toString(), 256 * MIB, 1, "fast", new String[0]));
     assertFalse(Files.exists(missing));
   }
 }

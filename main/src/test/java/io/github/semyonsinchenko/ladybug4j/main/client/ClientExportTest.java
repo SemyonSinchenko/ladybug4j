@@ -499,7 +499,8 @@ class ClientExportTest {
             NativeFixtures.bulkDatabase().toString(),
             DatabaseOptions.defaultMemoryBudgetBytes(),
             1,
-            "EAGER");
+            "EAGER",
+            new String[0]);
     Database database = session.database();
     try (ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
       long handle = run(session, BULK_QUERY);

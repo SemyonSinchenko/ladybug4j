@@ -379,6 +379,10 @@ native counterpart to claim.
 | `LBJ-optimizer-optimizer` | `optimizer.Optimizer` | `Optimizer::optimize` in `src/optimizer/optimizer.cpp`; join-order choice in `src/planner/plan/plan_join_order.cpp` | cost-based join order, then the native passes |
 | `LBJ-optimizer-pass-context` | `optimizer.PassContext` | JVM-specific (native passes share the client context) | per-optimization statement, statistics, estimator, and reasons |
 | `LBJ-optimizer-trace` | `optimizer.OptimizerTrace` | JVM-specific (native passes report nothing) | deterministic per-pass trace |
+| `LBJ-optimizer-rule` | `optimizer.OptimizerRule` | JVM-specific (native has no rule plugins) | public rule interface placed at pass anchors (change 161) |
+| `LBJ-optimizer-rule-context` | `optimizer.RuleContext` | JVM-specific | read-only rule inputs: statement, statistics, reasons |
+| `LBJ-optimizer-rules` | `optimizer.OptimizerRules` | JVM-specific | per-database opt-in and user rules, validated at open |
+| `LBJ-optimizer-rule-time-respecting-ordered-steps` | `optimizer.TimeRespectingOrderedSteps` | JVM-specific (change 150.1 mechanism D) | opt-in rule marking ordered steps |
 | `LBJ-optimizer-optimized-plan` | `optimizer.OptimizedPlan` | JVM-specific (native optimizes the plan in place) | plan with estimates and trace |
 | `LBJ-optimizer-planner-statistics` | `optimizer.PlannerStatistics` | `PlannerTableStats` in `src/include/storage/stats/planner_stats.h` | immutable snapshot-tagged statistics |
 | `LBJ-optimizer-cardinality-estimator` | `optimizer.CardinalityEstimator` | `src/planner/join_order/cardinality_estimator.cpp`, `src/optimizer/cardinality_updater.cpp` | planner and final estimates |

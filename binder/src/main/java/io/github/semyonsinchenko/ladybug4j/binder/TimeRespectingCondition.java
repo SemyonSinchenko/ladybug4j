@@ -20,6 +20,10 @@ import java.util.Optional;
  * condition with {@link ResultForm#WALKS}, and the optimizer's result-form pass marks it once it
  * has proven the consumers insensitive to row multiplicity.
  *
+ * <p>{@code orderedSteps} is set only by the opt-in optimizer rule {@code
+ * TimeRespectingOrderedSteps} (change 161): the extend's steps may then read each bound node's
+ * edges inside its range of the temporal adjacency.
+ *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */
 public record TimeRespectingCondition(
@@ -31,7 +35,8 @@ public record TimeRespectingCondition(
     Optional<IntervalBound> window,
     List<BoundExpression> conjuncts,
     Optional<String> declined,
-    ResultForm form) {
+    ResultForm form,
+    boolean orderedSteps) {
 
   /**
    * What the consumers of a rewritten extend read. {@code WALKS}: anything, so one row per walk.
@@ -145,13 +150,28 @@ public record TimeRespectingCondition(
   /** This condition declined for {@code reason}. */
   public TimeRespectingCondition decline(String reason) {
     return new TimeRespectingCondition(
-        rel, property, valueType, order, gap, window, conjuncts, Optional.of(reason), form);
+        rel,
+        property,
+        valueType,
+        order,
+        gap,
+        window,
+        conjuncts,
+        Optional.of(reason),
+        form,
+        orderedSteps);
   }
 
   /** This condition with the result form {@code marked}. */
   public TimeRespectingCondition withForm(ResultForm marked) {
     return new TimeRespectingCondition(
-        rel, property, valueType, order, gap, window, conjuncts, declined, marked);
+        rel, property, valueType, order, gap, window, conjuncts, declined, marked, orderedSteps);
+  }
+
+  /** This condition marked for ordered steps (change 161). */
+  public TimeRespectingCondition withOrderedSteps() {
+    return new TimeRespectingCondition(
+        rel, property, valueType, order, gap, window, conjuncts, declined, form, true);
   }
 
   /** The {@code EXPLAIN} text: the state tuple and the tests, or why the rewrite declined. */

@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.StorageView;
 import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
@@ -102,6 +103,7 @@ public final class Database implements AutoCloseable {
   private final StorageView storage;
   private final TaskScheduler scheduler;
   private final CodegenBackend codegen;
+  private final PassSequence optimizerSequence;
   private final Set<ExecutionContext> running = ConcurrentHashMap.newKeySet();
   private final AtomicInteger openGovernors = new AtomicInteger();
   private final AtomicLong statementIds = new AtomicLong();
@@ -122,7 +124,8 @@ public final class Database implements AutoCloseable {
       TemporalAdjacencyStore temporalAdjacency,
       PlannerStatisticsCollector statistics,
       StorageView storage,
-      TaskScheduler scheduler) {
+      TaskScheduler scheduler,
+      PassSequence optimizerSequence) {
     this.options = options;
     this.memory = memory;
     this.indexGovernor = indexGovernor;
@@ -137,6 +140,7 @@ public final class Database implements AutoCloseable {
     this.statistics = statistics;
     this.storage = storage;
     this.scheduler = scheduler;
+    this.optimizerSequence = optimizerSequence;
     this.codegen = new CodegenBackend(options.codegen());
     this.retainedChunks = new RetainedChunkRegistry(memory);
     memory.registerEvictor(MemoryPool.DERIVED, retainedChunks);
@@ -197,6 +201,8 @@ public final class Database implements AutoCloseable {
     IndexStore indexes = null;
     TemporalAdjacencyStore temporalAdjacency = null;
     try {
+      // Change 161: the configured rules are validated before any file is read.
+      PassSequence optimizerSequence = options.optimizerRules().sequence();
       file = PageFile.open(path);
       if (options.exclusiveReads()) {
         file.useExclusiveReads();
@@ -267,7 +273,8 @@ public final class Database implements AutoCloseable {
           temporalAdjacency,
           statistics,
           storage,
-          scheduler);
+          scheduler,
+          optimizerSequence);
     } catch (RuntimeException | Error failure) {
       RuntimeException cleanup = null;
       if (temporalAdjacency != null) {
@@ -398,6 +405,14 @@ public final class Database implements AutoCloseable {
    */
   public DatabaseOptions options() {
     return options;
+  }
+
+  /**
+   * The optimizer pass sequence of this database (change 161): the default sequence with the rules
+   * of {@link DatabaseOptions#optimizerRules()} at their anchors. Immutable.
+   */
+  public PassSequence optimizerSequence() {
+    return optimizerSequence;
   }
 
   /**

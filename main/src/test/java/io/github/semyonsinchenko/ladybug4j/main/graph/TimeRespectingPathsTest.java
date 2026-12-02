@@ -12,6 +12,8 @@ import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryQueries;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
@@ -460,17 +462,27 @@ class TimeRespectingPathsTest {
     }
   }
 
+  /** Execution settings with the optimizer sequence that marks or leaves ordered steps. */
+  private record Mechanism(
+      ExecutionOptions.TimeRespectingSettings settings, PassSequence sequence) {
+    @Override
+    public String toString() {
+      return settings + (sequence == ORDERED ? " + ordered steps" : "");
+    }
+  }
+
   @Test
   void everyMechanismReturnsTheRowsOfEnumerateThenFilter() {
     ExecutionOptions.TimeRespectingSettings all = ExecutionOptions.TimeRespectingSettings.DEFAULTS;
-    List<ExecutionOptions.TimeRespectingSettings> settings =
+    PassSequence plain = PassSequence.nativeOrder();
+    List<Mechanism> settings =
         List.of(
-            ExecutionOptions.TimeRespectingSettings.CHANGE_150,
-            all,
-            all.withOrderedSteps(true),
-            all.withSourceBatch(3).withDominance(false),
-            all.withSourceBatch(1).withOrderedSteps(true).withDominance(false),
-            all.withResultForms(false).withSourceBatch(5));
+            new Mechanism(ExecutionOptions.TimeRespectingSettings.CHANGE_150, plain),
+            new Mechanism(all, plain),
+            new Mechanism(all, ORDERED),
+            new Mechanism(all.withSourceBatch(3).withDominance(false), plain),
+            new Mechanism(all.withSourceBatch(1).withDominance(false), ORDERED),
+            new Mechanism(all.withResultForms(false).withSourceBatch(5), plain));
     int compared = 0;
     try (InMemoryTables tables = graph(1502)) {
       final int[] count = {0};
@@ -495,15 +507,17 @@ class TimeRespectingPathsTest {
                               .rows(),
                           !ordered);
                   for (InMemoryStorage storage : new InMemoryStorage[] {enabled, disabled}) {
-                    for (ExecutionOptions.TimeRespectingSettings setting : settings) {
+                    for (Mechanism setting : settings) {
                       List<String> rows =
                           rendered(
                               InMemoryQueries.execute(
                                       storage,
                                       statistics,
                                       query,
-                                      ExecutionOptions.withThreads(1).withTimeRespecting(setting),
-                                      MODES.getFirst())
+                                      ExecutionOptions.withThreads(1)
+                                          .withTimeRespecting(setting.settings()),
+                                      MODES.getFirst(),
+                                      setting.sequence())
                                   .rows(),
                               !ordered);
                       assertEquals(expected, rows, setting + ": " + query);
@@ -812,13 +826,11 @@ class TimeRespectingPathsTest {
     }
   }
 
-  // Change 150.1: ordered steps through the temporal adjacency.
+  // Change 150.1: ordered steps through the temporal adjacency, opt-in rule since change 161.
 
-  /** One worker with the opt-in ordered steps on. */
-  private static final ExecutionOptions ORDERED_STEPS =
-      ExecutionOptions.withThreads(1)
-          .withTimeRespecting(
-              ExecutionOptions.TimeRespectingSettings.DEFAULTS.withOrderedSteps(true));
+  /** The default sequence with the opt-in rule {@code TimeRespectingOrderedSteps}. */
+  private static final PassSequence ORDERED =
+      OptimizerRules.of(List.of("TimeRespectingOrderedSteps"), List.of()).sequence();
 
   /** Node 0 reaches the hub 1 at 1950 h; the hub has 2000 edges at 0..1999 h. */
   private static InMemoryTables hub() {
@@ -885,24 +897,37 @@ class TimeRespectingPathsTest {
           tables,
           1L << 30,
           (enabled, disabled, statistics) -> {
+            ParameterValues none = ParameterValues.empty();
             assertTrue(
                 extendLine(
-                        InMemoryQueries.map(enabled, statistics, query, ParameterValues.empty())
+                        InMemoryQueries.map(enabled, statistics, query, none, "UTC", ORDERED)
                             .explain())
                     .contains(" orderedSteps"));
             assertFalse(
+                extendLine(InMemoryQueries.map(enabled, statistics, query, none).explain())
+                    .contains("orderedSteps"),
+                "off by default");
+            assertFalse(
                 extendLine(
-                        InMemoryQueries.map(disabled, statistics, query, ParameterValues.empty())
+                        InMemoryQueries.map(disabled, statistics, query, none, "UTC", ORDERED)
                             .explain())
-                    .contains("orderedSteps"));
+                    .contains("orderedSteps"),
+                "adjacency unavailable");
             long[] scanned = new long[3];
             List<List<Object>> expected = null;
             int run = 0;
             for (InMemoryStorage storage : new InMemoryStorage[] {enabled, enabled, disabled}) {
-              // Ordered steps are opt-in: the second run takes the default options.
-              ExecutionOptions options = run == 0 ? ORDERED_STEPS : ExecutionOptions.withThreads(1);
+              // Ordered steps are an opt-in rule: the second run takes the default sequence, the
+              // third has the rule over a disabled adjacency.
+              PassSequence sequence = run == 1 ? PassSequence.nativeOrder() : ORDERED;
               InMemoryQueries.Outcome outcome =
-                  InMemoryQueries.execute(storage, statistics, query, options, MODES.getFirst());
+                  InMemoryQueries.execute(
+                      storage,
+                      statistics,
+                      query,
+                      ExecutionOptions.withThreads(1),
+                      MODES.getFirst(),
+                      sequence);
               int extend = extendId(outcome);
               scanned[run] =
                   outcome.profile().get(QueryProfile.Metric.RECURSIVE_EDGES_SCANNED, extend);
@@ -946,7 +971,12 @@ class TimeRespectingPathsTest {
                   List<String> rows =
                       rendered(
                           InMemoryQueries.execute(
-                                  enabled, statistics, query, ORDERED_STEPS, MODES.getFirst())
+                                  enabled,
+                                  statistics,
+                                  query,
+                                  ExecutionOptions.withThreads(1),
+                                  MODES.getFirst(),
+                                  ORDERED)
                               .rows(),
                           false);
                   assertEquals(expected, rows, query);
@@ -968,7 +998,12 @@ class TimeRespectingPathsTest {
           (enabled, disabled, statistics) -> {
             InMemoryQueries.Outcome outcome =
                 InMemoryQueries.execute(
-                    enabled, statistics, query, ORDERED_STEPS, MODES.getFirst());
+                    enabled,
+                    statistics,
+                    query,
+                    ExecutionOptions.withThreads(1),
+                    MODES.getFirst(),
+                    ORDERED);
             assertEquals("[[49]]", outcome.rows().toString());
             String mode = outcome.profile().adjacencyMode(extendId(outcome));
             assertTrue(mode.startsWith("SCAN(memory denied"), mode);

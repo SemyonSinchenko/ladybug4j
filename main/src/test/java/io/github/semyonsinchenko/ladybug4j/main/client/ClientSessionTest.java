@@ -608,7 +608,8 @@ class ClientSessionTest {
         NativeFixtures.benchmarkDatabase().toString(),
         DatabaseOptions.defaultMemoryBudgetBytes(),
         0,
-        "EAGER");
+        "EAGER",
+        new String[0]);
   }
 
   /**
@@ -713,7 +714,8 @@ class ClientSessionTest {
             NativeFixtures.benchmarkDatabase().toString(),
             DatabaseOptions.defaultMemoryBudgetBytes(),
             0,
-            "EAGER");
+            "EAGER",
+            new String[0]);
     Database database = session.database();
     long handle = session.prepare(FILTER_QUERY, 0);
     session.run(handle);
@@ -751,14 +753,22 @@ class ClientSessionTest {
         ClientErrorCodes.OPEN,
         () ->
             ClientSession.open(
-                copy.toString(), DatabaseOptions.defaultMemoryBudgetBytes(), 0, "EAGER"));
+                copy.toString(),
+                DatabaseOptions.defaultMemoryBudgetBytes(),
+                0,
+                "EAGER",
+                new String[0]));
     Path garbage = directory.resolve("garbage-db");
     Files.write(garbage, new byte[64 * 1024]);
     fails(
         ClientErrorCodes.OPEN,
         () ->
             ClientSession.open(
-                garbage.toString(), DatabaseOptions.defaultMemoryBudgetBytes(), 0, "EAGER"));
+                garbage.toString(),
+                DatabaseOptions.defaultMemoryBudgetBytes(),
+                0,
+                "EAGER",
+                new String[0]));
     fails(
         ClientErrorCodes.OPEN,
         () ->
@@ -766,10 +776,13 @@ class ClientSessionTest {
                 directory.resolve("missing").toString(),
                 DatabaseOptions.defaultMemoryBudgetBytes(),
                 0,
-                "EAGER"));
+                "EAGER",
+                new String[0]));
     fails(
         ClientErrorCodes.INVALID_ARGUMENT,
-        () -> ClientSession.open(null, DatabaseOptions.defaultMemoryBudgetBytes(), 0, "EAGER"));
+        () ->
+            ClientSession.open(
+                null, DatabaseOptions.defaultMemoryBudgetBytes(), 0, "EAGER", new String[0]));
     fails(ClientErrorCodes.INVALID_ARGUMENT, () -> ClientSession.over(null));
   }
 

@@ -23,8 +23,12 @@ class Database:
     ``"interpreted"`` (the default today) never, ``"eager"`` when a query is prepared, ``"tiered"``
     after a few scalar executions, ``"adaptive"`` in the background once a query part has run
     long enough so it switches to the compiled form while the query runs, and ``"verify"``
-    eagerly with every compiled batch checked against the scalar evaluators. Invalid values raise ``LBJ-python-invalid-argument`` before
-    anything starts or opens. The database's memory budget is the data budget of the process
+    eagerly with every compiled batch checked against the scalar evaluators.
+    ``optimizer_rules`` is a list of optional optimizations to switch on by name; they are off
+    by default. ``["TimeRespectingOrderedSteps"]`` makes searches for paths whose relationship
+    times increase skip relationships that cannot continue a path, which pays on graphs where
+    some nodes have many relationships. Invalid values raise ``LBJ-python-invalid-argument``
+    before anything opens. The database's memory budget is the data budget of the process
     memory limit (see :func:`ladybug4j.start`); every database of the process gets all of it,
     and ``memory_status`` shows how much of it is in use.
 
@@ -35,7 +39,12 @@ class Database:
     """
 
     def __init__(
-        self, path: str | os.PathLike[str], *, threads: int | None = None, codegen: str | None = None
+        self,
+        path: str | os.PathLike[str],
+        *,
+        threads: int | None = None,
+        codegen: str | None = None,
+        optimizer_rules: list[str] | None = None,
     ) -> None:
         if threads is not None and (isinstance(threads, bool) or not isinstance(threads, int) or threads < 1):
             raise Ladybug4jError(
@@ -46,15 +55,24 @@ class Database:
                 "LBJ-python-invalid-argument",
                 f"codegen {codegen!r} is not one of {', '.join(CODEGEN_MODES)}",
             )
+        rules = _rule_names(optimizer_rules)
         self._path = os.fspath(path)
         self._lock = threading.Lock()
         self._connections: weakref.WeakSet[object] = weakref.WeakSet()
         _jvm.ensure_started()
+        known = _bridge.opt_in_optimizer_rules()
+        for name in rules:
+            if name not in known:
+                raise Ladybug4jError(
+                    "LBJ-python-invalid-argument",
+                    f"optimizer rule {name!r} is not one of {', '.join(known)}",
+                )
         self._session = _bridge.open_session(
             os.path.abspath(self._path),
             _jvm.data_budget(),
             0 if threads is None else threads,
             codegen.upper() if codegen is not None else _bridge.default_codegen_mode(),
+            rules,
         )
         _jvm.register_database(self)
         # Closes the Java session if the database is dropped without close.
@@ -151,6 +169,23 @@ class Database:
     def __repr__(self) -> str:
         state = "closed" if self._session is None else "open"
         return f"Database({self._path!r}, {state})"
+
+
+def _rule_names(optimizer_rules: object) -> list[str]:
+    if optimizer_rules is None:
+        return []
+    if not isinstance(optimizer_rules, (list, tuple)) or not all(
+        isinstance(name, str) for name in optimizer_rules
+    ):
+        raise Ladybug4jError(
+            "LBJ-python-invalid-argument",
+            f"optimizer_rules must be None or a list of rule names, got {optimizer_rules!r}",
+        )
+    if len(set(optimizer_rules)) != len(optimizer_rules):
+        raise Ladybug4jError(
+            "LBJ-python-invalid-argument", f"optimizer_rules names a rule twice: {optimizer_rules!r}"
+        )
+    return list(optimizer_rules)
 
 
 def _close_session(session: _bridge.Session) -> None:

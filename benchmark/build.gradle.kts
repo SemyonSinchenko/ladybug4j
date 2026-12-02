@@ -24,6 +24,8 @@ dependencies {
     implementation(project(":common"))
     // Native timestamp value text for result comparison.
     implementation(project(":function"))
+    // The engine option optimizer.rules names opt-in optimizer rules.
+    implementation(project(":optimizer"))
     // The benchmark runner reads the database header's storage version.
     implementation(project(":storage"))
     // The benchmark runner imports and drains the exported Arrow C Data stream.

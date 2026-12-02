@@ -163,10 +163,23 @@ def default_codegen_mode() -> str:
     return str(call(lambda: _client_session().defaultCodegenMode()))
 
 
-def open_session(path: str, memory_budget: int, threads: int, codegen: str) -> Session:
+def opt_in_optimizer_rules() -> tuple[str, ...]:
+    """The names of the built-in opt-in optimizer rules the jar offers."""
+    return tuple(str(name) for name in call(lambda: _client_session().optInOptimizerRules()))
+
+
+def open_session(
+    path: str, memory_budget: int, threads: int, codegen: str, optimizer_rules: list[str]
+) -> Session:
     """Opens ``path`` with the data budget in bytes, a worker count (0 for the engine
-    default), and a Java codegen mode name such as ``EAGER``."""
-    return Session(call(lambda: _client_session().open(path, memory_budget, threads, codegen)))
+    default), a Java codegen mode name such as ``EAGER``, and the opt-in optimizer rule
+    names to switch on."""
+    import jpype
+
+    rules = jpype.JArray(jpype.JString)(optimizer_rules)
+    return Session(
+        call(lambda: _client_session().open(path, memory_budget, threads, codegen, rules))
+    )
 
 
 def validate_time_zone(session: Session, zone: str) -> None:
