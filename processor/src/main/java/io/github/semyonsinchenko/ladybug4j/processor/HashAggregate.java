@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
+import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalLong;
@@ -140,6 +141,22 @@ final class HashAggregate implements PhysicalOperator {
     return keyTypes;
   }
 
+  /**
+   * The scalar key type of each group key, in key order, for a generated key hash stage (change
+   * 136); {@code null} when a key is nested, which only the interpreted path hashes.
+   */
+  List<KeyType> scalarKeyTypes() {
+    List<KeyType> scalar = new ArrayList<>();
+    for (LogicalType type : keyTypes) {
+      KeyShape shape = KeyShape.ofOrNull(type);
+      if (shape == null || shape.nested()) {
+        return null;
+      }
+      scalar.add(shape.scalar());
+    }
+    return scalar;
+  }
+
   List<String> keyNames() {
     return keyNames;
   }
@@ -150,6 +167,13 @@ final class HashAggregate implements PhysicalOperator {
 
   AggregateSpec[] aggregates() {
     return aggregates.clone();
+  }
+
+  /** Per aggregate, its argument position when a region may compute it fused (change 136). */
+  List<DataPos> fusableArguments() {
+    List<DataPos> reads = new ArrayList<>(keys);
+    reads.addAll(payloads);
+    return KeyHashSchema.fusable(aggregates, reads, descriptor, inputScope);
   }
 
   OptionalLong distinctLimit() {
@@ -325,10 +349,12 @@ final class HashAggregate implements PhysicalOperator {
     private final int[] payloadFlat;
     private final DataChunk unflatKeyChunk;
     private final long cap;
+    private final OperatorStageTap tap;
     private HashTable.WorkerPartitions partitions;
 
     LocalState(WorkerContext worker, OperatorLocalState input) {
       this.worker = worker;
+      this.tap = new OperatorStageTap(worker, id);
       this.input = input;
       this.profile = worker.profile();
       this.tables = (Tables) worker.execution().sharedState(id);
@@ -391,7 +417,10 @@ final class HashAggregate implements PhysicalOperator {
       try {
         while (input.getNextTuple()) {
           worker.checkCancelled(id);
-          consume();
+          AggregateStage stage = (AggregateStage) tap.stage();
+          long started = tap.start();
+          consume(stage);
+          tap.end(started);
           profile.add(QueryProfile.Metric.BATCHES, id, 1);
           if (partitions.entriesSinceReset() >= cap) {
             profile.add(QueryProfile.Metric.AGGREGATE_LIMIT_STOPS, id, 1);
@@ -410,10 +439,14 @@ final class HashAggregate implements PhysicalOperator {
       }
     }
 
-    private void consume() {
-      int count = aggregate.prepare();
+    /** One batch; {@code stage}'s parts hash when bound, else the interpreted path. */
+    private void consume(AggregateStage stage) {
+      int count = aggregate.prepare(stage == null ? null : stage.groupKeys());
       if (count == 0) {
         return;
+      }
+      if (stage != null) {
+        tap.generated(count);
       }
       profile.add(QueryProfile.Metric.AGGREGATE_INPUT_ROWS, id, aggregate.tupleCount());
       handles = HeapScratch.ensure(handles, count, aggregate.capacity());
@@ -434,8 +467,8 @@ final class HashAggregate implements PhysicalOperator {
           count,
           handles);
       partitions.locateAll(handles, count, aggregate.entries);
-      aggregate.update(count);
-      aggregate.insertDistinct(count);
+      aggregate.update(count, stage);
+      aggregate.insertDistinct(count, stage);
     }
 
     @Override
@@ -457,6 +490,7 @@ final class HashAggregate implements PhysicalOperator {
         failure = Cleanup.close(open, null);
       }
       failure = Cleanup.close(aggregate, failure);
+      failure = Cleanup.close(tap, failure);
       if (failure != null) {
         throw failure;
       }

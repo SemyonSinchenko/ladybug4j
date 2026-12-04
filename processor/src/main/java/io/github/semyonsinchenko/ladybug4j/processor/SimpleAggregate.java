@@ -86,6 +86,11 @@ final class SimpleAggregate implements PhysicalOperator {
     return aggregates.clone();
   }
 
+  /** Per aggregate, its argument position when a region may compute it fused (change 136). */
+  List<DataPos> fusableArguments() {
+    return KeyHashSchema.fusable(aggregates, List.of(), descriptor, inputScope);
+  }
+
   @Override
   public OperatorSharedState createSharedState(ExecutionContext context) {
     HashTable[] distinct = new HashTable[aggregates.length];
@@ -348,12 +353,14 @@ final class SimpleAggregate implements PhysicalOperator {
     private final OperatorProfile profile;
     private final State state;
     private final AggregateWorker aggregate;
+    private final OperatorStageTap tap;
     private WorkerState own;
 
     LocalState(WorkerContext worker, OperatorLocalState input) {
       this.worker = worker;
       this.input = input;
       this.profile = worker.profile();
+      this.tap = new OperatorStageTap(worker, id);
       this.state = (State) worker.execution().sharedState(id);
       AggregateWorker created =
           new AggregateWorker(
@@ -384,12 +391,18 @@ final class SimpleAggregate implements PhysicalOperator {
       try {
         while (input.getNextTuple()) {
           worker.checkCancelled(id);
-          int count = aggregate.prepare();
+          AggregateStage stage = (AggregateStage) tap.stage();
+          long started = tap.start();
+          int count = aggregate.prepare(null);
           if (count > 0) {
             profile.add(QueryProfile.Metric.AGGREGATE_INPUT_ROWS, id, aggregate.tupleCount());
-            aggregate.update(count);
-            aggregate.insertDistinct(count);
+            aggregate.update(count, stage);
+            aggregate.insertDistinct(count, stage);
+            if (stage != null) {
+              tap.generated(count);
+            }
           }
+          tap.end(started);
           profile.add(QueryProfile.Metric.BATCHES, id, 1);
         }
       } catch (QueryExecutionException failure) {
@@ -417,6 +430,7 @@ final class SimpleAggregate implements PhysicalOperator {
         failure = Cleanup.close(open, null);
       }
       failure = Cleanup.close(aggregate, failure);
+      failure = Cleanup.close(tap, failure);
       if (failure != null) {
         throw failure;
       }

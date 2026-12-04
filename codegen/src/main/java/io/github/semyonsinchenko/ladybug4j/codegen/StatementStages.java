@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
+import io.github.semyonsinchenko.ladybug4j.processor.OperatorStageBinding;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
@@ -42,6 +43,7 @@ public final class StatementStages {
   private final PhysicalPlan plan;
   private final List<RegionCompilation> regions;
   private final List<PredicateStage> predicates;
+  private final List<OperatorCompilation> operators;
   private final List<AdaptiveRegion> adaptive;
   private final ReentrantLock lock = new ReentrantLock();
   private final AtomicLong executions = new AtomicLong();
@@ -60,10 +62,20 @@ public final class StatementStages {
       PhysicalPlan plan,
       List<RegionCompilation> regions,
       List<PredicateStage> predicates) {
+    this(backend, plan, regions, predicates, List.of());
+  }
+
+  StatementStages(
+      CodegenBackend backend,
+      PhysicalPlan plan,
+      List<RegionCompilation> regions,
+      List<PredicateStage> predicates,
+      List<OperatorCompilation> operators) {
     this.backend = backend;
     this.plan = plan;
     this.regions = List.copyOf(regions);
     this.predicates = List.copyOf(predicates);
+    this.operators = List.copyOf(operators);
     if (backend.options().mode() == CodegenOptions.Mode.ADAPTIVE) {
       this.adaptive = new ArrayList<>();
       Map<Integer, RegionStage> bound = new LinkedHashMap<>();
@@ -72,7 +84,7 @@ public final class StatementStages {
         if (!region.eligible()) {
           continue;
         }
-        region.key = StageCacheKey.of(region.ir, backend.options());
+        region.key = region.key(backend.options());
         AdaptiveRegion adaptiveRegion = new AdaptiveRegion(region, backend.options());
         StageCompiler.Outcome hit = backend.cache().peek(region.key);
         if (hit != null) {
@@ -89,7 +101,18 @@ public final class StatementStages {
       for (PredicateStage predicate : this.predicates) {
         backend.compile(predicate.compilation());
       }
-      this.bindings = new StageBindings(bound, reports(), live, predicateKernels());
+      Map<Integer, OperatorStageBinding> operatorStages = new LinkedHashMap<>();
+      for (OperatorCompilation operator : this.operators) {
+        if (operator.failure != null || operator.parts().isEmpty()) {
+          continue;
+        }
+        AdaptiveOperator adaptiveOperator =
+            new AdaptiveOperator(
+                operator, backend.compileService(), backend.cache(), backend.options());
+        operatorStages.put(operator.operatorId, adaptiveOperator);
+        live.put(operator.operatorId, adaptiveOperator);
+      }
+      this.bindings = new StageBindings(bound, reports(), live, predicateKernels(), operatorStages);
     } else {
       this.adaptive = List.of();
       this.bindings = new StageBindings(Map.of(), reports(), Map.of(), Map.of());
@@ -137,7 +160,14 @@ public final class StatementStages {
     for (PredicateStage predicate : predicates) {
       backend.compile(predicate.compilation());
     }
-    bindings = new StageBindings(bound, reports(), Map.of(), predicateKernels());
+    for (OperatorCompilation operator : operators) {
+      if (operator.fusedRegion != null && !operator.fusedRegion.generated()) {
+        // The region's class carries the sink's update: the unit falls back together.
+        operator.fallBackWith(operator.fusedRegion);
+      }
+      operator.compile(backend.cache(), backend.options());
+    }
+    bindings = new StageBindings(bound, reports(), Map.of(), predicateKernels(), operatorStages());
     compiled = true;
   }
 
@@ -177,6 +207,17 @@ public final class StatementStages {
     }
   }
 
+  /** The fixed bindings of the generated operator stages by operator ID (change 136). */
+  private Map<Integer, OperatorStageBinding> operatorStages() {
+    Map<Integer, OperatorStageBinding> stages = new LinkedHashMap<>();
+    for (OperatorCompilation operator : operators) {
+      if (operator.generated()) {
+        stages.put(operator.operatorId, new OperatorCompilation.Fixed(operator.factory));
+      }
+    }
+    return stages;
+  }
+
   /** The generated predicate stages by extend and stage; a stage that fell back is absent. */
   private Map<Integer, Map<Integer, ScanPredicateStage.Factory>> predicateKernels() {
     Map<Integer, Map<Integer, ScanPredicateStage.Factory>> kernels = new LinkedHashMap<>();
@@ -197,6 +238,11 @@ public final class StatementStages {
       reports.put(
           first,
           new StageBindings.RegionReport(statusFor(first, region), compileNanos(first, region)));
+    }
+    for (OperatorCompilation operator : operators) {
+      reports.put(
+          operator.operatorId,
+          new StageBindings.RegionReport(operator.status(), operator.compileNanos()));
     }
     // An extend reports its predicate stages as one region: generated when every stage is,
     // otherwise the first other status.
@@ -288,6 +334,59 @@ public final class StatementStages {
     }
   }
 
+  /** The report lines of one operator stage (change 136): the status, then each class. */
+  private static void operatorStage(OperatorCompilation stage, StringBuilder out) {
+    out.append("  ")
+        .append(stage.label)
+        .append(" #")
+        .append(stage.operatorId)
+        .append(" status ")
+        .append(stage.status());
+    if (stage.detail != null && !stage.generated()) {
+      out.append(" (").append(stage.detail).append(')');
+    }
+    out.append('\n');
+    if (stage.fusedRegion != null) {
+      FusedArguments fused = stage.fusedRegion.fused;
+      out.append("    fused arguments of REGION #")
+          .append(stage.fusedRegion.region.operatorIds().getFirst())
+          .append('\n');
+      for (int a = 0; a < fused.roots().size(); a++) {
+        int root = fused.roots().get(a);
+        if (root >= 0) {
+          StageIR.Node node = stage.fusedRegion.ir.nodes().get(root);
+          out.append("      aggregate ")
+              .append(a)
+              .append(" n")
+              .append(root)
+              .append(' ')
+              .append(node.kernel() == null ? node.op().name() : node.kernel().implementation())
+              .append(" nodes ")
+              .append(fused.closures().get(a))
+              .append('\n');
+        }
+      }
+    }
+    for (OperatorCompilation.Part part : stage.parts()) {
+      out.append("    ").append(part.ir.canonical());
+      if (part.key != null) {
+        out.append("    class ")
+            .append(part.key.className())
+            .append(" cache ")
+            .append(part.cacheStatus == null ? "NOT_COMPILED" : part.cacheStatus.name())
+            .append(' ')
+            .append(part.classBytes)
+            .append(" bytes\n")
+            .append(
+                String.format(
+                    Locale.ROOT,
+                    "    time render %.3fms compile %.3fms%n",
+                    part.renderNanos / 1e6,
+                    part.compileNanos / 1e6));
+      }
+    }
+  }
+
   private String explainLocked() {
     StringBuilder out = new StringBuilder();
     CodegenOptions options = backend.options();
@@ -311,6 +410,13 @@ public final class StatementStages {
               .append(predicate.stage())
               .append('\n');
           region(predicate.compilation(), out);
+        }
+      }
+      for (PhysicalOperator operator : pipeline.operators()) {
+        for (OperatorCompilation stage : operators) {
+          if (stage.operatorId == operator.id()) {
+            operatorStage(stage, out);
+          }
         }
       }
       // A recursive extend has no fused region: its relationship step always runs the build-time
@@ -391,6 +497,12 @@ public final class StatementStages {
           }
         }
       }
+      if (region.fused != null) {
+        out.append("    fused into AGGREGATE #").append(region.fused.sinkId()).append('\n');
+        for (int node : new java.util.TreeSet<>(region.fused.nodes())) {
+          node(region, ir.nodes().get(node), "      fused ", out);
+        }
+      }
       out.append("    materialized");
       if (partition.scratch().isEmpty()) {
         out.append(" none");
@@ -411,6 +523,7 @@ public final class StatementStages {
             .append(write.target().vectorPosition())
             .append(" #")
             .append(write.operatorId())
+            .append(partition.fusedOutput(write.output()) ? " fused, not written" : "")
             .append('\n');
       }
     }

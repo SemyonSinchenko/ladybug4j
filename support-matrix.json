@@ -347,11 +347,27 @@
     },
     {
       "area": "codegen",
+      "contract": "CompiledOperatorStage",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-codegen-compiled-operator-stage",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "one generated class per operator key schema running a phase of a hash, aggregate or top-k operator over a borrowed frame; calls the definition methods, owns no state"
+    },
+    {
+      "area": "codegen",
       "contract": "CompiledStage",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-codegen-compiled-stage",
       "ownership": ["IMMUTABLE_PLAN"],
       "supportedScope": "one generated class per region shape evaluating a batch over a borrowed frame; plain Java row loops calling the kernel definition methods, owning no state or buffer"
+    },
+    {
+      "area": "codegen",
+      "contract": "OperatorFrame",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-codegen-operator-frame",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "per-batch key segments, tuple rows and the hash output of a generated operator stage, refreshed from the operator's views without allocation"
     },
     {
       "area": "codegen",
@@ -384,6 +400,14 @@
       "diagnosticId": "LBJ-codegen-stage-ir",
       "ownership": ["IMMUTABLE_PLAN"],
       "supportedScope": "SSA nodes in scalar post-order with types, nullability, encoding, row domain, effects, errors, source spans, last uses, actions, and typed constant slots; validated at construction; filters, projections, comparisons, AND, OR, NOT, IS_NULL, IS_NOT_NULL, CONTAINS, TO_DATE, checked + - * / %, NEGATE and casts of every integer width written at their physical width, INT128 and UINT128 values as two 64-bit words, DECIMAL kernels with their precision bound and rescaling factor as stage constants, and fixed-width CASE nodes over branches in CASE order, fused as branch-free selects or guarded per-row branches"
+    },
+    {
+      "area": "codegen",
+      "contract": "StateOps",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-codegen-state-ops",
+      "ownership": [],
+      "supportedScope": "little-endian loads and stores at byte offsets of an aggregate state area and its seen bits, the operand access of generated aggregate updates"
     },
     {
       "area": "codegen",
@@ -2843,6 +2867,22 @@
     },
     {
       "area": "processor",
+      "contract": "AggregateStage",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-aggregate-stage",
+      "ownership": ["IMMUTABLE_PLAN", "WORKER_LOCAL"],
+      "supportedScope": "groups the generated stages of a hash or simple aggregate sink: its group key hashing and each DISTINCT aggregate's argument hashing"
+    },
+    {
+      "area": "processor",
+      "contract": "AggregateStep",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-aggregate-step",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "describes one aggregate of a sink - kind, value type, state offsets, DISTINCT - for a generated update stage"
+    },
+    {
+      "area": "processor",
       "contract": "ConstantExpressionEvaluator",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-constant-expression-evaluator",
@@ -2979,6 +3019,14 @@
     },
     {
       "area": "processor",
+      "contract": "FusedUpdate",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-fused-update",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "the generated update of an aggregate sink whose arguments the region feeding it computes inside the update loop, handed from the region's worker state to the sink and active while the region runs generated"
+    },
+    {
+      "area": "processor",
       "contract": "HashJoin",
       "status": "PARTIAL",
       "diagnosticId": "LBJ-processor-hash-join",
@@ -3000,6 +3048,22 @@
       "diagnosticId": "LBJ-processor-intersect",
       "ownership": [],
       "supportedScope": ""
+    },
+    {
+      "area": "processor",
+      "contract": "KeyHashSchema",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-key-hash-schema",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "names the key schema of an operator that hashes keys per batch, for a code generation backend that lowers its generated key hash stage"
+    },
+    {
+      "area": "processor",
+      "contract": "KeyHashStage",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-key-hash-stage",
+      "ownership": ["IMMUTABLE_PLAN", "WORKER_LOCAL"],
+      "supportedScope": "hashes one key schema through a generated stage, equal to the interpreted hash paths of the hash aggregate, the distinct sink and the hash-join build and probe"
     },
     {
       "area": "processor",
@@ -3048,6 +3112,22 @@
       "diagnosticId": "LBJ-processor-operator-shared-state",
       "ownership": ["EXECUTION_GLOBAL"],
       "supportedScope": "per-execution shared state created before a pipeline's workers and finalized once from source to sink"
+    },
+    {
+      "area": "processor",
+      "contract": "OperatorStage",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-operator-stage",
+      "ownership": ["IMMUTABLE_PLAN", "WORKER_LOCAL"],
+      "supportedScope": "runs the per-type row work of a hash, aggregate or top-k operator as a generated stage over the operator's own worker state, which the operator keeps owning"
+    },
+    {
+      "area": "processor",
+      "contract": "OperatorStageBinding",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-operator-stage-binding",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "binds one operator's generated stage for an execution: the stage a worker adopts at a morsel boundary and the measured-time trigger of adaptive mode"
     },
     {
       "area": "processor",

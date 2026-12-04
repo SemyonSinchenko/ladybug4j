@@ -87,16 +87,40 @@ final class StageCompiler {
       String simpleName,
       int maxMethodBytes,
       boolean vectorFlavors) {
+    return compile(ir, partition, null, simpleName, maxMethodBytes, vectorFlavors);
+  }
+
+  /**
+   * {@link #compile(StageIR, Partition, String, int, boolean)} for a region whose class also
+   * updates the aggregate sink it feeds with {@code fused} arguments (change 136), or none when
+   * {@code fused} is null. The update's aggregates per group method are halved until every method
+   * fits the budget, before the rows loops drop to the set-bit form.
+   */
+  static Outcome compile(
+      StageIR ir,
+      Partition partition,
+      FusedArguments fused,
+      String simpleName,
+      int maxMethodBytes,
+      boolean vectorFlavors) {
     long start = System.nanoTime();
-    byte[] bytes;
-    int largest;
+    byte[] bytes = null;
+    int largest = Integer.MAX_VALUE;
     try {
-      bytes = StageBytecodeEmitter.emit(ir, partition, simpleName, true, vectorFlavors);
-      largest = largestMethod(bytes);
-      if (largest > maxMethodBytes) {
+      for (boolean dense : new boolean[] {true, false}) {
         // Over budget with both rows-loop forms: keep only the set-bit loop.
-        bytes = StageBytecodeEmitter.emit(ir, partition, simpleName, false, false);
+        boolean flavors = dense && vectorFlavors;
+        int groupSize = fused == null ? 1 : Math.max(1, fused.update().steps().size());
+        bytes = emit(ir, partition, fused, simpleName, dense, flavors, groupSize);
         largest = largestMethod(bytes);
+        while (largest > maxMethodBytes && fused != null && groupSize > 1) {
+          groupSize = (groupSize + 1) / 2;
+          bytes = emit(ir, partition, fused, simpleName, dense, flavors, groupSize);
+          largest = largestMethod(bytes);
+        }
+        if (largest <= maxMethodBytes) {
+          break;
+        }
       }
     } catch (StageBytecodeEmitter.EmitFailure failure) {
       return Outcome.failed(
@@ -123,6 +147,59 @@ final class StageCompiler {
           0);
     }
     return define(bytes, simpleName, renderNanos);
+  }
+
+  /**
+   * Emits and defines the operator stage class {@code simpleName} of {@code ir} (change 136) under
+   * the bytecode budget {@code maxMethodBytes}.
+   */
+  static Outcome compileOperator(OperatorIR ir, String simpleName, int maxMethodBytes) {
+    long start = System.nanoTime();
+    byte[] bytes;
+    int largest;
+    try {
+      bytes = OperatorStageEmitter.emit(ir, simpleName);
+      largest = largestMethod(bytes);
+      if (ir instanceof AggregateUpdateIR update) {
+        // Halve the aggregates per group method until every method fits the budget.
+        int groupSize = update.steps().size();
+        while (largest > maxMethodBytes && groupSize > 1) {
+          groupSize = (groupSize + 1) / 2;
+          bytes = AggregateUpdateEmitter.emit(update, simpleName, groupSize);
+          largest = largestMethod(bytes);
+        }
+      }
+    } catch (RuntimeException failure) {
+      return Outcome.failed(
+          FallbackReason.EMIT_FAILED,
+          "emitting failed: " + describe(failure),
+          0,
+          System.nanoTime() - start,
+          0);
+    }
+    long renderNanos = System.nanoTime() - start;
+    if (largest > maxMethodBytes) {
+      return Outcome.failed(
+          FallbackReason.BYTECODE_BUDGET,
+          "a method of " + largest + " bytes of code exceeds the budget of " + maxMethodBytes,
+          bytes.length,
+          renderNanos,
+          0);
+    }
+    return define(bytes, simpleName, renderNanos);
+  }
+
+  private static byte[] emit(
+      StageIR ir,
+      Partition partition,
+      FusedArguments fused,
+      String simpleName,
+      boolean dense,
+      boolean flavors,
+      int groupSize) {
+    return fused == null
+        ? StageBytecodeEmitter.emit(ir, partition, simpleName, dense, flavors)
+        : StageBytecodeEmitter.emit(ir, partition, fused, simpleName, dense, flavors, groupSize);
   }
 
   /** The code length of the largest method of {@code bytes}. */
@@ -242,8 +319,10 @@ final class StageCompiler {
    * field other than the final constants, or a class that is not a {@link CompiledStage}.
    */
   static void audit(Class<?> type) {
-    if (!CompiledStage.class.isAssignableFrom(type)) {
-      throw new IllegalStateException(type.getName() + " does not implement CompiledStage");
+    if (!CompiledStage.class.isAssignableFrom(type)
+        && !CompiledOperatorStage.class.isAssignableFrom(type)) {
+      throw new IllegalStateException(
+          type.getName() + " implements neither CompiledStage nor CompiledOperatorStage");
     }
     for (Field field : type.getDeclaredFields()) {
       int modifiers = field.getModifiers();
@@ -274,6 +353,7 @@ final class StageCompiler {
     }
     return (name.startsWith(RUNTIME) && name.indexOf('.', RUNTIME.length()) < 0)
         || name.equals(CompiledStage.class.getName())
+        || name.equals(CompiledOperatorStage.class.getName())
         || name.equals(ErrorSink.class.getName())
         || name.equals(FunctionValueException.class.getName())
         || definitionClass(name);

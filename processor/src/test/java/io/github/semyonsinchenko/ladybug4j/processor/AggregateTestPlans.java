@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.ScriptedCapacity;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -107,6 +108,8 @@ final class AggregateTestPlans {
     // Repetition r of the batches adds (r % int64Period) * int64Stride to every INT64 value.
     private long int64Stride;
     private int int64Period = 1;
+    // Whether each batch is a morsel of its own, as a storage scan reports it (change 136).
+    private boolean morselPerBatch;
 
     Source(int id, List<ChunkSpec> chunks, List<Batch> batches, int total) {
       this.id = id;
@@ -141,6 +144,12 @@ final class AggregateTestPlans {
     Source shiftingInt64(long stride, int period) {
       this.int64Stride = stride;
       this.int64Period = period;
+      return this;
+    }
+
+    /** Reports every batch as a morsel of its own, so workers see morsel boundaries. */
+    Source morselPerBatch() {
+      this.morselPerBatch = true;
       return this;
     }
 
@@ -202,7 +211,13 @@ final class AggregateTestPlans {
         boolean next() {
           int number = next.getAndIncrement();
           if (number >= total) {
+            if (morselPerBatch) {
+              worker.morsels().sourceExhausted();
+            }
             return false;
+          }
+          if (morselPerBatch) {
+            worker.morsels().morselClaimed(id, number, number + 1L, null);
           }
           int index = number % batches.size();
           Batch batch = batches.get(index);
@@ -525,10 +540,21 @@ final class AggregateTestPlans {
    * every native byte and every scope below the query returned.
    */
   static Outcome run(PhysicalPlan plan, ExecutionOptions options, MemoryGovernor governor) {
+    return run(plan, options, governor, StageBindings.NONE);
+  }
+
+  /** {@link #run(PhysicalPlan, ExecutionOptions, MemoryGovernor)} with stage bindings. */
+  static Outcome run(
+      PhysicalPlan plan,
+      ExecutionOptions options,
+      MemoryGovernor governor,
+      StageBindings bindings) {
     long baseline = governor.outstandingBytes();
     long owners = governor.metrics().snapshot().ownersOutstanding();
     MemoryScope scope = MemoryScope.create("aggregate-test", ScopeRole.QUERY);
-    ExecutionContext context = TestPlans.context(governor, scope, options);
+    ExecutionContext context =
+        ExecutionContext.create(
+            TestPlans.noStorage(), governor, scope, ScriptedCapacity.fit(options), bindings);
     List<String> rows = new ArrayList<>();
     try (TaskScheduler scheduler = TaskScheduler.create(options.maxThreads())) {
       ResultBatches.Drained table;

@@ -859,8 +859,9 @@ class KernelDescriptorsTest {
         .append("MAP_EXTRACT[LIST, INTERVAL] -> v1\n");
     // Change 135.17 D2 and D3: the grouping equality, canonical NaN hash and total-order floating
     // order-key bodies have no descriptor. D5 adds the exact mixed comparison bodies; D10 and D11
-    // change the versioned bodies above. Change 144 adds the interval bodies.
-    expected.append("bodies=ecb469b5c8c43ed8fcdec5ac9fdef3d60cc545b44c3ac9135eaaa03544434963\n");
+    // change the versioned bodies above. Change 144 adds the interval bodies, change 136 the
+    // aggregate state steps, which have no descriptor.
+    expected.append("bodies=c3f6d958ac7a920ea8c7d56ebde0633e864f60c027275611d4cd3045ee80ae23\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }

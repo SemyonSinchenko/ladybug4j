@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
+import io.github.semyonsinchenko.ladybug4j.processor.KeyHashSchema;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
@@ -50,14 +51,35 @@ public final class CodegenBackend {
   public StatementStages prepare(PhysicalPlan plan) {
     List<RegionCompilation> regions = new ArrayList<>();
     List<StatementStages.PredicateStage> predicates = new ArrayList<>();
+    List<OperatorCompilation> operators = new ArrayList<>();
+    java.util.Set<Integer> seen = new java.util.HashSet<>();
+    // Verification compares a region's outputs, so it keeps every argument written (change 136).
+    boolean fuse = options.mode() != CodegenOptions.Mode.INTERPRETED && !options.verify();
     for (Pipeline pipeline : plan.pipelines()) {
+      RegionCompilation fusedRegion = null;
       for (ExpressionStageRegion region : pipeline.expressionStages()) {
-        regions.add(RegionCompilation.analyze(pipeline, region));
+        RegionCompilation compilation = RegionCompilation.analyze(pipeline, region, fuse);
+        regions.add(compilation);
+        if (compilation.fused != null) {
+          fusedRegion = compilation;
+        }
       }
       if (options.mode() == CodegenOptions.Mode.INTERPRETED) {
         continue;
       }
       for (PhysicalOperator operator : pipeline.operators()) {
+        OperatorCompilation operatorStage = OperatorCompilation.analyze(operator);
+        boolean fusedSink = fusedRegion != null && fusedRegion.fused.sinkId() == operator.id();
+        if (fusedSink && operatorStage == null) {
+          operatorStage = OperatorCompilation.of(KeyHashSchema.of(operator));
+        }
+        if (fusedSink) {
+          // Adaptive mode keeps the sink's own update for batches its region runs interpreted.
+          operatorStage.fuse(fusedRegion, options.mode() == CodegenOptions.Mode.ADAPTIVE);
+        }
+        if (operatorStage != null && seen.add(operator.id())) {
+          operators.add(operatorStage);
+        }
         if (operator instanceof ScanRelTable extend) {
           List<ExpressionStageRegion> stages = extend.predicateStages();
           for (int stage = 0; stage < stages.size(); stage++) {
@@ -68,7 +90,7 @@ public final class CodegenBackend {
         }
       }
     }
-    StatementStages stages = new StatementStages(this, plan, regions, predicates);
+    StatementStages stages = new StatementStages(this, plan, regions, predicates, operators);
     if (options.mode() == CodegenOptions.Mode.EAGER) {
       stages.compile();
     }

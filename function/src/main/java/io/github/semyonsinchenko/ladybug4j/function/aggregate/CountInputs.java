@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.AggregateDefinitions;
 import java.lang.foreign.MemorySegment;
 
 /**
@@ -95,11 +96,10 @@ public final class CountInputs {
     if (multiplicity < 0) {
       throw new IllegalArgumentException("negative multiplicity " + multiplicity);
     }
-    try {
-      return Math.multiplyExact(rows, multiplicity);
-    } catch (ArithmeticException overflow) {
+    if (AggregateDefinitions.multiplyCountOverflows(rows, multiplicity)) {
       throw new ArithmeticException(
           "count overflow: " + rows + " rows times multiplicity " + multiplicity);
     }
+    return AggregateDefinitions.multiplyCount(rows, multiplicity);
   }
 }

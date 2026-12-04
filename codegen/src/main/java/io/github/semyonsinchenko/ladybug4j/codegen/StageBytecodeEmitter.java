@@ -86,6 +86,9 @@ final class StageBytecodeEmitter {
   private static final ClassDesc CD_FLAVORS =
       desc(io.github.semyonsinchenko.ladybug4j.codegen.runtime.VectorFlavors.class);
   private static final ClassDesc CD_STAGE = desc(CompiledStage.class);
+  private static final ClassDesc CD_OPERATOR_STAGE = desc(CompiledOperatorStage.class);
+  private static final ClassDesc CD_OPERATOR_FRAME =
+      desc(io.github.semyonsinchenko.ladybug4j.codegen.runtime.OperatorFrame.class);
   private static final ClassDesc CD_SINK = desc(ErrorSink.class);
   private static final ClassDesc CD_FAILURE = desc(FunctionValueException.class);
   private static final ClassDesc CD_SEGMENT = desc(MemorySegment.class);
@@ -137,14 +140,24 @@ final class StageBytecodeEmitter {
   /** Whether a dense word filter of one comparison uses the Vector API flavor (change 151.3). */
   private final boolean vectorFlavors;
 
+  /** The fused arguments and update of the aggregate sink the region feeds, or {@code null}. */
+  private final FusedArguments fused;
+
+  /** The aggregates per update group method of a fused class. */
+  private final int groupSize;
+
   private StageBytecodeEmitter(
       StageIR ir,
       Partition partition,
+      FusedArguments fused,
       String simpleName,
       boolean denseLoops,
-      boolean vectorFlavors) {
+      boolean vectorFlavors,
+      int groupSize) {
     this.ir = ir;
     this.partition = partition;
+    this.fused = fused;
+    this.groupSize = groupSize;
     this.self = ClassDesc.of(PACKAGE + "." + simpleName);
     this.denseLoops = denseLoops;
     this.vectorFlavors = vectorFlavors;
@@ -198,7 +211,27 @@ final class StageBytecodeEmitter {
       String simpleName,
       boolean denseLoops,
       boolean vectorFlavors) {
-    return new StageBytecodeEmitter(ir, partition, simpleName, denseLoops, vectorFlavors).build();
+    return new StageBytecodeEmitter(ir, partition, null, simpleName, denseLoops, vectorFlavors, 1)
+        .build();
+  }
+
+  /**
+   * The class bytes of a region whose class also updates the aggregate sink it feeds (change 136,
+   * design D5): the region's runs as {@link #emit(StageIR, Partition, String, boolean, boolean)}
+   * emits them, without the fused nodes, and the sink's update with {@code groupSize} aggregates
+   * per group method, evaluating the fused arguments per row.
+   */
+  static byte[] emit(
+      StageIR ir,
+      Partition partition,
+      FusedArguments fused,
+      String simpleName,
+      boolean denseLoops,
+      boolean vectorFlavors,
+      int groupSize) {
+    return new StageBytecodeEmitter(
+            ir, partition, fused, simpleName, denseLoops, vectorFlavors, groupSize)
+        .build();
   }
 
   private byte[] build() {
@@ -208,7 +241,11 @@ final class StageBytecodeEmitter {
             clb -> {
               clb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
               clb.withSuperclass(ConstantDescs.CD_Object);
-              clb.withInterfaceSymbols(CD_STAGE);
+              if (fused == null) {
+                clb.withInterfaceSymbols(CD_STAGE);
+              } else {
+                clb.withInterfaceSymbols(CD_STAGE, CD_OPERATOR_STAGE);
+              }
               clb.withField("c$", CD_CONSTANTS, ClassFile.ACC_PRIVATE | ClassFile.ACC_FINAL);
               clb.withMethodBody(
                   ConstantDescs.INIT_NAME,
@@ -228,6 +265,15 @@ final class StageBytecodeEmitter {
               for (Partition.Run run : partition.runs()) {
                 clb.withMethodBody(
                     "run" + run.index(), RUN_TYPE, 0, cob -> new RunWriter(run, cob).write());
+              }
+              if (fused != null) {
+                AggregateUpdateEmitter.methods(
+                    clb,
+                    fused.update(),
+                    self,
+                    groupSize,
+                    fused.roots(),
+                    (cob, from, to) -> new ArgumentWriter(cob, from, to));
               }
             });
   }
@@ -260,18 +306,849 @@ final class StageBytecodeEmitter {
     FALL_THROUGH
   }
 
+  /**
+   * Renders nodes over one row local and one frame local: the operand reads, the null rules and the
+   * definition calls, the CASE forms and the deferred failure recording that region runs and the
+   * fused aggregate update (change 136) share. A subclass says which nodes it computes itself (the
+   * others are read from their storage) and what follows a computed node.
+   */
+  private abstract class NodeWriter {
+    /** The local holding the {@link StageFrame}. */
+    final int frame;
+
+    final CodeBuilder cob;
+
+    /** The hoisted frame fields of the input columns, by {@code field$column}. */
+    final Map<String, Integer> columns = new HashMap<>();
+
+    /** The node locals of the body being emitted, including the prelude's. */
+    final Map<Integer, Locals> nodeLocals = new HashMap<>();
+
+    /** The constants local. */
+    int constants;
+
+    /** The row local, -1 outside a rows loop. */
+    int row = -1;
+
+    /** The {@code continue} target of the loop body being emitted. */
+    Label next;
+
+    /**
+     * While emitting the word-at-a-time body of a dense loop: inputs read as valid, and the
+     * refinement collects its result bit instead of branching (see {@code RunWriter.wordFilter}).
+     */
+    boolean wordMode;
+
+    /**
+     * The frame fields input column {@code column} may need, in locals: its data, validity, base
+     * and null flag, the offsets of a string, the two ID buffers of an internal ID, and the flat
+     * row of a flat column.
+     */
+    void hoistColumn(int column) {
+      StageIR.Column spec = ir.columns().get(column);
+      hoist("data", column, CD_SEGMENTS);
+      hoist("validity", column, CD_SEGMENTS);
+      hoist("base", column, CD_INTS);
+      hoist("mayHaveNulls", column, CD_BOOLEANS);
+      if (spec.physicalType() == PhysicalTypeId.STRING) {
+        hoist("offsets", column, CD_SEGMENTS);
+      }
+      if (spec.physicalType() == PhysicalTypeId.INTERNAL_ID) {
+        hoist("tableIds", column, CD_SEGMENTS);
+        hoist("idOffsets", column, CD_SEGMENTS);
+      }
+      if (spec.domain() == StageIR.FLAT || spec.encoding() == StageIR.Encoding.FLAT) {
+        hoist("flatRow", column, CD_INTS);
+      }
+    }
+
+    void readColumns(StageIR.Node node, Set<Integer> read) {
+      if (node.op() == StageIR.Op.COLUMN) {
+        read.add(node.column());
+      }
+      for (int input : node.inputs()) {
+        StageIR.Node in = ir.nodes().get(input);
+        if (in.op() == StageIR.Op.COLUMN) {
+          read.add(in.column());
+        }
+      }
+    }
+
+    void hoist(String field, int column, ClassDesc arrayType) {
+      boolean reference = arrayType.equals(CD_SEGMENTS);
+      int slot = cob.allocateLocal(reference ? TypeKind.REFERENCE : TypeKind.INT);
+      cob.aload(frame).getfield(CD_FRAME, field, arrayType).loadConstant(column);
+      if (reference) {
+        cob.aaload().astore(slot);
+      } else if (arrayType.equals(CD_BOOLEANS)) {
+        cob.baload().istore(slot);
+      } else {
+        cob.iaload().istore(slot);
+      }
+      columns.put(field + "$" + column, slot);
+    }
+
+    /** The hoisted local of frame field {@code field} of input column {@code column}. */
+    int column(String field, int column) {
+      Integer slot = columns.get(field + "$" + column);
+      if (slot == null) {
+        throw new EmitFailure("frame field " + field + " of column " + column + " is not hoisted");
+      }
+      return slot;
+    }
+
+    void rowNode(int nodeId) {
+      StageIR.Node node = ir.nodes().get(nodeId);
+      Locals locals = declaration(node);
+      if (node.op() == StageIR.Op.CASE) {
+        if (ir.guardedCase(node)) {
+          guardedBranches(node, 0, locals);
+        } else {
+          selectCase(node, locals);
+        }
+      } else {
+        renderNode(node, locals, FailureExit.NEXT_ROW);
+      }
+      afterNode(node, locals);
+    }
+
+    /** Declares and zeroes a node's result and validity locals. */
+    Locals declaration(StageIR.Node node) {
+      Locals locals;
+      if (wide(node.physicalType())) {
+        locals =
+            new Locals(
+                cob.allocateLocal(TypeKind.LONG),
+                cob.allocateLocal(TypeKind.LONG),
+                cob.allocateLocal(TypeKind.INT));
+        cob.lconst_0().lstore(locals.value());
+        cob.lconst_0().lstore(locals.high());
+      } else {
+        TypeKind kind = kind(node.physicalType()).asLoadable();
+        locals = new Locals(cob.allocateLocal(kind), -1, cob.allocateLocal(TypeKind.INT));
+        zero(kind);
+        cob.storeLocal(kind, locals.value());
+      }
+      cob.iconst_0().istore(locals.valid());
+      nodeLocals.put(node.id(), locals);
+      return locals;
+    }
+
+    /**
+     * A branch-free CASE: value and validity of the first alternative whose WHEN is a valid true,
+     * else of the ELSE; every branch value is already computed.
+     */
+    void selectCase(StageIR.Node node, Locals locals) {
+      List<Integer> inputs = node.inputs();
+      Label done = cob.newLabel();
+      for (int i = 0; i + 1 < inputs.size(); i += 2) {
+        StageIR.Node when = ir.nodes().get(inputs.get(i));
+        StageIR.Node then = ir.nodes().get(inputs.get(i + 1));
+        Label otherwise = cob.newLabel();
+        validity(when);
+        cob.ifeq(otherwise);
+        value(when);
+        cob.ifeq(otherwise);
+        assignFrom(then, locals);
+        cob.goto_(done);
+        cob.labelBinding(otherwise);
+      }
+      assignFrom(ir.nodes().get(inputs.getLast()), locals);
+      cob.labelBinding(done);
+    }
+
+    /** {@code result = value(source); valid = validity(source);} for a one-word CASE. */
+    void assignFrom(StageIR.Node source, Locals locals) {
+      value(source);
+      cob.storeLocal(kind(source.physicalType()).asLoadable(), locals.value());
+      validity(source);
+      cob.istore(locals.valid());
+    }
+
+    /**
+     * A guarded CASE from alternative {@code alternative} on: the WHEN's nodes, then a branch whose
+     * THEN block computes only that branch's nodes, the ELSE innermost.
+     */
+    void guardedBranches(StageIR.Node node, int alternative, Locals locals) {
+      List<Integer> inputs = node.inputs();
+      int alternatives = (inputs.size() - 1) / 2;
+      if (alternative == alternatives) {
+        branchNodes(node, inputs.size() - 1);
+        assignFrom(ir.nodes().get(inputs.getLast()), locals);
+        return;
+      }
+      branchNodes(node, 2 * alternative);
+      StageIR.Node when = ir.nodes().get(inputs.get(2 * alternative));
+      StageIR.Node then = ir.nodes().get(inputs.get(2 * alternative + 1));
+      Label otherwise = cob.newLabel();
+      Label end = cob.newLabel();
+      validity(when);
+      cob.ifeq(otherwise);
+      value(when);
+      cob.ifeq(otherwise);
+      branchNodes(node, 2 * alternative + 1);
+      assignFrom(then, locals);
+      cob.goto_(end);
+      cob.labelBinding(otherwise);
+      guardedBranches(node, alternative + 1, locals);
+      cob.labelBinding(end);
+    }
+
+    /** The nodes of a guarded CASE's branch that the CASE itself emits, in node order. */
+    void branchNodes(StageIR.Node node, int branch) {
+      for (int member : ir.caseBranch(node, branch)) {
+        if (guardOwner[member] == node.id()) {
+          rowNode(member);
+        }
+      }
+    }
+
+    /**
+     * One call node: its operands, then the null rule around the definition call, as {@code
+     * KernelEmitter.render} applies it.
+     */
+    void renderNode(StageIR.Node node, Locals locals, FailureExit exit) {
+      KernelDescriptor kernel = node.kernel();
+      NullRule rule = kernel.nullRule();
+      if (kernel.definition().isNone()) {
+        throw new EmitFailure("no definition for " + StageIR.name(node));
+      }
+      List<Operand> arguments = new ArrayList<>();
+      List<Operand> validities = new ArrayList<>();
+      // A string column's offsets are read once per value into a range local, which under the
+      // propagating rule is read only for a valid row.
+      for (int k = 0; k < node.inputs().size(); k++) {
+        StageIR.Node input = ir.nodes().get(node.inputs().get(k));
+        Operand validity = new Operand(() -> validity(input), boolean.class);
+        int range = -1;
+        if (input.physicalType() == PhysicalTypeId.STRING
+            && !input.constant()
+            && rule != NullRule.NEVER_NULL_INPUT_SENSITIVE) {
+          range = cob.allocateLocal(TypeKind.LONG);
+          if (rule == NullRule.PROPAGATE) {
+            int valid = cob.allocateLocal(TypeKind.INT);
+            validity(input);
+            cob.istore(valid);
+            validity = new Operand(() -> cob.iload(valid), boolean.class);
+            Label nullRow = cob.newLabel();
+            Label read = cob.newLabel();
+            cob.iload(valid).ifeq(nullRow);
+            utf8Range(input);
+            cob.goto_(read);
+            cob.labelBinding(nullRow);
+            cob.lconst_0();
+            cob.labelBinding(read);
+          } else {
+            utf8Range(input);
+          }
+          cob.lstore(range);
+        }
+        if (rule != NullRule.NEVER_NULL_INPUT_SENSITIVE) {
+          valueArguments(input, arguments, range);
+        }
+        validities.add(validity);
+      }
+      if (rule == NullRule.NEVER_NULL_INPUT_SENSITIVE) {
+        // The null-sensitive rule's definition arguments are the inputs' validity.
+        arguments.addAll(validities);
+      }
+      // A decimal kernel's precision bound and rescaling factor are constants of the stage.
+      for (long constant : ir.constants(node)) {
+        arguments.add(new Operand(() -> cob.loadConstant(constant), long.class));
+      }
+      switch (rule) {
+        case PROPAGATE -> propagate(node, arguments, validities, locals, exit);
+        case THREE_VALUED_AND -> threeValued(node, arguments, validities, locals, false);
+        case THREE_VALUED_OR -> threeValued(node, arguments, validities, locals, true);
+        case NEVER_NULL_INPUT_SENSITIVE -> inputSensitive(node, validities, locals);
+        case NEVER_NULL -> {
+          requireOneWord(node);
+          invoke(node, "", pushes(arguments), types(arguments), locals.value());
+          cob.iconst_1().istore(locals.valid());
+        }
+        case IGNORE_NULLS ->
+            throw new EmitFailure(
+                kernel.implementation() + " has no scalar null rule and cannot be emitted");
+      }
+    }
+
+    /**
+     * The propagating rule: the definition runs only when every input is valid; with every input
+     * known valid (a word-form body) it runs unconditionally. A two-word output calls its {@code
+     * Low} and then its {@code High} definition; the high word's owns the sink and the failure.
+     */
+    void propagate(
+        StageIR.Node node,
+        List<Operand> arguments,
+        List<Operand> validities,
+        Locals locals,
+        FailureExit exit) {
+      Label skip = cob.newLabel();
+      if (wordMode || validities.isEmpty()) {
+        cob.iconst_1().istore(locals.valid());
+      } else {
+        int[] valid = new int[validities.size()];
+        for (int i = 0; i < validities.size(); i++) {
+          valid[i] = cob.allocateLocal(TypeKind.INT);
+          validities.get(i).push().run();
+          cob.istore(valid[i]);
+        }
+        cob.iload(valid[0]);
+        for (int i = 1; i < valid.length; i++) {
+          cob.iload(valid[i]).iand();
+        }
+        cob.istore(locals.valid());
+        cob.iload(locals.valid()).ifeq(skip);
+      }
+      List<Class<?>> types = types(arguments);
+      int[] temps = temps(arguments);
+      List<Runnable> loads = loads(temps, types);
+      boolean wideOutput = node.kernel().wideOutput();
+      if (wideOutput) {
+        invoke(node, "Low", loads, types, locals.value());
+        invoke(node, "High", loads, types, locals.high());
+      } else {
+        invoke(node, "", loads, types, locals.value());
+      }
+      if (node.kernel().errorBehavior() != ErrorBehavior.NEVER) {
+        failure(node, wideOutput ? "High" : "", loads, types, exit);
+      }
+      cob.labelBinding(skip);
+    }
+
+    /**
+     * Kleene logic over two Boolean inputs whose values are read even when null: the result is
+     * valid when both inputs are, or when one valid input dominates.
+     */
+    void threeValued(
+        StageIR.Node node,
+        List<Operand> arguments,
+        List<Operand> validities,
+        Locals locals,
+        boolean disjunction) {
+      requireOneWord(node);
+      if (arguments.size() < 2 || validities.size() < 2) {
+        throw new EmitFailure(StageIR.name(node) + ": a three-valued rule needs two inputs");
+      }
+      List<Class<?>> types = new ArrayList<>();
+      int[] values = new int[arguments.size()];
+      for (int i = 0; i < arguments.size(); i++) {
+        values[i] = cob.allocateLocal(TypeKind.INT);
+        arguments.get(i).push().run();
+        cob.istore(values[i]);
+        types.add(boolean.class);
+      }
+      int[] valid = new int[validities.size()];
+      for (int i = 0; i < validities.size(); i++) {
+        valid[i] = cob.allocateLocal(TypeKind.INT);
+        validities.get(i).push().run();
+        cob.istore(valid[i]);
+      }
+      invoke(node, "", loads(values, types), types, locals.value());
+      cob.iload(valid[0]).iload(valid[1]).iand();
+      cob.iload(valid[0]).iload(values[0]);
+      if (!disjunction) {
+        cob.iconst_1().ixor();
+      }
+      cob.iand().ior();
+      cob.iload(valid[1]).iload(values[1]);
+      if (!disjunction) {
+        cob.iconst_1().ixor();
+      }
+      cob.iand().ior().istore(locals.valid());
+    }
+
+    /** The null-sensitive rule: the definition reads the inputs' validity, the result is valid. */
+    void inputSensitive(StageIR.Node node, List<Operand> validities, Locals locals) {
+      requireOneWord(node);
+      List<Class<?>> types = new ArrayList<>();
+      int[] valid = new int[validities.size()];
+      for (int i = 0; i < validities.size(); i++) {
+        valid[i] = cob.allocateLocal(TypeKind.INT);
+        validities.get(i).push().run();
+        cob.istore(valid[i]);
+        types.add(boolean.class);
+      }
+      invoke(node, "", loads(valid, types), types, locals.value());
+      cob.iconst_1().istore(locals.valid());
+    }
+
+    void requireOneWord(StageIR.Node node) {
+      if (node.kernel().wideOutput()) {
+        throw new EmitFailure(
+            StageIR.name(node) + ": a two-word output needs the propagating null rule");
+      }
+    }
+
+    void utf8Range(StageIR.Node input) {
+      int column = input.column();
+      cob.aload(column("data", column));
+      cob.aload(column("offsets", column));
+      cob.iload(column("base", column));
+      rowOf(input);
+      cob.invokestatic(
+          CD_OPS,
+          "utf8Range",
+          MethodTypeDesc.of(
+              ConstantDescs.CD_long,
+              CD_SEGMENT,
+              CD_SEGMENT,
+              ConstantDescs.CD_int,
+              ConstantDescs.CD_int));
+    }
+
+    /** Hoists each argument into a local of its type, read by the call and the failure method. */
+    int[] temps(List<Operand> arguments) {
+      int[] temps = new int[arguments.size()];
+      for (int i = 0; i < arguments.size(); i++) {
+        TypeKind kind = TypeKind.from(desc(arguments.get(i).type())).asLoadable();
+        arguments.get(i).push().run();
+        temps[i] = cob.allocateLocal(kind);
+        cob.storeLocal(kind, temps[i]);
+      }
+      return temps;
+    }
+
+    List<Runnable> loads(int[] temps, List<Class<?>> types) {
+      List<Runnable> loads = new ArrayList<>(temps.length);
+      for (int i = 0; i < temps.length; i++) {
+        int temp = temps[i];
+        TypeKind kind = TypeKind.from(desc(types.get(i))).asLoadable();
+        loads.add(() -> cob.loadLocal(kind, temp));
+      }
+      return loads;
+    }
+
+    static List<Runnable> pushes(List<Operand> operands) {
+      List<Runnable> pushes = new ArrayList<>(operands.size());
+      for (Operand operand : operands) {
+        pushes.add(operand.push());
+      }
+      return pushes;
+    }
+
+    static List<Class<?>> types(List<Operand> operands) {
+      List<Class<?>> types = new ArrayList<>(operands.size());
+      for (Operand operand : operands) {
+        types.add(operand.type());
+      }
+      return types;
+    }
+
+    /**
+     * {@code result = Owner.method<suffix>(arguments[, f.errors])}: the definition resolved exactly
+     * from the argument types and the node's result type.
+     */
+    void invoke(
+        StageIR.Node node,
+        String suffix,
+        List<Runnable> arguments,
+        List<Class<?>> types,
+        int result) {
+      KernelMethod definition = node.kernel().definition();
+      boolean fallible =
+          node.kernel().errorBehavior() != ErrorBehavior.NEVER && !suffix.equals("Low");
+      List<Class<?>> parameters = new ArrayList<>(types);
+      if (fallible) {
+        parameters.add(ErrorSink.class);
+      }
+      Class<?> returnType = wide(node.physicalType()) ? long.class : javaType(node.physicalType());
+      Method method = definition(definition, definition.method() + suffix, parameters, returnType);
+      for (Runnable argument : arguments) {
+        argument.run();
+      }
+      if (fallible) {
+        cob.aload(frame).getfield(CD_FRAME, "errors", CD_SINK);
+      }
+      callStatic(method);
+      cob.storeLocal(TypeKind.from(desc(returnType)).asLoadable(), result);
+    }
+
+    /**
+     * The failure branch of a fallible definition: record the first error of the node's failure
+     * slot and the lowest failing node, then {@code exit}.
+     */
+    void failure(
+        StageIR.Node node,
+        String suffix,
+        List<Runnable> arguments,
+        List<Class<?>> types,
+        FailureExit exit) {
+      KernelMethod definition = node.kernel().definition();
+      Method failure =
+          definition(
+              definition,
+              definition.method() + suffix + "Failure",
+              types,
+              FunctionValueException.class);
+      int slot = failSlot[node.id()];
+      Label ok = cob.newLabel();
+      Label recorded = cob.newLabel();
+      cob.aload(frame).getfield(CD_FRAME, "errors", CD_SINK);
+      cob.invokevirtual(CD_SINK, "takeFailure", MethodTypeDesc.of(ConstantDescs.CD_boolean));
+      cob.ifeq(ok);
+      // The failure method runs only for the slot's first failure; the frame records it.
+      cob.aload(frame).getfield(CD_FRAME, "errorRow", CD_INTS).loadConstant(slot).iaload();
+      if (exit == FailureExit.NEXT_ROW && !rowsAscending()) {
+        // Rows arrive in any order: a later failure at a lower row replaces the recorded one.
+        Label record = cob.newLabel();
+        int recordedRow = cob.allocateLocal(TypeKind.INT);
+        cob.istore(recordedRow);
+        cob.iload(recordedRow).iflt(record);
+        cob.iload(recordedRow).iload(row).if_icmple(recorded);
+        cob.labelBinding(record);
+      } else {
+        cob.ifge(recorded);
+      }
+      cob.aload(frame).loadConstant(slot);
+      if (exit == FailureExit.NEXT_ROW) {
+        cob.iload(row);
+      } else {
+        cob.iconst_0();
+      }
+      for (Runnable argument : arguments) {
+        argument.run();
+      }
+      callStatic(failure);
+      cob.invokestatic(CD_FRAME, "recordFailure", RECORD_FAILURE);
+      cob.labelBinding(recorded);
+      switch (exit) {
+        case NEXT_ROW -> cob.goto_(next);
+        case RETURN -> cob.iconst_0().ireturn();
+        case FALL_THROUGH -> {}
+      }
+      cob.labelBinding(ok);
+    }
+
+    void callStatic(Method method) {
+      Class<?>[] parameters = method.getParameterTypes();
+      ClassDesc[] parameterDescs = new ClassDesc[parameters.length];
+      for (int i = 0; i < parameters.length; i++) {
+        parameterDescs[i] = desc(parameters[i]);
+      }
+      cob.invokestatic(
+          desc(method.getDeclaringClass()),
+          method.getName(),
+          MethodTypeDesc.of(desc(method.getReturnType()), parameterDescs));
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Operands.
+
+    /**
+     * The definition arguments of input {@code node}; a string column reads its start and length
+     * from the {@code range} local {@link #renderNode} declared.
+     */
+    void valueArguments(StageIR.Node node, List<Operand> arguments, int range) {
+      switch (node.physicalType()) {
+        case BOOL, INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT ->
+            arguments.add(new Operand(() -> value(node), javaType(node.physicalType())));
+        case STRING -> stringArguments(node, arguments, range);
+        case INTERNAL_ID -> {
+          if (node.op() != StageIR.Op.COLUMN) {
+            throw new EmitFailure("internal ID operand is not a column: " + StageIR.name(node));
+          }
+          for (String field : new String[] {"tableIds", "idOffsets"}) {
+            arguments.add(
+                new Operand(
+                    () -> {
+                      cob.aload(column(field, node.column()));
+                      at(node);
+                      cob.invokestatic(CD_OPS, "longAt", SEGMENT_LONG_TO_LONG);
+                    },
+                    long.class));
+          }
+        }
+        case INT128, UINT128, INTERVAL -> {
+          arguments.add(new Operand(() -> word(node, false), long.class));
+          arguments.add(new Operand(() -> word(node, true), long.class));
+        }
+        case ANY -> {}
+        case ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, JSON, LIST, ARRAY, STRUCT, POINTER ->
+            throw new EmitFailure("no generated argument for " + node.physicalType());
+      }
+    }
+
+    void stringArguments(StageIR.Node node, List<Operand> arguments, int range) {
+      if (node.constant()) {
+        int slot = node.slot();
+        arguments.add(
+            new Operand(
+                () ->
+                    cob.aload(frame)
+                        .getfield(CD_FRAME, "utf8", CD_SEGMENTS)
+                        .loadConstant(slot)
+                        .aaload(),
+                MemorySegment.class));
+        arguments.add(new Operand(cob::lconst_0, long.class));
+        arguments.add(
+            new Operand(
+                () ->
+                    cob.aload(constants)
+                        .loadConstant(slot)
+                        .invokevirtual(CD_CONSTANTS, "utf8Length", SLOT_TO_INT),
+                int.class));
+        return;
+      }
+      if (range < 0 || node.op() != StageIR.Op.COLUMN) {
+        throw new EmitFailure("string operand without a column range: " + StageIR.name(node));
+      }
+      int column = node.column();
+      arguments.add(new Operand(() -> cob.aload(column("data", column)), MemorySegment.class));
+      arguments.add(
+          new Operand(
+              () ->
+                  cob.lload(range)
+                      .invokestatic(
+                          CD_OPS,
+                          "utf8Start",
+                          MethodTypeDesc.of(ConstantDescs.CD_long, ConstantDescs.CD_long)),
+              long.class));
+      arguments.add(
+          new Operand(
+              () ->
+                  cob.lload(range)
+                      .invokestatic(
+                          CD_OPS,
+                          "utf8Length",
+                          MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_long)),
+              int.class));
+    }
+
+    /** Pushes the low or high word of a two-word node. */
+    void word(StageIR.Node node, boolean high) {
+      if (node.constant()) {
+        cob.aload(constants).loadConstant(node.slot());
+        cob.invokevirtual(CD_CONSTANTS, high ? "highAt" : "longAt", SLOT_TO_LONG);
+        return;
+      }
+      String reader = high ? "int128HighAt" : "int128LowAt";
+      if (node.op() == StageIR.Op.COLUMN) {
+        cob.aload(column("data", node.column()));
+        at(node);
+        cob.invokestatic(CD_OPS, reader, SEGMENT_LONG_TO_LONG);
+        return;
+      }
+      Locals locals = local(node);
+      if (locals != null) {
+        cob.lload(high ? locals.high() : locals.value());
+        return;
+      }
+      if (partition.storage(node.id()) == Partition.Storage.BATCH) {
+        cob.aload(frame).getfield(CD_FRAME, high ? "batchHigh" : "batchValue", CD_LONGS);
+        cob.loadConstant(partition.storageIndex(node.id())).laload();
+        return;
+      }
+      frameArray(stored(node, false), partition.storageIndex(node.id()));
+      rowOf(node);
+      cob.i2l().invokestatic(CD_OPS, reader, SEGMENT_LONG_TO_LONG);
+    }
+
+    /** Pushes the buffer row of a column read: {@code (long) base + row}. */
+    void at(StageIR.Node node) {
+      cob.iload(column("base", node.column())).i2l();
+      rowOf(node);
+      cob.i2l().ladd();
+    }
+
+    /** The read row: the loop's row, or the flat row of a flat input. */
+    void rowOf(StageIR.Node node) {
+      if (node.domain() == StageIR.FLAT) {
+        if (node.op() != StageIR.Op.COLUMN) {
+          throw new EmitFailure("flat node is not a column: " + StageIR.name(node));
+        }
+        cob.iload(column("flatRow", node.column()));
+        return;
+      }
+      if (row < 0) {
+        throw new EmitFailure("row read outside a rows loop: " + StageIR.name(node));
+      }
+      cob.iload(row);
+    }
+
+    /** The locals of a node computed in this run, or {@code null} for one of another run. */
+    Locals local(StageIR.Node node) {
+      if (node.kernel() != null && node.kernel().definition().isNone()) {
+        throw new EmitFailure("unsupported node emitted: " + StageIR.name(node));
+      }
+      if (!computedHere(node)) {
+        return null;
+      }
+      Locals locals = nodeLocals.get(node.id());
+      if (locals == null) {
+        throw new EmitFailure("n" + node.id() + " is read before it is computed");
+      }
+      return locals;
+    }
+
+    /** Pushes the one-word value of {@code node}. */
+    void value(StageIR.Node node) {
+      PhysicalTypeId type = node.physicalType();
+      if (node.constant()) {
+        cob.aload(constants).loadConstant(node.slot());
+        cob.invokevirtual(
+            CD_CONSTANTS,
+            constantGetter(type),
+            MethodTypeDesc.of(desc(javaType(type)), ConstantDescs.CD_int));
+        return;
+      }
+      if (node.op() == StageIR.Op.COLUMN) {
+        cob.aload(column("data", node.column()));
+        at(node);
+        cob.invokestatic(CD_OPS, getter(type), getterType(type));
+        return;
+      }
+      Locals locals = local(node);
+      if (locals != null) {
+        cob.loadLocal(kind(type).asLoadable(), locals.value());
+        return;
+      }
+      if (partition.storage(node.id()) == Partition.Storage.BATCH) {
+        batchValue(node);
+        return;
+      }
+      frameArray(stored(node, false), partition.storageIndex(node.id()));
+      rowOf(node);
+      cob.i2l().invokestatic(CD_OPS, getter(type), getterType(type));
+    }
+
+    /** Pushes a flat node's value from its batch slot, converted from its {@code long} form. */
+    void batchValue(StageIR.Node node) {
+      PhysicalTypeId type = node.physicalType();
+      cob.aload(frame).getfield(CD_FRAME, "batchValue", CD_LONGS);
+      cob.loadConstant(partition.storageIndex(node.id())).laload();
+      switch (type) {
+        case BOOL -> {
+          Label zero = cob.newLabel();
+          Label done = cob.newLabel();
+          cob.lconst_0().lcmp().ifeq(zero);
+          cob.iconst_1().goto_(done);
+          cob.labelBinding(zero);
+          cob.iconst_0();
+          cob.labelBinding(done);
+        }
+        case INT64, UINT64 -> {}
+        case INT32, UINT32 -> cob.l2i();
+        case INT16, UINT16 -> cob.l2i().i2s();
+        case INT8, UINT8 -> cob.l2i().i2b();
+        // Floating batch values are held as raw bits.
+        case DOUBLE ->
+            cob.invokestatic(
+                CD_DOUBLE,
+                "longBitsToDouble",
+                MethodTypeDesc.of(ConstantDescs.CD_double, ConstantDescs.CD_long));
+        case FLOAT ->
+            cob.l2i()
+                .invokestatic(
+                    CD_FLOAT,
+                    "intBitsToFloat",
+                    MethodTypeDesc.of(ConstantDescs.CD_float, ConstantDescs.CD_int));
+        case ANY,
+            INT128,
+            INTERVAL,
+            INTERNAL_ID,
+            STRING,
+            ALP_EXCEPTION_FLOAT,
+            ALP_EXCEPTION_DOUBLE,
+            UINT128,
+            JSON,
+            LIST,
+            ARRAY,
+            STRUCT,
+            POINTER ->
+            throw new EmitFailure("no batch value for " + type);
+      }
+    }
+
+    /** Pushes the validity of {@code node}. */
+    void validity(StageIR.Node node) {
+      if (wordMode) {
+        // A word-form run applies its leaves' validity once per word (wordValidity).
+        cob.iconst_1();
+        return;
+      }
+      if (node.constant()) {
+        cob.aload(constants).loadConstant(node.slot());
+        cob.invokevirtual(CD_CONSTANTS, "isValid", SLOT_TO_BOOLEAN);
+        return;
+      }
+      if (node.op() == StageIR.Op.COLUMN) {
+        Label always = cob.newLabel();
+        Label done = cob.newLabel();
+        cob.iload(column("mayHaveNulls", node.column())).ifeq(always);
+        cob.aload(column("validity", node.column()));
+        at(node);
+        cob.invokestatic(CD_OPS, "bit", SEGMENT_LONG_TO_BOOLEAN);
+        cob.goto_(done);
+        cob.labelBinding(always);
+        cob.iconst_1();
+        cob.labelBinding(done);
+        return;
+      }
+      Locals locals = local(node);
+      if (locals != null) {
+        cob.iload(locals.valid());
+        return;
+      }
+      if (partition.storage(node.id()) == Partition.Storage.BATCH) {
+        cob.aload(frame).getfield(CD_FRAME, "batchValid", CD_BOOLEANS);
+        cob.loadConstant(partition.storageIndex(node.id())).baload();
+        return;
+      }
+      frameArray(stored(node, true), partition.storageIndex(node.id()));
+      rowOf(node);
+      cob.i2l().invokestatic(CD_OPS, "bit", SEGMENT_LONG_TO_BOOLEAN);
+    }
+
+    /** The frame field holding a materialized node's values or validity. */
+    String stored(StageIR.Node node, boolean validity) {
+      return switch (partition.storage(node.id())) {
+        case SCRATCH -> validity ? "scratchValidity" : "scratchValues";
+        case OUTPUT -> validity ? "outValidity" : "outValues";
+        case LEAF, REGISTER, BATCH -> throw new EmitFailure("n" + node.id() + " is not stored");
+      };
+    }
+
+    void frameArray(String field, int index) {
+      cob.aload(frame).getfield(CD_FRAME, field, CD_SEGMENTS).loadConstant(index).aaload();
+    }
+
+    void zero(TypeKind kind) {
+      TypeKind loadable = kind.asLoadable();
+      if (loadable == TypeKind.LONG) {
+        cob.lconst_0();
+      } else if (loadable == TypeKind.DOUBLE) {
+        cob.dconst_0();
+      } else if (loadable == TypeKind.FLOAT) {
+        cob.fconst_0();
+      } else {
+        cob.iconst_0();
+      }
+    }
+
+    NodeWriter(CodeBuilder cob, int frame) {
+      this.cob = cob;
+      this.frame = frame;
+    }
+
+    /** Whether this writer computes {@code node} into its locals; the others are stored. */
+    abstract boolean computedHere(StageIR.Node node);
+
+    /** Whether rows are visited in ascending order, so a slot's first failure is its lowest row. */
+    abstract boolean rowsAscending();
+
+    /** What follows a computed node: a run stores a projected or scratch value. */
+    abstract void afterNode(StageIR.Node node, Locals locals);
+  }
+
   /** Writes one run's method. */
-  private final class RunWriter {
+  private final class RunWriter extends NodeWriter {
     private final Partition.Run run;
-    private final CodeBuilder cob;
     private final List<Integer> refinedSteps = new ArrayList<>();
     private final Map<Integer, Integer> stepLocal = new HashMap<>();
     private final Set<Integer> outputs = new LinkedHashSet<>();
     private final Set<Integer> scratch = new LinkedHashSet<>();
     private final Map<Integer, Integer> nullLocal = new HashMap<>();
-
-    /** The hoisted frame fields of the input columns, by {@code field$column}. */
-    private final Map<String, Integer> columns = new HashMap<>();
 
     /** Per stored node: the word locals of its validity and, for a Boolean, its value, or -1. */
     private final Map<Integer, int[]> wordLocal = new LinkedHashMap<>();
@@ -279,31 +1156,30 @@ final class StageBytecodeEmitter {
     /** The prelude's node locals, live for the whole method. */
     private final Map<Integer, Locals> preludeLocals = new HashMap<>();
 
-    /** The node locals of the body being emitted, including the prelude's. */
-    private final Map<Integer, Locals> nodeLocals = new HashMap<>();
-
-    /** The constants local. */
-    private int constants;
-
-    /** The loop's locals, -1 outside a rows loop. */
-    private int row = -1;
-
+    /** The loop's lane, selection word and word-filter result locals, -1 outside a rows loop. */
     private int lane = -1;
+
     private int sel = -1;
     private int keep = -1;
 
-    /** The {@code continue} target of the loop body being emitted. */
-    private Label next;
-
-    /**
-     * While emitting the word-at-a-time body of a dense loop: inputs read as valid, and the
-     * refinement collects its result bit instead of branching (see {@link #wordFilter}).
-     */
-    private boolean wordMode;
-
     RunWriter(Partition.Run run, CodeBuilder cob) {
+      super(cob, FRAME);
       this.run = run;
-      this.cob = cob;
+    }
+
+    @Override
+    boolean computedHere(StageIR.Node node) {
+      return partition.runOf(node.id()) == run.index();
+    }
+
+    @Override
+    boolean rowsAscending() {
+      return true;
+    }
+
+    @Override
+    void afterNode(StageIR.Node node, Locals locals) {
+      store(node, locals);
     }
 
     void write() {
@@ -345,57 +1221,8 @@ final class StageBytecodeEmitter {
         readColumns(ir.nodes().get(nodeId), read);
       }
       for (int column : read) {
-        StageIR.Column spec = ir.columns().get(column);
-        hoist("data", column, CD_SEGMENTS);
-        hoist("validity", column, CD_SEGMENTS);
-        hoist("base", column, CD_INTS);
-        hoist("mayHaveNulls", column, CD_BOOLEANS);
-        if (spec.physicalType() == PhysicalTypeId.STRING) {
-          hoist("offsets", column, CD_SEGMENTS);
-        }
-        if (spec.physicalType() == PhysicalTypeId.INTERNAL_ID) {
-          hoist("tableIds", column, CD_SEGMENTS);
-          hoist("idOffsets", column, CD_SEGMENTS);
-        }
-        if (spec.domain() == StageIR.FLAT || spec.encoding() == StageIR.Encoding.FLAT) {
-          hoist("flatRow", column, CD_INTS);
-        }
+        hoistColumn(column);
       }
-    }
-
-    private void readColumns(StageIR.Node node, Set<Integer> read) {
-      if (node.op() == StageIR.Op.COLUMN) {
-        read.add(node.column());
-      }
-      for (int input : node.inputs()) {
-        StageIR.Node in = ir.nodes().get(input);
-        if (in.op() == StageIR.Op.COLUMN) {
-          read.add(in.column());
-        }
-      }
-    }
-
-    private void hoist(String field, int column, ClassDesc arrayType) {
-      boolean reference = arrayType.equals(CD_SEGMENTS);
-      int slot = cob.allocateLocal(reference ? TypeKind.REFERENCE : TypeKind.INT);
-      cob.aload(FRAME).getfield(CD_FRAME, field, arrayType).loadConstant(column);
-      if (reference) {
-        cob.aaload().astore(slot);
-      } else if (arrayType.equals(CD_BOOLEANS)) {
-        cob.baload().istore(slot);
-      } else {
-        cob.iaload().istore(slot);
-      }
-      columns.put(field + "$" + column, slot);
-    }
-
-    /** The hoisted local of frame field {@code field} of input column {@code column}. */
-    private int column(String field, int column) {
-      Integer slot = columns.get(field + "$" + column);
-      if (slot == null) {
-        throw new EmitFailure("frame field " + field + " of column " + column + " is not hoisted");
-      }
-      return slot;
     }
 
     /**
@@ -414,18 +1241,18 @@ final class StageBytecodeEmitter {
       int mask = cob.allocateLocal(TypeKind.REFERENCE);
       int end = cob.allocateLocal(TypeKind.INT);
       int words = cob.allocateLocal(TypeKind.INT);
-      cob.aload(FRAME).getfield(CD_FRAME, "mask", CD_LONGS.arrayType());
+      cob.aload(frame).getfield(CD_FRAME, "mask", CD_LONGS.arrayType());
       cob.loadConstant(domain).aaload().astore(mask);
-      cob.aload(FRAME).getfield(CD_FRAME, "end", CD_INTS).loadConstant(domain).iaload().istore(end);
+      cob.aload(frame).getfield(CD_FRAME, "end", CD_INTS).loadConstant(domain).iaload().istore(end);
       cob.iload(end).loadConstant(63).iadd().loadConstant(6).iushr().istore(words);
       int denseFlag = -1;
       int start = -1;
       if (first) {
         denseFlag = cob.allocateLocal(TypeKind.INT);
         start = cob.allocateLocal(TypeKind.INT);
-        cob.aload(FRAME).getfield(CD_FRAME, "allSelected", CD_BOOLEANS);
+        cob.aload(frame).getfield(CD_FRAME, "allSelected", CD_BOOLEANS);
         cob.loadConstant(domain).baload().istore(denseFlag);
-        cob.aload(FRAME).getfield(CD_FRAME, "start", CD_INTS);
+        cob.aload(frame).getfield(CD_FRAME, "start", CD_INTS);
         cob.loadConstant(domain).iaload().istore(start);
       }
       for (StageIR.Event event : run.events()) {
@@ -609,7 +1436,7 @@ final class StageBytecodeEmitter {
               wide ? ConstantDescs.CD_long : ConstantDescs.CD_int,
               ConstantDescs.CD_int));
       cob.lstore(keep);
-      cob.aload(FRAME).dup().getfield(CD_FRAME, "flavorRows", ConstantDescs.CD_long);
+      cob.aload(frame).dup().getfield(CD_FRAME, "flavorRows", ConstantDescs.CD_long);
       cob.loadConstant(64L).ladd().putfield(CD_FRAME, "flavorRows", ConstantDescs.CD_long);
       cob.goto_(exit);
       cob.labelBinding(scalar);
@@ -646,22 +1473,22 @@ final class StageBytecodeEmitter {
         int output = partition.storageIndex(nodeId);
         Label skip = cob.newLabel();
         cob.iload(nullLocal.get(output)).ifeq(skip);
-        cob.aload(FRAME).getfield(CD_FRAME, "outNulls", CD_BOOLEANS);
+        cob.aload(frame).getfield(CD_FRAME, "outNulls", CD_BOOLEANS);
         cob.loadConstant(output).iconst_1().bastore();
         cob.labelBinding(skip);
       }
       for (int step : refinedSteps) {
-        cob.aload(FRAME).getfield(CD_FRAME, "stepSelected", CD_LONGS);
+        cob.aload(frame).getfield(CD_FRAME, "stepSelected", CD_LONGS);
         cob.loadConstant(step).lload(stepLocal.get(step)).lastore();
       }
       Label ok = cob.newLabel();
-      cob.aload(FRAME).getfield(CD_FRAME, "failedNode", ConstantDescs.CD_int).iflt(ok);
+      cob.aload(frame).getfield(CD_FRAME, "failedNode", ConstantDescs.CD_int).iflt(ok);
       cob.iconst_0().ireturn();
       cob.labelBinding(ok);
       for (int step : refinedSteps) {
         Label kept = cob.newLabel();
         cob.lload(stepLocal.get(step)).lconst_0().lcmp().ifne(kept);
-        cob.aload(FRAME).loadConstant(step).putfield(CD_FRAME, "droppedStep", ConstantDescs.CD_int);
+        cob.aload(frame).loadConstant(step).putfield(CD_FRAME, "droppedStep", ConstantDescs.CD_int);
         cob.iconst_0().ireturn();
         cob.labelBinding(kept);
       }
@@ -875,112 +1702,6 @@ final class StageBytecodeEmitter {
       }
     }
 
-    private void rowNode(int nodeId) {
-      StageIR.Node node = ir.nodes().get(nodeId);
-      Locals locals = declaration(node);
-      if (node.op() == StageIR.Op.CASE) {
-        if (ir.guardedCase(node)) {
-          guardedBranches(node, 0, locals);
-        } else {
-          selectCase(node, locals);
-        }
-      } else {
-        renderNode(node, locals, FailureExit.NEXT_ROW);
-      }
-      store(node, locals);
-    }
-
-    /** Declares and zeroes a node's result and validity locals. */
-    private Locals declaration(StageIR.Node node) {
-      Locals locals;
-      if (wide(node.physicalType())) {
-        locals =
-            new Locals(
-                cob.allocateLocal(TypeKind.LONG),
-                cob.allocateLocal(TypeKind.LONG),
-                cob.allocateLocal(TypeKind.INT));
-        cob.lconst_0().lstore(locals.value());
-        cob.lconst_0().lstore(locals.high());
-      } else {
-        TypeKind kind = kind(node.physicalType()).asLoadable();
-        locals = new Locals(cob.allocateLocal(kind), -1, cob.allocateLocal(TypeKind.INT));
-        zero(kind);
-        cob.storeLocal(kind, locals.value());
-      }
-      cob.iconst_0().istore(locals.valid());
-      nodeLocals.put(node.id(), locals);
-      return locals;
-    }
-
-    /**
-     * A branch-free CASE: value and validity of the first alternative whose WHEN is a valid true,
-     * else of the ELSE; every branch value is already computed.
-     */
-    private void selectCase(StageIR.Node node, Locals locals) {
-      List<Integer> inputs = node.inputs();
-      Label done = cob.newLabel();
-      for (int i = 0; i + 1 < inputs.size(); i += 2) {
-        StageIR.Node when = ir.nodes().get(inputs.get(i));
-        StageIR.Node then = ir.nodes().get(inputs.get(i + 1));
-        Label otherwise = cob.newLabel();
-        validity(when);
-        cob.ifeq(otherwise);
-        value(when);
-        cob.ifeq(otherwise);
-        assignFrom(then, locals);
-        cob.goto_(done);
-        cob.labelBinding(otherwise);
-      }
-      assignFrom(ir.nodes().get(inputs.getLast()), locals);
-      cob.labelBinding(done);
-    }
-
-    /** {@code result = value(source); valid = validity(source);} for a one-word CASE. */
-    private void assignFrom(StageIR.Node source, Locals locals) {
-      value(source);
-      cob.storeLocal(kind(source.physicalType()).asLoadable(), locals.value());
-      validity(source);
-      cob.istore(locals.valid());
-    }
-
-    /**
-     * A guarded CASE from alternative {@code alternative} on: the WHEN's nodes, then a branch whose
-     * THEN block computes only that branch's nodes, the ELSE innermost.
-     */
-    private void guardedBranches(StageIR.Node node, int alternative, Locals locals) {
-      List<Integer> inputs = node.inputs();
-      int alternatives = (inputs.size() - 1) / 2;
-      if (alternative == alternatives) {
-        branchNodes(node, inputs.size() - 1);
-        assignFrom(ir.nodes().get(inputs.getLast()), locals);
-        return;
-      }
-      branchNodes(node, 2 * alternative);
-      StageIR.Node when = ir.nodes().get(inputs.get(2 * alternative));
-      StageIR.Node then = ir.nodes().get(inputs.get(2 * alternative + 1));
-      Label otherwise = cob.newLabel();
-      Label end = cob.newLabel();
-      validity(when);
-      cob.ifeq(otherwise);
-      value(when);
-      cob.ifeq(otherwise);
-      branchNodes(node, 2 * alternative + 1);
-      assignFrom(then, locals);
-      cob.goto_(end);
-      cob.labelBinding(otherwise);
-      guardedBranches(node, alternative + 1, locals);
-      cob.labelBinding(end);
-    }
-
-    /** The nodes of a guarded CASE's branch that the CASE itself emits, in node order. */
-    private void branchNodes(StageIR.Node node, int branch) {
-      for (int member : ir.caseBranch(node, branch)) {
-        if (guardOwner[member] == node.id()) {
-          rowNode(member);
-        }
-      }
-    }
-
     /**
      * A flat node, once per batch: computed, kept in its batch slot, written to row 0 of its
      * output, and with {@code RETURN} the run fails at a recorded failure.
@@ -1002,7 +1723,7 @@ final class StageBytecodeEmitter {
       }
       if (exit == FailureExit.RETURN) {
         Label ok = cob.newLabel();
-        cob.aload(FRAME).getfield(CD_FRAME, "failedNode", ConstantDescs.CD_int).iflt(ok);
+        cob.aload(frame).getfield(CD_FRAME, "failedNode", ConstantDescs.CD_int).iflt(ok);
         cob.iconst_0().ireturn();
         cob.labelBinding(ok);
       }
@@ -1011,10 +1732,10 @@ final class StageBytecodeEmitter {
     /** {@code batchValue[slot]}, {@code batchHigh[slot]} and {@code batchValid[slot]}. */
     private void batchSlot(StageIR.Node node, int slot, Locals locals) {
       PhysicalTypeId type = node.physicalType();
-      cob.aload(FRAME).getfield(CD_FRAME, "batchValue", CD_LONGS).loadConstant(slot);
+      cob.aload(frame).getfield(CD_FRAME, "batchValue", CD_LONGS).loadConstant(slot);
       if (wide(type)) {
         cob.lload(locals.value()).lastore();
-        cob.aload(FRAME).getfield(CD_FRAME, "batchHigh", CD_LONGS).loadConstant(slot);
+        cob.aload(frame).getfield(CD_FRAME, "batchHigh", CD_LONGS).loadConstant(slot);
         cob.lload(locals.high()).lastore();
       } else {
         TypeKind kind = kind(type);
@@ -1036,7 +1757,7 @@ final class StageBytecodeEmitter {
         }
         cob.lastore();
       }
-      cob.aload(FRAME).getfield(CD_FRAME, "batchValid", CD_BOOLEANS).loadConstant(slot);
+      cob.aload(frame).getfield(CD_FRAME, "batchValid", CD_BOOLEANS).loadConstant(slot);
       cob.iload(locals.valid()).bastore();
     }
 
@@ -1058,328 +1779,9 @@ final class StageBytecodeEmitter {
       cob.lconst_0().iload(locals.valid()).invokestatic(CD_OPS, "setBit", SET_BIT);
       Label valid = cob.newLabel();
       cob.iload(locals.valid()).ifne(valid);
-      cob.aload(FRAME).getfield(CD_FRAME, "outNulls", CD_BOOLEANS);
+      cob.aload(frame).getfield(CD_FRAME, "outNulls", CD_BOOLEANS);
       cob.loadConstant(output).iconst_1().bastore();
       cob.labelBinding(valid);
-    }
-
-    /**
-     * One call node: its operands, then the null rule around the definition call, as {@code
-     * KernelEmitter.render} applies it.
-     */
-    private void renderNode(StageIR.Node node, Locals locals, FailureExit exit) {
-      KernelDescriptor kernel = node.kernel();
-      NullRule rule = kernel.nullRule();
-      if (kernel.definition().isNone()) {
-        throw new EmitFailure("no definition for " + StageIR.name(node));
-      }
-      List<Operand> arguments = new ArrayList<>();
-      List<Operand> validities = new ArrayList<>();
-      // A string column's offsets are read once per value into a range local, which under the
-      // propagating rule is read only for a valid row.
-      for (int k = 0; k < node.inputs().size(); k++) {
-        StageIR.Node input = ir.nodes().get(node.inputs().get(k));
-        Operand validity = new Operand(() -> validity(input), boolean.class);
-        int range = -1;
-        if (input.physicalType() == PhysicalTypeId.STRING
-            && !input.constant()
-            && rule != NullRule.NEVER_NULL_INPUT_SENSITIVE) {
-          range = cob.allocateLocal(TypeKind.LONG);
-          if (rule == NullRule.PROPAGATE) {
-            int valid = cob.allocateLocal(TypeKind.INT);
-            validity(input);
-            cob.istore(valid);
-            validity = new Operand(() -> cob.iload(valid), boolean.class);
-            Label nullRow = cob.newLabel();
-            Label read = cob.newLabel();
-            cob.iload(valid).ifeq(nullRow);
-            utf8Range(input);
-            cob.goto_(read);
-            cob.labelBinding(nullRow);
-            cob.lconst_0();
-            cob.labelBinding(read);
-          } else {
-            utf8Range(input);
-          }
-          cob.lstore(range);
-        }
-        if (rule != NullRule.NEVER_NULL_INPUT_SENSITIVE) {
-          valueArguments(input, arguments, range);
-        }
-        validities.add(validity);
-      }
-      if (rule == NullRule.NEVER_NULL_INPUT_SENSITIVE) {
-        // The null-sensitive rule's definition arguments are the inputs' validity.
-        arguments.addAll(validities);
-      }
-      // A decimal kernel's precision bound and rescaling factor are constants of the stage.
-      for (long constant : ir.constants(node)) {
-        arguments.add(new Operand(() -> cob.loadConstant(constant), long.class));
-      }
-      switch (rule) {
-        case PROPAGATE -> propagate(node, arguments, validities, locals, exit);
-        case THREE_VALUED_AND -> threeValued(node, arguments, validities, locals, false);
-        case THREE_VALUED_OR -> threeValued(node, arguments, validities, locals, true);
-        case NEVER_NULL_INPUT_SENSITIVE -> inputSensitive(node, validities, locals);
-        case NEVER_NULL -> {
-          requireOneWord(node);
-          invoke(node, "", pushes(arguments), types(arguments), locals.value());
-          cob.iconst_1().istore(locals.valid());
-        }
-        case IGNORE_NULLS ->
-            throw new EmitFailure(
-                kernel.implementation() + " has no scalar null rule and cannot be emitted");
-      }
-    }
-
-    /**
-     * The propagating rule: the definition runs only when every input is valid; with every input
-     * known valid (a word-form body) it runs unconditionally. A two-word output calls its {@code
-     * Low} and then its {@code High} definition; the high word's owns the sink and the failure.
-     */
-    private void propagate(
-        StageIR.Node node,
-        List<Operand> arguments,
-        List<Operand> validities,
-        Locals locals,
-        FailureExit exit) {
-      Label skip = cob.newLabel();
-      if (wordMode || validities.isEmpty()) {
-        cob.iconst_1().istore(locals.valid());
-      } else {
-        int[] valid = new int[validities.size()];
-        for (int i = 0; i < validities.size(); i++) {
-          valid[i] = cob.allocateLocal(TypeKind.INT);
-          validities.get(i).push().run();
-          cob.istore(valid[i]);
-        }
-        cob.iload(valid[0]);
-        for (int i = 1; i < valid.length; i++) {
-          cob.iload(valid[i]).iand();
-        }
-        cob.istore(locals.valid());
-        cob.iload(locals.valid()).ifeq(skip);
-      }
-      List<Class<?>> types = types(arguments);
-      int[] temps = temps(arguments);
-      List<Runnable> loads = loads(temps, types);
-      boolean wideOutput = node.kernel().wideOutput();
-      if (wideOutput) {
-        invoke(node, "Low", loads, types, locals.value());
-        invoke(node, "High", loads, types, locals.high());
-      } else {
-        invoke(node, "", loads, types, locals.value());
-      }
-      if (node.kernel().errorBehavior() != ErrorBehavior.NEVER) {
-        failure(node, wideOutput ? "High" : "", loads, types, exit);
-      }
-      cob.labelBinding(skip);
-    }
-
-    /**
-     * Kleene logic over two Boolean inputs whose values are read even when null: the result is
-     * valid when both inputs are, or when one valid input dominates.
-     */
-    private void threeValued(
-        StageIR.Node node,
-        List<Operand> arguments,
-        List<Operand> validities,
-        Locals locals,
-        boolean disjunction) {
-      requireOneWord(node);
-      if (arguments.size() < 2 || validities.size() < 2) {
-        throw new EmitFailure(StageIR.name(node) + ": a three-valued rule needs two inputs");
-      }
-      List<Class<?>> types = new ArrayList<>();
-      int[] values = new int[arguments.size()];
-      for (int i = 0; i < arguments.size(); i++) {
-        values[i] = cob.allocateLocal(TypeKind.INT);
-        arguments.get(i).push().run();
-        cob.istore(values[i]);
-        types.add(boolean.class);
-      }
-      int[] valid = new int[validities.size()];
-      for (int i = 0; i < validities.size(); i++) {
-        valid[i] = cob.allocateLocal(TypeKind.INT);
-        validities.get(i).push().run();
-        cob.istore(valid[i]);
-      }
-      invoke(node, "", loads(values, types), types, locals.value());
-      cob.iload(valid[0]).iload(valid[1]).iand();
-      cob.iload(valid[0]).iload(values[0]);
-      if (!disjunction) {
-        cob.iconst_1().ixor();
-      }
-      cob.iand().ior();
-      cob.iload(valid[1]).iload(values[1]);
-      if (!disjunction) {
-        cob.iconst_1().ixor();
-      }
-      cob.iand().ior().istore(locals.valid());
-    }
-
-    /** The null-sensitive rule: the definition reads the inputs' validity, the result is valid. */
-    private void inputSensitive(StageIR.Node node, List<Operand> validities, Locals locals) {
-      requireOneWord(node);
-      List<Class<?>> types = new ArrayList<>();
-      int[] valid = new int[validities.size()];
-      for (int i = 0; i < validities.size(); i++) {
-        valid[i] = cob.allocateLocal(TypeKind.INT);
-        validities.get(i).push().run();
-        cob.istore(valid[i]);
-        types.add(boolean.class);
-      }
-      invoke(node, "", loads(valid, types), types, locals.value());
-      cob.iconst_1().istore(locals.valid());
-    }
-
-    private void requireOneWord(StageIR.Node node) {
-      if (node.kernel().wideOutput()) {
-        throw new EmitFailure(
-            StageIR.name(node) + ": a two-word output needs the propagating null rule");
-      }
-    }
-
-    private void utf8Range(StageIR.Node input) {
-      int column = input.column();
-      cob.aload(column("data", column));
-      cob.aload(column("offsets", column));
-      cob.iload(column("base", column));
-      rowOf(input);
-      cob.invokestatic(
-          CD_OPS,
-          "utf8Range",
-          MethodTypeDesc.of(
-              ConstantDescs.CD_long,
-              CD_SEGMENT,
-              CD_SEGMENT,
-              ConstantDescs.CD_int,
-              ConstantDescs.CD_int));
-    }
-
-    /** Hoists each argument into a local of its type, read by the call and the failure method. */
-    private int[] temps(List<Operand> arguments) {
-      int[] temps = new int[arguments.size()];
-      for (int i = 0; i < arguments.size(); i++) {
-        TypeKind kind = TypeKind.from(desc(arguments.get(i).type())).asLoadable();
-        arguments.get(i).push().run();
-        temps[i] = cob.allocateLocal(kind);
-        cob.storeLocal(kind, temps[i]);
-      }
-      return temps;
-    }
-
-    private List<Runnable> loads(int[] temps, List<Class<?>> types) {
-      List<Runnable> loads = new ArrayList<>(temps.length);
-      for (int i = 0; i < temps.length; i++) {
-        int temp = temps[i];
-        TypeKind kind = TypeKind.from(desc(types.get(i))).asLoadable();
-        loads.add(() -> cob.loadLocal(kind, temp));
-      }
-      return loads;
-    }
-
-    private static List<Runnable> pushes(List<Operand> operands) {
-      List<Runnable> pushes = new ArrayList<>(operands.size());
-      for (Operand operand : operands) {
-        pushes.add(operand.push());
-      }
-      return pushes;
-    }
-
-    private static List<Class<?>> types(List<Operand> operands) {
-      List<Class<?>> types = new ArrayList<>(operands.size());
-      for (Operand operand : operands) {
-        types.add(operand.type());
-      }
-      return types;
-    }
-
-    /**
-     * {@code result = Owner.method<suffix>(arguments[, f.errors])}: the definition resolved exactly
-     * from the argument types and the node's result type.
-     */
-    private void invoke(
-        StageIR.Node node,
-        String suffix,
-        List<Runnable> arguments,
-        List<Class<?>> types,
-        int result) {
-      KernelMethod definition = node.kernel().definition();
-      boolean fallible =
-          node.kernel().errorBehavior() != ErrorBehavior.NEVER && !suffix.equals("Low");
-      List<Class<?>> parameters = new ArrayList<>(types);
-      if (fallible) {
-        parameters.add(ErrorSink.class);
-      }
-      Class<?> returnType = wide(node.physicalType()) ? long.class : javaType(node.physicalType());
-      Method method = definition(definition, definition.method() + suffix, parameters, returnType);
-      for (Runnable argument : arguments) {
-        argument.run();
-      }
-      if (fallible) {
-        cob.aload(FRAME).getfield(CD_FRAME, "errors", CD_SINK);
-      }
-      callStatic(method);
-      cob.storeLocal(TypeKind.from(desc(returnType)).asLoadable(), result);
-    }
-
-    /**
-     * The failure branch of a fallible definition: record the first error of the node's failure
-     * slot and the lowest failing node, then {@code exit}.
-     */
-    private void failure(
-        StageIR.Node node,
-        String suffix,
-        List<Runnable> arguments,
-        List<Class<?>> types,
-        FailureExit exit) {
-      KernelMethod definition = node.kernel().definition();
-      Method failure =
-          definition(
-              definition,
-              definition.method() + suffix + "Failure",
-              types,
-              FunctionValueException.class);
-      int slot = failSlot[node.id()];
-      Label ok = cob.newLabel();
-      Label recorded = cob.newLabel();
-      cob.aload(FRAME).getfield(CD_FRAME, "errors", CD_SINK);
-      cob.invokevirtual(CD_SINK, "takeFailure", MethodTypeDesc.of(ConstantDescs.CD_boolean));
-      cob.ifeq(ok);
-      // The failure method runs only for the slot's first failure; the frame records it.
-      cob.aload(FRAME).getfield(CD_FRAME, "errorRow", CD_INTS).loadConstant(slot).iaload();
-      cob.ifge(recorded);
-      cob.aload(FRAME).loadConstant(slot);
-      if (exit == FailureExit.NEXT_ROW) {
-        cob.iload(row);
-      } else {
-        cob.iconst_0();
-      }
-      for (Runnable argument : arguments) {
-        argument.run();
-      }
-      callStatic(failure);
-      cob.invokestatic(CD_FRAME, "recordFailure", RECORD_FAILURE);
-      cob.labelBinding(recorded);
-      switch (exit) {
-        case NEXT_ROW -> cob.goto_(next);
-        case RETURN -> cob.iconst_0().ireturn();
-        case FALL_THROUGH -> {}
-      }
-      cob.labelBinding(ok);
-    }
-
-    private void callStatic(Method method) {
-      Class<?>[] parameters = method.getParameterTypes();
-      ClassDesc[] parameterDescs = new ClassDesc[parameters.length];
-      for (int i = 0; i < parameters.length; i++) {
-        parameterDescs[i] = desc(parameters[i]);
-      }
-      cob.invokestatic(
-          desc(method.getDeclaringClass()),
-          method.getName(),
-          MethodTypeDesc.of(desc(method.getReturnType()), parameterDescs));
     }
 
     private void refine(StageIR.RefineSelection refine) {
@@ -1392,11 +1794,11 @@ final class StageBytecodeEmitter {
         value(node);
         cob.ifne(kept);
         cob.labelBinding(drop);
-        cob.aload(FRAME).loadConstant(refine.step());
+        cob.aload(frame).loadConstant(refine.step());
         cob.putfield(CD_FRAME, "droppedStep", ConstantDescs.CD_int);
         cob.iconst_0().ireturn();
         cob.labelBinding(kept);
-        cob.aload(FRAME).getfield(CD_FRAME, "stepSelected", CD_LONGS);
+        cob.aload(frame).getfield(CD_FRAME, "stepSelected", CD_LONGS);
         cob.loadConstant(refine.step()).lconst_1().lastore();
         return;
       }
@@ -1456,300 +1858,77 @@ final class StageBytecodeEmitter {
         cob.iload(flag).iload(locals.valid()).iconst_1().ixor().ior().istore(flag);
       }
     }
+  }
 
-    // ---------------------------------------------------------------------------------------
-    // Operands.
+  /**
+   * Writes the fused arguments of one aggregate update method (change 136, design D5): at method
+   * entry, the region's frame from {@code OperatorFrame.expression}, the constants and every column
+   * the method's arguments read, in locals; then per evaluation an argument's nodes over the row
+   * local, in node order. The nodes it reads but does not compute are flat values, written outputs
+   * and leaves, which the region's frame holds for the batch.
+   */
+  private final class ArgumentWriter extends NodeWriter
+      implements AggregateUpdateEmitter.ArgumentSite {
 
-    /**
-     * The definition arguments of input {@code node}; a string column reads its start and length
-     * from the {@code range} local {@link #renderNode} declared.
-     */
-    private void valueArguments(StageIR.Node node, List<Operand> arguments, int range) {
-      switch (node.physicalType()) {
-        case BOOL, INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT ->
-            arguments.add(new Operand(() -> value(node), javaType(node.physicalType())));
-        case STRING -> stringArguments(node, arguments, range);
-        case INTERNAL_ID -> {
-          if (node.op() != StageIR.Op.COLUMN) {
-            throw new EmitFailure("internal ID operand is not a column: " + StageIR.name(node));
+    /** The nodes of the argument being evaluated. */
+    private Set<Integer> computing = Set.of();
+
+    ArgumentWriter(CodeBuilder cob, int from, int to) {
+      super(cob, cob.allocateLocal(TypeKind.REFERENCE));
+      cob.aload(1).getfield(CD_OPERATOR_FRAME, "expression", CD_FRAME).astore(frame);
+      constants = cob.allocateLocal(TypeKind.REFERENCE);
+      cob.aload(0).getfield(self, "c$", CD_CONSTANTS).astore(constants);
+      Set<Integer> read = new LinkedHashSet<>();
+      for (int a = from; a < to; a++) {
+        for (int id : fused.closures().get(a)) {
+          readColumns(ir.nodes().get(id), read);
+        }
+      }
+      for (int column : read) {
+        hoistColumn(column);
+      }
+      row = cob.allocateLocal(TypeKind.INT);
+    }
+
+    @Override
+    public int row() {
+      return row;
+    }
+
+    @Override
+    public int[] evaluate(int aggregate, Label skip) {
+      List<Integer> members = fused.closures().get(aggregate);
+      computing = Set.copyOf(members);
+      next = skip;
+      nodeLocals.clear();
+      for (int id : members) {
+        int owner = guardOwner[id];
+        if (owner >= 0) {
+          // A guarded CASE emits the nodes of its branches inside them.
+          if (!computing.contains(owner)) {
+            throw new EmitFailure("n" + id + " belongs to a CASE outside its fused argument");
           }
-          for (String field : new String[] {"tableIds", "idOffsets"}) {
-            arguments.add(
-                new Operand(
-                    () -> {
-                      cob.aload(column(field, node.column()));
-                      at(node);
-                      cob.invokestatic(CD_OPS, "longAt", SEGMENT_LONG_TO_LONG);
-                    },
-                    long.class));
-          }
+          continue;
         }
-        case INT128, UINT128, INTERVAL -> {
-          arguments.add(new Operand(() -> word(node, false), long.class));
-          arguments.add(new Operand(() -> word(node, true), long.class));
-        }
-        case ANY -> {}
-        case ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, JSON, LIST, ARRAY, STRUCT, POINTER ->
-            throw new EmitFailure("no generated argument for " + node.physicalType());
+        rowNode(id);
       }
+      Locals root = nodeLocals.get(fused.roots().get(aggregate));
+      cob.iload(root.valid()).ifeq(skip);
+      return new int[] {root.value(), root.high()};
     }
 
-    private void stringArguments(StageIR.Node node, List<Operand> arguments, int range) {
-      if (node.constant()) {
-        int slot = node.slot();
-        arguments.add(
-            new Operand(
-                () ->
-                    cob.aload(FRAME)
-                        .getfield(CD_FRAME, "utf8", CD_SEGMENTS)
-                        .loadConstant(slot)
-                        .aaload(),
-                MemorySegment.class));
-        arguments.add(new Operand(cob::lconst_0, long.class));
-        arguments.add(
-            new Operand(
-                () ->
-                    cob.aload(constants)
-                        .loadConstant(slot)
-                        .invokevirtual(CD_CONSTANTS, "utf8Length", SLOT_TO_INT),
-                int.class));
-        return;
-      }
-      if (range < 0 || node.op() != StageIR.Op.COLUMN) {
-        throw new EmitFailure("string operand without a column range: " + StageIR.name(node));
-      }
-      int column = node.column();
-      arguments.add(new Operand(() -> cob.aload(column("data", column)), MemorySegment.class));
-      arguments.add(
-          new Operand(
-              () ->
-                  cob.lload(range)
-                      .invokestatic(
-                          CD_OPS,
-                          "utf8Start",
-                          MethodTypeDesc.of(ConstantDescs.CD_long, ConstantDescs.CD_long)),
-              long.class));
-      arguments.add(
-          new Operand(
-              () ->
-                  cob.lload(range)
-                      .invokestatic(
-                          CD_OPS,
-                          "utf8Length",
-                          MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_long)),
-              int.class));
+    @Override
+    boolean computedHere(StageIR.Node node) {
+      return computing.contains(node.id());
     }
 
-    /** Pushes the low or high word of a two-word node. */
-    private void word(StageIR.Node node, boolean high) {
-      if (node.constant()) {
-        cob.aload(constants).loadConstant(node.slot());
-        cob.invokevirtual(CD_CONSTANTS, high ? "highAt" : "longAt", SLOT_TO_LONG);
-        return;
-      }
-      String reader = high ? "int128HighAt" : "int128LowAt";
-      if (node.op() == StageIR.Op.COLUMN) {
-        cob.aload(column("data", node.column()));
-        at(node);
-        cob.invokestatic(CD_OPS, reader, SEGMENT_LONG_TO_LONG);
-        return;
-      }
-      Locals locals = local(node);
-      if (locals != null) {
-        cob.lload(high ? locals.high() : locals.value());
-        return;
-      }
-      if (partition.storage(node.id()) == Partition.Storage.BATCH) {
-        cob.aload(FRAME).getfield(CD_FRAME, high ? "batchHigh" : "batchValue", CD_LONGS);
-        cob.loadConstant(partition.storageIndex(node.id())).laload();
-        return;
-      }
-      frameArray(stored(node, false), partition.storageIndex(node.id()));
-      rowOf(node);
-      cob.i2l().invokestatic(CD_OPS, reader, SEGMENT_LONG_TO_LONG);
+    @Override
+    boolean rowsAscending() {
+      return false;
     }
 
-    /** Pushes the buffer row of a column read: {@code (long) base + row}. */
-    private void at(StageIR.Node node) {
-      cob.iload(column("base", node.column())).i2l();
-      rowOf(node);
-      cob.i2l().ladd();
-    }
-
-    /** The read row: the loop's row, or the flat row of a flat input. */
-    private void rowOf(StageIR.Node node) {
-      if (node.domain() == StageIR.FLAT) {
-        if (node.op() != StageIR.Op.COLUMN) {
-          throw new EmitFailure("flat node is not a column: " + StageIR.name(node));
-        }
-        cob.iload(column("flatRow", node.column()));
-        return;
-      }
-      if (row < 0) {
-        throw new EmitFailure("row read outside a rows loop: " + StageIR.name(node));
-      }
-      cob.iload(row);
-    }
-
-    /** The locals of a node computed in this run, or {@code null} for one of another run. */
-    private Locals local(StageIR.Node node) {
-      if (node.kernel() != null && node.kernel().definition().isNone()) {
-        throw new EmitFailure("unsupported node emitted: " + StageIR.name(node));
-      }
-      if (partition.runOf(node.id()) != run.index()) {
-        return null;
-      }
-      Locals locals = nodeLocals.get(node.id());
-      if (locals == null) {
-        throw new EmitFailure("n" + node.id() + " is read before it is computed");
-      }
-      return locals;
-    }
-
-    /** Pushes the one-word value of {@code node}. */
-    private void value(StageIR.Node node) {
-      PhysicalTypeId type = node.physicalType();
-      if (node.constant()) {
-        cob.aload(constants).loadConstant(node.slot());
-        cob.invokevirtual(
-            CD_CONSTANTS,
-            constantGetter(type),
-            MethodTypeDesc.of(desc(javaType(type)), ConstantDescs.CD_int));
-        return;
-      }
-      if (node.op() == StageIR.Op.COLUMN) {
-        cob.aload(column("data", node.column()));
-        at(node);
-        cob.invokestatic(CD_OPS, getter(type), getterType(type));
-        return;
-      }
-      Locals locals = local(node);
-      if (locals != null) {
-        cob.loadLocal(kind(type).asLoadable(), locals.value());
-        return;
-      }
-      if (partition.storage(node.id()) == Partition.Storage.BATCH) {
-        batchValue(node);
-        return;
-      }
-      frameArray(stored(node, false), partition.storageIndex(node.id()));
-      rowOf(node);
-      cob.i2l().invokestatic(CD_OPS, getter(type), getterType(type));
-    }
-
-    /** Pushes a flat node's value from its batch slot, converted from its {@code long} form. */
-    private void batchValue(StageIR.Node node) {
-      PhysicalTypeId type = node.physicalType();
-      cob.aload(FRAME).getfield(CD_FRAME, "batchValue", CD_LONGS);
-      cob.loadConstant(partition.storageIndex(node.id())).laload();
-      switch (type) {
-        case BOOL -> {
-          Label zero = cob.newLabel();
-          Label done = cob.newLabel();
-          cob.lconst_0().lcmp().ifeq(zero);
-          cob.iconst_1().goto_(done);
-          cob.labelBinding(zero);
-          cob.iconst_0();
-          cob.labelBinding(done);
-        }
-        case INT64, UINT64 -> {}
-        case INT32, UINT32 -> cob.l2i();
-        case INT16, UINT16 -> cob.l2i().i2s();
-        case INT8, UINT8 -> cob.l2i().i2b();
-        // Floating batch values are held as raw bits.
-        case DOUBLE ->
-            cob.invokestatic(
-                CD_DOUBLE,
-                "longBitsToDouble",
-                MethodTypeDesc.of(ConstantDescs.CD_double, ConstantDescs.CD_long));
-        case FLOAT ->
-            cob.l2i()
-                .invokestatic(
-                    CD_FLOAT,
-                    "intBitsToFloat",
-                    MethodTypeDesc.of(ConstantDescs.CD_float, ConstantDescs.CD_int));
-        case ANY,
-            INT128,
-            INTERVAL,
-            INTERNAL_ID,
-            STRING,
-            ALP_EXCEPTION_FLOAT,
-            ALP_EXCEPTION_DOUBLE,
-            UINT128,
-            JSON,
-            LIST,
-            ARRAY,
-            STRUCT,
-            POINTER ->
-            throw new EmitFailure("no batch value for " + type);
-      }
-    }
-
-    /** Pushes the validity of {@code node}. */
-    private void validity(StageIR.Node node) {
-      if (wordMode) {
-        // A word-form run applies its leaves' validity once per word (wordValidity).
-        cob.iconst_1();
-        return;
-      }
-      if (node.constant()) {
-        cob.aload(constants).loadConstant(node.slot());
-        cob.invokevirtual(CD_CONSTANTS, "isValid", SLOT_TO_BOOLEAN);
-        return;
-      }
-      if (node.op() == StageIR.Op.COLUMN) {
-        Label always = cob.newLabel();
-        Label done = cob.newLabel();
-        cob.iload(column("mayHaveNulls", node.column())).ifeq(always);
-        cob.aload(column("validity", node.column()));
-        at(node);
-        cob.invokestatic(CD_OPS, "bit", SEGMENT_LONG_TO_BOOLEAN);
-        cob.goto_(done);
-        cob.labelBinding(always);
-        cob.iconst_1();
-        cob.labelBinding(done);
-        return;
-      }
-      Locals locals = local(node);
-      if (locals != null) {
-        cob.iload(locals.valid());
-        return;
-      }
-      if (partition.storage(node.id()) == Partition.Storage.BATCH) {
-        cob.aload(FRAME).getfield(CD_FRAME, "batchValid", CD_BOOLEANS);
-        cob.loadConstant(partition.storageIndex(node.id())).baload();
-        return;
-      }
-      frameArray(stored(node, true), partition.storageIndex(node.id()));
-      rowOf(node);
-      cob.i2l().invokestatic(CD_OPS, "bit", SEGMENT_LONG_TO_BOOLEAN);
-    }
-
-    /** The frame field holding a materialized node's values or validity. */
-    private String stored(StageIR.Node node, boolean validity) {
-      return switch (partition.storage(node.id())) {
-        case SCRATCH -> validity ? "scratchValidity" : "scratchValues";
-        case OUTPUT -> validity ? "outValidity" : "outValues";
-        case LEAF, REGISTER, BATCH -> throw new EmitFailure("n" + node.id() + " is not stored");
-      };
-    }
-
-    private void frameArray(String field, int index) {
-      cob.aload(FRAME).getfield(CD_FRAME, field, CD_SEGMENTS).loadConstant(index).aaload();
-    }
-
-    private void zero(TypeKind kind) {
-      TypeKind loadable = kind.asLoadable();
-      if (loadable == TypeKind.LONG) {
-        cob.lconst_0();
-      } else if (loadable == TypeKind.DOUBLE) {
-        cob.dconst_0();
-      } else if (loadable == TypeKind.FLOAT) {
-        cob.fconst_0();
-      } else {
-        cob.iconst_0();
-      }
-    }
+    @Override
+    void afterNode(StageIR.Node node, Locals locals) {}
   }
 
   // -----------------------------------------------------------------------------------------

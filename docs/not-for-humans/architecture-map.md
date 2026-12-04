@@ -160,9 +160,12 @@ native counterpart to claim.
 | `LBJ-catalog-transactions` | `catalog.CatalogTransactions` | native catalog transaction surface | deferred: catalog transactions placeholder |
 | `LBJ-codegen-backend` | `codegen.CodegenBackend` | JVM-specific (no native counterpart) | the kernel emitter's backend: lowers mapped regions, emits plain Java fused stages as ClassFile API bytecode calling the kernel definition methods, defines them as hidden classes through the database's bounded single-flight stage cache, falls back to the build-time kernels with a recorded reason |
 | `LBJ-codegen-compiled-stage` | `codegen.CompiledStage` | JVM-specific (no native counterpart) | generated class ABI: one plain Java row loop per region shape evaluating a batch over a borrowed StageFrame; owns no state or buffer |
+| `LBJ-codegen-compiled-operator-stage` | `codegen.CompiledOperatorStage` | JVM-specific (no native counterpart) | generated operator stage ABI: one class per operator key schema running a phase of a hash, aggregate or top-k operator over a borrowed OperatorFrame; owns no state |
 | `LBJ-codegen-options` | `codegen.CodegenOptions` | JVM-specific (no native counterpart) | interpreted (default), eager, and tiered modes, cache bound, source budget, compile timeout, verification |
 | `LBJ-codegen-stage-constants` | `codegen.runtime.StageConstants` | JVM-specific (no native counterpart) | typed constant slots: literal values, UTF-8 constants, source references |
 | `LBJ-codegen-stage-frame` | `codegen.runtime.StageFrame` | JVM-specific (no native counterpart) | per-worker batch frame: input segments, working masks, scratch, outputs, step results, the reused error sink, and the deferred first-error rows and failures |
+| `LBJ-codegen-operator-frame` | `codegen.runtime.OperatorFrame` | JVM-specific (no native counterpart) | per-worker frame of a generated operator stage: key segments, tuple rows and the hash output |
+| `LBJ-codegen-state-ops` | `codegen.runtime.StateOps` | JVM-specific (no native counterpart) | byte-offset loads and stores of aggregate state for generated updates |
 | `LBJ-codegen-stage-ir` | `codegen.StageIR` | JVM-specific (no native counterpart) | typed, validated SSA IR of one expression-stage region of a mapped pipeline |
 | `LBJ-codegen-statement-stages` | `codegen.StatementStages` | JVM-specific (no native counterpart) | per-statement compilation state, one binding per execution, code generation explain report |
 | `LBJ-codegen-vector-ops` | `codegen.runtime.VectorOps` | JVM-specific (no native counterpart) | little-endian value and bit-word access plus checked UTF-8 start and length reads |
@@ -509,6 +512,13 @@ native counterpart to claim.
 | `LBJ-processor-scan-predicate-kernel` | `processor.ScanPredicateStage` | JVM-specific (no native counterpart) | the generated kernel of one owned predicate stage of an extend |
 | `LBJ-processor-stage-bindings` | `processor.StageBindings` | JVM-specific (no native counterpart) | the region stages one execution uses |
 | `LBJ-processor-region-status-source` | `processor.RegionStatusSource` | JVM-specific (no native counterpart) | the live status, compile time, and queue wait of one adaptive region |
+| `LBJ-processor-operator-stage` | `processor.OperatorStage` | JVM-specific (no native counterpart) | the generated per-type row work of a hash, aggregate or top-k operator |
+| `LBJ-processor-key-hash-stage` | `processor.KeyHashStage` | JVM-specific (no native counterpart) | the generated key hashing of one key schema |
+| `LBJ-processor-key-hash-schema` | `processor.KeyHashSchema` | JVM-specific (no native counterpart) | the key schema of an operator that hashes keys per batch |
+| `LBJ-processor-aggregate-stage` | `processor.AggregateStage` | JVM-specific (no native counterpart) | the generated key and DISTINCT-argument hashing of one aggregate sink |
+| `LBJ-processor-aggregate-step` | `processor.AggregateStep` | JVM-specific (no native counterpart) | one aggregate of a sink as a generated update sees it |
+| `LBJ-processor-operator-stage-binding` | `processor.OperatorStageBinding` | JVM-specific (no native counterpart) | the binding and adaptive trigger of one operator's generated stage |
+| `LBJ-processor-fused-update` | `processor.FusedUpdate` | JVM-specific (no native counterpart) | the generated update of an aggregate sink whose arguments the region feeding it computes in the update loop |
 | `LBJ-processor-pooled-result` | `processor.PooledResult` | JVM-specific (no native counterpart) | generation-guarded borrow handle of one pooled result slot; close discards published slots |
 | `LBJ-processor-primary-key-scan-node-table` | `processor.PrimaryKeyScanNodeTable` | `src/processor/operator/scan/primary_key_scan_node_table.cpp` | one-morsel primary-key lookup |
 | `LBJ-processor-projection` | `processor.Projection` | `src/processor/operator/projection.cpp` | scalar projection |

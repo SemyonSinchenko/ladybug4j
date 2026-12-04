@@ -49,6 +49,12 @@ final class AdaptiveRegionStage implements RegionStage {
       }
       AdaptiveRegionState adaptive =
           new AdaptiveRegionState(this, tap, scalar, worker, options, service);
+      if (region.compilation.fused != null) {
+        // The sink updates fused once this worker adopts the region's generated stage.
+        FusedAggregateUpdate update = new FusedAggregateUpdate(region.compilation.fused);
+        adaptive.fusedUpdate(update);
+        worker.bindFusedUpdate(update);
+      }
       tap.attach(adaptive);
       adaptive.start();
       return adaptive;

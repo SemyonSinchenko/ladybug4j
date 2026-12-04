@@ -498,6 +498,31 @@ final class GeneratedRegionState implements OperatorLocalState {
     return passed;
   }
 
+  /**
+   * Raises the failure a fused aggregate update (change 136) recorded in the frame for the current
+   * batch, as {@link #evaluateBatch} raises a region failure: the lowest failing node at its lowest
+   * row, under the operator of its step. Returns normally when nothing failed.
+   */
+  void raiseFusedFailure() {
+    if (frame.failedNode < 0) {
+      return;
+    }
+    int failed = frame.failedNode;
+    StageIR.Node node = ir.nodes().get(plan.fallibleNodes[failed]);
+    int row = frame.errorRow[failed];
+    FunctionValueException failure = frame.errorFailure[failed];
+    frame.resetErrors();
+    throw QueryExecutionException.failed(
+        new ExpressionEvaluationException(node.source(), row, failure),
+        steps[node.step()].operatorId(),
+        pipeline);
+  }
+
+  /** The stage instance, which with fused arguments also updates the sink. */
+  CompiledStage stage() {
+    return stage;
+  }
+
   private void emptyOutputs() {
     for (ValueVector output : outputs) {
       output.setBaseAndCount(0, 0);
@@ -561,6 +586,10 @@ final class GeneratedRegionState implements OperatorLocalState {
       }
     }
     for (int o = 0; o < outputs.length; o++) {
+      if (plan.partition.fusedOutput(o)) {
+        // The aggregate update computes a fused argument; its vector keeps an empty window.
+        continue;
+      }
       ValueVector output = outputs[o];
       output.resetForReuse();
       int rows = outputDomain[o] < 0 ? 1 : frame.end[outputDomain[o]];
@@ -643,6 +672,9 @@ final class GeneratedRegionState implements OperatorLocalState {
       }
     }
     for (int o = 0; o < outputs.length; o++) {
+      if (plan.partition.fusedOutput(o)) {
+        continue;
+      }
       outputs[o].setBaseAndCount(0, outputDomain[o] < 0 ? 1 : frame.end[outputDomain[o]]);
       if (frame.outNulls[o]) {
         outputViews[o].declareMayHaveNulls();

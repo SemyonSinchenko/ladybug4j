@@ -34,11 +34,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 final class CompileService {
 
-  private record Waiter(AdaptiveRegion region, long executionId) {}
+  private record Waiter(CompileTarget region, long executionId) {}
 
   private static final class Request {
     final StageCacheKey key;
-    final AdaptiveRegion source;
+    final CompileTarget source;
     final CompletableFuture<StageCompiler.Outcome> future;
     final List<Waiter> waiters = new ArrayList<>();
     final long submittedAt = System.nanoTime();
@@ -47,7 +47,7 @@ final class CompileService {
     CompileTask task;
 
     Request(
-        StageCacheKey key, AdaptiveRegion source, CompletableFuture<StageCompiler.Outcome> future) {
+        StageCacheKey key, CompileTarget source, CompletableFuture<StageCompiler.Outcome> future) {
       this.key = key;
       this.source = source;
       this.future = future;
@@ -113,7 +113,7 @@ final class CompileService {
    * is checked under the service lock, so a cancellation either sees this request and drops it or
    * is seen here and refuses it; no request can be queued after its execution was cancelled.
    */
-  void request(AdaptiveRegion region, ExecutionContext execution) {
+  void request(CompileTarget region, ExecutionContext execution) {
     if (execution.isCancelled()) {
       region.cancelledRequest();
       return;
@@ -122,7 +122,7 @@ final class CompileService {
   }
 
   /** A request without an execution context; for tests. */
-  void request(AdaptiveRegion region, long executionId) {
+  void request(CompileTarget region, long executionId) {
     request(region, executionId, null);
   }
 
@@ -131,7 +131,7 @@ final class CompileService {
    * queued or compiling, the region joins that request; a completed cache entry is published at
    * once; a rejected request leaves the region interpreted with {@code QUEUE_FULL}.
    */
-  private void request(AdaptiveRegion region, long executionId, ExecutionContext execution) {
+  private void request(CompileTarget region, long executionId, ExecutionContext execution) {
     StageCacheKey key = region.key();
     Waiter waiter = new Waiter(region, executionId);
     Request request = null;
@@ -254,7 +254,7 @@ final class CompileService {
    */
   void executionCancelled(long executionId) {
     List<Request> dropped = new ArrayList<>();
-    List<AdaptiveRegion> cancelledRegions = new ArrayList<>();
+    List<CompileTarget> cancelledRegions = new ArrayList<>();
     synchronized (lock) {
       for (Request request : requests.values()) {
         Iterator<Waiter> waiters = request.waiters.iterator();
@@ -280,7 +280,7 @@ final class CompileService {
       }
       request.future.cancel(false);
     }
-    for (AdaptiveRegion region : cancelledRegions) {
+    for (CompileTarget region : cancelledRegions) {
       region.cancelledRequest();
     }
   }
@@ -361,7 +361,7 @@ final class CompileService {
       try {
         StageCompiler.Outcome outcome;
         try {
-          outcome = request.source.compilation.emitAndDefine(options);
+          outcome = request.source.emitAndDefine(options);
         } catch (RuntimeException failure) {
           outcome =
               StageCompiler.Outcome.failed(
@@ -371,16 +371,8 @@ final class CompileService {
       } finally {
         event.end();
         if (event.shouldCommit()) {
-          RegionCompilation compilation = request.source.compilation;
-          event.pipelineId = compilation.pipeline == null ? -1 : compilation.pipeline.id();
-          event.firstOperatorId = compilation.region.operatorIds().getFirst();
+          request.source.describe(event);
           event.cacheStatus = StageCache.Status.MISS.name();
-          event.generated = compilation.generated();
-          event.fallbackReason =
-              compilation.fallback() == null ? null : compilation.fallback().name();
-          event.renderNanos = compilation.renderNanos;
-          event.compileNanos = compilation.compileNanos;
-          event.classBytes = compilation.classBytes;
           event.queueWaitNanos = request.queueWaitNanos;
           event.commit();
         }

@@ -33,6 +33,8 @@ public final class WorkerContext {
   // Change 135.9: the worker's statement-retained chunk set, or null.
   private RetainedChunks.WorkerChunks retained;
   private BoundedJobJoin coordinator;
+  // Change 136: the fused update the region feeding this pipeline's sink handed over, or null.
+  private FusedUpdate fusedUpdate;
 
   WorkerContext(
       ExecutionContext execution,
@@ -228,5 +230,18 @@ public final class WorkerContext {
     resultSet.addChunk(chunk);
     chunks.add(chunk);
     return chunks.size() - 1;
+  }
+
+  /**
+   * Hands the sink of this worker's pipeline the fused update of the region feeding it (change
+   * 136); called by that region's state when it is created, before the sink's state.
+   */
+  public void bindFusedUpdate(FusedUpdate update) {
+    fusedUpdate = update;
+  }
+
+  /** The fused update the region feeding this pipeline's sink handed over, or {@code null}. */
+  public FusedUpdate fusedUpdate() {
+    return fusedUpdate;
   }
 }

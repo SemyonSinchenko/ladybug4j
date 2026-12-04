@@ -29,5 +29,10 @@ enum FallbackReason {
    */
   EMIT_FAILED,
   /** Waiting for a concurrent compilation of the same stage exceeded the compile timeout. */
-  COMPILE_TIMEOUT
+  COMPILE_TIMEOUT,
+  /**
+   * An operator's key, argument or order schema has no generated form (change 136), such as a
+   * nested key; the operator runs interpreted.
+   */
+  UNSUPPORTED_SCHEMA
 }

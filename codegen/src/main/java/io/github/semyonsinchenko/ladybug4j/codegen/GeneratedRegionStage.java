@@ -27,6 +27,10 @@ final class GeneratedRegionStage implements RegionStage {
 
   final StageIR ir;
   final Partition partition;
+
+  /** The fused arguments of the aggregate sink the class also updates (change 136), or null. */
+  final FusedArguments fused;
+
   final CompiledStage stage;
 
   /** Binds an instance of the compiled class to constants; used only for parameter regions. */
@@ -38,7 +42,7 @@ final class GeneratedRegionStage implements RegionStage {
   final int[] fallibleNodes;
 
   GeneratedRegionStage(StageIR ir, Partition partition, CompiledStage stage) {
-    this(ir, partition, stage, constants -> stage);
+    this(ir, partition, null, stage, constants -> stage);
   }
 
   /**
@@ -48,10 +52,12 @@ final class GeneratedRegionStage implements RegionStage {
   GeneratedRegionStage(
       StageIR ir,
       Partition partition,
+      FusedArguments fused,
       CompiledStage stage,
       Function<StageConstants, CompiledStage> instances) {
     this.ir = ir;
     this.partition = partition;
+    this.fused = fused;
     this.stage = stage;
     this.instances = instances;
     boolean parameters = false;
@@ -95,9 +101,19 @@ final class GeneratedRegionStage implements RegionStage {
     throw new IllegalStateException("no node reads parameter slot " + slot);
   }
 
+  /**
+   * The region's worker state; with fused arguments it also hands the sink of the worker's pipeline
+   * the fused update, active for every batch.
+   */
   @Override
   public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
-    return new GeneratedRegionState(this, worker, input, true);
+    GeneratedRegionState state = new GeneratedRegionState(this, worker, input, true);
+    if (fused != null) {
+      FusedAggregateUpdate update = new FusedAggregateUpdate(fused);
+      update.attach(state);
+      worker.bindFusedUpdate(update);
+    }
+    return state;
   }
 
   /**

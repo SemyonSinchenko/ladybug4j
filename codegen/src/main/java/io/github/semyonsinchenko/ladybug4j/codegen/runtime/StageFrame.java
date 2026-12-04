@@ -151,12 +151,14 @@ public final class StageFrame {
 
   /**
    * Records a failure of fallible node slot {@code slot} at {@code row} under the deferred
-   * first-error protocol: the slot keeps its first failure, and {@link #failedNode} the lowest
-   * failing slot. Generated stages call it only on a failure path, once the slot's row is still -1.
+   * first-error protocol: the slot keeps its lowest failing row, and {@link #failedNode} the lowest
+   * failing slot. Generated stages call it only on a failure path: a region's loops, which visit
+   * rows in ascending order, once the slot's row is still -1; a fused aggregate update (change
+   * 136), which visits rows in state-area order, also for a row below the recorded one.
    */
   public static void recordFailure(
       StageFrame frame, int slot, int row, FunctionValueException failure) {
-    if (frame.errorRow[slot] >= 0) {
+    if (frame.errorRow[slot] >= 0 && frame.errorRow[slot] <= row) {
       return;
     }
     frame.errorRow[slot] = row;

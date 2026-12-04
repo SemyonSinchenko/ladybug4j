@@ -69,6 +69,15 @@ final class AggregateWorker implements AutoCloseable {
   private final NestedValues[] nestedArguments;
   private final DataChunk[][] multiplicityChunks;
   private int[] argumentPositions = HeapScratch.emptyInts();
+  // The per-aggregate arguments of a generated update (change 136); reused every batch.
+  private final VectorView[] stageArguments;
+  private final int[][] stagePositions;
+  private final long[] stageMultiplicities;
+  private final boolean[] stagePerTuple;
+  private final int[] stageSelected;
+  private final int[][] flatPositions;
+  // The fused update of the region feeding the sink (change 136), or null.
+  private final FusedUpdate fused;
 
   private final DataChunk scratch;
   private final ValueVector groupHashes;
@@ -82,6 +91,10 @@ final class AggregateWorker implements AutoCloseable {
   private int[] distinctTuples = HeapScratch.emptyInts();
   private long[] distinctHandles = HeapScratch.emptyLongs();
   private final VectorView[] groupHashPayload = new VectorView[1];
+  // One-key arguments of a generated DISTINCT argument hash; reused every batch.
+  private final VectorView[] argumentKeys = new VectorView[1];
+  private final int[] argumentFlatRow = new int[1];
+  private final int[] argumentTuple = new int[1];
   private final int[] groupHashFlat = new int[1];
 
   /**
@@ -101,6 +114,7 @@ final class AggregateWorker implements AutoCloseable {
       HashTable[] distinctTables) {
     this.operatorId = operatorId;
     this.worker = worker;
+    this.fused = worker.fusedUpdate();
     this.keys = keys;
     this.keyShapes = keyShapes.clone();
     this.nestedKeys = nestedValues(this.keyShapes, worker.governor());
@@ -141,6 +155,15 @@ final class AggregateWorker implements AutoCloseable {
     this.argumentChunks = new DataChunk[aggregates.length];
     this.argumentFlat = new boolean[aggregates.length];
     this.argumentShapes = new KeyShape[aggregates.length];
+    this.stageArguments = new VectorView[aggregates.length];
+    this.stagePositions = new int[aggregates.length][];
+    this.stageMultiplicities = new long[aggregates.length];
+    this.stagePerTuple = new boolean[aggregates.length];
+    this.stageSelected = new int[aggregates.length];
+    this.flatPositions = new int[aggregates.length][];
+    for (int a = 0; a < aggregates.length; a++) {
+      flatPositions[a] = HeapScratch.emptyInts();
+    }
     this.multiplicityChunks = new DataChunk[aggregates.length][];
     for (int a = 0; a < aggregates.length; a++) {
       AggregateSpec aggregate = aggregates[a];
@@ -262,10 +285,11 @@ final class AggregateWorker implements AutoCloseable {
   }
 
   /**
-   * Reads the batch's keys, tuples, and group hashes; returns the tuple count, or 0 when an unflat
-   * input chunk selects nothing and the batch holds no tuple.
+   * Reads the batch's keys, tuples, and group hashes, hashed by {@code stage} when one is bound;
+   * returns the tuple count, or 0 when an unflat input chunk selects nothing and the batch holds no
+   * tuple.
    */
-  int prepare() {
+  int prepare(KeyHashStage stage) {
     for (DataChunk chunk : unflatInputChunks) {
       if (chunk.state().selection().selectedCount() == 0) {
         return 0;
@@ -289,7 +313,11 @@ final class AggregateWorker implements AutoCloseable {
       count = SelectionCursor.fillPositions(selection, tuples);
     }
     if (keyViews.length > 0) {
-      hashKeys(count);
+      if (stage != null) {
+        stage.hashKeys(keyViews, keyFlat, tuples, count, groupHashes.view());
+      } else {
+        hashKeys(count);
+      }
     }
     return count;
   }
@@ -334,6 +362,42 @@ final class AggregateWorker implements AutoCloseable {
    * @throws AggregateOverflowException when a count or a sum leaves its range
    */
   void update(int count) {
+    update(count, null);
+  }
+
+  /**
+   * {@link #update(int)}, through the fused update of the region feeding the sink while it is
+   * active (the region then wrote no fused argument column), else through {@code stage}'s generated
+   * update when it has one: an argument in the unflat key group or flat is read per tuple; a
+   * factorized argument outside the key group is reduced over its whole selection for every tuple,
+   * as {@code updateAll} does.
+   */
+  void update(int count, AggregateStage stage) {
+    if (fused != null && fused.active()) {
+      stageArguments(count);
+      fused.update(
+          entries,
+          count,
+          stageArguments,
+          stagePositions,
+          stagePerTuple,
+          stageSelected,
+          stageMultiplicities);
+      return;
+    }
+    if (stage != null) {
+      stageArguments(count);
+      if (stage.update(
+          entries,
+          count,
+          stageArguments,
+          stagePositions,
+          stagePerTuple,
+          stageSelected,
+          stageMultiplicities)) {
+        return;
+      }
+    }
     for (int a = 0; a < aggregates.length; a++) {
       AggregateSpec aggregate = aggregates[a];
       if (aggregate.distinct()) {
@@ -371,6 +435,42 @@ final class AggregateWorker implements AutoCloseable {
     }
   }
 
+  /** Fills the per-aggregate arguments of a generated update for the prepared batch. */
+  private void stageArguments(int count) {
+    for (int a = 0; a < aggregates.length; a++) {
+      AggregateSpec aggregate = aggregates[a];
+      stageArguments[a] = null;
+      stagePositions[a] = NO_POSITIONS;
+      stageMultiplicities[a] = 0;
+      stagePerTuple[a] = false;
+      stageSelected[a] = count;
+      if (aggregate.distinct()) {
+        continue;
+      }
+      stageMultiplicities[a] = multiplicity(a);
+      if (aggregate.argument() == null) {
+        continue;
+      }
+      DataChunk chunk = argumentChunks[a];
+      stageArguments[a] = chunk.vector(aggregate.argument().vectorPosition()).view();
+      if (chunk == unflatKeyChunk) {
+        stagePositions[a] = tuples;
+      } else if (!argumentFlat[a]) {
+        SelectionVector selection = chunk.state().selection();
+        flatPositions[a] =
+            HeapScratch.ensure(flatPositions[a], (int) selection.selectedCount(), capacity);
+        stageSelected[a] = SelectionCursor.fillPositions(selection, flatPositions[a]);
+        stagePositions[a] = flatPositions[a];
+        stagePerTuple[a] = true;
+      } else {
+        int position = flatPosition(chunk);
+        flatPositions[a] = HeapScratch.ensure(flatPositions[a], count, capacity);
+        java.util.Arrays.fill(flatPositions[a], 0, count, position);
+        stagePositions[a] = flatPositions[a];
+      }
+    }
+  }
+
   /** The result set's multiplicity times the selected counts of aggregate {@code a}'s chunks. */
   private long multiplicity(int a) {
     long multiplicity = worker.resultSet().multiplicity();
@@ -390,11 +490,12 @@ final class AggregateWorker implements AutoCloseable {
    * Stores the (group keys, argument) tuples of every {@code DISTINCT} aggregate of the prepared
    * batch in its table, null arguments included; {@code count} is {@link #prepare}'s result.
    */
-  void insertDistinct(int count) {
+  void insertDistinct(int count, AggregateStage stage) {
     for (int a = 0; a < aggregates.length; a++) {
       if (distinctPartitions[a] == null) {
         continue;
       }
+      KeyHashStage argumentStage = stage == null ? null : stage.distinctArgument(a);
       DataChunk argumentChunk = argumentChunks[a];
       ValueVector argumentVector = argumentChunk.vector(aggregates[a].argument().vectorPosition());
       VectorView argument = argumentVector.view();
@@ -425,7 +526,18 @@ final class AggregateWorker implements AutoCloseable {
       distinctKeyFlat[keyCount] = argumentFlatPosition;
       long constantArgumentHash = 0;
       VectorView argumentHashView = argumentHashes.view();
-      if (argumentFlatPosition >= 0) {
+      if (argumentStage != null) {
+        // The generated hash writes at the driving rows, or once at the flat row.
+        argumentKeys[0] = argument;
+        argumentFlatRow[0] = argumentFlatPosition;
+        if (argumentFlatPosition >= 0) {
+          argumentTuple[0] = argumentFlatPosition;
+          argumentStage.hashKeys(argumentKeys, argumentFlatRow, argumentTuple, 1, argumentHashView);
+          constantArgumentHash = argumentHashView.getLong(argumentFlatPosition);
+        } else {
+          argumentStage.hashKeys(argumentKeys, argumentFlatRow, driving, n, argumentHashView);
+        }
+      } else if (argumentFlatPosition >= 0) {
         constantArgumentHash =
             VectorHashFunctions.hashAt(
                 argumentShapes[a], nestedArguments[a], argument, argumentFlatPosition);

@@ -32,6 +32,56 @@ final class StageCacheKey {
     return of(ir, options, StageBytecodeEmitter.VERSION, KernelBodies.FINGERPRINT);
   }
 
+  /**
+   * The key of {@code ir} whose class also updates the aggregate sink it feeds with {@code fused}
+   * arguments (change 136), or {@link #of(StageIR, CodegenOptions)} when {@code fused} is null: the
+   * fused update and roots join the region's text, and the operator emitter's version, which emits
+   * the update, joins the region emitter's.
+   */
+  static StageCacheKey of(StageIR ir, FusedArguments fused, CodegenOptions options) {
+    if (fused == null) {
+      return of(ir, options);
+    }
+    String text =
+        ir.canonical()
+            + fused.canonical()
+            + "emitter="
+            + StageBytecodeEmitter.VERSION
+            + " operatorEmitter="
+            + OperatorStageEmitter.VERSION
+            + " bodies="
+            + KernelBodies.FINGERPRINT
+            + "\njdk="
+            + Runtime.version().feature()
+            + "\nverify="
+            + options.verify()
+            + " fault="
+            + options.fault()
+            + "\n";
+    return new StageCacheKey(text, text.hashCode());
+  }
+
+  /**
+   * The key of operator stage {@code ir} (change 136) compiled under {@code options}: its canonical
+   * operator text, the operator emitter's version, and every other input of a region's key.
+   */
+  static StageCacheKey of(OperatorIR ir, CodegenOptions options) {
+    String text =
+        ir.canonical()
+            + "operatorEmitter="
+            + OperatorStageEmitter.VERSION
+            + " bodies="
+            + KernelBodies.FINGERPRINT
+            + "\njdk="
+            + Runtime.version().feature()
+            + "\nverify="
+            + options.verify()
+            + " fault="
+            + options.fault()
+            + "\n";
+    return new StageCacheKey(text, text.hashCode());
+  }
+
   /** The key under an explicit emitter version and body fingerprint, for key tests. */
   static StageCacheKey of(
       StageIR ir, CodegenOptions options, int emitterVersion, String bodyFingerprint) {

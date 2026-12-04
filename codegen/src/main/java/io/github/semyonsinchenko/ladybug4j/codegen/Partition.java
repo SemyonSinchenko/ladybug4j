@@ -25,6 +25,9 @@ import java.util.List;
  * <p>A value lives in registers when every reader is in its own run. A value read by a later run is
  * materialized in stage-owned scratch, unless a projection writes it, in which case the output
  * vector is its storage. Flat values live in frame batch slots.
+ *
+ * <p>Fused argument nodes (change 136, design D5) belong to no run: the aggregate update that the
+ * region feeds evaluates them per row, and their writes are left unwritten.
  */
 final class Partition {
 
@@ -81,6 +84,8 @@ final class Partition {
   private final int[] storageIndex;
   private final List<Integer> scratch;
   private final List<Integer> batch;
+  private final java.util.Set<Integer> fusedNodes;
+  private final java.util.Set<Integer> fusedOutputs;
   private final String ineligible;
 
   private Partition(
@@ -91,6 +96,8 @@ final class Partition {
       int[] storageIndex,
       List<Integer> scratch,
       List<Integer> batch,
+      java.util.Set<Integer> fusedNodes,
+      java.util.Set<Integer> fusedOutputs,
       String ineligible) {
     this.ir = ir;
     this.runs = List.copyOf(runs);
@@ -99,6 +106,8 @@ final class Partition {
     this.storageIndex = storageIndex;
     this.scratch = List.copyOf(scratch);
     this.batch = List.copyOf(batch);
+    this.fusedNodes = java.util.Set.copyOf(fusedNodes);
+    this.fusedOutputs = java.util.Set.copyOf(fusedOutputs);
     this.ineligible = ineligible;
   }
 
@@ -107,10 +116,26 @@ final class Partition {
    * {@code maxNodesPerRun} nodes.
    */
   static Partition of(StageIR ir, List<Capabilities.Classification> classes, int maxNodesPerRun) {
+    return of(ir, classes, maxNodesPerRun, java.util.Set.of(), java.util.Set.of());
+  }
+
+  /**
+   * {@link #of(StageIR, List, int)} without the fused argument nodes {@code fusedNodes} and the
+   * fused writes {@code fusedOutputs} (output indices), which the aggregate update evaluates.
+   */
+  static Partition of(
+      StageIR ir,
+      List<Capabilities.Classification> classes,
+      int maxNodesPerRun,
+      java.util.Set<Integer> fusedNodes,
+      java.util.Set<Integer> fusedOutputs) {
     List<Draft> drafts = new ArrayList<>();
     Draft current = null;
     for (StageIR.Event event : ir.events()) {
       if (event.action() instanceof StageIR.WriteColumn) {
+        continue;
+      }
+      if (event.action() == null && fusedNodes.contains(event.node())) {
         continue;
       }
       if (event.action() instanceof StageIR.RefineSelection refine) {
@@ -168,7 +193,7 @@ final class Partition {
       }
       current.events.add(event);
     }
-    return build(ir, classes, drafts);
+    return build(ir, classes, drafts, fusedNodes, fusedOutputs);
   }
 
   private static Draft add(List<Draft> drafts, Draft draft) {
@@ -184,7 +209,11 @@ final class Partition {
   }
 
   private static Partition build(
-      StageIR ir, List<Capabilities.Classification> classes, List<Draft> drafts) {
+      StageIR ir,
+      List<Capabilities.Classification> classes,
+      List<Draft> drafts,
+      java.util.Set<Integer> fusedNodes,
+      java.util.Set<Integer> fusedOutputs) {
     int nodeCount = ir.nodes().size();
     int[] runOf = new int[nodeCount];
     Arrays.fill(runOf, -1);
@@ -212,7 +241,8 @@ final class Partition {
     Arrays.fill(storageIndex, -1);
     boolean[] crossesRuns = new boolean[nodeCount];
     for (StageIR.Event event : ir.events()) {
-      if (event.action() instanceof StageIR.WriteColumn) {
+      if (event.action() instanceof StageIR.WriteColumn
+          || event.action() == null && fusedNodes.contains(event.node())) {
         continue;
       }
       List<Integer> reads =
@@ -229,6 +259,9 @@ final class Partition {
     int[] written = new int[nodeCount];
     Arrays.fill(written, -1);
     for (StageIR.WriteColumn write : ir.writes()) {
+      if (fusedOutputs.contains(write.output())) {
+        continue;
+      }
       StageIR.Node node = ir.nodes().get(write.node());
       if (node.leaf() || node.op() == StageIR.Op.UNSUPPORTED) {
         ineligible = "projection #" + write.operatorId() + " writes a constant or input column";
@@ -244,6 +277,9 @@ final class Partition {
       int id = node.id();
       if (node.leaf() || node.op() == StageIR.Op.UNSUPPORTED) {
         storage[id] = Storage.LEAF;
+      } else if (fusedNodes.contains(id)) {
+        // Evaluated per row by the aggregate update, in its own locals.
+        storage[id] = Storage.REGISTER;
       } else if (kindOf(classes.get(id).nodeClass()) == Kind.BATCH) {
         storage[id] = Storage.BATCH;
         storageIndex[id] = batch.size();
@@ -259,7 +295,17 @@ final class Partition {
         storage[id] = Storage.REGISTER;
       }
     }
-    return new Partition(ir, runs, runOf, storage, storageIndex, scratch, batch, ineligible);
+    return new Partition(
+        ir,
+        runs,
+        runOf,
+        storage,
+        storageIndex,
+        scratch,
+        batch,
+        fusedNodes,
+        fusedOutputs,
+        ineligible);
   }
 
   /** The runs in evaluation order. */
@@ -290,6 +336,16 @@ final class Partition {
   /** The flat nodes, in batch-slot order. */
   List<Integer> batch() {
     return batch;
+  }
+
+  /** Whether node {@code node} is a fused argument node, evaluated by the aggregate update. */
+  boolean fused(int node) {
+    return fusedNodes.contains(node);
+  }
+
+  /** Whether write {@code output} is a fused argument the region leaves unwritten. */
+  boolean fusedOutput(int output) {
+    return fusedOutputs.contains(output);
   }
 
   /** The reason the partition cannot be generated, or {@code null}. */

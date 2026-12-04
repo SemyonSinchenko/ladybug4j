@@ -75,6 +75,21 @@ class PerTypeDispatchSitesTest {
   /** The inspected sites, as {@code path:method [selector]} with an occurrence suffix. */
   private static final List<String> PINNED =
       List.of(
+          // Change 136: emitted or chosen once per stage class or per failure, never per row.
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/AggregateUpdateEmitter.java:definitionType"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/AggregateUpdateEmitter.java:of"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/AggregateUpdateEmitter.java:signed"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/AggregateUpdateEmitter.java:widened"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/AggregateUpdateIR.java:unsupported"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/OperatorCompilation.java:overflow"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/OperatorStageEmitter.java:keyHash"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:addValue"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:extended"
@@ -234,6 +249,9 @@ class PerTypeDispatchSitesTest {
    */
   private static final List<String> LOOP_ALLOWED =
       List.of(
+          // Change 136: a loop over the aggregates of a schema, not over rows.
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/AggregateUpdateIR.java:unsupported"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           FUNCTION
               + "row/NestedValues.java:appendPlaceholders"
               + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",

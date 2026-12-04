@@ -21,6 +21,16 @@ record CompiledStageFactory(
     long renderNanos,
     long compileNanos) {
 
+  /** An operator stage instance (change 136); operator stages have no constants. */
+  CompiledOperatorStage createOperator() {
+    try {
+      return (CompiledOperatorStage)
+          constructor.newInstance(new StageConstants(java.util.List.of()));
+    } catch (InstantiationException | IllegalAccessException | InvocationTargetException e) {
+      throw new IllegalStateException("cannot instantiate generated stage " + type.getName(), e);
+    }
+  }
+
   /** A stage instance over {@code constants}. */
   CompiledStage create(StageConstants constants) {
     try {

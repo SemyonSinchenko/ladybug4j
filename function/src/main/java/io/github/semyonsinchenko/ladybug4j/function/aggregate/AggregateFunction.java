@@ -2,12 +2,12 @@ package io.github.semyonsinchenko.ladybug4j.function.aggregate;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.AggregateDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.IntervalDefinitions;
@@ -170,6 +170,19 @@ public final class AggregateFunction {
    */
   public long columnStart(long capacity, int column) {
     return capacity * (column == 0 ? first : second);
+  }
+
+  /**
+   * The state bytes of an entry before this aggregate's state column {@code column} (0 or 1): the
+   * column starts at {@code capacity * stateOffset(column)} of an area of {@code capacity} rows.
+   */
+  public int stateOffset(int column) {
+    return column == 0 ? first : second;
+  }
+
+  /** The value type {@code SUM}, {@code AVG}, {@code MIN} and {@code MAX} read; null otherwise. */
+  public KeyType valueType() {
+    return valueType;
   }
 
   /** The width in bytes of one entry of state column {@code column}; a bitmap column takes 1. */
@@ -384,11 +397,7 @@ public final class AggregateFunction {
       }
       long value = data.get(ValueLayout.JAVA_BYTE, row);
       long entry = rows[i];
-      addSumAt(
-          region,
-          sums + (entry << 4),
-          value * multiplicity,
-          Math.multiplyHigh(value, multiplicity));
+      addSignedAt(region, sums + (entry << 4), value, multiplicity);
     }
   }
 
@@ -416,11 +425,7 @@ public final class AggregateFunction {
       }
       long value = data.get(NativeLayouts.LE_SHORT, row << 1);
       long entry = rows[i];
-      addSumAt(
-          region,
-          sums + (entry << 4),
-          value * multiplicity,
-          Math.multiplyHigh(value, multiplicity));
+      addSignedAt(region, sums + (entry << 4), value, multiplicity);
     }
   }
 
@@ -448,11 +453,7 @@ public final class AggregateFunction {
       }
       long value = data.get(NativeLayouts.LE_INT, row << 2);
       long entry = rows[i];
-      addSumAt(
-          region,
-          sums + (entry << 4),
-          value * multiplicity,
-          Math.multiplyHigh(value, multiplicity));
+      addSignedAt(region, sums + (entry << 4), value, multiplicity);
     }
   }
 
@@ -480,11 +481,7 @@ public final class AggregateFunction {
       }
       long value = data.get(NativeLayouts.LE_LONG, row << 3);
       long entry = rows[i];
-      addSumAt(
-          region,
-          sums + (entry << 4),
-          value * multiplicity,
-          Math.multiplyHigh(value, multiplicity));
+      addSignedAt(region, sums + (entry << 4), value, multiplicity);
     }
   }
 
@@ -512,11 +509,7 @@ public final class AggregateFunction {
       }
       long value = Byte.toUnsignedLong(data.get(ValueLayout.JAVA_BYTE, row));
       long entry = rows[i];
-      addUnsignedSumAt(
-          region,
-          sums + (entry << 4),
-          value * multiplicity,
-          Math.unsignedMultiplyHigh(value, multiplicity));
+      addUnsignedAt(region, sums + (entry << 4), value, multiplicity);
     }
   }
 
@@ -544,11 +537,7 @@ public final class AggregateFunction {
       }
       long value = Short.toUnsignedLong(data.get(NativeLayouts.LE_SHORT, row << 1));
       long entry = rows[i];
-      addUnsignedSumAt(
-          region,
-          sums + (entry << 4),
-          value * multiplicity,
-          Math.unsignedMultiplyHigh(value, multiplicity));
+      addUnsignedAt(region, sums + (entry << 4), value, multiplicity);
     }
   }
 
@@ -576,11 +565,7 @@ public final class AggregateFunction {
       }
       long value = Integer.toUnsignedLong(data.get(NativeLayouts.LE_INT, row << 2));
       long entry = rows[i];
-      addUnsignedSumAt(
-          region,
-          sums + (entry << 4),
-          value * multiplicity,
-          Math.unsignedMultiplyHigh(value, multiplicity));
+      addUnsignedAt(region, sums + (entry << 4), value, multiplicity);
     }
   }
 
@@ -608,11 +593,7 @@ public final class AggregateFunction {
       }
       long value = data.get(NativeLayouts.LE_LONG, row << 3);
       long entry = rows[i];
-      addUnsignedSumAt(
-          region,
-          sums + (entry << 4),
-          value * multiplicity,
-          Math.unsignedMultiplyHigh(value, multiplicity));
+      addUnsignedAt(region, sums + (entry << 4), value, multiplicity);
     }
   }
 
@@ -646,7 +627,7 @@ public final class AggregateFunction {
       long at = sums + (entry << 4);
       double sum = Double.longBitsToDouble(region.get(NativeLayouts.LE_LONG, at));
       for (long m = 0; m < multiplicity; m++) {
-        sum += value;
+        sum = AggregateDefinitions.sumDouble(sum, value);
       }
       region.set(NativeLayouts.LE_LONG, at, Double.doubleToRawLongBits(sum));
     }
@@ -682,7 +663,7 @@ public final class AggregateFunction {
       long at = sums + (entry << 4);
       double sum = Double.longBitsToDouble(region.get(NativeLayouts.LE_LONG, at));
       for (long m = 0; m < multiplicity; m++) {
-        sum += value;
+        sum = AggregateDefinitions.sumDouble(sum, value);
       }
       region.set(NativeLayouts.LE_LONG, at, Double.doubleToRawLongBits(sum));
     }
@@ -719,16 +700,9 @@ public final class AggregateFunction {
       long entry = rows[i];
       long at = sums + (entry << 4);
       if (unsigned) {
-        if (Int128Math.unsignedMultiplyOverflows(low, high, multiplicity, 0)) {
-          throw new AggregateOverflowException(AggregateOverflowException.UINT128_ADD);
-        }
-        addUnsignedSumAt(
-            region,
-            at,
-            Int128Math.multiplyLow(low, multiplicity),
-            Int128Math.multiplyHigh(low, high, multiplicity, 0));
+        addUInt128At(region, at, low, high, multiplicity);
       } else {
-        addSumAt(region, at, low * multiplicity, multiplyHigh128(high, low, multiplicity));
+        addInt128At(region, at, low, high, multiplicity);
       }
     }
   }
@@ -744,7 +718,7 @@ public final class AggregateFunction {
     }
     double sum = readSum(entries, index);
     for (long m = 0; m < multiplicity; m++) {
-      sum += value;
+      sum = AggregateDefinitions.sumDouble(sum, value);
     }
     writeSum(entries, index, sum);
     if (kind == AggregateKind.SUM) {
@@ -756,7 +730,7 @@ public final class AggregateFunction {
 
   /** Adds the signed {@code value} times {@code multiplicity} to the entry's sum and count. */
   private void addWeighted(AggregateEntries entries, int index, long value, long multiplicity) {
-    addSum(entries, index, value * multiplicity, Math.multiplyHigh(value, multiplicity));
+    addSignedAt(entries.region(index), sumAt(entries, index), value, multiplicity);
     if (kind == AggregateKind.SUM) {
       markSeen(entries, index, second);
     } else {
@@ -767,8 +741,7 @@ public final class AggregateFunction {
   /** Adds the unsigned {@code value} times {@code multiplicity} to the entry's sum and count. */
   private void addWeightedUnsigned(
       AggregateEntries entries, int index, long value, long multiplicity) {
-    addUnsignedSum(
-        entries, index, value * multiplicity, Math.unsignedMultiplyHigh(value, multiplicity));
+    addUnsignedAt(entries.region(index), sumAt(entries, index), value, multiplicity);
     seen(entries, index, multiplicity);
   }
 
@@ -790,16 +763,9 @@ public final class AggregateFunction {
       return;
     }
     if (unsigned) {
-      if (Int128Math.unsignedMultiplyOverflows(low, high, multiplicity, 0)) {
-        throw new AggregateOverflowException(AggregateOverflowException.UINT128_ADD);
-      }
-      addUnsignedSum(
-          entries,
-          index,
-          Int128Math.multiplyLow(low, multiplicity),
-          Int128Math.multiplyHigh(low, high, multiplicity, 0));
+      addUInt128At(entries.region(index), sumAt(entries, index), low, high, multiplicity);
     } else {
-      addSum(entries, index, low * multiplicity, multiplyHigh128(high, low, multiplicity));
+      addInt128At(entries.region(index), sumAt(entries, index), low, high, multiplicity);
     }
     seen(entries, index, multiplicity);
   }
@@ -1003,7 +969,7 @@ public final class AggregateFunction {
               ? data.get(NativeLayouts.LE_FLOAT, row << 2)
               : data.get(NativeLayouts.LE_DOUBLE, row << 3);
       for (long m = 0; m < multiplicity; m++) {
-        sum += value;
+        sum = AggregateDefinitions.sumDouble(sum, value);
       }
       valid++;
     }
@@ -1024,9 +990,7 @@ public final class AggregateFunction {
     if (valid == 0) {
       return;
     }
-    long productLow = low * multiplicity;
-    long productHigh = multiplyHigh128(high, low, multiplicity);
-    addSum(entries, index, productLow, productHigh);
+    addInt128At(entries.region(index), sumAt(entries, index), low, high, multiplicity);
     if (kind == AggregateKind.SUM) {
       setBit(entries, index, second);
     } else {
@@ -1045,8 +1009,7 @@ public final class AggregateFunction {
       return;
     }
     long rows = timesValid(valid, multiplicity);
-    long productHigh = high * multiplicity + Math.unsignedMultiplyHigh(low, multiplicity);
-    addUnsignedSum(entries, index, low * multiplicity, productHigh);
+    addUInt128At(entries.region(index), sumAt(entries, index), low, high, multiplicity);
     if (kind == AggregateKind.SUM) {
       setBit(entries, index, second);
     } else {
@@ -1066,25 +1029,11 @@ public final class AggregateFunction {
   }
 
   private static long timesValid(long valid, long multiplicity) {
-    long product = valid * multiplicity;
-    if (Math.multiplyHigh(valid, multiplicity) != 0 || product < 0) {
+    if (AggregateDefinitions.multiplyCountOverflows(valid, multiplicity)) {
       throw new AggregateOverflowException(
           "count overflow: " + valid + " rows times multiplicity " + multiplicity);
     }
-    return product;
-  }
-
-  /**
-   * The high word of the signed 128-bit {@code (high, low) * multiplicity}.
-   *
-   * @throws AggregateOverflowException when the product leaves the 128-bit range
-   */
-  private static long multiplyHigh128(long high, long low, long multiplicity) {
-    long multiplicityHigh = multiplicity >> 63;
-    if (Int128Math.multiplyOverflows(low, high, multiplicity, multiplicityHigh)) {
-      throw new AggregateOverflowException(AggregateOverflowException.INT128_ADD);
-    }
-    return Int128Math.multiplyHigh(low, high, multiplicity, multiplicityHigh);
+    return AggregateDefinitions.multiplyCount(valid, multiplicity);
   }
 
   private static void requireMultiplicity(long multiplicity) {
@@ -1211,13 +1160,24 @@ public final class AggregateFunction {
           return;
         }
         if (floatingSum()) {
-          writeSum(target, to, readSum(target, to) + readSum(source, from));
+          writeSum(
+              target,
+              to,
+              AggregateDefinitions.sumDouble(readSum(target, to), readSum(source, from)));
         } else if (unsignedSum()) {
-          addUnsignedSum(
-              target, to, readInt128(source, from, first, 0), readInt128(source, from, first, 8));
+          addUInt128At(
+              target.region(to),
+              sumAt(target, to),
+              readInt128(source, from, first, 0),
+              readInt128(source, from, first, 8),
+              1);
         } else {
-          addSum(
-              target, to, readInt128(source, from, first, 0), readInt128(source, from, first, 8));
+          addInt128At(
+              target.region(to),
+              sumAt(target, to),
+              readInt128(source, from, first, 0),
+              readInt128(source, from, first, 8),
+              1);
         }
         setBit(target, to, second);
       }
@@ -1227,16 +1187,19 @@ public final class AggregateFunction {
           return;
         }
         if (floatingSum()) {
-          writeSum(target, to, readSum(target, to) + readSum(source, from));
+          writeSum(
+              target,
+              to,
+              AggregateDefinitions.sumDouble(readSum(target, to), readSum(source, from)));
           addCount(target, to, second, count);
           return;
         }
         long low = readInt128(source, from, first, 0);
         long high = readInt128(source, from, first, 8);
         if (unsignedSum()) {
-          addUnsignedSum(target, to, low, high);
+          addUInt128At(target.region(to), sumAt(target, to), low, high, 1);
         } else {
-          addSum(target, to, low, high);
+          addInt128At(target.region(to), sumAt(target, to), low, high, 1);
         }
         addCount(target, to, second, count);
       }
@@ -3317,7 +3280,8 @@ public final class AggregateFunction {
   }
 
   /**
-   * Adds {@code amount}, at least 0, to the entry's {@code int64} count.
+   * Adds {@code amount} to the {@code int64} count {@code prefix} state bytes into entry {@code
+   * index}.
    *
    * @throws AggregateOverflowException when the count leaves the signed 64-bit range
    */
@@ -3329,11 +3293,10 @@ public final class AggregateFunction {
   /** {@link #addCount} on the count at byte {@code at} of {@code region}. */
   private static void addCountAt(MemorySegment region, long at, long amount) {
     long count = region.get(NativeLayouts.LE_LONG, at);
-    long next = count + amount;
-    if (next < count) {
+    if (AggregateDefinitions.addCountOverflows(count, amount)) {
       throw countOverflow(count, amount);
     }
-    region.set(NativeLayouts.LE_LONG, at, next);
+    region.set(NativeLayouts.LE_LONG, at, AggregateDefinitions.addCount(count, amount));
   }
 
   /** Built only on the failure path, so the message stays out of the inlined loops' code. */
@@ -3342,53 +3305,78 @@ public final class AggregateFunction {
         "count overflow: " + count + " plus " + amount + " exceeds the signed 64-bit range");
   }
 
-  /**
-   * Adds the unsigned 128-bit {@code (high, low)} to the entry's {@code uint128} sum in the first
-   * column.
-   *
-   * @throws AggregateOverflowException with native's message when the sum passes 2^128 - 1
-   */
-  private void addUnsignedSum(AggregateEntries entries, int index, long low, long high) {
-    addUnsignedSumAt(
-        entries.region(index),
-        column(entries, index, first) + (entries.rows[index] << 4),
-        low,
-        high);
+  /** The byte of entry {@code index}'s 128-bit sum, the first column, in its region. */
+  private long sumAt(AggregateEntries entries, int index) {
+    return column(entries, index, first) + (entries.rows[index] << 4);
   }
 
-  /** {@link #addUnsignedSum} on the sum at byte {@code at} of {@code region}. */
-  private static void addUnsignedSumAt(MemorySegment region, long at, long low, long high) {
+  /** Adds the signed {@code value} times {@code multiplicity} to the sum at byte {@code at}. */
+  private static void addSignedAt(MemorySegment region, long at, long value, long multiplicity) {
     long sumLow = region.get(NativeLayouts.LE_LONG, at);
     long sumHigh = region.get(NativeLayouts.LE_LONG, at + 8);
-    if (Int128Math.unsignedAddOverflows(sumLow, sumHigh, low, high)) {
-      throw new AggregateOverflowException(AggregateOverflowException.UINT128_ADD);
-    }
-    region.set(NativeLayouts.LE_LONG, at, Int128Math.addLow(sumLow, low));
-    region.set(NativeLayouts.LE_LONG, at + 8, Int128Math.addHigh(sumLow, sumHigh, low, high));
-  }
-
-  /**
-   * Adds the signed 128-bit {@code (high, low)} to the entry's {@code int128} sum in the first
-   * column.
-   *
-   * @throws AggregateOverflowException with native's message when the sum leaves the range
-   */
-  private void addSum(AggregateEntries entries, int index, long low, long high) {
-    addSumAt(
-        entries.region(index),
-        column(entries, index, first) + (entries.rows[index] << 4),
-        low,
-        high);
-  }
-
-  /** {@link #addSum} on the sum at byte {@code at} of {@code region}. */
-  private static void addSumAt(MemorySegment region, long at, long low, long high) {
-    long sumLow = region.get(NativeLayouts.LE_LONG, at);
-    long sumHigh = region.get(NativeLayouts.LE_LONG, at + 8);
-    if (Int128Math.addOverflows(sumLow, sumHigh, low, high)) {
+    if (AggregateDefinitions.sumSignedOverflows(sumLow, sumHigh, value, multiplicity)) {
       throw new AggregateOverflowException(AggregateOverflowException.INT128_ADD);
     }
-    region.set(NativeLayouts.LE_LONG, at, Int128Math.addLow(sumLow, low));
-    region.set(NativeLayouts.LE_LONG, at + 8, Int128Math.addHigh(sumLow, sumHigh, low, high));
+    region.set(
+        NativeLayouts.LE_LONG,
+        at,
+        AggregateDefinitions.sumSignedLow(sumLow, sumHigh, value, multiplicity));
+    region.set(
+        NativeLayouts.LE_LONG,
+        at + 8,
+        AggregateDefinitions.sumSignedHigh(sumLow, sumHigh, value, multiplicity));
+  }
+
+  /** Adds the unsigned {@code value} times {@code multiplicity} to the sum at byte {@code at}. */
+  private static void addUnsignedAt(MemorySegment region, long at, long value, long multiplicity) {
+    long sumLow = region.get(NativeLayouts.LE_LONG, at);
+    long sumHigh = region.get(NativeLayouts.LE_LONG, at + 8);
+    if (AggregateDefinitions.sumUnsignedOverflows(sumLow, sumHigh, value, multiplicity)) {
+      throw new AggregateOverflowException(AggregateOverflowException.UINT128_ADD);
+    }
+    region.set(
+        NativeLayouts.LE_LONG,
+        at,
+        AggregateDefinitions.sumUnsignedLow(sumLow, sumHigh, value, multiplicity));
+    region.set(
+        NativeLayouts.LE_LONG,
+        at + 8,
+        AggregateDefinitions.sumUnsignedHigh(sumLow, sumHigh, value, multiplicity));
+  }
+
+  /** Adds the {@code INT128} {@code (low, high)} times {@code multiplicity} at byte {@code at}. */
+  private static void addInt128At(
+      MemorySegment region, long at, long low, long high, long multiplicity) {
+    long sumLow = region.get(NativeLayouts.LE_LONG, at);
+    long sumHigh = region.get(NativeLayouts.LE_LONG, at + 8);
+    if (AggregateDefinitions.sumInt128Overflows(sumLow, sumHigh, low, high, multiplicity)) {
+      throw new AggregateOverflowException(AggregateOverflowException.INT128_ADD);
+    }
+    region.set(
+        NativeLayouts.LE_LONG,
+        at,
+        AggregateDefinitions.sumInt128Low(sumLow, sumHigh, low, high, multiplicity));
+    region.set(
+        NativeLayouts.LE_LONG,
+        at + 8,
+        AggregateDefinitions.sumInt128High(sumLow, sumHigh, low, high, multiplicity));
+  }
+
+  /** Adds the {@code UINT128} {@code (low, high)} times {@code multiplicity} at byte {@code at}. */
+  private static void addUInt128At(
+      MemorySegment region, long at, long low, long high, long multiplicity) {
+    long sumLow = region.get(NativeLayouts.LE_LONG, at);
+    long sumHigh = region.get(NativeLayouts.LE_LONG, at + 8);
+    if (AggregateDefinitions.sumUInt128Overflows(sumLow, sumHigh, low, high, multiplicity)) {
+      throw new AggregateOverflowException(AggregateOverflowException.UINT128_ADD);
+    }
+    region.set(
+        NativeLayouts.LE_LONG,
+        at,
+        AggregateDefinitions.sumUInt128Low(sumLow, sumHigh, low, high, multiplicity));
+    region.set(
+        NativeLayouts.LE_LONG,
+        at + 8,
+        AggregateDefinitions.sumUInt128High(sumLow, sumHigh, low, high, multiplicity));
   }
 }

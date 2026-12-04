@@ -42,6 +42,10 @@ final class AdaptiveRegionState implements OperatorLocalState {
 
   private GeneratedRegionState generated;
   private GeneratedRegionState dry;
+
+  /** The fused update of the sink this region feeds (change 136), or {@code null}. */
+  private FusedAggregateUpdate fusedUpdate;
+
   private OperatorLocalState current;
   private final java.util.function.LongSupplier clock;
   private final long budgetNanos;
@@ -73,6 +77,11 @@ final class AdaptiveRegionState implements OperatorLocalState {
     // A harness without a compile service measures with the system clock.
     this.clock = service == null ? System::nanoTime : service.clock();
     this.budgetNanos = options.adaptiveTimeBudget().toNanos();
+  }
+
+  /** Sets the fused update the adopted generated state attaches to; before {@link #start()}. */
+  void fusedUpdate(FusedAggregateUpdate update) {
+    this.fusedUpdate = update;
   }
 
   /** The clock the tap measures its input pulls with. */
@@ -204,6 +213,9 @@ final class AdaptiveRegionState implements OperatorLocalState {
     try {
       generated = new GeneratedRegionState(published, worker, tap, true, true);
       current = generated;
+      if (fusedUpdate != null) {
+        fusedUpdate.attach(generated);
+      }
       tap.startedGenerated();
       return true;
     } catch (GeneratedRegionState.LayoutMismatch mismatch) {

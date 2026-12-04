@@ -13,6 +13,9 @@ PIPELINE 0
     barriers #5 SCAN_REL_TABLE before, #7 SEMI_MASKER after
     status EMPTY: no expression is evaluated; the operators pass batches through
     domains flat only
+  BUILD #8 status GENERATED
+    operator JOIN_BUILD keys=INTERNAL_ID
+    class Stage_HASH cache MISS 1850 bytes
 PIPELINE 1
   REGION #1 FILTER
     barriers #0 SCAN_NODE_TABLE before, #2 FLATTEN after

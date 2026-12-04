@@ -96,6 +96,7 @@ class HotMethodSizeArchitectureTest {
           "processor.MultiplicityReducer",
           "processor.NodeLabelFilter",
           "processor.OrderByScan",
+          "processor.OperatorStageTap",
           "processor.OrderBySink",
           "processor.OrderKeys",
           "processor.PartitionStrings",

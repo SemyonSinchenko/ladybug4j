@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * <p>Lifetime: one prepared statement; shared by every worker and execution of the statement
  * ({@code IMMUTABLE_PLAN} for the plan data, thread-safe for the state).
  */
-final class AdaptiveRegion implements RegionStatusSource {
+final class AdaptiveRegion implements RegionStatusSource, CompileTarget {
 
   /** The compilation state of an adaptive region. */
   enum State {
@@ -46,7 +46,8 @@ final class AdaptiveRegion implements RegionStatusSource {
   }
 
   /** The stage cache key of the region; computed at prepare. */
-  StageCacheKey key() {
+  @Override
+  public StageCacheKey key() {
     return compilation.key;
   }
 
@@ -118,7 +119,8 @@ final class AdaptiveRegion implements RegionStatusSource {
   }
 
   /** A worker observes the compilation start; called by the service's task under its lock. */
-  void compiling() {
+  @Override
+  public void compiling() {
     state.compareAndSet(State.REQUESTED.ordinal(), State.COMPILING.ordinal());
   }
 
@@ -127,7 +129,9 @@ final class AdaptiveRegion implements RegionStatusSource {
    * visible to every worker with a volatile write, or records the fallback. Called by the compile
    * service's completion path, once per request.
    */
-  void finished(StageCompiler.Outcome outcome, long queueWaitNanos, StageCache.Status status) {
+  @Override
+  public void finished(
+      StageCompiler.Outcome outcome, long queueWaitNanos, StageCache.Status status) {
     this.queueWaitNanos = queueWaitNanos;
     boolean bound = compilation.bind(outcome, options, status, queueWaitNanos);
     this.compileNanos = compilation.compileNanos;
@@ -140,14 +144,32 @@ final class AdaptiveRegion implements RegionStatusSource {
   }
 
   /** A rejected request (full queue): the region stays interpreted and may request again later. */
-  void rejected() {
+  @Override
+  public void rejected() {
     resetBatches();
     state.set(State.QUEUE_FULL.ordinal());
   }
 
   /** A cancelled request: the region returns to {@code IDLE} with its count kept. */
-  void cancelledRequest() {
+  @Override
+  public void cancelledRequest() {
     state.set(State.IDLE.ordinal());
+  }
+
+  @Override
+  public StageCompiler.Outcome emitAndDefine(CodegenOptions options) {
+    return compilation.emitAndDefine(options);
+  }
+
+  @Override
+  public void describe(RegionCompileEvent event) {
+    event.pipelineId = compilation.pipeline == null ? -1 : compilation.pipeline.id();
+    event.firstOperatorId = compilation.region.operatorIds().getFirst();
+    event.generated = compilation.generated();
+    event.fallbackReason = compilation.fallback() == null ? null : compilation.fallback().name();
+    event.renderNanos = compilation.renderNanos;
+    event.compileNanos = compilation.compileNanos;
+    event.classBytes = compilation.classBytes;
   }
 
   @Override

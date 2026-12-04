@@ -96,6 +96,11 @@ final class HashJoinBuild implements PhysicalOperator {
     this.hash = 31 * id + PhysicalOperatorType.HASH_JOIN_BUILD.stableCode();
   }
 
+  /** The number of join keys, every one a node internal ID; for a generated key hash stage. */
+  int keyCount() {
+    return keys.size();
+  }
+
   @Override
   public int id() {
     return id;
@@ -206,10 +211,12 @@ final class HashJoinBuild implements PhysicalOperator {
     private final SelectionCursor cursor = new SelectionCursor();
     private final DataChunk hashScratch;
     private final ValueVector hashes;
+    private final OperatorStageTap tap;
     private HashTable.WorkerPartitions partitions;
 
     LocalState(WorkerContext worker, OperatorLocalState input) {
       this.worker = worker;
+      this.tap = new OperatorStageTap(worker, id);
       this.input = input;
       this.profile = worker.profile();
       this.table = (HashTable) worker.execution().sharedState(id);
@@ -292,7 +299,10 @@ final class HashJoinBuild implements PhysicalOperator {
       try {
         while (input.getNextTuple()) {
           worker.checkCancelled(id);
-          append();
+          KeyHashStage stage = (KeyHashStage) tap.stage();
+          long started = tap.start();
+          append(stage);
+          tap.end(started);
           profile.add(QueryProfile.Metric.BATCHES, id, 1);
         }
       } catch (QueryExecutionException failure) {
@@ -304,7 +314,8 @@ final class HashJoinBuild implements PhysicalOperator {
       }
     }
 
-    private void append() {
+    /** One batch; {@code stage} hashes the keys when bound, else the interpreted path. */
+    private void append(KeyHashStage stage) {
       for (int k = 0; k < keyViews.length; k++) {
         keyViews[k] = keyChunks[k].vector(keys.get(k).vectorPosition()).view();
         keyFlat[k] = keyChunks[k] == unflatKeyChunk ? -1 : flatPosition(keyChunks[k]);
@@ -353,7 +364,12 @@ final class HashJoinBuild implements PhysicalOperator {
         payloadFlat[c] = payloadChunks[c] == unflatKeyChunk ? -1 : flatPosition(payloadChunks[c]);
       }
       VectorView hashView = hashes.view();
-      hashKeys(hashView, count);
+      if (stage != null) {
+        stage.hashKeys(keyViews, keyFlat, tuples, count, hashView);
+        tap.generated(count);
+      } else {
+        hashKeys(hashView, count);
+      }
       long multiplicity = worker.resultSet().multiplicity();
       int stored =
           partitions.append(
@@ -429,6 +445,7 @@ final class HashJoinBuild implements PhysicalOperator {
         failure = Cleanup.close(open, null);
       }
       failure = Cleanup.close(hashScratch, failure);
+      failure = Cleanup.close(tap, failure);
       if (failure != null) {
         throw failure;
       }

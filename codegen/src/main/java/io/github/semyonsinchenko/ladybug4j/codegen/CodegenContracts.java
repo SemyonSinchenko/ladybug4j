@@ -40,6 +40,17 @@ public final class CodegenContracts {
           "one generated class per region shape evaluating a batch over a borrowed frame; plain"
               + " Java row loops calling the kernel definition methods, owning no state or buffer");
 
+  /** The generated operator stage class ABI (change 136). */
+  public static final SupportEntry COMPILED_OPERATOR_STAGE =
+      implemented(
+          "codegen",
+          "CompiledOperatorStage",
+          "LBJ-codegen-compiled-operator-stage",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "one generated class per operator key schema running a phase of a hash, aggregate or"
+              + " top-k operator over a borrowed frame; calls the definition methods, owns no"
+              + " state");
+
   /** The database's code generation backend. */
   public static final SupportEntry CODEGEN_BACKEND =
       implemented(
@@ -97,6 +108,26 @@ public final class CodegenContracts {
               + " error sink, and the deferred first-error rows and failures, refreshed without"
               + " allocation");
 
+  /** The per-worker frame of a generated operator stage (change 136). */
+  public static final SupportEntry OPERATOR_FRAME =
+      implemented(
+          "codegen",
+          "OperatorFrame",
+          "LBJ-codegen-operator-frame",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "per-batch key segments, tuple rows and the hash output of a generated operator stage,"
+              + " refreshed from the operator's views without allocation");
+
+  /** Byte-offset state loads and stores of generated aggregate updates (change 136). */
+  public static final SupportEntry STATE_OPS =
+      implemented(
+          "codegen",
+          "StateOps",
+          "LBJ-codegen-state-ops",
+          Set.of(),
+          "little-endian loads and stores at byte offsets of an aggregate state area and its seen"
+              + " bits, the operand access of generated aggregate updates");
+
   /** The typed constant slots of a stage instance. */
   public static final SupportEntry STAGE_CONSTANTS =
       implemented(
@@ -132,11 +163,14 @@ public final class CodegenContracts {
     return List.of(
         STAGE_IR,
         COMPILED_STAGE,
+        COMPILED_OPERATOR_STAGE,
         CODEGEN_BACKEND,
         CODEGEN_OPTIONS,
         STATEMENT_STAGES,
         CODEGEN_VERIFICATION_EXCEPTION,
         STAGE_FRAME,
+        OPERATOR_FRAME,
+        STATE_OPS,
         STAGE_CONSTANTS,
         VECTOR_OPS,
         VECTOR_FLAVORS);

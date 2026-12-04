@@ -4,7 +4,10 @@ Depends on: 135-13-cut-hash-aggregate-and-top-k-loop-instructions (the interpret
 borrow and are measured against; split from this change by the maintainer on 2026-11-19);
 135-11-validate-aggregate-and-gather-loops-per-batch (per-batch validation of the shared aggregate
 methods); 135-10-rebaseline-native-gap (native ratios and profiles per operation);
+151-1-switch-stages-to-classfile-backend (the bytecode emitter its stages use);
 151-2-tier-regions-by-measured-time (the compile trigger of its stages);
+151-3-add-vector-flavors-to-compiled-stages (per-batch flavours and the forced scalar mode);
+135-18-read-kernel-operands-outside-definitions (definitions read no vector or segment);
 134-analyze-generated-stage-gains (why generated stages lag: a shared kernel compiles slower inside
 generated regions, and per-JVM slow modes confound one-fork comparisons); 105 and 106 (archived:
 the emitter and the per-type kernel contract).
@@ -28,16 +31,24 @@ what remains. The loop work that makes the interpreted operators fast is done fi
 ## What Changes
 
 - **Generated stages for every operation of the hash, aggregate and top-k operators:**
-  - key hashing (multi-column, typed);
-  - hash-table locate and compare for grouping, distinct and the hash-join build and probe;
-  - aggregate state updates for every aggregate function the interpreted operators support;
-  - the top-k sink's key normalization, heap-bound filter, comparison and heap maintenance per key
-    schema.
-  They borrow the same buffers as the interpreted operators.
+  - key hashing (multi-column, typed) and the probe key words for grouping, distinct, the
+    per-aggregate `DISTINCT` tables, and the hash-join build and probe;
+  - aggregate state updates for every aggregate function the interpreted operators support, all
+    aggregates of a batch in one pass per state area;
+  - the top-k sink's leading-key pre-filter and order-key encoding per key schema.
+  They borrow the same buffers and the same worker state as the interpreted operators. The parts of
+  these operators that do no per-type work stay one shared implementation for both paths: the
+  hash-table directory walk and word compare, chunk append and growth, the radix sort and compaction
+  of top-k runs and their byte comparison (top-k keeps sorted runs cut at a boundary row; it has no
+  heap), and the merge at the result source (design D2).
+- **Aggregate state steps become kernel definitions:** the count, sum and average steps, which today
+  are inline in the interpreted update loops, become per-value definitions that both paths call.
 - **Multiplicity-aware aggregate updates:** over factorized input, `count` and `sum` fold the
-  multiplicity in (`sum(x) * multiplicity`) without flattening the factorized side.
+  multiplicity in (`sum(x) * multiplicity`) without flattening the factorized side, exactly as the
+  interpreted updates do.
 - **Fused aggregate arguments:** `sum(t.amount * $fx)` and `sum(CASE …)` are fused with the update
-  loop, so the argument is never materialized as a vector.
+  loop, so the argument is never materialized as a vector. The expression region that feeds the
+  aggregate and the aggregate's update loops are one stage, compiled and switched together.
 - **Fallback and tiering:** the interpreted operators remain the complete fallback and the row
   reference remains the oracle (change 105). Generated stages follow the adaptive tiering of change
   107 with the measured-time trigger of change 151.2: a stage is compiled once its region's measured
@@ -64,6 +75,9 @@ what remains. The loop work that makes the interpreted operators fast is done fi
 
 - New operators.
 - Loop optimization of the interpreted operators (change 135.13).
+- A change of the default compilation mode, which stays interpreted.
+- Expression fusion into the hash-join build and probe and the top-k sink: their keys and payloads are
+  stored, so they are materialized anyway.
 
 ## Capabilities
 
@@ -71,8 +85,9 @@ what remains. The loop work that makes the interpreted operators fast is done fi
 None.
 
 ### Modified Capabilities
-- `codegen/query-specific-simd`, `processor/hash-aggregate`, `processor/hash-table`,
-  `processor/id-hash-join`, `processor/order-by` (top-k).
+- `codegen/query-specific-simd`, `codegen/kernel-emitter` (aggregate state steps as definitions),
+  `processor/hash-aggregate`, `processor/hash-table`, `processor/id-hash-join`,
+  `processor/order-by` (top-k).
 
 ## Impact
 

@@ -185,6 +185,77 @@ public final class ProcessorContracts {
           "evaluates one stage of an extend's owned predicates through a generated stage over the"
               + " extend's scan chunk, agreeing with the interpreted evaluator on rows and errors");
 
+  /** OperatorStage. */
+  public static final SupportEntry OPERATOR_STAGE =
+      implemented(
+          "processor",
+          "OperatorStage",
+          "LBJ-processor-operator-stage",
+          Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.WORKER_LOCAL),
+          "runs the per-type row work of a hash, aggregate or top-k operator as a generated stage"
+              + " over the operator's own worker state, which the operator keeps owning");
+
+  /** KeyHashStage. */
+  public static final SupportEntry KEY_HASH_STAGE =
+      implemented(
+          "processor",
+          "KeyHashStage",
+          "LBJ-processor-key-hash-stage",
+          Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.WORKER_LOCAL),
+          "hashes one key schema through a generated stage, equal to the interpreted hash paths of"
+              + " the hash aggregate, the distinct sink and the hash-join build and probe");
+
+  /** AggregateStep. */
+  public static final SupportEntry AGGREGATE_STEP =
+      implemented(
+          "processor",
+          "AggregateStep",
+          "LBJ-processor-aggregate-step",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "describes one aggregate of a sink - kind, value type, state offsets, DISTINCT - for a"
+              + " generated update stage");
+
+  /** AggregateStage. */
+  public static final SupportEntry AGGREGATE_STAGE =
+      implemented(
+          "processor",
+          "AggregateStage",
+          "LBJ-processor-aggregate-stage",
+          Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.WORKER_LOCAL),
+          "groups the generated stages of a hash or simple aggregate sink: its group key hashing"
+              + " and each DISTINCT aggregate's argument hashing");
+
+  /** KeyHashSchema. */
+  public static final SupportEntry KEY_HASH_SCHEMA =
+      implemented(
+          "processor",
+          "KeyHashSchema",
+          "LBJ-processor-key-hash-schema",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "names the key schema of an operator that hashes keys per batch, for a code generation"
+              + " backend that lowers its generated key hash stage");
+
+  /** OperatorStageBinding. */
+  public static final SupportEntry OPERATOR_STAGE_BINDING =
+      implemented(
+          "processor",
+          "OperatorStageBinding",
+          "LBJ-processor-operator-stage-binding",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "binds one operator's generated stage for an execution: the stage a worker adopts at a"
+              + " morsel boundary and the measured-time trigger of adaptive mode");
+
+  /** FusedUpdate. */
+  public static final SupportEntry FUSED_UPDATE =
+      implemented(
+          "processor",
+          "FusedUpdate",
+          "LBJ-processor-fused-update",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "the generated update of an aggregate sink whose arguments the region feeding it"
+              + " computes inside the update loop, handed from the region's worker state to the"
+              + " sink and active while the region runs generated");
+
   /** StageBindings. */
   public static final SupportEntry STAGE_BINDINGS =
       implemented(
@@ -807,6 +878,13 @@ public final class ProcessorContracts {
         EXPRESSION_STAGE_REGION,
         REGION_STAGE,
         SCAN_PREDICATE_KERNEL,
+        OPERATOR_STAGE,
+        KEY_HASH_STAGE,
+        KEY_HASH_SCHEMA,
+        AGGREGATE_STAGE,
+        AGGREGATE_STEP,
+        OPERATOR_STAGE_BINDING,
+        FUSED_UPDATE,
         STAGE_BINDINGS,
         REGION_STATUS_SOURCE,
         TASK,

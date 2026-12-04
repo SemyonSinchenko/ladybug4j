@@ -162,6 +162,51 @@ public final class AggregateEntries {
     return areas;
   }
 
+  /**
+   * Groups entries {@code [0, count)} by state area for a generated update (change 136), exactly as
+   * the interpreted updates group them, and returns the number of areas; then {@link #byArea()},
+   * {@link #areaEnds()}, {@link #rows()}, {@link #regions()}, {@link #bases()} and {@link
+   * #capacities()} describe the batch. The arrays are borrowed for the batch, never copied.
+   */
+  public int groupForStage(int count) {
+    return groupByArea(count);
+  }
+
+  /** The entry indices grouped by area, after {@link #groupForStage}. */
+  public int[] byArea() {
+    return byArea;
+  }
+
+  /** Each area's end in {@link #byArea()}, after {@link #groupForStage}. */
+  public int[] areaEnds() {
+    return areaEnds;
+  }
+
+  /** Each entry's slot: the state area it lives in. */
+  public int[] slots() {
+    return slots;
+  }
+
+  /** Each entry's row in its state area. */
+  public long[] rows() {
+    return rows;
+  }
+
+  /** Each slot's state region. */
+  public MemorySegment[] regions() {
+    return regions;
+  }
+
+  /** Each slot's state area start in its region. */
+  public long[] bases() {
+    return bases;
+  }
+
+  /** Each slot's state area capacity in rows. */
+  public long[] capacities() {
+    return capacities;
+  }
+
   MemorySegment region(int index) {
     return regions[slots[index]];
   }

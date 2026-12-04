@@ -25,6 +25,13 @@ final class RegionCompilation {
   final FallbackReason analysisFailure;
   final String analysisDetail;
 
+  /**
+   * The fused arguments of the aggregate sink the region feeds (change 136, design D5), or {@code
+   * null}: the region's class then also updates the sink. Set whenever the region's IR has fusable
+   * arguments, also for a region that falls back, whose fallback then covers the sink's stage.
+   */
+  final FusedArguments fused;
+
   StageCacheKey key;
   StageCache.Status cacheStatus;
   FallbackReason compileFailure;
@@ -43,7 +50,8 @@ final class RegionCompilation {
       List<Capabilities.Classification> classes,
       Partition partition,
       FallbackReason analysisFailure,
-      String analysisDetail) {
+      String analysisDetail,
+      FusedArguments fused) {
     this.pipeline = pipeline;
     this.region = region;
     this.ir = ir;
@@ -51,17 +59,34 @@ final class RegionCompilation {
     this.partition = partition;
     this.analysisFailure = analysisFailure;
     this.analysisDetail = analysisDetail;
+    this.fused = fused;
   }
 
-  /** Lowers, classifies, and partitions {@code region}; never compiles. */
+  /** Lowers, classifies, and partitions {@code region}, without fused arguments; never compiles. */
   static RegionCompilation analyze(Pipeline pipeline, ExpressionStageRegion region) {
+    return analyze(pipeline, region, false);
+  }
+
+  /**
+   * Lowers, classifies, and partitions {@code region}, with {@code fuse} the arguments of the
+   * aggregate sink it feeds (change 136); never compiles.
+   */
+  static RegionCompilation analyze(Pipeline pipeline, ExpressionStageRegion region, boolean fuse) {
     StageIR ir;
     try {
       ir = StageIRBuilder.build(region);
     } catch (IllegalStateException invalid) {
       return new RegionCompilation(
-          pipeline, region, null, List.of(), null, FallbackReason.INELIGIBLE, invalid.getMessage());
+          pipeline,
+          region,
+          null,
+          List.of(),
+          null,
+          FallbackReason.INELIGIBLE,
+          invalid.getMessage(),
+          null);
     }
+    FusedArguments fused = fuse ? FusedArguments.analyze(pipeline, region, ir) : null;
     if (ir.events().isEmpty()) {
       return new RegionCompilation(
           pipeline,
@@ -70,7 +95,8 @@ final class RegionCompilation {
           List.of(),
           null,
           FallbackReason.EMPTY,
-          "no expression is evaluated; the operators pass batches through");
+          "no expression is evaluated; the operators pass batches through",
+          fused);
     }
     List<Capabilities.Classification> classes = Capabilities.classify(ir);
     for (StageIR.Node node : ir.nodes()) {
@@ -85,10 +111,15 @@ final class RegionCompilation {
             classification.nodeClass() == NodeClass.SIDE_EFFECT
                 ? FallbackReason.SIDE_EFFECT
                 : FallbackReason.UNSUPPORTED_NODE,
-            StageIR.name(node) + ": " + classification.reason());
+            StageIR.name(node) + ": " + classification.reason(),
+            fused);
       }
     }
-    Partition partition = Partition.of(ir, classes, CodegenOptions.MAX_NODES_PER_RUN);
+    Partition partition =
+        fused == null
+            ? Partition.of(ir, classes, CodegenOptions.MAX_NODES_PER_RUN)
+            : Partition.of(
+                ir, classes, CodegenOptions.MAX_NODES_PER_RUN, fused.nodes(), fused.outputs());
     if (partition.ineligible() != null) {
       return new RegionCompilation(
           pipeline,
@@ -97,9 +128,10 @@ final class RegionCompilation {
           classes,
           partition,
           FallbackReason.INELIGIBLE,
-          partition.ineligible());
+          partition.ineligible(),
+          fused);
     }
-    return new RegionCompilation(pipeline, region, ir, classes, partition, null, null);
+    return new RegionCompilation(pipeline, region, ir, classes, partition, null, null, fused);
   }
 
   /** Whether the region's nodes and shape allow a generated stage. */
@@ -149,7 +181,7 @@ final class RegionCompilation {
   }
 
   private void lookUpAndBind(StageCache cache, CodegenOptions options) {
-    key = StageCacheKey.of(ir, options);
+    key = key(options);
     StageCache.Lookup lookup =
         cache.getOrCompile(key, () -> emitAndDefine(options), options.compileTimeout());
     cacheStatus = lookup.status();
@@ -209,12 +241,18 @@ final class RegionCompilation {
     }
   }
 
+  /** The region's stage cache key under {@code options}, its fused update included. */
+  StageCacheKey key(CodegenOptions options) {
+    return StageCacheKey.of(ir, fused, options);
+  }
+
   /** The cache-miss work: emits and defines the class, or injects a compile failure. */
   StageCompiler.Outcome emitAndDefine(CodegenOptions options) {
     StageCompiler.Outcome outcome =
         StageCompiler.compile(
             ir,
             partition,
+            fused,
             key.className(),
             options.maxMethodBytes(),
             options.fault() != CodegenOptions.Fault.SCALAR_FLAVORS);
@@ -241,7 +279,8 @@ final class RegionCompilation {
           CompiledStage instance = compiledFactory.create(constants);
           return dropping ? new DroppingStage(instance) : instance;
         };
-    return new GeneratedRegionStage(ir, partition, instances.apply(constants(ir)), instances);
+    return new GeneratedRegionStage(
+        ir, partition, fused, instances.apply(constants(ir)), instances);
   }
 
   /** The constants of {@code ir}'s slots; a parameter slot is null until an execution fills it. */
@@ -253,8 +292,18 @@ final class RegionCompilation {
     return new StageConstants(values);
   }
 
-  /** The injected wrong result: drops the first surviving row of every refined domain 0 batch. */
-  private record DroppingStage(CompiledStage delegate) implements CompiledStage {
+  /**
+   * The injected wrong result: drops the first surviving row of every refined domain 0 batch; a
+   * fused class's update passes through.
+   */
+  private record DroppingStage(CompiledStage delegate)
+      implements CompiledStage, CompiledOperatorStage {
+
+    @Override
+    public boolean update(io.github.semyonsinchenko.ladybug4j.codegen.runtime.OperatorFrame frame) {
+      return ((CompiledOperatorStage) delegate).update(frame);
+    }
+
     @Override
     public boolean run(StageFrame frame) {
       boolean passed = delegate.run(frame);
