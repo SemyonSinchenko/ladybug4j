@@ -7,7 +7,7 @@ package io.github.semyonsinchenko.ladybug4j.codegen;
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */
-sealed interface OperatorIR permits OperatorStageIR, AggregateUpdateIR {
+sealed interface OperatorIR permits OperatorStageIR, AggregateUpdateIR, TopKIR {
 
   /** The canonical text the stage cache key starts with. */
   String canonical();

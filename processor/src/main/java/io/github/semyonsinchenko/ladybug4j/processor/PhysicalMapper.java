@@ -2558,7 +2558,8 @@ public final class PhysicalMapper {
                     payloadPositions, payloadLayouts, listPositions, listLayouts, rowChunk),
                 PipelineLayout.groupsInScope(input),
                 topK ? skip : 0,
-                topK ? limit : -1));
+                topK ? limit : -1,
+                topK && orderBy.generatedStage()));
     sinkLayouts.put(sink, childLayout);
     return register(
         new OrderByScan(

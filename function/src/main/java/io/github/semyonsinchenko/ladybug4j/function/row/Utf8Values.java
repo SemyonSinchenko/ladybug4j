@@ -248,41 +248,57 @@ public final class Utf8Values {
       long stride,
       boolean desc) {
     MemorySegment data = view.data();
-    byte flag = desc ? (byte) 0xFF : 0;
-    long mask = desc ? -1L : 0L;
     for (int i = 0; i < count; i++, at += stride) {
       int position = positions[i];
       if (view.mayHaveNulls() && !view.isValid(position)) {
-        records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
-        records.set(BE_LONG, at + 1, ~mask);
-        records.set(BE_INT, at + 9, (int) ~mask);
-        records.set(ValueLayout.JAVA_BYTE, at + 13, (byte) ~flag);
+        encodeNullOrderKey(records, at, desc);
         continue;
       }
       long start = view.utf8Start(position);
-      long length = view.utf8End(position) - start;
-      long high;
-      int low;
-      if (length >= ORDER_KEY_PREFIX_BYTES) {
-        high = data.get(BE_LONG, start);
-        low = data.get(BE_INT, start + 8);
-      } else {
-        high = 0;
-        low = 0;
-        for (int b = 0; b < length; b++) {
-          long value = Byte.toUnsignedLong(data.get(ValueLayout.JAVA_BYTE, start + b));
-          if (b < 8) {
-            high |= value << (56 - 8 * b);
-          } else {
-            low |= (int) (value << (24 - 8 * (b - 8)));
-          }
+      encodeOrderKey(records, at, data, start, view.utf8End(position) - start, desc);
+    }
+  }
+
+  /** Encodes a null UTF-8 order key at {@code at} of {@code records}: every byte all ones. */
+  public static void encodeNullOrderKey(MemorySegment records, long at, boolean desc) {
+    byte flag = desc ? (byte) 0xFF : 0;
+    long mask = desc ? -1L : 0L;
+    records.set(ValueLayout.JAVA_BYTE, at, (byte) ~flag);
+    records.set(BE_LONG, at + 1, ~mask);
+    records.set(BE_INT, at + 9, (int) ~mask);
+    records.set(ValueLayout.JAVA_BYTE, at + 13, (byte) ~flag);
+  }
+
+  /**
+   * Encodes the UTF-8 order key of the {@code length} bytes at {@code start} of {@code data} at
+   * {@code at} of {@code records}: the null byte, the 12-byte zero-padded prefix, the length byte.
+   * {@link #encodeOrderKeys} and the generated top-k stage (change 136) both call it.
+   */
+  public static void encodeOrderKey(
+      MemorySegment records, long at, MemorySegment data, long start, long length, boolean desc) {
+    byte flag = desc ? (byte) 0xFF : 0;
+    long mask = desc ? -1L : 0L;
+    long high;
+    int low;
+    if (length >= ORDER_KEY_PREFIX_BYTES) {
+      high = data.get(BE_LONG, start);
+      low = data.get(BE_INT, start + 8);
+    } else {
+      high = 0;
+      low = 0;
+      for (int b = 0; b < length; b++) {
+        long value = Byte.toUnsignedLong(data.get(ValueLayout.JAVA_BYTE, start + b));
+        if (b < 8) {
+          high |= value << (56 - 8 * b);
+        } else {
+          low |= (int) (value << (24 - 8 * (b - 8)));
         }
       }
-      records.set(ValueLayout.JAVA_BYTE, at, flag);
-      records.set(BE_LONG, at + 1, high ^ mask);
-      records.set(BE_INT, at + 9, low ^ (int) mask);
-      records.set(
-          ValueLayout.JAVA_BYTE, at + 13, (byte) (Math.min(length, ORDER_KEY_LONG_STRING) ^ flag));
     }
+    records.set(ValueLayout.JAVA_BYTE, at, flag);
+    records.set(BE_LONG, at + 1, high ^ mask);
+    records.set(BE_INT, at + 9, low ^ (int) mask);
+    records.set(
+        ValueLayout.JAVA_BYTE, at + 13, (byte) (Math.min(length, ORDER_KEY_LONG_STRING) ^ flag));
   }
 }

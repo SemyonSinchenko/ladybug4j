@@ -136,9 +136,11 @@ class OptimizerRulesTest {
 
   @Test
   void optInRulesAreListed() {
-    assertEquals(List.of("TimeRespectingOrderedSteps"), OptimizerRules.builtInOptInNames());
-    OptimizerRule rule = OptimizerRules.builtInOptIn().getFirst();
-    assertEquals(OptimizerRule.Placement.after("TimeRespectingResultForm"), rule.placement());
+    assertEquals(
+        List.of("TimeRespectingOrderedSteps", "GeneratedTopK"), OptimizerRules.builtInOptInNames());
+    for (OptimizerRule rule : OptimizerRules.builtInOptIn()) {
+      assertEquals(OptimizerRule.Placement.after("TimeRespectingResultForm"), rule.placement());
+    }
     List<String> passes = names(PassSequence.nativeOrder().passes());
     for (String name : OptimizerRules.builtInOptInNames()) {
       assertFalse(passes.contains(name), name);
@@ -275,6 +277,42 @@ class OptimizerRulesTest {
         entry(optimize(TOP_K, ORDERED_STEPS.sequence()), "TimeRespectingOrderedSteps").changed());
   }
 
+  /**
+   * Change 136, rule-plugins "Top-k marked": {@code GeneratedTopK} marks the top-k order-by and
+   * nothing else, and is traced as changed with a reason line; without a top-k it changes nothing.
+   */
+  @Test
+  void theGeneratedTopKRuleMarksTheTopKOrderBy() {
+    OptimizerRules rules = OptimizerRules.of(List.of("GeneratedTopK"), List.of());
+    OptimizedPlan plain = optimize(TOP_K, PassSequence.nativeOrder());
+    OptimizedPlan marked = optimize(TOP_K, rules.sequence());
+    LogicalOperator.OrderBy before = orderBy(plain.plan().root());
+    LogicalOperator.OrderBy after = orderBy(marked.plan().root());
+    assertFalse(before.generatedStage());
+    assertTrue(after.generatedStage());
+    // The mark is the only difference.
+    assertEquals(before.withGeneratedStage(), after);
+    OptimizerTrace.Entry entry = entry(marked, "GeneratedTopK");
+    assertTrue(entry.changed(), marked.trace().render());
+    assertEquals(OptimizerTrace.RuleOrigin.BUILT_IN_OPT_IN, entry.rule().get().origin());
+    assertTrue(
+        entry.reasons().getFirst().endsWith(": generated top-k stage"), entry.reasons().toString());
+    assertFalse(entry(optimize(CLASS_C, rules.sequence()), "GeneratedTopK").changed());
+  }
+
+  private static LogicalOperator.OrderBy orderBy(LogicalOperator operator) {
+    if (operator instanceof LogicalOperator.OrderBy orderBy) {
+      return orderBy;
+    }
+    for (LogicalOperator child : operator.children()) {
+      LogicalOperator.OrderBy found = orderBy(child);
+      if (found != null) {
+        return found;
+      }
+    }
+    return null;
+  }
+
   @Test
   void aThrowingUserRuleFailsOnlyTheQueryItThrowsFor() {
     PassSequence sequence =
@@ -324,7 +362,7 @@ class OptimizerRulesTest {
         new TestRule("x", OptimizerRule.Placement.after("TopKOptimizer"), Behaviour.REASON);
     assertEquals(
         "unknown opt-in optimizer rule 'NoSuchRule'; the opt-in rules are"
-            + " TimeRespectingOrderedSteps",
+            + " TimeRespectingOrderedSteps, GeneratedTopK",
         invalid(OptimizerRules.of(List.of("NoSuchRule"), List.of())));
     assertEquals(
         "optimizer rule 'TimeRespectingOrderedSteps' is enabled twice",

@@ -15,7 +15,7 @@ PIPELINE 0
     domains flat only
   BUILD #8 status GENERATED
     operator JOIN_BUILD keys=INTERNAL_ID
-    class Stage_HASH cache MISS 1850 bytes
+    class Stage_HASH cache MISS 2125 bytes
 PIPELINE 1
   REGION #1 FILTER
     barriers #0 SCAN_NODE_TABLE before, #2 FLATTEN after

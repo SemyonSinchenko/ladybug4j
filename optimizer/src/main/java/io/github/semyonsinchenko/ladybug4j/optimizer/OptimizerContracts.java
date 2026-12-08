@@ -267,7 +267,15 @@ public final class OptimizerContracts {
             "opt-in rule, off by default, after TimeRespectingResultForm: marks each"
                 + " time-respecting extend with an order or a gap, so its steps after the first"
                 + " read only the edges of each bound node that can pass, through the temporal"
-                + " adjacency when it is available; preserves results"));
+                + " adjacency when it is available; preserves results"),
+        implemented(
+            "optimizer",
+            "GeneratedTopK",
+            "LBJ-optimizer-rule-generated-top-k",
+            Set.of(),
+            "opt-in rule, off by default, after TimeRespectingResultForm: marks each top-k"
+                + " order-by, so code generation builds the generated top-k stage for its sink;"
+                + " chooses the backend only and preserves results"));
   }
 
   /** Every {@code optimizer} support entry in catalog order. */

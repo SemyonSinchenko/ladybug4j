@@ -43,6 +43,24 @@ public final class OperatorFrame {
 
   public int count;
 
+  /**
+   * The first tuple row when the batch's tuples are the contiguous range {@code [tuplesFrom,
+   * tuplesFrom + count)}, else {@code -1}: the key hash then reads rows directly, without the
+   * {@link #tuples} indirection.
+   */
+  public int tuplesFrom = -1;
+
+  /**
+   * Top-k (change 136): per key its row positions by tuple (borrowed each batch), the run's record
+   * buffer, the first record to encode, and the boundary key's byte offset for the pre-filter,
+   * which compacts {@link #tuples} in place.
+   */
+  public final int[][] keyRows;
+
+  public MemorySegment records = MemorySegment.NULL;
+  public long first;
+  public long boundaryAt;
+
   public MemorySegment hashData = MemorySegment.NULL;
   public int hashBase;
 
@@ -118,6 +136,7 @@ public final class OperatorFrame {
     this.keyBase = new int[keys];
     this.keyMayHaveNulls = new boolean[keys];
     this.keyFlat = new int[keys];
+    this.keyRows = new int[keys][];
     for (int k = 0; k < keys; k++) {
       keyData[k] = MemorySegment.NULL;
       keyValidity[k] = MemorySegment.NULL;

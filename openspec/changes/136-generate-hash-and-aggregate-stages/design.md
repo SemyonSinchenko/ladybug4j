@@ -103,7 +103,11 @@ phases:
   idea with public primitive arrays: hashes, key words, entry handles grouped by area (the
   `AggregateEntries.byArea` view), per-area segment and column bases, multiplicity, top-k run segment
   and write cursor. The codegen adapter fills it from the operator's worker state once per batch
-  (validate once per batch, then raw loops).
+  (validate once per batch, then raw loops). The validation is constant-time: position arrays come
+  from selections, which ascend, so the largest row read is the last. The first gate measured a
+  scan of every position array per batch here (once per aggregate, per key, per top-k key): 17-24 %
+  of eager time on typed ungrouped aggregates and 11 % on top-k. A contiguous batch of tuples is
+  hashed by a direct range loop, as the interpreted hash reads an `ALL` selection.
 - **Alternative rejected:** emitting the directory walk, append and growth into the stage. It would be
   a second implementation of the table (AGENTS "one definition"), it needs processor types in the
   constant pool, and its type-free part gains nothing from specialization (change 135.13 D1: what
@@ -111,6 +115,15 @@ phases:
 - **Alternative rejected:** a region that ends with the sink and replaces it. Sinks own durable
   worker state that later pipelines read (finalize, scan, merge); replacing the operator would move
   that ownership into codegen.
+
+- **Top-k as built:** the public record `OrderKeySchema` reads a top-k sink's keys (form,
+  signedness, floating, interval, direction, record offset) and whether it pre-filters; a full sort
+  has none. `TopKStage` has the two phases `keepFirstKeysAtMost` and `encode`; the class
+  (`TopKEmitter`) calls one `key<k>` method per key in a loop over the kept rows, so a row's keys
+  are written in one pass. Values are normalized by `OrderKeyDefinitions` and
+  `IntervalDefinitions`; the big-endian stores are `codegen.runtime.OrderKeyOps`; a string key's
+  prefix goes through the new per-value `Utf8Values.encodeOrderKey`, which the interpreted loop
+  calls too, so the byte movement keeps one implementation.
 
 ### D2. What is generated and what stays shared
 
@@ -199,6 +212,13 @@ the calls; `HotLoopJitTest`'s watched loops must still reach C2).
   multiplicity; `MIN`/`MAX` as the batch extreme under the comparison definition's total order;
   `COUNT` as valid rows times the multiplicity, whose own overflow ("rows times multiplicity") is a
   third failure kind. The flavour is chosen per aggregate and batch from the exact chunk layout.
+- **Ungrouped sinks update interpreted unless fused (gate follow-up, 2026-12-06):** the simple
+  aggregate's own update is not generated. Its one entry per batch is served faster by the
+  interpreted one-entry kernels (vectorized contiguous extremes, 64-bit batch totals for narrow
+  integers) than by the per-row generated reduction; profiled on typed medium `i8`/`i16`/`i32`
+  `min, max, sum` the generated reduction stayed at 1.8-2.0x interpreted even after the bounds-scan
+  fix below. The one-entry flavour is still emitted, for factorized arguments of grouped sinks and
+  inside a fused unit, where the region class computes the argument and no vector is written.
 
 ### D5. Fused arguments
 
@@ -261,15 +281,26 @@ loop: the update loop's positions, in state-area order. The existing region test
 
 ### D7. Verification
 
-- Sinks: in verification mode the operator keeps a second, interpreted worker state; every batch is
-  consumed by both; finalize compares the two states' results per key (aggregate, distinct: key →
-  values by bit pattern; build: per partition, the multiset of (hash, key, payload); top-k: the run
-  records in order). A mismatch raises `CodegenVerificationException` naming the operator. Memory
-  doubles in this mode only.
-- Probe: per batch, both paths into separate outputs, compared on selection, payloads, marks and
-  counts, as `VerifyingRegionStage` does for regions.
-- `Fault.WRONG_RESULT` perturbs one aggregate step / one hash / one encoded byte so the test can show
-  verification fails.
+**Maintainer decision (2026-12-04): per-batch verification at the stage boundary** (option B),
+replacing the second interpreted worker state per sink compared at finalize, which would have
+rewritten the worker state of all five operators and doubled their memory.
+
+- **Key hashes** (aggregate keys, `DISTINCT` arguments, build, probe): `VerifyingKeyHashStage`
+  recomputes every tuple's hash with `VectorHashFunctions.hashAt` and `HashDefinitions.combine`
+  after the generated stage and compares. The rest of the probe and build is the shared code, so
+  equal hashes give equal output selections, payloads and counts.
+- **Top-k:** `VerifyingTopKStage` encodes the batch again with the interpreted value-form encoders
+  into worker heap scratch and compares every record's key bytes; the pre-filter runs the
+  interpreted `keepOrderKeysAtMost` over a copy of the positions and compares the kept rows.
+- **Aggregate update** (stateful): `AggregateWorker` saves the batch's entry state (every value
+  column's bytes and each seen bitmap's byte), runs the generated update, saves its result,
+  restores the state, runs the interpreted update, which the sink keeps, and compares the two
+  results and any overflow. Restoring last entry first leaves repeated entries correct.
+- Verification mode does not fuse arguments (D5), so the region's verification sees every output.
+- `Fault.WRONG_OPERATOR_RESULT` (new, so the regions' `WRONG_RESULT` tests keep naming a region): a key hash stage flips the first tuple's hash, the top-k stage one byte of
+  the first record, the update weighs the first counting or summing aggregate once more; each is
+  caught by its check, naming the operator (`AGGREGATE #id`, `DISTINCT #id`, `BUILD #id`,
+  `PROBE #id`, `TOPK #id`).
 
 ### D8. Cache key, report, profile
 
@@ -324,6 +355,119 @@ Rules:
   and escalates with a recommendation instead of choosing. The hash-join probe is the expected case:
   change 104's K2 found a generated hash probe in main memory slower.
 - LDBC SF10 is not built here (proposal).
+
+### Gate results (2026-12-04/05, AWS c7i.4xlarge, C1E/C6 off, two forks per cell)
+
+Trees: the change's working tree over `7ef82d4d` on hosts A, B (`~/ladybug4j-g136`) and C
+(`~/ladybug4j-w136`), one jar per host built by `gate136.sh`. Checksums match in every cell.
+
+| workload | family | n | eager/interp | adaptive/interp |
+|---|---|---|---|---|
+| LDBC SF0.1, 1 worker | all | 30 | 1.173 | 1.241 |
+| LDBC SF0.1, 4 workers | all | 30 | 1.135 | 1.148 |
+| LDBC SF1, 1 worker | all | 30 | 1.173 | 1.055 |
+| LDBC SF1, 4 workers | all | 30 | 1.143 | 1.149 |
+| typed medium | agg (ungrouped) | 19 | 1.513 | 1.513 |
+| typed medium | topk | 22 | 1.179 | 1.225 |
+| typed medium | group | 20 | 1.061 | 1.065 |
+| typed medium | distinct | 19 | 1.038 | 1.032 |
+| typed large | group | 20 | 1.063 | 1.063 |
+| temporal class A, medium | class A | 15 | 0.781 | 0.789 |
+| temporal class A, medium | controls | 15 | 0.819 | 0.827 |
+
+The change 150.0 campaign measured LDBC SF1 eager/interpreted at 0.97-1.02 per query before this
+change. An attribution run (one fork, nine LDBC queries; operator stages all on, without join
+stages, none) was dominated by fork states: the variant without operator stages also measured 1.19
+at SF1, so it does not attribute the LDBC regression. The typed losses are consistent across forks:
+the interpreted one-entry reductions (branch-free extremes over contiguous rows, 64-bit batch
+totals, changes 135.14/15) and the per-key top-k encode loops (change 132.2) are faster than the
+generated per-row loops. Native cells of host B were rerun after a script defect (results overwrote
+the query file); against native v0.22.1, interpreted/native and eager/native are: typed medium agg
+0.830 / 1.255, distinct 0.561 / 0.582, group 1.288 / 1.368, topk 1.346 / 1.587; typed large group
+1.235 / 1.313. Checksums equal native in every cell.
+
+**D10 outcome:** the adaptive-regression rule fails on every LDBC workload and on typed medium; the
+typed large group family loses (1.06). The change stops before archive and is escalated.
+
+### Gate rerun after profiling (2026-12-06, same hosts and kit)
+
+Profiles (async-profiler, interpreted against eager on typed medium) found three causes of the first
+gate's losses, all fixed in this change:
+
+1. **Per-batch bounds scans.** Every adapter scanned each position array for its largest row before
+   calling the generated class: `OperatorCompilation.fill` once per aggregate (17-24 % of eager time
+   on ungrouped aggregates, three scans of a four-byte array per batch against one-byte values),
+   `GeneratedKeyHashStage` per batch, and `GeneratedTopKStage.key` per key (10.7 % of eager top-k
+   time). Position arrays come from selections and ascend, so the check now reads the last element.
+2. **Ungrouped one-entry reduction.** The interpreted one-entry kernels (vectorized contiguous
+   extremes, 64-bit batch totals) beat the per-row generated reduction even without the scan
+   (`i8`/`i16`/`i32` `min, max, sum` at 1.8-2.0x). An ungrouped sink keeps its interpreted update
+   unless its argument is fused (D4).
+3. **Indirect key-hash loop.** The key hash read `tuples[t]` where the interpreted hash runs a range
+   loop over an `ALL` selection; a contiguous batch now takes a range loop (D1).
+
+The generated top-k pre-filter rejects exactly the rows the interpreted one rejects (checked with
+an instrumented build: the record filter received the same 18,363 rows in both modes); its residual
+cost is not in stage code: worker CPU time per query equals interpreted, and the difference moves
+with JIT placement of the shared record filter.
+
+Typed medium, two forks per cell, every family and column, merged warm medians, checksums
+consistent across modes in every cell:
+
+| family | n | eager/interp | adaptive/interp | first gate eager / adaptive |
+|---|---|---|---|---|
+| agg (ungrouped) | 19 | 0.998 | 1.001 | 1.513 / 1.513 |
+| group | 20 | 1.008 | 0.992 | 1.061 / 1.065 |
+| distinct | 19 | 1.017 | 1.028 | 1.038 / 1.032 |
+| topk | 22 | 1.055 | 1.081 | 1.179 / 1.225 |
+| workload | 80 | 1.021 | 1.026 | |
+
+LDBC: the first gate compared against a pre-change campaign. An interleaved run of the parent
+commit `ade69032` and this tree on the same host, side by side on separate cores, shows that the
+parent already measures eager/interpreted 1.08-1.10 and adaptive/interpreted 1.05-1.07 with this
+kit, so D10's absolute adaptive rule fails before this change. Single LDBC cells swing up to 2x
+between forks of one tree and mode (q12 SF1 base interpreted 7.4 and 14.3 ms; q17 and q19 SF0.1
+bimodal in every tree), so only workload geometric means over several forks are compared:
+
+| run (SF0.1, 1 worker, side by side) | forks per tree | this tree / parent: interp | eager | adaptive |
+|---|---|---|---|---|
+| round 1 | 2 | 0.974 | 1.034 | 1.027 |
+| round 2 | 2 | 1.011 | 1.084 | 1.056 |
+| round 3 | 2 | 0.946 | 1.048 | 1.069 |
+| round 4 | 2 | 1.019 | 1.014 | 1.098 |
+| pooled (median of 8) | 8 | 1.012 | 1.031 | 1.070 |
+| SF1, one round | 2 | 1.029 | 1.087 | 1.061 |
+
+Pooled, the parent measures eager/interpreted 1.151 and adaptive/interpreted 1.085; this tree
+1.173 and 1.147. Variants built from this tree and run in the same rounds attribute the remainder:
+without the top-k stage (eager 1.075, adaptive 1.099 against the parent), without the join stages
+(1.062, 1.074), and with no operator stage and no fusion at all (1.042, 1.116). None is faster than
+this tree, so the operator stages cost LDBC nothing measurable against the same tree without them;
+the residual difference to the parent appears with every mechanism of this change switched off and
+is not attributed (the compile service change is a type generalization only).
+
+Typed large, the group family (20 queries, two forks): eager/interpreted 1.031, adaptive 1.014
+(first gate 1.063); checksums consistent. Temporal class A, medium (two forks): class A 0.781 eager
+and 0.784 adaptive, controls 0.817 and 0.821 (first gate 0.781 and 0.819); checksums consistent.
+
+**D10 outcome of the rerun:** typed medium passes the adaptive rule (workload 1.026) and typed large
+has no losing family. LDBC still fails the absolute adaptive rule (1.147), but the parent commit
+fails it on the same hosts too (1.085), and the variants show the operator stages add nothing
+measurable against the same tree without them. The top-k family stays at 1.055 eager and 1.081
+adaptive on typed medium with no measured win in any workload. The change stopped for the
+maintainer's decision on two points, decided on 2026-12-08:
+
+- **LDBC:** accepted as is. D10's absolute rule stays; the LDBC result above is accepted with the
+  attribution that the operator stages add nothing measurable against the same tree without them.
+- **Top-k stage:** kept as an opt-in. The built-in opt-in optimizer rule `GeneratedTopK` (change 161
+  rule interface, placed after `TimeRespectingResultForm`) marks each top-k order-by; the physical
+  sink of a marked order-by shows `generatedStage` on its `EXPLAIN` line, and code generation builds
+  the top-k stage only for marked sinks. Without the rule a top-k sink runs its interpreted
+  pre-filter and encode in every mode, which is where the first gate's top-k numbers came from. The
+  mark chooses the backend, never the rows, as `TimeRespectingOrderedSteps` marks an extend. A codegen
+  option was the alternative; the rule keeps the switch in the one place where opt-in behaviour is
+  configured and disclosed (the pass trace and the support output).
+
 
 ## Risks / Trade-offs
 

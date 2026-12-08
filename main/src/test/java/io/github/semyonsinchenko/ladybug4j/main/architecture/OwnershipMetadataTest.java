@@ -188,6 +188,8 @@ class OwnershipMetadataTest {
           owns("LBJ-processor-aggregate-step", IMMUTABLE_PLAN),
           owns("LBJ-processor-operator-stage-binding", IMMUTABLE_PLAN),
           owns("LBJ-processor-fused-update", WORKER_LOCAL),
+          owns("LBJ-processor-top-k-stage", WORKER_LOCAL),
+          owns("LBJ-processor-order-key-schema", IMMUTABLE_PLAN),
           owns("LBJ-processor-stage-bindings", EXECUTION_GLOBAL),
           owns("LBJ-processor-factorized-table-scan", IMMUTABLE_PLAN),
           owns("LBJ-processor-filter", IMMUTABLE_PLAN),

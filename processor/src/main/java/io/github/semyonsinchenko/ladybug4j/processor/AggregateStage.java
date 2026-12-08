@@ -33,7 +33,8 @@ public interface AggregateStage extends OperatorStage {
    * COUNT_STAR}) and weighs each tuple by {@code multiplicities[a]}. When {@code perTuple[a]} is
    * false it reads tuple {@code t}'s row {@code positions[a][t]}; when true its argument is a
    * factorized group outside the key group, and every tuple reduces the group's {@code selected[a]}
-   * selected rows {@code positions[a][0, selected[a])}.
+   * selected rows {@code positions[a][0, selected[a])}. Every position array is non-decreasing, as
+   * selections are, so its last row is its largest.
    *
    * @throws io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateOverflowException with
    *     the overflow the interpreted updates report for the batch
@@ -46,4 +47,18 @@ public interface AggregateStage extends OperatorStage {
       boolean[] perTuple,
       int[] selected,
       long[] multiplicities);
+
+  /**
+   * Whether the sink verifies the generated update (verification mode, change 136): it runs the
+   * generated update and the interpreted one from the same state on every batch, keeps the
+   * interpreted result, and fails at the first difference.
+   */
+  default boolean verifies() {
+    return false;
+  }
+
+  /** The verification failure naming this sink, with {@code detail}; on the failure path. */
+  default RuntimeException verificationFailure(String detail) {
+    return new IllegalStateException(detail);
+  }
 }

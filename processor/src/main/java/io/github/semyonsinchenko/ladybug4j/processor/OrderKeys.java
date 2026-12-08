@@ -269,6 +269,30 @@ final class OrderKeys {
     this.recordBytes = bytes + ROW_NUMBER_BYTES;
   }
 
+  int keyCount() {
+    return forms.length;
+  }
+
+  ValueForm form(int key) {
+    return forms[key];
+  }
+
+  boolean descending(int key) {
+    return descending[key];
+  }
+
+  boolean unsigned(int key) {
+    return unsigned[key];
+  }
+
+  boolean floating(int key) {
+    return floating[key];
+  }
+
+  boolean interval(int key) {
+    return interval[key];
+  }
+
   /** The byte offset of {@code key} inside a record. */
   int offset(int key) {
     return offsets[key];

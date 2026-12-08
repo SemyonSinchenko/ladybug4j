@@ -11,11 +11,14 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
+import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateOverflowException;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.util.List;
 
 /**
@@ -76,6 +79,11 @@ final class AggregateWorker implements AutoCloseable {
   private final boolean[] stagePerTuple;
   private final int[] stageSelected;
   private final int[][] flatPositions;
+  // Verification mode's state snapshots (change 136): before, after the generated update, after the
+  // interpreted one; grown when a batch needs more.
+  private byte[] verifyBefore = new byte[0];
+  private byte[] verifyGenerated = new byte[0];
+  private byte[] verifyInterpreted = new byte[0];
   // The fused update of the region feeding the sink (change 136), or null.
   private final FusedUpdate fused;
 
@@ -387,17 +395,161 @@ final class AggregateWorker implements AutoCloseable {
     }
     if (stage != null) {
       stageArguments(count);
-      if (stage.update(
-          entries,
-          count,
-          stageArguments,
-          stagePositions,
-          stagePerTuple,
-          stageSelected,
-          stageMultiplicities)) {
+      if (stage.verifies()) {
+        verifiedUpdate(count, stage);
+        return;
+      }
+      if (generatedUpdate(count, stage)) {
         return;
       }
     }
+    interpretedUpdate(count);
+  }
+
+  private boolean generatedUpdate(int count, AggregateStage stage) {
+    return stage.update(
+        entries,
+        count,
+        stageArguments,
+        stagePositions,
+        stagePerTuple,
+        stageSelected,
+        stageMultiplicities);
+  }
+
+  /**
+   * Verification mode: the generated update from the batch's state, then, from the same state
+   * restored, the interpreted update, whose result the sink keeps; the two must leave the same
+   * state bytes for every entry and fail with the same overflow.
+   */
+  private void verifiedUpdate(int count, AggregateStage stage) {
+    verifyBefore = saveState(count, verifyBefore);
+    AggregateOverflowException generatedFailure = null;
+    boolean generated;
+    try {
+      generated = generatedUpdate(count, stage);
+    } catch (AggregateOverflowException failure) {
+      generatedFailure = failure;
+      generated = true;
+    }
+    if (!generated) {
+      interpretedUpdate(count);
+      return;
+    }
+    verifyGenerated = saveState(count, verifyGenerated);
+    restoreState(count, verifyBefore);
+    AggregateOverflowException interpretedFailure = null;
+    try {
+      interpretedUpdate(count);
+    } catch (AggregateOverflowException failure) {
+      interpretedFailure = failure;
+    }
+    if (generatedFailure != null || interpretedFailure != null) {
+      if (generatedFailure == null
+          || interpretedFailure == null
+          || !generatedFailure.getMessage().equals(interpretedFailure.getMessage())) {
+        throw stage.verificationFailure(
+            "the generated update "
+                + (generatedFailure == null ? "did not fail" : "failed: " + generatedFailure)
+                + ", the interpreted update "
+                + (interpretedFailure == null ? "did not fail" : "failed: " + interpretedFailure));
+      }
+      throw interpretedFailure;
+    }
+    verifyInterpreted = saveState(count, verifyInterpreted);
+    int bytes = stateSnapshotBytes(count);
+    int mismatch =
+        java.util.Arrays.mismatch(verifyGenerated, 0, bytes, verifyInterpreted, 0, bytes);
+    if (mismatch >= 0) {
+      throw stage.verificationFailure(
+          "entry state differs at byte " + mismatch + " of the batch's " + count + " entries");
+    }
+  }
+
+  /** The bytes {@link #saveState} copies for {@code count} entries. */
+  private int stateSnapshotBytes(int count) {
+    int perEntry = 0;
+    for (AggregateSpec aggregate : aggregates) {
+      if (aggregate.distinct()) {
+        continue;
+      }
+      AggregateFunction function = aggregate.function();
+      perEntry += function.columnWidth(0);
+      if (twoColumns(function)) {
+        perEntry += function.columnWidth(1);
+      }
+    }
+    return Math.multiplyExact(perEntry, count);
+  }
+
+  private static boolean twoColumns(AggregateFunction function) {
+    return switch (function.kind()) {
+      case COUNT_STAR, COUNT -> false;
+      case SUM, AVG, MIN, MAX -> true;
+    };
+  }
+
+  /**
+   * Copies, entry by entry, every non-{@code DISTINCT} aggregate's state of the batch's entries
+   * into {@code into} (grown when short): each value column's bytes, and a seen bitmap's byte.
+   */
+  private byte[] saveState(int count, byte[] into) {
+    int bytes = stateSnapshotBytes(count);
+    byte[] out = into.length >= bytes ? into : new byte[bytes];
+    int at = 0;
+    for (int t = 0; t < count; t++) {
+      for (AggregateSpec aggregate : aggregates) {
+        if (!aggregate.distinct()) {
+          at = stateColumns(aggregate.function(), t, out, at, true);
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Writes the bytes {@link #saveState} saved back, last entry first, so repeats end restored. */
+  private void restoreState(int count, byte[] from) {
+    int end = stateSnapshotBytes(count);
+    for (int t = count - 1; t >= 0; t--) {
+      for (int a = aggregates.length - 1; a >= 0; a--) {
+        if (aggregates[a].distinct()) {
+          continue;
+        }
+        AggregateFunction function = aggregates[a].function();
+        int width = function.columnWidth(0) + (twoColumns(function) ? function.columnWidth(1) : 0);
+        end -= width;
+        stateColumns(function, t, from, end, false);
+      }
+    }
+  }
+
+  /**
+   * Copies {@code function}'s state of entry {@code t} to ({@code save}) or from {@code bytes} at
+   * {@code at}; returns the offset after it.
+   */
+  private int stateColumns(AggregateFunction function, int t, byte[] bytes, int at, boolean save) {
+    int slot = entries.slots()[t];
+    MemorySegment region = entries.regions()[slot];
+    long base = entries.bases()[slot];
+    long capacity = entries.capacities()[slot];
+    long row = entries.rows()[t];
+    for (int column = 0; column < (twoColumns(function) ? 2 : 1); column++) {
+      int width = function.columnWidth(column);
+      long start = base + function.columnStart(capacity, column);
+      boolean bitmap = column == 1 && function.kind() != AggregateKind.AVG;
+      long state = bitmap ? start + (row >>> 3) : start + row * width;
+      if (save) {
+        MemorySegment.copy(region, ValueLayout.JAVA_BYTE, state, bytes, at, width);
+      } else {
+        MemorySegment.copy(bytes, at, region, ValueLayout.JAVA_BYTE, state, width);
+      }
+      at += width;
+    }
+    return at;
+  }
+
+  /** The interpreted updates of every non-{@code DISTINCT} aggregate. */
+  private void interpretedUpdate(int count) {
     for (int a = 0; a < aggregates.length; a++) {
       AggregateSpec aggregate = aggregates[a];
       if (aggregate.distinct()) {

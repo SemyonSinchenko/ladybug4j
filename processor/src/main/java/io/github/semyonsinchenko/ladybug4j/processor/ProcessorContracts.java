@@ -245,6 +245,25 @@ public final class ProcessorContracts {
           "binds one operator's generated stage for an execution: the stage a worker adopts at a"
               + " morsel boundary and the measured-time trigger of adaptive mode");
 
+  /** TopKStage. */
+  public static final SupportEntry TOP_K_STAGE =
+      implemented(
+          "processor",
+          "TopKStage",
+          "LBJ-processor-top-k-stage",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "the generated leading-key pre-filter and order-key encoding of one top-k sink,"
+              + " built only when the opt-in optimizer rule GeneratedTopK marks it");
+
+  /** OrderKeySchema. */
+  public static final SupportEntry ORDER_KEY_SCHEMA =
+      implemented(
+          "processor",
+          "OrderKeySchema",
+          "LBJ-processor-order-key-schema",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "the order-key schema of a top-k sink, read by a code generation backend");
+
   /** FusedUpdate. */
   public static final SupportEntry FUSED_UPDATE =
       implemented(
@@ -885,6 +904,8 @@ public final class ProcessorContracts {
         AGGREGATE_STEP,
         OPERATOR_STAGE_BINDING,
         FUSED_UPDATE,
+        TOP_K_STAGE,
+        ORDER_KEY_SCHEMA,
         STAGE_BINDINGS,
         REGION_STATUS_SOURCE,
         TASK,

@@ -27,8 +27,9 @@ class Database:
     ``optimizer_rules`` is a list of optional optimizations to switch on by name; they are off
     by default. ``["TimeRespectingOrderedSteps"]`` makes searches for paths whose relationship
     times increase skip relationships that cannot continue a path, which pays on graphs where
-    some nodes have many relationships. Invalid values raise ``LBJ-python-invalid-argument``
-    before anything opens. The database's memory budget is the data budget of the process
+    some nodes have many relationships. ``["GeneratedTopK"]`` compiles the sorting step of
+    ``ORDER BY ... LIMIT`` queries when ``codegen`` compiles; it is not faster yet. Invalid
+    values raise ``LBJ-python-invalid-argument`` before anything opens. The database's memory budget is the data budget of the process
     memory limit (see :func:`ladybug4j.start`); every database of the process gets all of it,
     and ``memory_status`` shows how much of it is in use.
 

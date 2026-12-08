@@ -195,7 +195,8 @@ class OrderByMemoryTest {
             sink.columns(),
             new int[] {0},
             0,
-            -1);
+            -1,
+            false);
     Pipeline scanPipeline = plan.pipelines().getLast();
     OrderByScan scan = (OrderByScan) scanPipeline.source();
     OrderByScan rescan =

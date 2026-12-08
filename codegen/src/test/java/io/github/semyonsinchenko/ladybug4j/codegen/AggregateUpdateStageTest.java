@@ -284,6 +284,45 @@ class AggregateUpdateStageTest {
     }
   }
 
+  /**
+   * Kernel-emitter spec "No copied bodies": the update class calls the aggregate step and
+   * comparison definitions and the state helpers; it names no aggregate-function, processor or
+   * storage class.
+   */
+  @Test
+  void theClassReferencesOnlyDefinitionsAndRuntimeHelpers() {
+    io.github.semyonsinchenko.ladybug4j.function.row.KeyType int64 =
+        io.github.semyonsinchenko.ladybug4j.function.row.KeyType.INT64;
+    io.github.semyonsinchenko.ladybug4j.function.row.KeyType dbl =
+        io.github.semyonsinchenko.ladybug4j.function.row.KeyType.DOUBLE;
+    AggregateUpdateIR ir =
+        new AggregateUpdateIR(
+            List.of(
+                new AggregateStep(AggregateKind.SUM, int64, 0, 16, false),
+                new AggregateStep(AggregateKind.MAX, dbl, 17, 25, false),
+                new AggregateStep(AggregateKind.COUNT, int64, 26, -1, false)));
+    byte[] bytes = OperatorStageEmitter.emit(ir, "Stage_update_audit");
+    List<String> classes = new java.util.ArrayList<>();
+    for (java.lang.classfile.constantpool.PoolEntry entry :
+        java.lang.classfile.ClassFile.of().parse(bytes).constantPool()) {
+      if (entry instanceof java.lang.classfile.constantpool.ClassEntry type) {
+        classes.add(type.asInternalName());
+      }
+    }
+    String kernel = "io/github/semyonsinchenko/ladybug4j/function/kernel/";
+    assertTrue(classes.contains(kernel + "AggregateDefinitions"), classes::toString);
+    assertTrue(classes.contains(kernel + "ComparisonDefinitions"), classes::toString);
+    for (String type : classes) {
+      assertTrue(
+          !type.contains("/processor/")
+              && !type.contains("/storage/")
+              && !type.contains("/function/aggregate/"),
+          type);
+    }
+    StageCompiler.requireAdmittedConstantPool(
+        bytes, StageBytecodeEmitter.PACKAGE + ".Stage_update_audit");
+  }
+
   @Test
   void unsupportedSchemasDecline() {
     List<AggregateStep> strings =
@@ -367,8 +406,16 @@ class AggregateUpdateStageTest {
           arguments[a] = vector(schema.get(a).type());
         }
       }
+      // One group key, so the sink has an update part (an ungrouped sink updates generated only
+      // when fused); the test drives the update alone, over its own entries.
       OperatorCompilation compilation =
-          analyze(new KeyHashSchema(0, KeyHashSchema.Kind.GROUP_KEYS, List.of(), List.of(), steps));
+          analyze(
+              new KeyHashSchema(
+                  0,
+                  KeyHashSchema.Kind.GROUP_KEYS,
+                  List.of(io.github.semyonsinchenko.ladybug4j.function.row.KeyType.INT64),
+                  List.of(),
+                  steps));
       compilation.compile(new StageCache(16), CodegenOptions.defaults());
       assertNull(compilation.failure, () -> compilation.failure + ": " + compilation.detail);
       stage = (AggregateStage) compilation.factory.create(null);

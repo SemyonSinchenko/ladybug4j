@@ -945,13 +945,18 @@ public sealed interface LogicalOperator {
    * Native {@code LogicalOrderBy}. A fused skip/limit (native top-k, {@code isTopK()} when a limit
    * is present) is an optimizer rewrite; the planner emits neither.
    */
+  /**
+   * {@code generatedStage}: the opt-in rule {@code GeneratedTopK} marked this top-k for the
+   * generated top-k stage of change 136; it chooses the backend, never the rows.
+   */
   record OrderBy(
       List<BoundExpression> keys,
       List<Boolean> ascending,
       OptionalLong skip,
       OptionalLong limit,
       LogicalOperator child,
-      Schema schema)
+      Schema schema,
+      boolean generatedStage)
       implements LogicalOperator {
 
     public OrderBy {
@@ -973,11 +978,16 @@ public sealed interface LogicalOperator {
         OptionalLong skip,
         OptionalLong limit,
         LogicalOperator child) {
-      this(keys, ascending, skip, limit, child, null);
+      this(keys, ascending, skip, limit, child, null, false);
     }
 
     public OrderBy(List<BoundExpression> keys, List<Boolean> ascending, LogicalOperator child) {
-      this(keys, ascending, OptionalLong.empty(), OptionalLong.empty(), child, null);
+      this(keys, ascending, OptionalLong.empty(), OptionalLong.empty(), child, null, false);
+    }
+
+    /** This top-k marked for the generated top-k stage. */
+    public OrderBy withGeneratedStage() {
+      return new OrderBy(keys, ascending, skip, limit, child, schema, true);
     }
 
     /** Native {@code isTopK}: a fused limit is present. */
@@ -1000,7 +1010,7 @@ public sealed interface LogicalOperator {
       if (sameChildren(children(), children)) {
         return this;
       }
-      return new OrderBy(keys, ascending, skip, limit, children.getFirst());
+      return new OrderBy(keys, ascending, skip, limit, children.getFirst(), null, generatedStage);
     }
 
     /** Native: the keys and a space, then {@code SKIP n} and {@code LIMIT m} with no separator. */

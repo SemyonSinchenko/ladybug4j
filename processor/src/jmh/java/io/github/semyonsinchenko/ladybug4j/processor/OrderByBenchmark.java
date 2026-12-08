@@ -128,7 +128,8 @@ public class OrderByBenchmark {
                 List.of(new DataPos(0, 0)), List.of(layout), List.of(), List.of(), 0),
             new int[] {0},
             0,
-            topTen ? 10 : -1);
+            topTen ? 10 : -1,
+            false);
     OrderByScan scan =
         new OrderByScan(
             2,

@@ -128,12 +128,19 @@ class OperatorStageQueriesTest {
       if (operator != null
           && operator.type() == PhysicalOperatorType.AGGREGATE
           && operator.isSink()
-          && outcome.codegenReport().contains("AGGREGATE #" + id + " ")) {
+          && (outcome.codegenReport().contains("AGGREGATE #" + id + " ")
+              || outcome.codegenReport().contains("DISTINCT #" + id + " "))) {
         return id;
       }
     }
     throw new AssertionError(
         "no aggregate sink in\n" + outcome.plan().explain() + "\n" + outcome.codegenReport());
+  }
+
+  /** Whether the report lists the sink's stage, aggregate or distinct, as generated. */
+  private static boolean generated(String report, int sink) {
+    return report.contains("AGGREGATE #" + sink + " status GENERATED")
+        || report.contains("DISTINCT #" + sink + " status GENERATED");
   }
 
   /**
@@ -196,8 +203,7 @@ class OperatorStageQueriesTest {
         assertEquals(interpreted.rows(), eager.rows(), where);
         int sink = aggregateId(eager);
         assertTrue(
-            eager.codegenReport().contains("AGGREGATE #" + sink + " status GENERATED"),
-            () -> where + "\n" + eager.codegenReport());
+            generated(eager.codegenReport(), sink), () -> where + "\n" + eager.codegenReport());
 
         String capped = "MATCH (n:T) RETURN DISTINCT n." + column + " LIMIT 5";
         List<String> all =
@@ -230,8 +236,7 @@ class OperatorStageQueriesTest {
         assertEquals(sorted(interpreted.rows()), sorted(eager.rows()), where);
         int sink = aggregateId(eager);
         assertTrue(
-            eager.codegenReport().contains("AGGREGATE #" + sink + " status GENERATED"),
-            () -> where + "\n" + eager.codegenReport());
+            generated(eager.codegenReport(), sink), () -> where + "\n" + eager.codegenReport());
         QueryProfile profile = eager.profile();
         assertEquals(
             profile.get(QueryProfile.Metric.AGGREGATE_INPUT_ROWS, sink),

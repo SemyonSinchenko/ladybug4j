@@ -45,6 +45,9 @@ class NativeSegmentArchitectureTest {
           "ladybug4j/function/string/Utf8Constant.java", 1,
           // ValueAccess: a union type's member names, a per-evaluator plan constant.
           "ladybug4j/function/kernel/ValueAccess.java", 1,
+          // VerifyingTopKStage: verification mode's interpreted re-encoding into worker heap
+          // scratch, compared with the generated records and discarded (change 136).
+          "ladybug4j/codegen/VerifyingTopKStage.java", 1,
           // PathPropertyProbe: per-query label constants copied into path results.
           "ladybug4j/processor/PathPropertyProbe.java", 1,
           // NativeFile: pread into a caller's Java array at the file I/O boundary.

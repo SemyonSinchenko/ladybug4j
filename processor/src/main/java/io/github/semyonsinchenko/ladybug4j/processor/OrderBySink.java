@@ -78,6 +78,7 @@ final class OrderBySink implements PhysicalOperator {
   private final long skip;
   private final long limit;
   private final long bound;
+  private final boolean generatedStage;
   private final int hash;
 
   /**
@@ -86,6 +87,8 @@ final class OrderBySink implements PhysicalOperator {
    * @param payloadText the same of the payloads
    * @param skip the top-k skip, 0 for a full sort
    * @param limit the top-k limit, -1 for a full sort
+   * @param generatedStage whether the opt-in rule {@code GeneratedTopK} marked this top-k for the
+   *     generated top-k stage (change 136); false for a full sort
    */
   OrderBySink(
       int id,
@@ -98,7 +101,8 @@ final class OrderBySink implements PhysicalOperator {
       Columns columns,
       int[] inputScope,
       long skip,
-      long limit) {
+      long limit,
+      boolean generatedStage) {
     if (type == PhysicalOperatorType.TOP_K ? limit < 0 || skip < 0 : limit != -1 || skip != 0) {
       throw new IllegalArgumentException(type + " with skip " + skip + " and limit " + limit);
     }
@@ -117,6 +121,7 @@ final class OrderBySink implements PhysicalOperator {
     this.skip = skip;
     this.limit = limit;
     this.bound = type == PhysicalOperatorType.TOP_K ? Math.addExact(skip, limit) : -1;
+    this.generatedStage = type == PhysicalOperatorType.TOP_K && generatedStage;
     this.hash = 31 * id + type.stableCode();
   }
 
@@ -150,6 +155,17 @@ final class OrderBySink implements PhysicalOperator {
 
   String keyText() {
     return keyText;
+  }
+
+  /**
+   * Whether a top-k worker pre-filters the first key against the boundary: the key is an 8-, 4-, 2-
+   * or 1-byte key in the chunk whose selected positions are rows.
+   */
+  boolean prefiltersFirstKey() {
+    return bound >= 0
+        && columns.rowChunk() >= 0
+        && keyPositions.getFirst().chunkPosition() == columns.rowChunk()
+        && keys.firstKeyPrefilters();
   }
 
   /** Native {@code TopKBuffer::reduce}'s threshold for {@code k}: {@code max(5 vectors, 2k)}. */
@@ -260,9 +276,18 @@ final class OrderBySink implements PhysicalOperator {
   @Override
   public String describe() {
     String description = "Order By: " + keyText + ", Expressions: " + payloadText;
-    return type == PhysicalOperatorType.TOP_K
-        ? description + ", Skip: " + skip + ", Limit: " + limit
-        : description;
+    if (type != PhysicalOperatorType.TOP_K) {
+      return description;
+    }
+    description += ", Skip: " + skip + ", Limit: " + limit;
+    return generatedStage ? description + " generatedStage" : description;
+  }
+
+  /**
+   * Whether code generation may build the top-k stage for this sink (rule {@code GeneratedTopK}).
+   */
+  public boolean generatedStage() {
+    return generatedStage;
   }
 
   @Override
@@ -297,6 +322,11 @@ final class OrderBySink implements PhysicalOperator {
     private final int[] keySlots;
     private final int[] keyChunkPositions;
     private final VectorView[] keyViews;
+
+    /** Each key's row positions for a generated encode; reused every batch. */
+    private final int[][] keyRows;
+
+    private final OperatorStageTap tap;
 
     private final DataChunk[] payloadChunks;
     private final int[] payloadSlots;
@@ -396,11 +426,9 @@ final class OrderBySink implements PhysicalOperator {
       }
       this.threshold =
           bound >= 0 ? reduceThreshold(bound, worker.vectorCapacity()) : Long.MAX_VALUE;
-      this.prefilterFirstKey =
-          bound >= 0
-              && rowChunk != null
-              && keyChunkPositions[0] == columns.rowChunk()
-              && keys.firstKeyPrefilters();
+      this.prefilterFirstKey = prefiltersFirstKey();
+      this.keyRows = new int[keyChunks.length][];
+      this.tap = new OperatorStageTap(worker, id);
     }
 
     private long[] compactScratch() {
@@ -420,7 +448,10 @@ final class OrderBySink implements PhysicalOperator {
           if (bound == 0) {
             break;
           }
-          consume();
+          TopKStage stage = (TopKStage) tap.stage();
+          long started = tap.start();
+          consume(stage);
+          tap.end(started);
           if (run != null) {
             if (run.rows() > threshold) {
               reduce();
@@ -437,7 +468,8 @@ final class OrderBySink implements PhysicalOperator {
       }
     }
 
-    private void consume() {
+    /** One batch; {@code stage} pre-filters and encodes when bound, else the interpreted path. */
+    private void consume(TopKStage stage) {
       for (DataChunk chunk : scopeChunks) {
         if (chunk.state().selection().selectedCount() == 0) {
           return;
@@ -470,6 +502,9 @@ final class OrderBySink implements PhysicalOperator {
         tuples = saturatingMultiply(tuples, selected);
       }
       profile.add(QueryProfile.Metric.ORDER_BY_INPUT_ROWS, id, saturatingMultiply(tuples, weight));
+      if (stage != null) {
+        tap.generated(count);
+      }
       if (run == null) {
         run = openRun();
       }
@@ -477,9 +512,16 @@ final class OrderBySink implements PhysicalOperator {
         // Rows ordering strictly after the boundary on the first key are dropped before any key
         // is encoded; the record filter below still decides the ties.
         keyViews[0] = keyChunks[0].vector(keySlots[0]).view();
+        int[] rows = positions[columns.rowChunk()];
         int kept =
-            keys.keepFirstKeysAtMost(
-                keyViews[0], positions[columns.rowChunk()], count, run.records(), boundary);
+            stage != null
+                ? stage.keepFirstKeysAtMost(
+                    keyViews[0],
+                    rows,
+                    count,
+                    run.records(),
+                    boundary * keys.recordBytes() + keys.offset(0))
+                : keys.keepFirstKeysAtMost(keyViews[0], rows, count, run.records(), boundary);
         profile.add(QueryProfile.Metric.TOP_K_BOUNDARY_REJECTED, id, count - kept);
         count = kept;
         if (count == 0) {
@@ -490,7 +532,14 @@ final class OrderBySink implements PhysicalOperator {
       MemorySegment records = run.reserve(count);
       for (int k = 0; k < keyViews.length; k++) {
         keyViews[k] = keyChunks[k].vector(keySlots[k]).view();
-        keys.encode(k, keyViews[k], positions[keyChunkPositions[k]], count, records, first);
+        keyRows[k] = positions[keyChunkPositions[k]];
+      }
+      if (stage != null) {
+        stage.encode(keyViews, keyRows, count, records, first);
+      } else {
+        for (int k = 0; k < keyViews.length; k++) {
+          keys.encode(k, keyViews[k], keyRows[k], count, records, first);
+        }
       }
       if (boundary >= 0) {
         count = filter(records, first, count);
@@ -605,6 +654,7 @@ final class OrderBySink implements PhysicalOperator {
       SortRun open = run;
       run = null;
       RuntimeException failure = Cleanup.close(open, null);
+      failure = Cleanup.close(tap, failure);
       if (failure != null) {
         throw failure;
       }

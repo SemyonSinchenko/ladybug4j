@@ -379,6 +379,14 @@
     },
     {
       "area": "codegen",
+      "contract": "OrderKeyOps",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-codegen-order-key-ops",
+      "ownership": [],
+      "supportedScope": "big-endian loads and stores of order-key records at byte offsets, the byte movement of generated top-k stages"
+    },
+    {
+      "area": "codegen",
       "contract": "StageConstants",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-codegen-stage-constants",
@@ -2147,6 +2155,14 @@
     },
     {
       "area": "optimizer",
+      "contract": "GeneratedTopK",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-optimizer-rule-generated-top-k",
+      "ownership": [],
+      "supportedScope": "opt-in rule, off by default, after TimeRespectingResultForm: marks each top-k order-by, so code generation builds the generated top-k stage for its sink; chooses the backend only and preserves results"
+    },
+    {
+      "area": "optimizer",
       "contract": "TimeRespectingOrderedSteps",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-optimizer-rule-time-respecting-ordered-steps",
@@ -3139,6 +3155,14 @@
     },
     {
       "area": "processor",
+      "contract": "OrderKeySchema",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-order-key-schema",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "the order-key schema of a top-k sink, read by a code generation backend"
+    },
+    {
+      "area": "processor",
       "contract": "PathPropertyProbe",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-path-property-probe",
@@ -3424,6 +3448,14 @@
       "diagnosticId": "LBJ-processor-task-scheduler",
       "ownership": ["EXECUTION_GLOBAL"],
       "supportedScope": "fixed pool of named platform daemon worker threads with a bounded close"
+    },
+    {
+      "area": "processor",
+      "contract": "TopKStage",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-top-k-stage",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "the generated leading-key pre-filter and order-key encoding of one top-k sink, built only when the opt-in optimizer rule GeneratedTopK marks it"
     },
     {
       "area": "processor",

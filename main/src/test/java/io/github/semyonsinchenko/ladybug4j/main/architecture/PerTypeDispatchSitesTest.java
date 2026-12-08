@@ -90,6 +90,28 @@ class PerTypeDispatchSitesTest {
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/OperatorStageEmitter.java:keyHash"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/TopKEmitter.java:normalizedWord"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/TopKEmitter.java:nullKey"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/TopKEmitter.java:nullKey"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]#2",
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/TopKEmitter.java:nullWord"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/TopKEmitter.java:prefilter"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/TopKEmitter.java:prefilterWord"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/TopKEmitter.java:valueKey"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/TopKEmitter.java:valueKey"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]#2",
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/TopKIR.java:unsupported"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/TopKIR.java:wordForm"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/VerifyingTopKStage.java:encode"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:addValue"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/aggregate/AggregateFunction.java:extended"
@@ -252,6 +274,8 @@ class PerTypeDispatchSitesTest {
           // Change 136: a loop over the aggregates of a schema, not over rows.
           "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/AggregateUpdateIR.java:unsupported"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/TopKIR.java:unsupported"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           FUNCTION
               + "row/NestedValues.java:appendPlaceholders"
               + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",

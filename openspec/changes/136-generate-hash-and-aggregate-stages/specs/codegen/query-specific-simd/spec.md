@@ -6,12 +6,26 @@
 The hash aggregate and distinct sinks, the simple aggregate sink, the hash-join build sink, the hash-join probe of every join mode, and the top-k sink SHALL each be able to run their per-type row work as a generated operator stage, lowered after pipeline cutting from the operator's key, aggregate and order schema. The operator SHALL stay a visible physical operator, and the physical plan explain text SHALL be identical in every compilation mode.
 
 #### Scenario: Each operator gets a stage
-- **WHEN** a grouped aggregate, a `DISTINCT`, an ungrouped aggregate, an inner, left, mark and count hash join, and an `ORDER BY ... LIMIT` are prepared in eager mode over supported types
+- **WHEN** a grouped aggregate, a `DISTINCT`, an ungrouped aggregate over a computed argument, an inner, left, mark and count hash join, and an `ORDER BY ... LIMIT` are prepared in eager mode over supported types, with the optimizer rule `GeneratedTopK` enabled
 - **THEN** the code generation report lists an operator stage for each aggregate, distinct, build, probe and top-k sink with status `GENERATED`, and the physical plan explain text equals the interpreted mode's
 
 #### Scenario: Full sort keeps its interpreted path
 - **WHEN** an `ORDER BY` without a limit, or one whose window overflows, is prepared in eager mode
 - **THEN** no operator stage is built for its sink, and the report shows no stage line for it
+
+### Requirement: Ungrouped aggregates update interpreted unless fused
+An ungrouped aggregate SHALL update its aggregates through the interpreted one-entry paths unless its argument is fused (requirement "Fused aggregate arguments"); its `DISTINCT` arguments SHALL still be hashed by a stage.
+
+#### Scenario: Ungrouped aggregate over columns keeps its interpreted update
+- **WHEN** `MATCH (n:T) RETURN min(n.x), max(n.x), sum(n.x)`, whose arguments are plain columns, is prepared in eager mode
+- **THEN** no operator stage is built for its sink, and the report shows no stage line for it
+
+### Requirement: Top-k stage is opt-in
+The top-k sink SHALL get a generated stage only when its order-by carries the mark of the opt-in optimizer rule `GeneratedTopK`; an unmarked top-k sink SHALL run its interpreted pre-filter and encode in every compilation mode.
+
+#### Scenario: Top-k stage needs the rule
+- **WHEN** an `ORDER BY ... LIMIT` is prepared in eager mode without `GeneratedTopK`, and again with it
+- **THEN** without the rule no operator stage is built for its sink and the report shows no stage line for it; with the rule the report shows `TOPK` with status `GENERATED`; both return the same rows
 
 ### Requirement: Operator stages borrow the operator's worker state
 An operator stage SHALL read and write the operator's own worker-local state (hash-table partitions, aggregate state areas, key and row buffers, top-k runs) in the layout the interpreted operator uses, and SHALL own no state of its own beyond scratch arrays sized at worker setup. Table mechanics with no per-type work SHALL run the one shared implementation on both paths.
@@ -73,7 +87,7 @@ Operator stages SHALL follow the interpreted, eager, tiered and adaptive modes o
 - **THEN** the operator runs interpreted, and the report names the operator and the fallback reason
 
 ### Requirement: Operator stage verification
-In verification mode each generated operator stage SHALL be run against the interpreted operator: a sink on two worker states whose final results are compared per key, a probe per batch on its output selection, payloads and counts. A mismatch SHALL fail the query with a diagnostic naming the operator.
+In verification mode each generated operator stage SHALL be checked against the interpreted operator on every batch: key hashes per tuple, the top-k pre-filter's kept rows and encoded records, and the aggregate update by running both updates from the same entry state and comparing every entry's resulting state and any overflow, keeping the interpreted result. A mismatch SHALL fail the query with a diagnostic naming the operator.
 
 #### Scenario: Injected wrong aggregate result
 - **WHEN** a grouped aggregate runs in verification mode with the wrong-result fault injected into its stage

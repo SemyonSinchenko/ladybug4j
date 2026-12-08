@@ -66,6 +66,12 @@ public record CodegenOptions(
     /** Generated stages drop the first surviving row of every refined batch. */
     WRONG_RESULT,
     /**
+     * Generated operator stages (change 136) give a wrong result: a key hash stage flips the first
+     * tuple's hash, a top-k stage one byte of the first record, an aggregate update weighs its
+     * first counting or summing aggregate once more.
+     */
+    WRONG_OPERATOR_RESULT,
+    /**
      * Compiled stages use their scalar loops only, without Vector API flavors (change 151.3): the
      * forced-flavor mode differential tests and benchmarks compare against.
      */

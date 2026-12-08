@@ -145,7 +145,8 @@ final class OrderByTestPlans {
             new OrderBySink.Columns(payloads, payloadLayouts, lists, listLayouts, rowChunk),
             inputScope,
             topK ? skip : 0,
-            topK ? limit : -1);
+            topK ? limit : -1,
+            false);
     int[] listChunks = new int[lists.size()];
     for (int g = 0; g < listChunks.length; g++) {
       listChunks[g] = g + 1;

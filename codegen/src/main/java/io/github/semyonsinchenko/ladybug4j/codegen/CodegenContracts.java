@@ -128,6 +128,16 @@ public final class CodegenContracts {
           "little-endian loads and stores at byte offsets of an aggregate state area and its seen"
               + " bits, the operand access of generated aggregate updates");
 
+  /** Big-endian loads and stores of order-key records for generated top-k stages. */
+  public static final SupportEntry ORDER_KEY_OPS =
+      implemented(
+          "codegen",
+          "OrderKeyOps",
+          "LBJ-codegen-order-key-ops",
+          Set.of(),
+          "big-endian loads and stores of order-key records at byte offsets, the byte movement of"
+              + " generated top-k stages");
+
   /** The typed constant slots of a stage instance. */
   public static final SupportEntry STAGE_CONSTANTS =
       implemented(
@@ -171,6 +181,7 @@ public final class CodegenContracts {
         STAGE_FRAME,
         OPERATOR_FRAME,
         STATE_OPS,
+        ORDER_KEY_OPS,
         STAGE_CONSTANTS,
         VECTOR_OPS,
         VECTOR_FLAVORS);

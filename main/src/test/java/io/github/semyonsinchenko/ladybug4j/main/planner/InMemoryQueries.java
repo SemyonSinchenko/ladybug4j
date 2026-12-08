@@ -47,6 +47,13 @@ public final class InMemoryQueries {
 
   private InMemoryQueries() {}
 
+  /** The default sequence with the opt-in rule {@code GeneratedTopK}: top-k sinks get a stage. */
+  public static PassSequence generatedTopK() {
+    return io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules.of(
+            List.of("GeneratedTopK"), List.of())
+        .sequence();
+  }
+
   /** The physical plan of {@code cypher}, mapped over the in-memory view. */
   public static PhysicalPlan map(
       InMemoryStorage storage, PlannerStatistics statistics, String cypher) {

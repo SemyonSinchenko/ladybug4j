@@ -36,4 +36,21 @@ public interface CompiledOperatorStage {
   default boolean update(OperatorFrame frame) {
     throw new UnsupportedOperationException("this stage updates no aggregate");
   }
+
+  /**
+   * The top-k boundary pre-filter: compacts {@code frame.tuples[0, frame.count)} to the rows whose
+   * first key orders at or before the encoded key at {@code frame.boundaryAt} of {@code
+   * frame.records}, and returns how many it kept.
+   */
+  default int keepFirstKeysAtMost(OperatorFrame frame) {
+    throw new UnsupportedOperationException("this stage filters no order key");
+  }
+
+  /**
+   * Encodes every order key of rows {@code i < frame.count} into record {@code frame.first + i} of
+   * {@code frame.records}: key {@code k} of the value at {@code frame.keyRows[k][i]}.
+   */
+  default void encodeKeys(OperatorFrame frame) {
+    throw new UnsupportedOperationException("this stage encodes no order key");
+  }
 }

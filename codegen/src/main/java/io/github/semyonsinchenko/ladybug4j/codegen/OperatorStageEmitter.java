@@ -22,17 +22,19 @@ import java.util.List;
  * {@link StageBytecodeEmitter}, into the same package and under the same constant-pool rules.
  *
  * <p>The key hash phase is a counted loop over the frame's tuple rows that combines, left to right,
- * one private static method per key. Each key method is the loop's operand access for its key type
- * (a {@link VectorOps} load and the validity bit) and one {@code invokestatic} of the key type's
- * hash definition; a null key is the native null hash. A flat key is hashed once before the loop.
- * The class carries no operation of its own: every hash and combine is a definition call.
+ * one private static method per key; a batch whose tuples are one contiguous range runs the same
+ * loop over {@code from + t} instead of {@code tuples[t]}. Each key method is the loop's operand
+ * access for its key type (a {@link VectorOps} load and the validity bit) and one {@code
+ * invokestatic} of the key type's hash definition; a null key is the native null hash. A flat key
+ * is hashed once before the loop. The class carries no operation of its own: every hash and combine
+ * is a definition call.
  *
  * <p>Lifetime: one emission; not shared.
  */
 final class OperatorStageEmitter {
 
   /** The operator emitter's version, part of every operator stage cache key. */
-  static final int VERSION = 1;
+  static final int VERSION = 3;
 
   private static final ClassDesc CD_SEGMENT = desc(MemorySegment.class);
   private static final ClassDesc CD_FRAME = desc(OperatorFrame.class);
@@ -74,6 +76,7 @@ final class OperatorStageEmitter {
     return switch (ir) {
       case OperatorStageIR keys -> new OperatorStageEmitter(keys, simpleName).build();
       case AggregateUpdateIR update -> AggregateUpdateEmitter.emit(update, simpleName);
+      case TopKIR topK -> TopKEmitter.emit(topK, simpleName);
     };
   }
 
@@ -115,7 +118,8 @@ final class OperatorStageEmitter {
 
   // Locals of hashKeys: this, frame, tuples, count, out, outBase, t, row, the hash (two slots),
   // then
-  // seven per key: data, validity, aux, ids, base, nullable, flat, and the flat hash (two slots).
+  // seven per key: data, validity, aux, ids, base, nullable, flat, and the flat hash (two slots),
+  // then the contiguous batch's first row.
   private static final int FRAME = 1;
   private static final int TUPLES = 2;
   private static final int COUNT = 3;
@@ -126,6 +130,11 @@ final class OperatorStageEmitter {
   private static final int HASH = 8;
   private static final int FIRST_KEY = 10;
   private static final int PER_KEY = 9;
+
+  /** The contiguous batch's first row, in the local after every key's. */
+  private int from() {
+    return keyLocal(ir.keys().size(), 0);
+  }
 
   private static int keyLocal(int key, int field) {
     return FIRST_KEY + key * PER_KEY + field;
@@ -173,11 +182,32 @@ final class OperatorStageEmitter {
       cob.lconst_0().lstore(keyLocal(k, FLAT_HASH));
       cob.labelBinding(done);
     }
+    // A contiguous batch reads row from + t, as the interpreted hash's range loop does; any other
+    // reads tuples[t]. Both loops run the same row body.
+    Label indirect = cob.newLabel();
+    Label end = cob.newLabel();
+    cob.aload(FRAME).getfield(CD_FRAME, "tuplesFrom", ConstantDescs.CD_int).istore(from());
+    cob.iload(from()).iflt(indirect);
+    rowsLoop(cob, true);
+    cob.goto_(end);
+    cob.labelBinding(indirect);
+    rowsLoop(cob, false);
+    cob.labelBinding(end);
+    cob.return_();
+  }
+
+  /** The loop over the batch's tuples: each row's combined key hash into the hash vector. */
+  private void rowsLoop(CodeBuilder cob, boolean contiguous) {
+    int keys = ir.keys().size();
     Label test = cob.newLabel();
     Label body = cob.newLabel();
     cob.iconst_0().istore(T).goto_(test);
     cob.labelBinding(body);
-    cob.aload(TUPLES).iload(T).iaload().istore(ROW);
+    if (contiguous) {
+      cob.iload(from()).iload(T).iadd().istore(ROW);
+    } else {
+      cob.aload(TUPLES).iload(T).iaload().istore(ROW);
+    }
     keyAtRow(cob, 0);
     cob.lstore(HASH);
     for (int k = 1; k < keys; k++) {
@@ -199,7 +229,6 @@ final class OperatorStageEmitter {
     cob.iinc(T, 1);
     cob.labelBinding(test);
     cob.iload(T).iload(COUNT).if_icmplt(body);
-    cob.return_();
   }
 
   private static void loadSegment(CodeBuilder cob, String field, int key, int local) {

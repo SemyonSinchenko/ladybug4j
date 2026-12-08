@@ -10,5 +10,5 @@ A generated top-k stage SHALL run the leading-key boundary pre-filter where requ
 - **THEN** after every batch both runs hold the same encoded records in the same order, and the profile reports the same boundary-rejected rows
 
 #### Scenario: Top-k window generated
-- **WHEN** a top-k whose first key is a `DOUBLE`, `DATE` or `INT64` runs in eager mode over input long enough to reduce, with nulls, ties and a negative zero arriving after the first reduction
+- **WHEN** a top-k whose first key is a `DOUBLE`, `DATE` or `INT64` runs in eager mode with the optimizer rule `GeneratedTopK` over input long enough to reduce, with nulls, ties and a negative zero arriving after the first reduction
 - **THEN** its rows equal the full sort's window under the tie contract

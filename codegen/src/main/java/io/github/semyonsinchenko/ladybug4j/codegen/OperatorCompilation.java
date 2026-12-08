@@ -12,17 +12,19 @@ import io.github.semyonsinchenko.ladybug4j.processor.KeyHashSchema;
 import io.github.semyonsinchenko.ladybug4j.processor.KeyHashStage;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorStage;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorStageBinding;
+import io.github.semyonsinchenko.ladybug4j.processor.OrderKeySchema;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
+import io.github.semyonsinchenko.ladybug4j.processor.TopKStage;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * The code generation state of one operator's stages in one prepared statement (change 136): the
  * lowered {@link OperatorStageIR} of its keys and, for an aggregate sink, of each {@code DISTINCT}
- * argument, and once compiled their cache status, sizes, times and the worker stage factory. Each
- * part is a small class of its own in the stage cache, so equal key schemas share one class across
- * operators and statements. Any failure leaves the operator interpreted with the reason recorded;
- * it never fails the statement.
+ * argument, or for a top-k sink its {@link TopKIR}, and once compiled their cache status, sizes,
+ * times and the worker stage factory. Each part is a small class of its own in the stage cache, so
+ * equal key schemas share one class across operators and statements. Any failure leaves the
+ * operator interpreted with the reason recorded; it never fails the statement.
  *
  * <p>Lifetime: one prepared statement; written under the statement's lock and read after the
  * bindings that publish it ({@code IMMUTABLE_PLAN} once compiled).
@@ -34,7 +36,11 @@ final class OperatorCompilation {
   /** The report's operator kind: {@code AGGREGATE}, {@code BUILD} or {@code PROBE}. */
   final String label;
 
+  /** The key schema, or {@code null} for a top-k sink. */
   final KeyHashSchema schema;
+
+  /** The top-k encode of a top-k sink, else {@code null}. */
+  final TopKIR topK;
 
   /** The key stage, or {@code null} for a simple aggregate or a nested key. */
   final OperatorStageIR keys;
@@ -76,10 +82,28 @@ final class OperatorCompilation {
     }
   }
 
+  private OperatorCompilation(OrderKeySchema orderKeys) {
+    this.operatorId = orderKeys.operatorId();
+    this.label = "TOPK";
+    this.schema = null;
+    this.keys = null;
+    this.arguments = List.of();
+    this.update = null;
+    String reason = TopKIR.unsupported(orderKeys);
+    this.topK = reason == null ? TopKIR.of(orderKeys) : null;
+    if (topK != null) {
+      parts.add(new Part(topK));
+    } else {
+      failure = FallbackReason.UNSUPPORTED_SCHEMA;
+      detail = reason;
+    }
+  }
+
   private OperatorCompilation(KeyHashSchema schema, String label) {
     this.operatorId = schema.operatorId();
     this.label = label;
     this.schema = schema;
+    this.topK = null;
     this.keys =
         schema.keys() == null || schema.keys().isEmpty()
             ? null
@@ -92,8 +116,12 @@ final class OperatorCompilation {
               : new OperatorStageIR(KeyHashSchema.Kind.GROUP_KEYS, List.of(argument)));
     }
     this.arguments = argumentStages;
+    // An ungrouped aggregate (no keys) updates one entry per batch, which the interpreted batch
+    // totals and vectorized extremes do faster than a per-row loop (change 136 gate); it runs
+    // generated only inside a fused region's class, which computes its arguments.
     this.update =
         schema.kind() == KeyHashSchema.Kind.GROUP_KEYS
+                && keys != null
                 && !schema.aggregates().isEmpty()
                 && AggregateUpdateIR.unsupported(schema.aggregates()) == null
             ? new AggregateUpdateIR(schema.aggregates())
@@ -112,6 +140,13 @@ final class OperatorCompilation {
     if (schema.keys() == null) {
       failure = FallbackReason.UNSUPPORTED_SCHEMA;
       detail = "a nested key has no generated hash";
+    } else if (schema.kind() == KeyHashSchema.Kind.GROUP_KEYS
+        && keys != null
+        && update == null
+        && updates(schema)) {
+      // An aggregate the update cannot generate keeps the whole sink interpreted, with its reason.
+      failure = FallbackReason.UNSUPPORTED_SCHEMA;
+      detail = AggregateUpdateIR.unsupported(schema.aggregates());
     }
   }
 
@@ -147,6 +182,10 @@ final class OperatorCompilation {
 
   /** The stage of {@code operator}, or {@code null} for an operator without one. */
   static OperatorCompilation analyze(PhysicalOperator operator) {
+    OrderKeySchema orderKeys = OrderKeySchema.of(operator);
+    if (orderKeys != null) {
+      return new OperatorCompilation(orderKeys);
+    }
     KeyHashSchema schema = KeyHashSchema.of(operator);
     if (schema == null) {
       return null;
@@ -157,11 +196,25 @@ final class OperatorCompilation {
     return compilation.parts.isEmpty() && compilation.failure == null ? null : compilation;
   }
 
+  /** Whether {@code schema} has an aggregate besides {@code DISTINCT} ones to update. */
+  private static boolean updates(KeyHashSchema schema) {
+    for (AggregateStep step : schema.aggregates()) {
+      if (!step.distinct()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** The stage of an operator with key schema {@code schema}. */
   static OperatorCompilation of(KeyHashSchema schema) {
     String label =
         switch (schema.kind()) {
-          case GROUP_KEYS -> "AGGREGATE";
+          // A sink with group keys and no aggregate is a DISTINCT.
+          case GROUP_KEYS ->
+              schema.aggregates().isEmpty() && schema.keys() != null && !schema.keys().isEmpty()
+                  ? "DISTINCT"
+                  : "AGGREGATE";
           case JOIN_BUILD -> "BUILD";
           case JOIN_PROBE -> "PROBE";
         };
@@ -195,8 +248,12 @@ final class OperatorCompilation {
     return nanos;
   }
 
+  /** The options the parts were keyed and compiled under; verification wraps the bound stages. */
+  private CodegenOptions options;
+
   /** Compiles or fetches every part and binds the worker stage factory; once. */
   void compile(StageCache cache, CodegenOptions options) {
+    this.options = options;
     if (factory != null || failure != null) {
       return;
     }
@@ -241,6 +298,7 @@ final class OperatorCompilation {
 
   /** Keys every part under {@code options}, for adaptive mode, which compiles in the background. */
   void keyParts(CodegenOptions options) {
+    this.options = options;
     for (Part part : parts) {
       part.key = StageCacheKey.of(part.ir, options);
     }
@@ -308,13 +366,26 @@ final class OperatorCompilation {
 
   /** The worker factory over the compiled parts. */
   private OperatorStage.Factory bind() {
+    // Verification mode and the injected wrong result wrap each part (design D7).
+    boolean verify = options != null && options.verify();
+    boolean fault =
+        options != null && options.fault() == CodegenOptions.Fault.WRONG_OPERATOR_RESULT;
+    String name = label + " #" + operatorId;
+    if (topK != null) {
+      CompiledOperatorStage compiled = parts.getFirst().compiled;
+      TopKIR ir = topK;
+      return worker -> {
+        TopKStage stage = new GeneratedTopKStage(compiled, ir);
+        return verify || fault ? new VerifyingTopKStage(stage, ir, name, verify, fault) : stage;
+      };
+    }
     if (schema.kind() != KeyHashSchema.Kind.GROUP_KEYS) {
       CompiledOperatorStage compiled = parts.getFirst().compiled;
-      int keyCount = keys.keys().size();
-      return worker -> GeneratedKeyHashStage.create(compiled, keyCount);
+      List<KeyType> keyTypes = keys.keys();
+      return worker -> keyStage(compiled, keyTypes, name, verify, fault);
     }
     CompiledOperatorStage keyStage = keys == null ? null : parts.getFirst().compiled;
-    int keyCount = keys == null ? 0 : keys.keys().size();
+    List<KeyType> keyTypes = keys == null ? List.of() : keys.keys();
     CompiledOperatorStage[] argumentStages = new CompiledOperatorStage[arguments.size()];
     int next = keys == null ? 0 : 1;
     for (int a = 0; a < arguments.size(); a++) {
@@ -324,8 +395,33 @@ final class OperatorCompilation {
     }
     CompiledOperatorStage updateStage = update == null ? null : parts.get(next).compiled;
     List<AggregateStep> steps = schema.aggregates();
-    return worker ->
-        new GeneratedAggregateStage(keyStage, keyCount, argumentStages, updateStage, steps);
+    List<OperatorStageIR> argumentIrs = arguments;
+    return worker -> {
+      KeyHashStage groupKeys =
+          keyStage == null ? null : keyStage(keyStage, keyTypes, name, verify, fault);
+      KeyHashStage[] argumentHashes = new KeyHashStage[argumentStages.length];
+      for (int a = 0; a < argumentStages.length; a++) {
+        if (argumentStages[a] != null) {
+          argumentHashes[a] =
+              keyStage(argumentStages[a], argumentIrs.get(a).keys(), name, verify, fault);
+        }
+      }
+      return new GeneratedAggregateStage(
+          groupKeys, argumentHashes, updateStage, steps, name, verify, fault);
+    };
+  }
+
+  /** One worker's key hashing over {@code compiled}, wrapped in verification or the fault. */
+  private static KeyHashStage keyStage(
+      CompiledOperatorStage compiled,
+      List<KeyType> keyTypes,
+      String name,
+      boolean verify,
+      boolean fault) {
+    KeyHashStage stage = GeneratedKeyHashStage.create(compiled, keyTypes.size());
+    return verify || fault
+        ? new VerifyingKeyHashStage(stage, keyTypes, name, verify, fault)
+        : stage;
   }
 
   /**
@@ -338,23 +434,36 @@ final class OperatorCompilation {
     private final CompiledOperatorStage update;
     private final List<AggregateStep> steps;
     private final OperatorFrame frame;
+    private final String name;
+    private final boolean verify;
+    private final boolean fault;
 
     GeneratedAggregateStage(
-        CompiledOperatorStage keyStage,
-        int keyCount,
-        CompiledOperatorStage[] argumentStages,
+        KeyHashStage groupKeys,
+        KeyHashStage[] arguments,
         CompiledOperatorStage update,
-        List<AggregateStep> steps) {
-      this.groupKeys = keyStage == null ? null : GeneratedKeyHashStage.create(keyStage, keyCount);
-      this.arguments = new KeyHashStage[argumentStages.length];
-      for (int a = 0; a < argumentStages.length; a++) {
-        if (argumentStages[a] != null) {
-          arguments[a] = GeneratedKeyHashStage.create(argumentStages[a], 1);
-        }
-      }
+        List<AggregateStep> steps,
+        String name,
+        boolean verify,
+        boolean fault) {
+      this.groupKeys = groupKeys;
+      this.arguments = arguments;
       this.update = update;
       this.steps = steps;
       this.frame = new OperatorFrame(0, steps.size());
+      this.name = name;
+      this.verify = verify;
+      this.fault = fault;
+    }
+
+    @Override
+    public boolean verifies() {
+      return verify && update != null;
+    }
+
+    @Override
+    public RuntimeException verificationFailure(String detail) {
+      return new CodegenVerificationException(name + ": " + detail);
     }
 
     @Override
@@ -380,9 +489,31 @@ final class OperatorCompilation {
         return false;
       }
       fill(frame, entries, count, views, positions, perTuple, selected, multiplicities, List.of());
+      if (fault) {
+        perturb();
+      }
       update.update(frame);
       raiseOverflow(frame, steps);
       return true;
+    }
+
+    /**
+     * The injected wrong result: the first counting or summing aggregate weighs the batch once
+     * more.
+     */
+    private void perturb() {
+      for (int a = 0; a < steps.size(); a++) {
+        AggregateStep step = steps.get(a);
+        boolean weighed =
+            switch (step.kind()) {
+              case COUNT_STAR, COUNT, SUM, AVG -> true;
+              case MIN, MAX -> false;
+            };
+        if (!step.distinct() && weighed) {
+          frame.multiplicity[a]++;
+          return;
+        }
+      }
     }
 
     @Override
@@ -428,10 +559,8 @@ final class OperatorCompilation {
         // The region's frame holds the fused argument's inputs, bounded when it was refreshed.
         continue;
       }
-      int last = -1;
-      for (int t = 0; t < rowCount; t++) {
-        last = Math.max(last, rows[t]);
-      }
+      // Selection positions ascend, so the last is the largest row read (no pass per batch).
+      int last = rowCount == 0 ? -1 : rows[rowCount - 1];
       if (last >= view.count()) {
         throw new IllegalStateException(
             "aggregate " + a + " row " + last + " is outside its view's " + view.count() + " rows");

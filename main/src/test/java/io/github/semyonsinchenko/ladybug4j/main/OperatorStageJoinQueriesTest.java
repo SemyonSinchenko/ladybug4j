@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.main;
 
 import static io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog.property;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
@@ -105,7 +106,8 @@ class OperatorStageJoinQueriesTest {
   /**
    * Task 4.3, hash-aggregate spec "Factorized count and sum generated": aggregates over a
    * factorized neighbour group, grouped by a flat key and ungrouped, return the interpreted rows in
-   * eager mode; the sink runs generated and copies no more bytes than the interpreted sink.
+   * eager mode; the grouped sink runs generated and copies no more bytes than the interpreted sink,
+   * and the ungrouped one, with no computed argument to fuse, keeps its interpreted update.
    */
   @Test
   void factorizedAggregatesFoldTheMultiplicityWithoutFlattening() {
@@ -132,6 +134,12 @@ class OperatorStageJoinQueriesTest {
         }
         int aggregate = sink;
         assertTrue(aggregate >= 0, where);
+        if (query.contains("RETURN count(*)")) {
+          assertFalse(
+              eager.codegenReport().contains("AGGREGATE #" + aggregate + " "),
+              () -> where + "\n" + eager.codegenReport());
+          continue;
+        }
         assertTrue(
             eager.codegenReport().contains("AGGREGATE #" + aggregate + " status GENERATED"),
             () -> where + "\n" + eager.codegenReport());
@@ -164,6 +172,7 @@ class OperatorStageJoinQueriesTest {
         InMemoryQueries.Outcome interpreted = run(query, CodegenOptions.Mode.INTERPRETED, threads);
         InMemoryQueries.Outcome eager = run(query, CodegenOptions.Mode.EAGER, threads);
         assertEquals(sorted(interpreted.rows()), sorted(eager.rows()), where);
+        assertEquals(interpreted.plan().explain(), eager.plan().explain(), where);
         QueryProfile profile = eager.profile();
         for (int id = 0; id < eager.plan().operatorCount(); id++) {
           PhysicalOperator operator = eager.plan().operator(id);

@@ -20,7 +20,8 @@ public final class OptimizerRules {
   private static final OptimizerRules NONE = new OptimizerRules(List.of(), List.of());
 
   /** The built-in opt-in rules, in the order they run at one anchor. */
-  private static final List<OptimizerRule> OPT_IN = List.of(new TimeRespectingOrderedSteps());
+  private static final List<OptimizerRule> OPT_IN =
+      List.of(new TimeRespectingOrderedSteps(), new GeneratedTopK());
 
   private final List<String> optIn;
   private final List<OptimizerRule> user;

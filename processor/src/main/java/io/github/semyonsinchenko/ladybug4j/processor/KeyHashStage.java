@@ -18,7 +18,8 @@ public interface KeyHashStage extends OperatorStage {
   /**
    * Writes, for each {@code t < count}, the combined hash of tuple {@code t}'s keys at row {@code
    * tuples[t]} of {@code hashes}. Key {@code k} is read at row {@code keyFlat[k]} when that is not
-   * negative (a flat key, hashed once), otherwise at row {@code tuples[t]}.
+   * negative (a flat key, hashed once), otherwise at row {@code tuples[t]}. The tuples ascend, as
+   * selections do, so the last is the largest.
    */
   void hashKeys(VectorView[] keys, int[] keyFlat, int[] tuples, int count, VectorView hashes);
 }

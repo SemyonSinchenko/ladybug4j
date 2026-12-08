@@ -34,10 +34,8 @@ final class GeneratedKeyHashStage implements KeyHashStage {
       throw new IllegalArgumentException(
           keys.length + " key views for a stage of " + frame.keyData.length + " keys");
     }
-    int lastTuple = -1;
-    for (int t = 0; t < count; t++) {
-      lastTuple = Math.max(lastTuple, tuples[t]);
-    }
+    // Selection positions ascend, so the last is the largest row read (no pass per batch).
+    int lastTuple = count == 0 ? -1 : tuples[count - 1];
     for (int k = 0; k < keys.length; k++) {
       VectorView view = keys[k];
       int lastRow = keyFlat[k] >= 0 ? keyFlat[k] : lastTuple;
@@ -60,6 +58,8 @@ final class GeneratedKeyHashStage implements KeyHashStage {
     }
     frame.tuples = tuples;
     frame.count = count;
+    // Ascending unique tuples span exactly count rows only when they are one contiguous range.
+    frame.tuplesFrom = count > 0 && lastTuple - tuples[0] == count - 1 ? tuples[0] : -1;
     frame.hashData = hashes.data();
     frame.hashBase = hashes.base();
     compiled.hashKeys(frame);

@@ -166,6 +166,7 @@ native counterpart to claim.
 | `LBJ-codegen-stage-frame` | `codegen.runtime.StageFrame` | JVM-specific (no native counterpart) | per-worker batch frame: input segments, working masks, scratch, outputs, step results, the reused error sink, and the deferred first-error rows and failures |
 | `LBJ-codegen-operator-frame` | `codegen.runtime.OperatorFrame` | JVM-specific (no native counterpart) | per-worker frame of a generated operator stage: key segments, tuple rows and the hash output |
 | `LBJ-codegen-state-ops` | `codegen.runtime.StateOps` | JVM-specific (no native counterpart) | byte-offset loads and stores of aggregate state for generated updates |
+| `LBJ-codegen-order-key-ops` | `codegen.runtime.OrderKeyOps` | JVM-specific (no native counterpart) | big-endian loads and stores of order-key records for generated top-k stages |
 | `LBJ-codegen-stage-ir` | `codegen.StageIR` | JVM-specific (no native counterpart) | typed, validated SSA IR of one expression-stage region of a mapped pipeline |
 | `LBJ-codegen-statement-stages` | `codegen.StatementStages` | JVM-specific (no native counterpart) | per-statement compilation state, one binding per execution, code generation explain report |
 | `LBJ-codegen-vector-ops` | `codegen.runtime.VectorOps` | JVM-specific (no native counterpart) | little-endian value and bit-word access plus checked UTF-8 start and length reads |
@@ -386,6 +387,7 @@ native counterpart to claim.
 | `LBJ-optimizer-rule-context` | `optimizer.RuleContext` | JVM-specific | read-only rule inputs: statement, statistics, reasons |
 | `LBJ-optimizer-rules` | `optimizer.OptimizerRules` | JVM-specific | per-database opt-in and user rules, validated at open |
 | `LBJ-optimizer-rule-time-respecting-ordered-steps` | `optimizer.TimeRespectingOrderedSteps` | JVM-specific (change 150.1 mechanism D) | opt-in rule marking ordered steps |
+| `LBJ-optimizer-rule-generated-top-k` | `optimizer.GeneratedTopK` | JVM-specific (change 136) | opt-in rule marking top-k order-bys for the generated top-k stage |
 | `LBJ-optimizer-optimized-plan` | `optimizer.OptimizedPlan` | JVM-specific (native optimizes the plan in place) | plan with estimates and trace |
 | `LBJ-optimizer-planner-statistics` | `optimizer.PlannerStatistics` | `PlannerTableStats` in `src/include/storage/stats/planner_stats.h` | immutable snapshot-tagged statistics |
 | `LBJ-optimizer-cardinality-estimator` | `optimizer.CardinalityEstimator` | `src/planner/join_order/cardinality_estimator.cpp`, `src/optimizer/cardinality_updater.cpp` | planner and final estimates |
@@ -519,6 +521,8 @@ native counterpart to claim.
 | `LBJ-processor-aggregate-step` | `processor.AggregateStep` | JVM-specific (no native counterpart) | one aggregate of a sink as a generated update sees it |
 | `LBJ-processor-operator-stage-binding` | `processor.OperatorStageBinding` | JVM-specific (no native counterpart) | the binding and adaptive trigger of one operator's generated stage |
 | `LBJ-processor-fused-update` | `processor.FusedUpdate` | JVM-specific (no native counterpart) | the generated update of an aggregate sink whose arguments the region feeding it computes in the update loop |
+| `LBJ-processor-top-k-stage` | `processor.TopKStage` | JVM-specific (no native counterpart) | the generated leading-key pre-filter and order-key encoding of one top-k sink |
+| `LBJ-processor-order-key-schema` | `processor.OrderKeySchema` | JVM-specific (no native counterpart) | the order-key schema of a top-k sink |
 | `LBJ-processor-pooled-result` | `processor.PooledResult` | JVM-specific (no native counterpart) | generation-guarded borrow handle of one pooled result slot; close discards published slots |
 | `LBJ-processor-primary-key-scan-node-table` | `processor.PrimaryKeyScanNodeTable` | `src/processor/operator/scan/primary_key_scan_node_table.cpp` | one-morsel primary-key lookup |
 | `LBJ-processor-projection` | `processor.Projection` | `src/processor/operator/projection.cpp` | scalar projection |

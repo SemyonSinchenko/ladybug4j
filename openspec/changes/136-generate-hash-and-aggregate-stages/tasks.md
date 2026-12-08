@@ -33,19 +33,20 @@
 
 ## 6. Top-k stage (design D1, D2)
 
-- [ ] 6.1 Emit the top-k phase: leading-key pre-filter where it applies, then encode of every key of the kept rows into the run in one pass, through `OrderKeyDefinitions`; full sorts get no stage. Verify order-by "Records equal the interpreted encoding", "Top-k window generated" and query-specific-simd "Full sort keeps its interpreted path".
+- [x] 6.1 Emit the top-k phase: leading-key pre-filter where it applies, then encode of every key of the kept rows into the run in one pass, through `OrderKeyDefinitions`; full sorts get no stage. Verify order-by "Records equal the interpreted encoding", "Top-k window generated" and query-specific-simd "Full sort keeps its interpreted path".
 
 ## 7. Verification, report, profile, allocation (design D7, D8, D9)
 
-- [ ] 7.1 Verification mode: second interpreted worker state per sink with per-key comparison at finalize, per-batch comparison for the probe, `Fault.WRONG_RESULT` per stage kind; verify "Injected wrong aggregate result" and "Clean verification run" over the LDBC regression fragments and the aggregate, distinct, join and top-k native-oracle queries.
-- [ ] 7.2 Report lines (`AGGREGATE`, `DISTINCT`, `BUILD`, `PROBE`, `TOPK`) and profile counters under the operator id; verify "Each operator gets a stage", "Generated rows counted" with 1 and 4 workers, and "Unsupported schema falls back".
-- [ ] 7.3 Allocation-budget tests run generated for the aggregate, distinct, build, probe and top-k sinks (JUnit tag `allocation`, shared `AllocationBudget` helper, interpreted shell budgets); verify "Sink and probe budgets" and "Borrow only" (leases and scopes at baseline after success, error and cancellation).
-- [ ] 7.4 Add `CodegenContracts` entries and architecture-map rows for the operator stages; verify `ContractCoverage` and the architecture tests pass, and the kernel-emitter "No copied bodies" constant-pool test.
+- [x] 7.1 Verification mode, per batch at the stage boundary (maintainer decision 2026-12-04, design D7): key hashes, top-k pre-filter and records, and the aggregate update from a restored state against the interpreted path; `Fault.WRONG_OPERATOR_RESULT` per stage kind; verify "Injected wrong aggregate result" and "Clean verification run" (`OperatorStageVerificationTest`, and every `PipelineFixture` plan in verification mode).
+- [x] 7.2 Report lines (`AGGREGATE`, `DISTINCT`, `BUILD`, `PROBE`, `TOPK`) and profile counters under the operator id; verify "Each operator gets a stage", "Generated rows counted" with 1 and 4 workers, and "Unsupported schema falls back".
+- [x] 7.3 Allocation-budget tests run generated for the aggregate, distinct, build, probe and top-k sinks (JUnit tag `allocation`, shared `AllocationBudget` helper, interpreted shell budgets); verify "Sink and probe budgets" and "Borrow only" (leases and scopes at baseline after success, error and cancellation).
+- [x] 7.4 Add `CodegenContracts` entries and architecture-map rows for the operator stages; verify `ContractCoverage` and the architecture tests pass, and the kernel-emitter "No copied bodies" constant-pool test.
 
 ## 8. Gate (design D10)
 
-- [ ] 8.1 Add `benchmark/harness/remote/gate136.sh` and the JMH cases per operator family; run a local smoke of one query per family in each mode and verify checksums match.
-- [ ] 8.2 Run the AWS gate on hosts A-C; record the per-family and per-scale ratios, slopes, checksum status and the merge share in design.md under "Gate results"; apply the D10 rules, and stop and escalate to the maintainer if adaptive regresses or a family loses.
+- [x] 8.1 Add `benchmark/harness/remote/gate136.sh` and the JMH cases per operator family; run a local smoke of one query per family in each mode and verify checksums match.
+- [x] 8.2 Run the AWS gate on hosts A-C; record the per-family and per-scale ratios, slopes, checksum status and the merge share in design.md under "Gate results"; apply the D10 rules, and stop and escalate to the maintainer if adaptive regresses or a family loses.
+- [x] 8.3 Per the maintainer's D10 decision (2026-12-08): make the top-k stage opt-in through the built-in optimizer rule `GeneratedTopK` (logical order-by mark, `generatedStage` on the sink's explain line, stage built only for marked sinks); tests: `OptimizerRulesTest.theGeneratedTopKRuleMarksTheTopKOrderBy`, `TopKStageQueriesTest.theTopKStageNeedsTheOptInRule`, and the top-k stage tests run with the rule.
 
 ## 9. Integration
 
