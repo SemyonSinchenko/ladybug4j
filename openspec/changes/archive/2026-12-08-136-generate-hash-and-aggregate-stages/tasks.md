@@ -50,7 +50,7 @@
 
 ## 9. Integration
 
-- [ ] 9.1 `timeout 600s ./gradlew checkFormat --no-daemon`, `timeout 900s ./gradlew check --no-daemon --continue`, `git diff --check`; regenerate `support-matrix.json` and `build-manifest.json`; verify `git status --porcelain` lists nothing of the change untracked and `openspec validate 136-generate-hash-and-aggregate-stages --strict` passes.
+- [x] 9.1 `timeout 600s ./gradlew checkFormat --no-daemon`, `timeout 900s ./gradlew check --no-daemon --continue`, `git diff --check`; regenerate `support-matrix.json` and `build-manifest.json`; verify `git status --porcelain` lists nothing of the change untracked and `openspec validate 136-generate-hash-and-aggregate-stages --strict` passes.
 
 ## Workflow follow-up
 

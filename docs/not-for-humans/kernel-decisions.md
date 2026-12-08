@@ -91,3 +91,54 @@ Each record states:
   0.671 on `medium`, 0.641 on `large`).
 - **Decision**: keep (2026-11-18); the stored flavor stays for null keys, floating, string and
   nested keys.
+
+## Opt-in rules: losing mechanisms kept off by default
+
+A generated kernel or stage that loses its record is removed, unless the maintainer keeps it behind
+a built-in opt-in optimizer rule (the change 161 rule interface, `OptimizerRules.builtInOptIn()`).
+Such a rule marks a logical operator and changes nothing else; the physical mapper carries the mark,
+the operator's `EXPLAIN` line names it, and the backend builds the mechanism only for marked
+operators. With the rule off, which is the default, the operator runs exactly the path its record
+was measured against. The rule must preserve results (rule-plugins "Built-in rules keep the result
+guarantee"), and its support entry says "off by default" with the reason.
+
+Each kept mechanism has a record in the format above, whose **Decision** is "opt-in" and names the
+rule. Turning a rule on by default needs a new record that shows the win; removing the rule and its
+mechanism needs no record. The rules today:
+
+| Rule | Marks | Mechanism | Lost | Record |
+|---|---|---|---|---|
+| `TimeRespectingOrderedSteps` | time-respecting recursive extends with an order or a gap | steps read through the ordered temporal adjacency (change 150.1 D) | change 150.1 gate: short adjacency lists, dense and hub-heavy graphs | change 150.1 `design.md` (not a kernel; listed for completeness) |
+| `GeneratedTopK` | top-k order-bys (`generatedStage`) | generated top-k pre-filter and order-key encode (change 136) | change 136 gate rerun: typed single-key top-k | below |
+
+## Generated top-k stage (change 136), opt-in through `GeneratedTopK`
+
+- **Kernel**: the class `TopKEmitter` emits per top-k order-key schema, run through
+  `codegen.GeneratedTopKStage`: `keepFirstKeysAtMost`, the leading-key boundary pre-filter over the
+  word key forms (`FIXED_1`-`FIXED_8`), and `encodeKeys`, every order key of the kept rows in one
+  pass per row through the order-key definitions. One flavor; plain Java, no Vector API. Dispatch:
+  every batch of a top-k sink whose order-by the rule marked, once its window holds a boundary.
+- **Baseline**: the interpreted sink's per-width pre-filter loops
+  (`FixedWidthValues.keepOrderKeysAtMost`) and per-key encode loops (`OrderKeys.encode`, change
+  132.2), which already run one monomorphic loop per key form.
+- **Machine**: AWS `c7i.4xlarge` (Xeon 8488C), C1E/C6 disabled, one worker pinned to one CPU,
+  Temurin 25.0.4.1.
+- **JMH configuration**: none decisive. The evidence is the change 136 gate (design D10 and its
+  rerun): the benchmark runner, two forks per cell, warm medians. The `OperatorStageBenchmark`
+  `topk` case (two keys, `benchmark-small-db`, smoke preset) measured 389 against 390 us/op.
+- **Grid**: typed `medium`, the 22 `*-topk` queries (`ORDER BY <column> LIMIT 10`, one key of
+  every column type, nulls in the nullable columns); 10 million rows each, 4,883 batches of 2,048
+  rows, about 0.2 % of rows past the pre-filter.
+- **Result**: first gate 1.179 eager/interpreted, 1.225 adaptive. Profiles found a per-batch scan
+  of every key's row positions in the adapter (10.7 % of eager time); after removing it, 1.055
+  eager and 1.081 adaptive (worst cell 1.15 / 1.26). The generated pre-filter rejects the same rows
+  as the interpreted one (an instrumented build passed the same 18,363 rows to the record filter in
+  both modes), and per query the worker's CPU time equals the interpreted path's (20.8 against 20.3
+  ms on `u16-topk`); the residual moves with JIT placement of the shared record filter, not with
+  stage code. Removing the stage changed nothing measurable on LDBC SF0.1 (eager 1.075, adaptive
+  1.099 against the parent commit, the full tree 1.084 / 1.056 in the same round). Allocation per
+  extra batch stays within the shell budget (`OperatorStageAllocationTest`).
+- **Decision**: opt-in through `GeneratedTopK` (maintainer, 2026-12-08). No win in any measured
+  workload, so the stage does not run by default; the code stays for wider key schemas and string
+  keys, where one pass per row over several keys may pay. A record showing such a win is needed to
+  turn the rule on by default.

@@ -7,11 +7,11 @@ Lets the optimizer's rewrite rules, built-in and user-written, share one public 
 ## Requirements
 
 ### Requirement: One rule interface
-An optimizer rule SHALL have a unique name, a placement, and a rewrite from a logical plan root to a logical plan root that reads only the plan and a read-only rule context. Built-in opt-in rules and user rules SHALL use this one interface. The built-in opt-in rules SHALL be exactly `TimeRespectingOrderedSteps`.
+An optimizer rule SHALL have a unique name, a placement, and a rewrite from a logical plan root to a logical plan root that reads only the plan and a read-only rule context. Built-in opt-in rules and user rules SHALL use this one interface. The built-in opt-in rules SHALL be exactly `TimeRespectingOrderedSteps` and `GeneratedTopK`, in that order.
 
 #### Scenario: Opt-in rules are listed
 - **WHEN** the built-in opt-in rules are listed
-- **THEN** the list is `TimeRespectingOrderedSteps` with its placement, and no pass of the default sequence appears in it
+- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, each with its placement, and no pass of the default sequence appears in it
 
 ### Requirement: Rule context is read-only
 A rule's context SHALL offer the statistics snapshot, the bound statement and the trace's reason lines, and nothing that reaches storage, native memory, execution state or another rule's state. A rule MUST NOT mutate its input plan.
@@ -69,3 +69,10 @@ Every built-in opt-in rule SHALL preserve results under "Optimization preserves 
 #### Scenario: Opt-in built-in rules preserve results
 - **WHEN** the 30 benchmark queries and the time-respecting differential queries run with every opt-in built-in rule enabled
 - **THEN** every result equals the reference result
+
+### Requirement: Generated top-k rule
+The built-in opt-in rule `GeneratedTopK`, placed after `TimeRespectingResultForm`, SHALL mark every top-k order-by, and the physical top-k sink of a marked order-by SHALL show `generatedStage` on its `EXPLAIN` line in every compilation mode. The mark SHALL choose only whether code generation builds the top-k stage, never the rows.
+
+#### Scenario: Top-k marked
+- **WHEN** `MATCH (t:T) RETURN t.id ORDER BY t.d DESC, t.id LIMIT 25` is optimized with `GeneratedTopK` enabled
+- **THEN** the trace lists the rule as changed with a reason line for the order-by, the sink's explain line ends with `generatedStage`, and the rows equal those without the rule
