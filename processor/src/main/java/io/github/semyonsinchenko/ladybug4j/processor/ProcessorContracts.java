@@ -454,7 +454,8 @@ public final class ProcessorContracts {
           "LBJ-processor-execution-failed",
           Set.of(),
           "first worker failure with operator and pipeline IDs, the stable memory-limit diagnostic"
-              + " LBJ-processor-memory-limit, or the stable cancellation diagnostic"
+              + " LBJ-processor-memory-limit, the stable spill diagnostic"
+              + " LBJ-processor-spill-failed, or the stable cancellation diagnostic"
               + " LBJ-processor-execution-cancelled");
 
   /** ExecutionTimeoutException. */

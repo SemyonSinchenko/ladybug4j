@@ -1,0 +1,204 @@
+package io.github.semyonsinchenko.ladybug4j.common.spill;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * Spillable operator state of one query under a fair grant (change 137 design D2-D4): a worker's
+ * sink state, or the published state of a finished pipeline that a later pipeline reads.
+ *
+ * <p>The state is an open run, which only the owning worker appends to, and sealed runs ({@link
+ * SpillableRun}) registered here. The owner calls {@link #checkGrant()} at each batch boundary,
+ * before the batch grows its state:
+ *
+ * <ul>
+ *   <li>its open run plus one batch's growth must stay within its entitlement, so everything it
+ *       holds beyond its fair share is sealed and any thread can spill it;
+ *   <li>its bytes plus one batch's growth must stay within its grant: otherwise it seals, asks the
+ *       planner for more, and when refused spills its own sealed runs on its own thread.
+ * </ul>
+ *
+ * <p>The planner keeps one batch's growth of every consumer out of the shared room, so consumers
+ * within their grants never exhaust the budget between two checks. A consumer never waits for
+ * memory and never waits for another operator to spill. Any thread may spill a sealed run through
+ * the query's plan when a reservation is denied.
+ *
+ * <p>Threading: {@link #checkGrant()} and {@link #seal()} run on the owning thread; the grant and
+ * the seal request are written by the planner and read once per batch; sealed runs and counters are
+ * safe for any thread.
+ */
+public abstract class SpillableConsumer {
+
+  private final String name;
+  private final ConcurrentLinkedQueue<SpillableRun> runs = new ConcurrentLinkedQueue<>();
+  private final AtomicLong spilledBytes = new AtomicLong();
+  private final AtomicLong spilledRuns = new AtomicLong();
+  private final AtomicLong stolenRuns = new AtomicLong();
+  private volatile long grant = Long.MAX_VALUE;
+  private volatile long entitlement = Long.MAX_VALUE;
+  private volatile boolean sealRequested;
+  private volatile QueryMemoryPlan plan;
+  private volatile Thread owner;
+
+  protected SpillableConsumer(String name) {
+    this.name = name;
+  }
+
+  /** The consumer's name for diagnostics, such as {@code aggregate #4 worker 2}. */
+  public final String name() {
+    return name;
+  }
+
+  /** The memory bytes the consumer holds: its open run and its sealed runs still in memory. */
+  public abstract long bytes();
+
+  /** The memory bytes of the open run; racy for other threads, a hint for them. */
+  public abstract long openBytes();
+
+  /**
+   * An upper bound of the bytes one batch may add to the consumer's state, such as one chunk; the
+   * planner keeps it free for the consumer.
+   */
+  public abstract long batchGrowthBytes();
+
+  /**
+   * Seals the open run on the owning thread and registers it with {@link #addRun}; a consumer
+   * without an open run does nothing.
+   */
+  protected abstract void seal();
+
+  /** The most bytes the consumer may hold before it seals and spills; measured, never estimated. */
+  public final long grant() {
+    return grant;
+  }
+
+  /** The consumer's fair share, below which no other consumer's reservation spills its runs. */
+  public final long entitlement() {
+    return entitlement;
+  }
+
+  /** Whether the planner asked the owner to seal its open run at its next batch boundary. */
+  public final boolean sealRequested() {
+    return sealRequested;
+  }
+
+  /** Registers a sealed run, which any thread may now spill. */
+  public final void addRun(SpillableRun run) {
+    runs.add(run);
+  }
+
+  /** The sealed runs in registration order, spilled ones included; a snapshot. */
+  public final List<SpillableRun> runs() {
+    return List.copyOf(runs);
+  }
+
+  /** Removes a run the consumer dropped or merged away. */
+  public final void removeRun(SpillableRun run) {
+    runs.remove(run);
+  }
+
+  /** Bytes of this consumer's runs written to spill files. */
+  public final long spilledBytes() {
+    return spilledBytes.get();
+  }
+
+  /** Runs of this consumer written to spill files. */
+  public final long spilledRuns() {
+    return spilledRuns.get();
+  }
+
+  /** Runs of this consumer spilled by a thread other than its owner. */
+  public final long stolenRuns() {
+    return stolenRuns.get();
+  }
+
+  /**
+   * The owner's batch-boundary check, before the batch grows the state: a constant number of field
+   * reads while the consumer is within its entitlement and grant.
+   *
+   * @throws SpillException if a spill fails
+   */
+  public final void checkGrant() {
+    long growth = batchGrowthBytes();
+    long limit = grant;
+    boolean seal = sealRequested || openBytes() + growth > entitlement;
+    if (!seal && bytes() + growth <= limit) {
+      return;
+    }
+    sealRequested = false;
+    seal();
+    long need = bytes() + growth - limit;
+    QueryMemoryPlan current = plan;
+    if (need > 0 && (current == null || !current.borrow(this, need))) {
+      spillDownTo(Math.max(0, grant - growth));
+    }
+  }
+
+  /**
+   * Spills this consumer's sealed, unpinned runs, largest first, until it holds at most {@code
+   * target} bytes or nothing claimable is left.
+   *
+   * @return the memory bytes released
+   */
+  public final long spillDownTo(long target) {
+    long freed = 0;
+    for (SpillableRun run : claimableLargestFirst()) {
+      if (bytes() <= target) {
+        break;
+      }
+      freed += spill(run);
+    }
+    return freed;
+  }
+
+  /** Sealed runs that are in memory and unpinned now, largest first; a snapshot. */
+  final List<SpillableRun> claimableLargestFirst() {
+    List<SpillableRun> claimable = new ArrayList<>();
+    for (SpillableRun run : runs) {
+      if (run.claimable()) {
+        claimable.add(run);
+      }
+    }
+    claimable.sort(Comparator.comparingLong(SpillableRun::bytes).reversed());
+    return claimable;
+  }
+
+  /** Spills {@code run} of this consumer on the calling thread and counts it. */
+  final long spill(SpillableRun run) {
+    long freed = run.trySpill();
+    if (freed > 0) {
+      spilledBytes.addAndGet(freed);
+      spilledRuns.incrementAndGet();
+      if (Thread.currentThread() != owner) {
+        stolenRuns.incrementAndGet();
+      }
+    }
+    return freed;
+  }
+
+  void attach(QueryMemoryPlan plan, Thread owner) {
+    this.plan = plan;
+    this.owner = owner;
+  }
+
+  /** The thread that calls {@link #checkGrant()}; set when a published state changes hands. */
+  public final void ownedBy(Thread thread) {
+    this.owner = thread;
+  }
+
+  void assign(long entitlement, long grant) {
+    this.entitlement = entitlement;
+    this.grant = grant;
+  }
+
+  void raiseGrant(long grant) {
+    this.grant = grant;
+  }
+
+  void requestSeal() {
+    sealRequested = true;
+  }
+}

@@ -15,6 +15,8 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.spill.MemoryPlanner;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillManager;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.StorageView;
@@ -104,6 +106,8 @@ public final class Database implements AutoCloseable {
   private final TaskScheduler scheduler;
   private final CodegenBackend codegen;
   private final PassSequence optimizerSequence;
+  private final SpillManager spill;
+  private final MemoryPlanner planner;
   private final Set<ExecutionContext> running = ConcurrentHashMap.newKeySet();
   private final AtomicInteger openGovernors = new AtomicInteger();
   private final AtomicLong statementIds = new AtomicLong();
@@ -125,7 +129,8 @@ public final class Database implements AutoCloseable {
       PlannerStatisticsCollector statistics,
       StorageView storage,
       TaskScheduler scheduler,
-      PassSequence optimizerSequence) {
+      PassSequence optimizerSequence,
+      SpillManager spill) {
     this.options = options;
     this.memory = memory;
     this.indexGovernor = indexGovernor;
@@ -141,9 +146,21 @@ public final class Database implements AutoCloseable {
     this.storage = storage;
     this.scheduler = scheduler;
     this.optimizerSequence = optimizerSequence;
+    this.spill = spill;
+    this.planner = new MemoryPlanner(memory, spill, MemoryPlanner.Settings.defaults());
     this.codegen = new CodegenBackend(options.codegen());
     this.retainedChunks = new RetainedChunkRegistry(memory);
     memory.registerEvictor(MemoryPool.DERIVED, retainedChunks);
+  }
+
+  /** The memory planner of this database's spillable state (change 137). */
+  MemoryPlanner planner() {
+    return planner;
+  }
+
+  /** The spill root of this database (change 137). */
+  SpillManager spill() {
+    return spill;
   }
 
   /** The retained-chunk caches of this database's prepared statements (change 135.9). */
@@ -200,9 +217,13 @@ public final class Database implements AutoCloseable {
     BufferManager pageCache = null;
     IndexStore indexes = null;
     TemporalAdjacencyStore temporalAdjacency = null;
+    SpillManager spill = null;
     try {
       // Change 161: the configured rules are validated before any file is read.
       PassSequence optimizerSequence = options.optimizerRules().sequence();
+      // Change 137: the spill directory is checked, and created when missing, before any file is
+      // read; with spilling off nothing is touched.
+      spill = SpillManager.open(options.spill());
       file = PageFile.open(path);
       if (options.exclusiveReads()) {
         file.useExclusiveReads();
@@ -274,9 +295,13 @@ public final class Database implements AutoCloseable {
           statistics,
           storage,
           scheduler,
-          optimizerSequence);
+          optimizerSequence,
+          spill);
     } catch (RuntimeException | Error failure) {
       RuntimeException cleanup = null;
+      if (spill != null) {
+        cleanup = closeRecording(spill, cleanup);
+      }
       if (temporalAdjacency != null) {
         cleanup = closeRecording(temporalAdjacency, cleanup);
       }
@@ -417,10 +442,11 @@ public final class Database implements AutoCloseable {
 
   /**
    * A snapshot of this database's memory budget: the budget, the effective per-query limit, each
-   * pool's counters, and the current holders. Never blocks reservations or releases.
+   * pool's counters, the current holders, the spill figures, and each running query's bytes by
+   * memory class. Never blocks reservations or releases.
    */
   public MemoryStatus memoryStatus() {
-    return memory.status();
+    return memory.status().withSpill(planner.spillStatus(), planner.queryMemory());
   }
 
   /**
@@ -591,6 +617,7 @@ public final class Database implements AutoCloseable {
     failure = closeRecording(pageCache, failure);
     failure = closeRecording(file, failure);
     failure = closeRecording(scope, failure);
+    failure = closeRecording(spill, failure);
     indexGovernor.close();
     statisticsGovernor.close();
     adjacencyGovernor.close();

@@ -1,5 +1,5 @@
-"""``Database`` engine options: the worker count, the code generation mode, and the opt-in
-optimizer rules."""
+"""``Database`` engine options: the worker count, the code generation mode, the opt-in
+optimizer rules, and the spill options."""
 
 from __future__ import annotations
 
@@ -108,4 +108,31 @@ def test_invalid_optimizer_rules_open_nothing(jvm, rules):
     assert "optimizer" in raised.value.message
     if rules == ["NoSuchRule"]:
         assert "'NoSuchRule' is not one of TimeRespectingOrderedSteps" in raised.value.message
+    assert len(_jvm._open_databases) == opened
+
+
+def test_spill_options(jvm, tmp_path):
+    spill = tmp_path / "spill"
+    with ladybug4j.Database(BENCHMARK_DB, spill_dir=spill, max_spill="1G") as database:
+        rows = [row for row in database.memory_status().to_pylist() if row["section"] == "SPILL"]
+        by_metric = {row["metric"]: row for row in rows}
+        assert by_metric["quota_bytes"]["value"] == 1 << 30
+        assert by_metric["quota_bytes"]["name"] == str(spill)
+        assert by_metric["used_bytes"]["value"] == 0
+    # Created when the database opened; its files are gone after close.
+    assert spill.is_dir() and list(spill.iterdir()) == []
+    with ladybug4j.Database(BENCHMARK_DB) as database:
+        rows = [row for row in database.memory_status().to_pylist() if row["section"] == "SPILL"]
+        assert {row["name"] for row in rows} == {"off"}
+
+
+def test_invalid_spill_options_open_nothing(jvm, tmp_path):
+    regular = tmp_path / "file"
+    regular.write_text("x")
+    opened = len(_jvm._open_databases)
+    for options in ({"max_spill": "1G"}, {"spill_dir": regular}, {"spill_dir": tmp_path, "max_spill": -1}):
+        with pytest.raises(ladybug4j.Ladybug4jError) as raised:
+            ladybug4j.Database(BENCHMARK_DB, **options)
+        assert raised.value.code == "LBJ-python-invalid-argument"
+        assert "spill" in raised.value.message
     assert len(_jvm._open_databases) == opened

@@ -61,7 +61,10 @@ def mapping(tmp_path: Path) -> dict[str, tuple[list[str], Callable]]:
         "--threads": (["--threads", "3"], lambda c: dataclasses.replace(c, threads=3)),
         "--codegen": (["--codegen", "verify"], lambda c: dataclasses.replace(c, codegen="verify")),
         "--spill-dir": (["--spill-dir", str(tmp_path)], lambda c: dataclasses.replace(c, spill_dir=tmp_path)),
-        "--max-spill": (["--max-spill", "1G"], lambda c: dataclasses.replace(c, max_spill=GIB)),
+        "--max-spill": (
+            ["--spill-dir", str(tmp_path), "--max-spill", "1G"],
+            lambda c: dataclasses.replace(c, spill_dir=tmp_path, max_spill=GIB),
+        ),
         "--log-dir": (
             ["--log-dir", str(tmp_path / "logs")],
             lambda c: start(c, log_directory=tmp_path / "logs"),
@@ -177,8 +180,13 @@ def test_a_missing_spill_directory_is_accepted_and_not_created(tmp_path):
     assert not (tmp_path / "a").exists()
 
 
-def test_an_invalid_spill_quota(capsys):
-    assert "--max-spill" in invalid(capsys, "--max-spill", "lots")
+def test_an_invalid_spill_quota(capsys, tmp_path):
+    assert "--max-spill" in invalid(capsys, "--spill-dir", str(tmp_path), "--max-spill", "lots")
+
+
+def test_a_spill_quota_needs_a_spill_directory(capsys):
+    message = invalid(capsys, "--max-spill", "1G")
+    assert "--max-spill" in message and "--spill-dir" in message
 
 
 def test_arrow_output_to_a_terminal():
@@ -209,7 +217,8 @@ def test_help_lists_every_option_with_its_people_text_and_default(capsys):
         assert option.target not in text, option.target
     assert "-XX:" not in text and "→" not in text
     spill = [option for option in cli.OPTIONS if option.flag in ("--spill-dir", "--max-spill")]
-    assert len(spill) == 2 and all("not used yet" in option.help for option in spill)
+    assert len(spill) == 2 and not any("not used yet" in option.help for option in spill)
+    assert "--spill-dir" in spill[1].help
     assert "examples:" in text
 
 

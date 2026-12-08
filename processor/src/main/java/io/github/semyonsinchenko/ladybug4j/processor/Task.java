@@ -71,6 +71,13 @@ public final class Task {
       context.installSharedState(operator.id(), state);
     }
     int workers = pipeline.workerCount(context.options(), pipeline.source().exactWork(context));
+    if (pipeline.sink().spillable() && context.memoryPlan() != null) {
+      try {
+        context.memoryPlan().pipelineStarting(workers);
+      } catch (RuntimeException | Error failure) {
+        throw fail(failure, pipeline.sink().id());
+      }
+    }
     boolean iterativeSink = pipeline.sink() instanceof IterativeSink;
     // Change 124.13, design D1: one worker runs on the coordinator itself, unless the coordinator
     // is a scheduler thread, which must not hold its thread for a whole pipeline.
@@ -174,6 +181,10 @@ public final class Task {
       } catch (RuntimeException | Error finalizeFailure) {
         throw fail(finalizeFailure, operator.id());
       }
+    }
+    RuntimeException closeFailure = context.closeSharedStatesEndingAt(pipeline.id(), null);
+    if (closeFailure != null) {
+      throw fail(closeFailure, QueryExecutionException.NO_OPERATOR);
     }
   }
 

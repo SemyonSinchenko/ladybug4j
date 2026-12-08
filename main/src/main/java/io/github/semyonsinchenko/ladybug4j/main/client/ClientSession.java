@@ -4,6 +4,8 @@ import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
+import io.github.semyonsinchenko.ladybug4j.common.spill.InvalidSpillOptionsException;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillOptions;
 import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
@@ -129,17 +131,22 @@ public final class ClientSession implements AutoCloseable {
    *     the scalar evaluators; case-sensitive
    * @param optimizerRules the names of built-in opt-in optimizer rules to switch on (change 161),
    *     each one of {@link #optInOptimizerRules()}; empty for none
+   * @param spillDirectory the spill directory (change 137); empty for spilling off
+   * @param maxSpillBytes the spill quota in bytes; 0 for no quota; requires a spill directory
    * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a null or invalid path, a
-   *     budget below the minimum, a negative worker count, another mode name, or a null, unknown or
-   *     repeated rule name; {@link ClientErrorCodes#OPEN} for a pending WAL or shadow artifact or
-   *     an unsupported or malformed file. Nothing stays open
+   *     budget below the minimum, a negative worker count, another mode name, a null, unknown or
+   *     repeated rule name, a spill directory that is a file or cannot be created, a negative
+   *     quota, or a quota without a directory; {@link ClientErrorCodes#OPEN} for a pending WAL or
+   *     shadow artifact or an unsupported or malformed file. Nothing stays open
    */
   public static ClientSession open(
       String databasePath,
       long memoryBudgetBytes,
       int maxThreads,
       String codegenMode,
-      String[] optimizerRules) {
+      String[] optimizerRules,
+      String spillDirectory,
+      long maxSpillBytes) {
     if (databasePath == null) {
       throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "database path is null");
     }
@@ -150,10 +157,14 @@ public final class ClientSession implements AutoCloseable {
       throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, invalid.getMessage());
     }
     DatabaseOptions options =
-        openOptions(memoryBudgetBytes, maxThreads, codegenMode, optimizerRules);
+        openOptions(memoryBudgetBytes, maxThreads, codegenMode, optimizerRules)
+            .withSpill(spillOptions(spillDirectory, maxSpillBytes));
     Database database;
     try {
       database = Database.open(path, options);
+    } catch (InvalidSpillOptionsException invalidSpill) {
+      // The spill directory is checked before any database file is opened.
+      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, invalidSpill.getMessage());
     } catch (Throwable failure) {
       throw ClientErrors.mapOpen(failure);
     }
@@ -166,6 +177,19 @@ public final class ClientSession implements AutoCloseable {
         failure.addSuppressed(closeFailure);
       }
       throw ClientErrors.map(failure);
+    }
+  }
+
+  /** The spill options of {@link #open}, checked before anything is opened. */
+  private static SpillOptions spillOptions(String spillDirectory, long maxSpillBytes) {
+    if (spillDirectory == null) {
+      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "spill directory is null");
+    }
+    try {
+      return new SpillOptions(
+          spillDirectory.isEmpty() ? null : Path.of(spillDirectory), maxSpillBytes);
+    } catch (IllegalArgumentException invalid) {
+      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, invalid.getMessage());
     }
   }
 

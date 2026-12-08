@@ -146,17 +146,18 @@ OPTIONS: tuple[CliOption, ...] = (
     CliOption(
         "--spill-dir",
         "DIR",
-        "directory for temporary query data; not used yet",
+        "directory for temporary files when a query needs more memory than allowed; without it"
+        " such a query fails",
         None,
-        "spill directory (no effect yet)",
+        "DatabaseOptions.spill directory (SpillOptions)",
         _spill_directory,
     ),
     CliOption(
         "--max-spill",
         "SIZE",
-        "disk limit for temporary query data; not used yet",
+        "most disk space those temporary files may use; needs --spill-dir",
         None,
-        "spill disk quota (no effect yet)",
+        "DatabaseOptions.spill quota (SpillOptions)",
         _size("--max-spill"),
     ),
     CliOption(
@@ -314,6 +315,8 @@ def parse_args(argv: Sequence[str], stdout: TextIO, tui_command: bool = False) -
         raise _invalid("--output does not apply to --tui; the terminal interface shows rows in its own grid")
     if not tui and values["max_rows"] is not None:
         raise _invalid("--max-rows applies only to --tui")
+    if values["max_spill"] is not None and values["spill_dir"] is None:
+        raise _invalid("--max-spill needs --spill-dir: it limits the disk space of that directory")
     start = _jvm.StartConfiguration.of(
         values["log_dir"], values["log_level"] or "INFO", values["jvm_arg"], values["max_memory"]
     )
@@ -434,14 +437,13 @@ def main(argv: Sequence[str] | None = None, tui_command: bool = False) -> int:
     try:
         query = _read_query(config)
         _jvm.start(config.start)
-        if config.spill_dir is not None or config.max_spill is not None:
-            logger.info(
-                "spilling options have no effect, because spilling does not exist yet: "
-                "--spill-dir %s, --max-spill %s",
-                config.spill_dir,
-                config.max_spill,
-            )
-        with Database(config.database, threads=config.threads, codegen=config.codegen) as database:
+        with Database(
+            config.database,
+            threads=config.threads,
+            codegen=config.codegen,
+            spill_dir=config.spill_dir,
+            max_spill=config.max_spill,
+        ) as database:
             if config.tui:
                 from . import tui
 

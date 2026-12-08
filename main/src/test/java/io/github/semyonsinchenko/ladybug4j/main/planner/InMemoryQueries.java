@@ -311,6 +311,19 @@ public final class InMemoryQueries {
     return execute(storage, plan, options, null, ExecutionParameters.NONE, profile);
   }
 
+  /**
+   * {@link #execute(InMemoryStorage, PhysicalPlan, ExecutionOptions, java.util.function.Consumer)}
+   * under a query memory limit of {@code limitBytes}.
+   */
+  public static List<List<Object>> executeWithLimit(
+      InMemoryStorage storage,
+      PhysicalPlan plan,
+      ExecutionOptions options,
+      long limitBytes,
+      java.util.function.Consumer<QueryProfile> profile) {
+    return execute(storage, plan, options, null, ExecutionParameters.NONE, profile, limitBytes);
+  }
+
   private static List<List<Object>> execute(
       InMemoryStorage storage,
       PhysicalPlan plan,
@@ -318,7 +331,18 @@ public final class InMemoryQueries {
       StatementStages stages,
       ExecutionParameters parameters,
       java.util.function.Consumer<QueryProfile> profile) {
-    MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    return execute(storage, plan, options, stages, parameters, profile, 1L << 30);
+  }
+
+  private static List<List<Object>> execute(
+      InMemoryStorage storage,
+      PhysicalPlan plan,
+      ExecutionOptions options,
+      StatementStages stages,
+      ExecutionParameters parameters,
+      java.util.function.Consumer<QueryProfile> profile,
+      long limitBytes) {
+    MemoryGovernor governor = new MemoryGovernor(limitBytes, new MemoryMetrics());
     try (TaskScheduler scheduler = TaskScheduler.create(options.maxThreads());
         Transaction transaction = storage.transaction()) {
       MemoryScope scope = MemoryScope.create("in-memory query", ScopeRole.QUERY);

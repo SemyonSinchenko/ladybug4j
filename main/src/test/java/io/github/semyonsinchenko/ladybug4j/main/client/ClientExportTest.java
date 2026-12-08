@@ -500,7 +500,9 @@ class ClientExportTest {
             DatabaseOptions.defaultMemoryBudgetBytes(),
             1,
             "EAGER",
-            new String[0]);
+            new String[0],
+            "",
+            0L);
     Database database = session.database();
     try (ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
       long handle = run(session, BULK_QUERY);

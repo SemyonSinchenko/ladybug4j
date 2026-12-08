@@ -77,17 +77,6 @@ Every option value SHALL be checked before the JVM starts. An invalid value SHAL
 - **WHEN** a `--jvm-arg` sets the class path, the heap size, the direct memory size, or another option the package manages
 - **THEN** the command exits with status 2 naming the argument and pointing to `--max-memory` for memory sizing, and no JVM starts
 
-### Requirement: Spill options are accepted without effect
-`--spill-dir` and `--max-spill` SHALL be validated: the spill directory SHALL be an existing writable directory or creatable, and the quota SHALL be a valid size. Until spilling exists they SHALL have no effect on execution, and `--help` and the package log SHALL say so. They SHALL NOT create the directory.
-
-#### Scenario: Valid spill options
-- **WHEN** the command runs a query with `--spill-dir` naming a writable directory and `--max-spill 1G`
-- **THEN** the query runs exactly as without the options, nothing is written to the directory, and the package log records that spilling options have no effect
-
-#### Scenario: Spill directory is a file
-- **WHEN** `--spill-dir` names an existing regular file
-- **THEN** the command exits with status 2 naming `--spill-dir`, and no JVM starts
-
 ### Requirement: Output formats
 `--output` SHALL select how `-c`/`-f` rows reach standard output: `table` (default) as aligned text with a header row and empty cells for nulls; `csv` as RFC 4180 CSV with a header row and empty fields for nulls; `json` as JSON Lines, one object per row keyed by column name with JSON `null` for nulls; `arrow` as one Arrow IPC stream.
 
@@ -255,3 +244,18 @@ The CLI and TUI SHALL print an `INTERVAL` value, at the top level and inside lis
 #### Scenario: Interval field of a node
 - **WHEN** `MATCH (n:T) RETURN n` runs with `--output csv` over a node with an `INTERVAL` field
 - **THEN** the node text contains the field's native interval text
+
+### Requirement: Spill options
+`--spill-dir` SHALL set the database's spill directory and so turn spilling on; without it spilling SHALL be off. The directory SHALL be an existing writable directory or creatable, and the engine SHALL create it when the database opens. `--max-spill` SHALL set the spill quota and SHALL be accepted only together with `--spill-dir`. `--help` SHALL say, in words for people, that the directory holds temporary files used when a query needs more memory than allowed and that spilling is off without it, and that the quota limits the disk space those files may use.
+
+#### Scenario: Spill options reach the database
+- **WHEN** the command runs a query with `--spill-dir` naming a writable directory and `--max-spill 1G`
+- **THEN** the database opens with that spill directory and a quota of 1,073,741,824 bytes, and the directory holds no spill file after the command exits
+
+#### Scenario: Spill directory is a file
+- **WHEN** `--spill-dir` names an existing regular file
+- **THEN** the command exits with status 2 naming `--spill-dir`, and no JVM starts
+
+#### Scenario: Quota without a directory
+- **WHEN** `--max-spill 1G` is given without `--spill-dir`
+- **THEN** the command exits with status 2 naming both options, and no JVM starts

@@ -844,6 +844,14 @@
       },
       {
         "area": "common",
+        "contract": "InvalidSpillOptionsException",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-invalid-spill-options-exception",
+        "ownership": [],
+        "supportedScope": "raised when the database opens, before any database file is read; the client reports it as an invalid argument"
+      },
+      {
+        "area": "common",
         "contract": "Limits",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-limits",
@@ -926,7 +934,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "one lock-free database budget with named holders, per-pool accounting, eviction of PAGE_CACHE then DERIVED, bounded polling waits, status, and a leak report at close; the database page cache is the PAGE_CACHE consumer, the index store's rebuilt indexes are the DERIVED consumer, and a successful query's result bytes move total-neutrally to a per-result CLIENT_RESULTS holder; no spilling yet"
+        "supportedScope": "one lock-free database budget with named holders, per-pool accounting, eviction of PAGE_CACHE then DERIVED, bounded polling waits, status, and a leak report at close; the database page cache is the PAGE_CACHE consumer, the index store's rebuilt indexes are the DERIVED consumer, and a successful query's result bytes move total-neutrally to a per-result CLIENT_RESULTS holder; with spilling on, a denied EXECUTION reservation spills through its query's memory plan before and during its bounded wait"
       },
       {
         "area": "common",
@@ -949,6 +957,16 @@
           "WORKER_LOCAL"
         ],
         "supportedScope": "Arrow-owned allocations: idempotent close, deferred physical release at the final lease close, no arbitrary deallocators"
+      },
+      {
+        "area": "common",
+        "contract": "MemoryPlanner",
+        "status": "PARTIAL",
+        "diagnosticId": "LBJ-common-memory-planner",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "max-min fair grants per spillable consumer from measured bytes only (budget minus client results, pinned, working and one batch's growth per consumer), borrowing with revocation, denied reservations that spill sealed runs on their own thread, and a pipeline-start minimum; no operator registers a consumer before change 138"
       },
       {
         "area": "common",
@@ -1110,6 +1128,16 @@
       },
       {
         "area": "common",
+        "contract": "QueryMemoryPlan",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-query-memory-plan",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "its consumers, pinned bytes and spill directory; the spill hook of its governor; memory classes for the memory status; closed when production ends"
+      },
+      {
+        "area": "common",
         "contract": "RegionFallback",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-region-fallback",
@@ -1197,6 +1225,111 @@
           "IMMUTABLE_PLAN"
         ],
         "supportedScope": "v0.22.1 LogicalType::serialize identity plus bounded extra-type-info grammar; fixture-backed INT64 and STRING values decode while other valid types stay typed opaque; shared by the WAL and catalog readers"
+      },
+      {
+        "area": "common",
+        "contract": "SpillBatch",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-spill-batch",
+        "ownership": [
+          "BATCH_LOCAL"
+        ],
+        "supportedScope": "row count, field nodes in schema preorder, and borrowed buffer segments in IPC order"
+      },
+      {
+        "area": "common",
+        "contract": "SpillDirectory",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-spill-directory",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "engine-chosen file names confined to the execution's directory; every file deleted and its space returned when the execution ends"
+      },
+      {
+        "area": "common",
+        "contract": "SpillException",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-spill-exception",
+        "ownership": [],
+        "supportedScope": "quota, disk, validation or file-system failure of a spill, reported as LBJ-processor-spill-failed and never as a memory denial"
+      },
+      {
+        "area": "common",
+        "contract": "SpillFile",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-spill-file",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "per-batch offsets, lengths, rows and checksums kept in memory as the authority for reading; delete returns its space exactly once"
+      },
+      {
+        "area": "common",
+        "contract": "SpillHook",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-spill-hook",
+        "ownership": [],
+        "supportedScope": "called by the governor before a limit denial and on every poll of a budget wait; frees memory on the calling thread and never reserves"
+      },
+      {
+        "area": "common",
+        "contract": "SpillManager",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-spill-manager",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "checks or creates the spill directory at open, removes unlocked owner directories of ended processes, holds a locked owner directory per database, and reserves spill bytes against the quota and the file store's usable space"
+      },
+      {
+        "area": "common",
+        "contract": "SpillOptions",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-spill-options",
+        "ownership": [],
+        "supportedScope": "spill directory and non-negative quota; no directory means spilling is off, and a quota needs a directory"
+      },
+      {
+        "area": "common",
+        "contract": "SpillReader",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-spill-reader",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "reads a batch into governed spillable owners after length, buffer, offset, validity-tail, null-count and CRC32C checks; a failed check is the spill error"
+      },
+      {
+        "area": "common",
+        "contract": "SpillWriter",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-spill-writer",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "uncompressed Arrow IPC stream written from the runs' own segments without an intermediate copy, CRC32C per message, space reserved before writing, a partial file removed on failure"
+      },
+      {
+        "area": "common",
+        "contract": "SpillableConsumer",
+        "status": "PARTIAL",
+        "diagnosticId": "LBJ-common-spillable-consumer",
+        "ownership": [
+          "EXECUTION_GLOBAL",
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "open run plus sealed runs; checks entitlement and grant before each batch, seals, borrows, or spills its own runs, and never waits; no operator is a consumer before change 138"
+      },
+      {
+        "area": "common",
+        "contract": "SpillableRun",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-spillable-run",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "in memory with a pin count, spilling, spilled or dropped, changed by compare-and-set; a pinned run is never spilled and a run is spilled at most once"
       },
       {
         "area": "common",
@@ -3466,7 +3599,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-processor-execution-failed",
         "ownership": [],
-        "supportedScope": "first worker failure with operator and pipeline IDs, the stable memory-limit diagnostic LBJ-processor-memory-limit, or the stable cancellation diagnostic LBJ-processor-execution-cancelled"
+        "supportedScope": "first worker failure with operator and pipeline IDs, the stable memory-limit diagnostic LBJ-processor-memory-limit, the stable spill diagnostic LBJ-processor-spill-failed, or the stable cancellation diagnostic LBJ-processor-execution-cancelled"
       },
       {
         "area": "processor",
@@ -4094,7 +4227,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "ladybug4j console command: one-number memory sizing, worker count, codegen mode, single-query -c/-f with table/csv/json/arrow output (node and relationship values in the native one-line form in table and csv, as objects in json), minimal REPL, --tui with --max-rows, and the ladybug4j-tui console script with the same options; spill options validated without effect"
+        "supportedScope": "ladybug4j console command: one-number memory sizing, worker count, codegen mode, single-query -c/-f with table/csv/json/arrow output (node and relationship values in the native one-line form in table and csv, as objects in json), minimal REPL, --tui with --max-rows, and the ladybug4j-tui console script with the same options; --spill-dir and --max-spill set the database's spill directory and quota"
       },
       {
         "area": "python",

@@ -16,7 +16,10 @@ import java.util.List;
  * with a fresh {@link ExecutionContext}.
  *
  * <p>The plan also records, per operator, the semi maskers targeting it, derived from each masker's
- * resolved targets; mask targets read it when their pipeline starts.
+ * resolved targets; mask targets read it when their pipeline starts. And it records, per operator,
+ * the last pipeline that reads its shared state: its own pipeline, the pipelines of operators that
+ * declare reading it ({@link PhysicalOperator#sharedStateReads()}), and the pipelines of the
+ * targets of a semi masker.
  *
  * <p>Lifetime: fixed once mapped ({@code IMMUTABLE_PLAN}).
  */
@@ -27,6 +30,7 @@ public final class PhysicalPlan {
   private final PhysicalOperator[] operatorsById;
   private final List<String> columnNames;
   private final int[][] maskersByTarget;
+  private final int[] sharedStateEnds;
 
   PhysicalPlan(
       PhysicalOperator root,
@@ -59,6 +63,27 @@ public final class PhysicalPlan {
     for (int id = 0; id < maskersByTarget.length; id++) {
       maskersByTarget[id] = maskers.get(id).stream().mapToInt(Integer::intValue).toArray();
     }
+    this.sharedStateEnds = new int[this.operatorsById.length];
+    java.util.Arrays.fill(sharedStateEnds, -1);
+    for (int p = 0; p < this.pipelines.size(); p++) {
+      for (PhysicalOperator operator : this.pipelines.get(p).operators()) {
+        sharedStateEnds[operator.id()] = Math.max(sharedStateEnds[operator.id()], p);
+        for (int read : operator.sharedStateReads()) {
+          sharedStateEnds[read] = Math.max(sharedStateEnds[read], p);
+        }
+        for (int masker : maskersByTarget[operator.id()]) {
+          sharedStateEnds[masker] = Math.max(sharedStateEnds[masker], p);
+        }
+      }
+    }
+  }
+
+  /**
+   * The position in {@link #pipelines()} of the last pipeline that reads operator {@code id}'s
+   * shared state; -1 for an operator in no pipeline.
+   */
+  int sharedStateEnd(int id) {
+    return sharedStateEnds[id];
   }
 
   /** The root result collector. */

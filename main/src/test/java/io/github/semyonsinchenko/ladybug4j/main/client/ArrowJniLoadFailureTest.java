@@ -28,7 +28,13 @@ class ArrowJniLoadFailureTest {
     public static void main(String[] args) {
       try (ClientSession session =
               ClientSession.open(
-                  args[0], DatabaseOptions.defaultMemoryBudgetBytes(), 0, "EAGER", new String[0]);
+                  args[0],
+                  DatabaseOptions.defaultMemoryBudgetBytes(),
+                  0,
+                  "EAGER",
+                  new String[0],
+                  "",
+                  0L);
           Arena arena = Arena.ofConfined()) {
         long handle = session.prepare("MATCH (b:bulk) WHERE b.id < 3 RETURN b.id", 0);
         session.run(handle);

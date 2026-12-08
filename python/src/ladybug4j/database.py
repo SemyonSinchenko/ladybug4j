@@ -9,6 +9,7 @@ import weakref
 import pyarrow as pa
 
 from . import _bridge, _jvm, _stream
+from ._memory import parse_size
 from .errors import Ladybug4jError
 
 
@@ -28,8 +29,12 @@ class Database:
     by default. ``["TimeRespectingOrderedSteps"]`` makes searches for paths whose relationship
     times increase skip relationships that cannot continue a path, which pays on graphs where
     some nodes have many relationships. ``["GeneratedTopK"]`` compiles the sorting step of
-    ``ORDER BY ... LIMIT`` queries when ``codegen`` compiles; it is not faster yet. Invalid
-    values raise ``LBJ-python-invalid-argument`` before anything opens. The database's memory budget is the data budget of the process
+    ``ORDER BY ... LIMIT`` queries when ``codegen`` compiles; it is not faster yet.
+    ``spill_dir`` is a directory for temporary files that queries may write when they need
+    more memory than allowed; it is created if missing, and without it such a query fails.
+    ``max_spill`` limits the disk space of those files, as bytes or a size such as ``"4G"``,
+    and needs ``spill_dir``. Invalid values raise ``LBJ-python-invalid-argument`` before
+    anything opens. The database's memory budget is the data budget of the process
     memory limit (see :func:`ladybug4j.start`); every database of the process gets all of it,
     and ``memory_status`` shows how much of it is in use.
 
@@ -46,6 +51,8 @@ class Database:
         threads: int | None = None,
         codegen: str | None = None,
         optimizer_rules: list[str] | None = None,
+        spill_dir: str | os.PathLike[str] | None = None,
+        max_spill: int | str | None = None,
     ) -> None:
         if threads is not None and (isinstance(threads, bool) or not isinstance(threads, int) or threads < 1):
             raise Ladybug4jError(
@@ -57,6 +64,7 @@ class Database:
                 f"codegen {codegen!r} is not one of {', '.join(CODEGEN_MODES)}",
             )
         rules = _rule_names(optimizer_rules)
+        spill_path, spill_quota = _spill_options(spill_dir, max_spill)
         self._path = os.fspath(path)
         self._lock = threading.Lock()
         self._connections: weakref.WeakSet[object] = weakref.WeakSet()
@@ -74,6 +82,8 @@ class Database:
             0 if threads is None else threads,
             codegen.upper() if codegen is not None else _bridge.default_codegen_mode(),
             rules,
+            spill_path,
+            spill_quota,
         )
         _jvm.register_database(self)
         # Closes the Java session if the database is dropped without close.
@@ -100,8 +110,10 @@ class Database:
         ``pool``, ``metric``, and ``value``.
 
         ``BUDGET`` rows describe the whole budget (``budget_bytes``, ``total_bytes``), ``POOL``
-        rows each memory pool, such as ``CLIENT_RESULTS`` for results not yet released, and
-        ``HOLDER`` rows what holds memory in a pool. The table stays valid after the database
+        rows each memory pool, such as ``CLIENT_RESULTS`` for results not yet released,
+        ``HOLDER`` rows what holds memory in a pool, ``SPILL`` rows the temporary files of
+        queries that needed more memory than allowed (named ``off`` without ``spill_dir``),
+        and ``QUERY`` rows the memory of each running query. The table stays valid after the database
         is closed. Raises ``LBJ-python-database-closed`` on a closed database.
         """
         session = self._require_open()
@@ -170,6 +182,41 @@ class Database:
     def __repr__(self) -> str:
         state = "closed" if self._session is None else "open"
         return f"Database({self._path!r}, {state})"
+
+
+def _spill_options(
+    spill_dir: str | os.PathLike[str] | None, max_spill: int | str | None
+) -> tuple[str, int]:
+    """The absolute spill directory (empty for none) and the quota in bytes (0 for none)."""
+    if max_spill is not None and spill_dir is None:
+        raise Ladybug4jError(
+            "LBJ-python-invalid-argument", "max_spill needs spill_dir: it limits that directory"
+        )
+    if spill_dir is None:
+        return "", 0
+    try:
+        path = os.path.abspath(os.fspath(spill_dir))
+    except TypeError:
+        raise Ladybug4jError(
+            "LBJ-python-invalid-argument", f"spill_dir must be a path, got {spill_dir!r}"
+        ) from None
+    if os.path.exists(path) and not os.path.isdir(path):
+        raise Ladybug4jError(
+            "LBJ-python-invalid-argument", f"spill_dir {path} exists and is not a directory"
+        )
+    if max_spill is None:
+        return path, 0
+    if isinstance(max_spill, bool) or not isinstance(max_spill, (int, str)):
+        raise Ladybug4jError(
+            "LBJ-python-invalid-argument", f"max_spill must be bytes or a size, got {max_spill!r}"
+        )
+    if isinstance(max_spill, int):
+        if max_spill < 0:
+            raise Ladybug4jError(
+                "LBJ-python-invalid-argument", f"max_spill must not be negative, got {max_spill}"
+            )
+        return path, max_spill
+    return path, parse_size(max_spill, "max_spill")
 
 
 def _rule_names(optimizer_rules: object) -> list[str]:

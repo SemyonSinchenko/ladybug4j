@@ -120,6 +120,11 @@ public final class MemoryManager {
     return queryLimitBytes;
   }
 
+  /** The current bytes of {@code pool}; one atomic read, for the memory planner's room. */
+  public long currentBytes(MemoryPool pool) {
+    return pools[pool.ordinal()].current.get();
+  }
+
   /** The bound of every memory wait, in nanoseconds; other resource waits reuse it. */
   public long waitTimeoutNanos() {
     return waitTimeoutNanos;
@@ -330,7 +335,9 @@ public final class MemoryManager {
         poolStatus,
         holderStatus,
         arenaCensus.snapshot(),
-        MemoryStatus.JvmMemory.read());
+        MemoryStatus.JvmMemory.read(),
+        MemoryStatus.SpillStatus.OFF,
+        List.of());
   }
 
   /**
@@ -438,11 +445,11 @@ public final class MemoryManager {
 
   /** Waits for {@code bytes}; returns the bytes reserved from the budget, the rest is local. */
   private long waitAndAdmit(Holder holder, long bytes, PoolState pool, LocalBytes local) {
-    pool.waits.incrementAndGet();
     long start = nanoClock.getAsLong();
     long deadline = start + waitTimeoutNanos;
     long needed = bytes;
     boolean admitted = false;
+    boolean waited = false;
     try {
       while (true) {
         if (holder.cancelled || Thread.currentThread().isInterrupted()) {
@@ -454,7 +461,6 @@ public final class MemoryManager {
           pool.denials.incrementAndGet();
           throw exceeded(holder, bytes, nanoClock.getAsLong() - start);
         }
-        LockSupport.parkNanos(Math.min(remaining, POLL_NANOS));
         requireOpen();
         needed -= local.take(needed);
         if (needed == 0) {
@@ -466,9 +472,17 @@ public final class MemoryManager {
           admitted = true;
           return needed;
         }
+        if (!waited) {
+          // A wait counts once it parks: local bytes or a spill may cover the request first.
+          pool.waits.incrementAndGet();
+          waited = true;
+        }
+        LockSupport.parkNanos(Math.min(remaining, POLL_NANOS));
       }
     } finally {
-      pool.waitNanos.addAndGet(nanoClock.getAsLong() - start);
+      if (waited) {
+        pool.waitNanos.addAndGet(nanoClock.getAsLong() - start);
+      }
       if (!admitted && needed < bytes) {
         local.giveBack(bytes - needed);
       }
@@ -580,6 +594,11 @@ public final class MemoryManager {
      */
     public void cancelWaits() {
       cancelled = true;
+    }
+
+    /** Whether {@link #cancelWaits()} ran; waits outside the manager observe it too. */
+    public boolean waitsCancelled() {
+      return cancelled;
     }
 
     /**

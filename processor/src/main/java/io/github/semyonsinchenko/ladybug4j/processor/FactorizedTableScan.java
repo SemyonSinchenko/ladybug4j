@@ -119,6 +119,11 @@ public final class FactorizedTableScan implements PhysicalOperator {
   }
 
   @Override
+  public int[] sharedStateReads() {
+    return new int[] {child.producer().id()};
+  }
+
+  @Override
   public PhysicalOperatorType type() {
     return PhysicalOperatorType.TABLE_FUNCTION_CALL;
   }

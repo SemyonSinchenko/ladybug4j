@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillOptions;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import java.lang.management.ManagementFactory;
@@ -31,6 +32,8 @@ import java.time.Duration;
  *     default
  * @param optimizerRules the opt-in and user optimizer rules added to the default pass sequence
  *     (change 161), none by default; validated when the database opens
+ * @param spill the spill directory and quota (change 137): spilling is off by default; a configured
+ *     directory is checked, and created when missing, when the database opens
  */
 public record DatabaseOptions(
     ExecutionOptions execution,
@@ -40,7 +43,8 @@ public record DatabaseOptions(
     CodegenOptions codegen,
     boolean exclusiveReads,
     TemporalAdjacencyOptions temporalAdjacency,
-    OptimizerRules optimizerRules) {
+    OptimizerRules optimizerRules,
+    SpillOptions spill) {
 
   /** The default per-query native memory limit: unlimited, so the effective limit is the budget. */
   public static final long DEFAULT_QUERY_MEMORY_LIMIT = Limits.DEFAULT_QUERY_MEMORY_BYTES;
@@ -54,10 +58,11 @@ public record DatabaseOptions(
         || codegen == null
         || memoryWaitTimeout == null
         || temporalAdjacency == null
-        || optimizerRules == null) {
+        || optimizerRules == null
+        || spill == null) {
       throw new IllegalArgumentException(
-          "execution, memory wait timeout, codegen, temporal adjacency, and optimizer rule options"
-              + " are required");
+          "execution, memory wait timeout, codegen, temporal adjacency, optimizer rule, and spill"
+              + " options are required");
     }
     if (queryMemoryLimitBytes <= 0) {
       throw new IllegalArgumentException(
@@ -90,7 +95,8 @@ public record DatabaseOptions(
         codegen,
         false,
         TemporalAdjacencyOptions.auto(),
-        OptimizerRules.none());
+        OptimizerRules.none(),
+        SpillOptions.OFF);
   }
 
   /**
@@ -137,7 +143,8 @@ public record DatabaseOptions(
         codegen,
         exclusiveReads,
         temporalAdjacency,
-        optimizerRules);
+        optimizerRules,
+        spill);
   }
 
   /** These options with the per-query limit {@code queryMemoryLimitBytes}. */
@@ -150,7 +157,8 @@ public record DatabaseOptions(
         codegen,
         exclusiveReads,
         temporalAdjacency,
-        optimizerRules);
+        optimizerRules,
+        spill);
   }
 
   /** These options with the memory budget {@code memoryBudgetBytes}. */
@@ -163,7 +171,8 @@ public record DatabaseOptions(
         codegen,
         exclusiveReads,
         temporalAdjacency,
-        optimizerRules);
+        optimizerRules,
+        spill);
   }
 
   /** These options with the memory wait {@code memoryWaitTimeout}. */
@@ -176,7 +185,8 @@ public record DatabaseOptions(
         codegen,
         exclusiveReads,
         temporalAdjacency,
-        optimizerRules);
+        optimizerRules,
+        spill);
   }
 
   /** These options with {@code codegen}. */
@@ -189,7 +199,8 @@ public record DatabaseOptions(
         codegen,
         exclusiveReads,
         temporalAdjacency,
-        optimizerRules);
+        optimizerRules,
+        spill);
   }
 
   /** These options with exclusive reads on or off; see {@code exclusiveReads}. */
@@ -202,7 +213,8 @@ public record DatabaseOptions(
         codegen,
         exclusiveReads,
         temporalAdjacency,
-        optimizerRules);
+        optimizerRules,
+        spill);
   }
 
   /** These options with {@code temporalAdjacency}; see {@link TemporalAdjacencyOptions}. */
@@ -215,7 +227,8 @@ public record DatabaseOptions(
         codegen,
         exclusiveReads,
         temporalAdjacency,
-        optimizerRules);
+        optimizerRules,
+        spill);
   }
 
   /** These options with {@code optimizerRules}; see {@link OptimizerRules}. */
@@ -228,6 +241,21 @@ public record DatabaseOptions(
         codegen,
         exclusiveReads,
         temporalAdjacency,
-        optimizerRules);
+        optimizerRules,
+        spill);
+  }
+
+  /** These options with {@code spill}. */
+  public DatabaseOptions withSpill(SpillOptions spill) {
+    return new DatabaseOptions(
+        execution,
+        queryMemoryLimitBytes,
+        memoryBudgetBytes,
+        memoryWaitTimeout,
+        codegen,
+        exclusiveReads,
+        temporalAdjacency,
+        optimizerRules,
+        spill);
   }
 }

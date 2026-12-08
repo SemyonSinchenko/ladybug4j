@@ -86,7 +86,8 @@ class RecursiveAllocationTest {
         try (var result = ResultBatches.execute(scheduler, plan, context)) {
           assertEquals(sources * 2L, result.rowCount());
         }
-        var runtime = ((RecursiveTestOperator.Rows) context.sharedState(0)).runtime;
+        // The state closed with production; its counters stay readable.
+        var runtime = ((RecursiveTestOperator.Rows) context.sharedStates()[0]).runtime;
         batches = runtime.neighbourBatches();
         jobs = runtime.inlineLevels() + 2 * workers * runtime.dispatchedLevels() + 1;
       }

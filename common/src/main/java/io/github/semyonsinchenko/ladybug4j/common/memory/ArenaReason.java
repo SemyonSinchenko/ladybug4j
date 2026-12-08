@@ -19,6 +19,8 @@ public enum ArenaReason {
    * An owner arena of an execution-region or result-stream governor: {@link RegionFallback#LIMIT}.
    */
   REGION_LIMIT,
+  /** An owner arena of an execution-region governor: {@link RegionFallback#SPILLABLE}. */
+  REGION_SPILLABLE,
   /** An owner arena of an adopted Arrow buffer, in any lifetime mode. */
   ADOPTED,
   /** An owner arena of a first allocation under a {@link SegmentLifetimeMode#OWNER} governor. */
@@ -47,6 +49,7 @@ public enum ArenaReason {
       case SIZE -> REGION_SIZE;
       case CAP -> REGION_CAP;
       case LIMIT -> REGION_LIMIT;
+      case SPILLABLE -> REGION_SPILLABLE;
     };
   }
 }

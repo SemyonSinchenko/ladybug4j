@@ -270,12 +270,7 @@ final class StreamingTask {
         }
       }
     }
-    OperatorSharedState[] states = context.sharedStates();
-    for (int id = states.length - 1; id >= 0; id--) {
-      if (states[id] != null) {
-        failure = Cleanup.close(states[id], failure);
-      }
-    }
+    failure = context.closeOpenSharedStates(failure);
     try {
       failure = listener.productionEnded(failure);
     } catch (RuntimeException | Error listenerFailure) {

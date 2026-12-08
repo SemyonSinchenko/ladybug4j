@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillException;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateOverflowException;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
 import java.util.concurrent.CancellationException;
@@ -26,6 +27,13 @@ public class QueryExecutionException extends RuntimeException {
    * holds the governor's {@link MemoryLimitExceededException}.
    */
   public static final String MEMORY_LIMIT = "LBJ-processor-memory-limit";
+
+  /**
+   * The stable diagnostic of a failed spill (change 137): the spill quota or the disk is exhausted,
+   * a spill file failed a validation check, or the file system failed; the cause chain holds the
+   * {@link SpillException}. It is never a memory denial.
+   */
+  public static final String SPILL_FAILED = "LBJ-processor-spill-failed";
 
   /** The stable diagnostic of an external cancellation or interrupt. */
   public static final String CANCELLED = "LBJ-processor-execution-cancelled";
@@ -66,11 +74,12 @@ public class QueryExecutionException extends RuntimeException {
   /**
    * Wraps a worker failure: the cancellation diagnostic when a cancelled wait, such as a memory
    * wait ended by {@code MemoryGovernor.cancelWaits()}, is in its cause chain; {@link
-   * #MEMORY_LIMIT} when the governor or the database budget denied an allocation; {@code
-   * LBJ-storage-database-changed} when a checkpoint fingerprint validation found the database file
-   * changed or stale; {@link #AGGREGATE_OVERFLOW}, with the overflow's own message, when an
-   * aggregate result left its range; {@link #FAILED} otherwise. A region stage reports the failure
-   * of the covered operator whose step failed, exactly as that operator would.
+   * #MEMORY_LIMIT} when the governor or the database budget denied an allocation; {@link
+   * #SPILL_FAILED} when a spill failed; {@code LBJ-storage-database-changed} when a checkpoint
+   * fingerprint validation found the database file changed or stale; {@link #AGGREGATE_OVERFLOW},
+   * with the overflow's own message, when an aggregate result left its range; {@link #FAILED}
+   * otherwise. A region stage reports the failure of the covered operator whose step failed,
+   * exactly as that operator would.
    */
   public static QueryExecutionException failed(Throwable cause, int operatorId, int pipelineId) {
     if (causedBy(cause, CancellationException.class)) {
@@ -94,6 +103,8 @@ public class QueryExecutionException extends RuntimeException {
     String diagnosticId;
     if (causedBy(cause, DatabaseChangedException.class)) {
       diagnosticId = DatabaseChangedException.DIAGNOSTIC;
+    } else if (causedBy(cause, SpillException.class)) {
+      diagnosticId = SPILL_FAILED;
     } else if (causedBy(cause, MemoryLimitExceededException.class)) {
       diagnosticId = MEMORY_LIMIT;
     } else {

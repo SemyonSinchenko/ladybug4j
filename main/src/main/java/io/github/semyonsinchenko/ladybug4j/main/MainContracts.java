@@ -328,8 +328,8 @@ public final class MainContracts {
               + " single-query -c/-f with table/csv/json/arrow output (node and relationship values"
               + " in the native one-line form in table and csv, as objects in json), minimal REPL,"
               + " --tui with"
-              + " --max-rows, and the ladybug4j-tui console script with the same options; spill"
-              + " options validated without effect");
+              + " --max-rows, and the ladybug4j-tui console script with the same options;"
+              + " --spill-dir and --max-spill set the database's spill directory and quota");
 
   /** The Textual terminal interface of the Python package, built on its public API only. */
   public static final SupportEntry PYTHON_TUI =

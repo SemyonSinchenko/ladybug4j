@@ -64,6 +64,26 @@ public interface PhysicalOperator {
     return -1;
   }
 
+  /**
+   * The operators other than this one whose shared states this operator reads, such as a probe's
+   * build or a scan's producing sink (change 137 design D7). The execution closes a finished shared
+   * state after the last pipeline that reads it, so every such read must be declared here; the
+   * masks a target reads are known from the plan and need no declaration. Called once when the plan
+   * is built.
+   */
+  default int[] sharedStateReads() {
+    return new int[0];
+  }
+
+  /**
+   * Whether this sink's worker states are spillable consumers (change 137): its pipeline then
+   * starts only when each worker's consumer can get the minimum run size. No sink is spillable
+   * before change 138.
+   */
+  default boolean spillable() {
+    return false;
+  }
+
   /** Creates the per-execution shared state, or {@link OperatorSharedState#NONE}. */
   default OperatorSharedState createSharedState(ExecutionContext context) {
     return OperatorSharedState.NONE;

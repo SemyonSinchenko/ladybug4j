@@ -52,6 +52,25 @@ public final class ScratchBuffers {
             VectorAllocators.allocator(), bytes, MemoryPurpose.SCRATCH, governor, scope));
   }
 
+  /**
+   * Allocates {@code bytes} of spillable {@link MemoryPurpose#DATA} memory outside any execution
+   * region ({@link MemoryOwner#allocateSpillable}) and returns its owner with a lease, without
+   * zeroing: the caller, such as a spill reader, overwrites every byte before any is read. On
+   * failure nothing stays allocated or reserved.
+   */
+  public static Allocation allocateSpillable(
+      long bytes, MemoryGovernor governor, MemoryScope scope) {
+    MemoryOwner owner =
+        MemoryOwner.allocateSpillable(
+            VectorAllocators.allocator(), bytes, MemoryPurpose.DATA, governor, scope);
+    try {
+      return new Allocation(owner, owner.lease());
+    } catch (RuntimeException | Error failure) {
+      owner.close();
+      throw failure;
+    }
+  }
+
   private static Allocation zeroed(MemoryOwner owner) {
     BufferLease lease = null;
     try {

@@ -110,6 +110,17 @@ public final class PathPropertyProbe implements PhysicalOperator {
   }
 
   @Override
+  public int[] sharedStateReads() {
+    if (nodeBuild != null && relBuild != null) {
+      return new int[] {nodeBuild.id(), relBuild.id()};
+    }
+    if (nodeBuild != null) {
+      return new int[] {nodeBuild.id()};
+    }
+    return relBuild != null ? new int[] {relBuild.id()} : new int[0];
+  }
+
+  @Override
   public PhysicalOperatorType type() {
     return PhysicalOperatorType.PATH_PROPERTY_PROBE;
   }

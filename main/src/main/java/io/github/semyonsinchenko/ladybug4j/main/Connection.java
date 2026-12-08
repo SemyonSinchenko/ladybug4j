@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
+import io.github.semyonsinchenko.ladybug4j.common.spill.QueryMemoryPlan;
 import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
@@ -452,6 +453,7 @@ public final class Connection implements AutoCloseable {
       MemoryGovernor governor,
       boolean profile) {
     ReadOnlyTransaction transaction = ReadOnlyTransaction.open(database.file());
+    QueryMemoryPlan plan = null;
     try {
       MemoryScope queryScope = MemoryScope.create("query", ScopeRole.QUERY);
       ExecutionContext context =
@@ -464,6 +466,8 @@ public final class Connection implements AutoCloseable {
               executionId,
               parameters);
       planned.stages().attachExecutor(context);
+      plan = database.planner().openQuery(governor, executionId);
+      context.useMemoryPlan(plan);
       RetainedChunks retained = statement.retainedChunks(database.retainedChunks());
       if (retained != null) {
         context.retainChunksIn(retained);
@@ -487,6 +491,9 @@ public final class Connection implements AutoCloseable {
           context);
     } catch (RuntimeException | Error failure) {
       try {
+        if (plan != null) {
+          plan.close();
+        }
         transaction.close();
       } catch (RuntimeException closeFailure) {
         failure.addSuppressed(closeFailure);

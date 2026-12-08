@@ -63,6 +63,31 @@ public final class MemoryGovernor {
         }
       };
 
+  /**
+   * What a denied reservation calls to free spillable memory of this execution before it fails or
+   * waits; {@code null} with spilling off. Set once, before the execution's workers start.
+   */
+  private volatile SpillHook spillHook;
+
+  /** The floor while waiting, then spilling through the hook when the floor cannot cover. */
+  private final MemoryManager.LocalBytes floorOrSpillWhileWaiting =
+      new MemoryManager.LocalBytes() {
+        @Override
+        public long take(long bytes) {
+          long taken = takeFloor(bytes);
+          SpillHook hook = spillHook;
+          if (taken < bytes && hook != null && hook.free(bytes - taken) > 0) {
+            taken += takeFloor(bytes - taken);
+          }
+          return taken;
+        }
+
+        @Override
+        public void giveBack(long bytes) {
+          returnFloor(bytes);
+        }
+      };
+
   private final SegmentLifetimeMode segmentLifetimeMode;
 
   /** The execution region of {@code EXECUTION_REGION} mode; {@code null} in the other modes. */
@@ -277,6 +302,14 @@ public final class MemoryGovernor {
       holder.close();
       throw failure;
     }
+  }
+
+  /**
+   * Installs the hook a denied reservation calls to spill before it fails at the limit or waits for
+   * the budget (change 137); {@code null} removes it.
+   */
+  public void spillHook(SpillHook hook) {
+    this.spillHook = hook;
   }
 
   /** How owners under this governor scope their bounded segments. */
@@ -500,7 +533,7 @@ public final class MemoryGovernor {
 
   /** Both admission steps with the budget's waiting path; rolls the limit step back on failure. */
   private void admit(long bytes, long callerCreditReturned) {
-    if (!tryAdmitLimit(bytes)) {
+    if (!tryAdmitLimit(bytes) && !spillThenAdmitLimit(bytes)) {
       throw denial(bytes, callerCreditReturned);
     }
     try {
@@ -511,16 +544,43 @@ public final class MemoryGovernor {
     }
   }
 
+  /**
+   * Spills through the hook until {@code bytes} fit the limit or nothing spillable is left; every
+   * round frees the current shortfall on the calling thread.
+   */
+  private boolean spillThenAdmitLimit(long bytes) {
+    SpillHook hook = spillHook;
+    if (hook == null) {
+      return false;
+    }
+    while (true) {
+      long shortfall = Math.max(1, outstanding.get() + bytes - limitBytes);
+      if (hook.free(shortfall) <= 0) {
+        return tryAdmitLimit(bytes);
+      }
+      if (tryAdmitLimit(bytes)) {
+        return true;
+      }
+    }
+  }
+
   private void reserveFromBudget(long bytes) {
     long fromFloor = takeFloor(bytes);
     long rest = bytes - fromFloor;
     if (rest == 0) {
       return;
     }
+    SpillHook hook = spillHook;
     long fromBudget;
     try {
-      // While it waits, floor bytes that sibling workers release reach this reservation too.
-      fromBudget = holder.manager().reserve(holder, rest, floorBytesWhileWaiting);
+      // While it waits, floor bytes that sibling workers release reach this reservation too, and
+      // with spilling on every poll, the first one before any park, spills what is spillable
+      // after the manager evicted the evictable pools.
+      fromBudget =
+          holder
+              .manager()
+              .reserve(
+                  holder, rest, hook != null ? floorOrSpillWhileWaiting : floorBytesWhileWaiting);
     } catch (RuntimeException | Error failure) {
       returnFloor(fromFloor);
       throw failure;

@@ -188,6 +188,20 @@ native counterpart to claim.
 | `LBJ-common-copy-reason` | `common.CopyReason` | JVM-specific (no native counterpart) | stable DECODE/COMPACT/INTEROP/SPILL/GROW attribution; unattributed copies are impossible |
 | `LBJ-common-memory-governor` | `common.MemoryGovernor` | JVM-specific (native memory-limit analog) | hard byte limit admitted by compare-and-set on one outstanding total, then reserved from the database budget through its holder; reserves complete aligned targets before allocation; chooses the segment lifetime mode |
 | `LBJ-common-memory-manager` | `common.MemoryManager` | `BufferManager`/`MemoryManager` budget of `src/include/storage/buffer_manager` | one lock-free database budget: named holders, per-pool accounting, eviction then bounded polling waits, status, leak report at close |
+| `LBJ-common-memory-planner` | `common.spill.MemoryPlanner` | JVM-specific (native spills only bulk-load node groups) | max-min fair grants of spillable consumers from measured bytes; denied reservations spill sealed runs on their own thread |
+| `LBJ-common-query-memory-plan` | `common.spill.QueryMemoryPlan` | JVM-specific (no native counterpart) | one execution's consumers, pinned bytes, spill directory and spill hook |
+| `LBJ-common-spill-hook` | `common.SpillHook` | JVM-specific (no native counterpart) | what a denied reservation calls to spill before it fails or waits |
+| `LBJ-common-spill-options` | `common.spill.SpillOptions` | `spill_to_disk` setting of `src/include/main/settings.h` | spill directory and quota; off without a directory |
+| `LBJ-common-spill-manager` | `common.spill.SpillManager` | `Spiller` of `src/include/storage/buffer_manager` (node groups only) | locked per-database spill root, stale-directory cleanup, quota and usable-space checks |
+| `LBJ-common-spill-directory` | `common.spill.SpillDirectory` | JVM-specific (no native counterpart) | per-execution spill files with engine-chosen names, removed on every path |
+| `LBJ-common-spill-writer` | `common.spill.SpillWriter` | JVM-specific (native writes raw column chunks) | Arrow IPC spill files from the runs' own segments with checksums |
+| `LBJ-common-spill-reader` | `common.spill.SpillReader` | JVM-specific (no native counterpart) | validated read-back into governed spillable owners |
+| `LBJ-common-spill-file` | `common.spill.SpillFile` | JVM-specific (no native counterpart) | descriptor of a finished spill file; delete returns its space once |
+| `LBJ-common-spill-batch` | `common.spill.SpillBatch` | JVM-specific (no native counterpart) | a batch as IPC field nodes and borrowed buffers |
+| `LBJ-common-spill-exception` | `common.spill.SpillException` | JVM-specific (no native counterpart) | managed spill failure, LBJ-processor-spill-failed at query level |
+| `LBJ-common-invalid-spill-options-exception` | `common.spill.InvalidSpillOptionsException` | JVM-specific (no native counterpart) | unusable spill directory at open |
+| `LBJ-common-spillable-consumer` | `common.spill.SpillableConsumer` | JVM-specific (no native counterpart) | spillable operator state under a fair grant; never waits |
+| `LBJ-common-spillable-run` | `common.spill.SpillableRun` | JVM-specific (no native counterpart) | sealed run claimed by compare-and-set; pinned runs are never spilled |
 | `LBJ-common-memory-pool` | `common.MemoryPool` | JVM-specific (pool split of the native buffer-manager budget) | stable PAGE_CACHE/EXECUTION/CLIENT_RESULTS/DERIVED codes; evictable pools capped at their share |
 | `LBJ-common-memory-evictor` | `common.MemoryEvictor` | eviction of `src/include/storage/buffer_manager` | non-blocking release of unpinned evictable-pool memory on request |
 | `LBJ-common-memory-status` | `common.MemoryStatus` | JVM-specific (no native counterpart) | immutable budget, pool, and holder snapshot taken without blocking |
@@ -611,7 +625,7 @@ native counterpart to claim.
 | `LBJ-storage-page-file` | `storage.PageFile` | read-only file access of `src/include/common/file_system/file_info.h` | positioned page reads with bounded, exactly-once leases; no raw-address or writable API |
 | `LBJ-storage-page-range` | `storage.PageRange` | `src/include/storage/page_range.h` | uint32 range with `INVALID_PAGE_IDX`; overflow rejected at construction |
 | `LBJ-storage-page-range-reader` | `storage.PageRangeReader` | native Serializer/Deserializer over checkpoint page ranges | bounded little-endian virtual stream over one header PageRange; no data-page access |
-| `LBJ-storage-spilling` | `storage.Spilling` | out-of-core paths of `src/include/storage/buffer_manager` | deferred: worker-local spill placeholder |
+| `LBJ-storage-spilling` | `storage.Spilling` | out-of-core paths of `src/include/storage/buffer_manager` | deferred: operator spilling (changes 138-140); spill files and the memory planner are the `LBJ-common-spill-*` and `LBJ-common-memory-planner` contracts |
 | `LBJ-storage-table` | `storage.NodeTableSource` | `src/include/storage/table/node_table.h` | node-table read contract of the scan and lookup operators; served by `NodeTable` and by in-memory test fixtures |
 | `LBJ-storage-wal` | `storage.WriteAheadLog` | `src/include/storage/wal/wal.h` | durable WAL manager; the write side stays a placeholder |
 | `LBJ-storage-wal-input` | `storage.wal.WalInput` | read-only file access of `src/include/common/file_system/file_info.h` | positioned bounded WAL reads over a snapshotted length |

@@ -159,6 +159,11 @@ final class HashJoinProbe implements PhysicalOperator {
   }
 
   @Override
+  public int[] sharedStateReads() {
+    return new int[] {build.id()};
+  }
+
+  @Override
   public PhysicalOperatorType type() {
     return PhysicalOperatorType.HASH_JOIN_PROBE;
   }

@@ -74,7 +74,10 @@ def bulk(jvm):
 @pytest.mark.parametrize(
     ("method", "signature"),
     [
-        (ladybug4j.Database.__init__, "(self, path, *, threads=None, codegen=None, optimizer_rules=None)"),
+        (
+            ladybug4j.Database.__init__,
+            "(self, path, *, threads=None, codegen=None, optimizer_rules=None, spill_dir=None, max_spill=None)",
+        ),
         (ladybug4j.Database.memory_status, "(self)"),
         (ladybug4j.Database.catalog, "(self)"),
         (ladybug4j.Database.completions, "(self, text, cursor)"),

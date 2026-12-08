@@ -52,6 +52,11 @@ final class SimpleAggregateScan implements PhysicalOperator {
   }
 
   @Override
+  public int[] sharedStateReads() {
+    return new int[] {child.id()};
+  }
+
+  @Override
   public PhysicalOperatorType type() {
     return PhysicalOperatorType.AGGREGATE_SCAN;
   }

@@ -609,7 +609,9 @@ class ClientSessionTest {
         DatabaseOptions.defaultMemoryBudgetBytes(),
         0,
         "EAGER",
-        new String[0]);
+        new String[0],
+        "",
+        0L);
   }
 
   /**
@@ -715,7 +717,9 @@ class ClientSessionTest {
             DatabaseOptions.defaultMemoryBudgetBytes(),
             0,
             "EAGER",
-            new String[0]);
+            new String[0],
+            "",
+            0L);
     Database database = session.database();
     long handle = session.prepare(FILTER_QUERY, 0);
     session.run(handle);
@@ -757,7 +761,9 @@ class ClientSessionTest {
                 DatabaseOptions.defaultMemoryBudgetBytes(),
                 0,
                 "EAGER",
-                new String[0]));
+                new String[0],
+                "",
+                0L));
     Path garbage = directory.resolve("garbage-db");
     Files.write(garbage, new byte[64 * 1024]);
     fails(
@@ -768,7 +774,9 @@ class ClientSessionTest {
                 DatabaseOptions.defaultMemoryBudgetBytes(),
                 0,
                 "EAGER",
-                new String[0]));
+                new String[0],
+                "",
+                0L));
     fails(
         ClientErrorCodes.OPEN,
         () ->
@@ -777,12 +785,20 @@ class ClientSessionTest {
                 DatabaseOptions.defaultMemoryBudgetBytes(),
                 0,
                 "EAGER",
-                new String[0]));
+                new String[0],
+                "",
+                0L));
     fails(
         ClientErrorCodes.INVALID_ARGUMENT,
         () ->
             ClientSession.open(
-                null, DatabaseOptions.defaultMemoryBudgetBytes(), 0, "EAGER", new String[0]));
+                null,
+                DatabaseOptions.defaultMemoryBudgetBytes(),
+                0,
+                "EAGER",
+                new String[0],
+                "",
+                0L));
     fails(ClientErrorCodes.INVALID_ARGUMENT, () -> ClientSession.over(null));
   }
 
@@ -1052,7 +1068,7 @@ class ClientSessionTest {
           budgetMetrics.containsAll(List.of("export_interop_copy_bytes", "export_copied_bytes")),
           budgetMetrics.toString());
       assertEquals(1, holders);
-      assertEquals(Set.of("BUDGET", "POOL", "HOLDER"), sections);
+      assertEquals(Set.of("BUDGET", "POOL", "HOLDER", "SPILL"), sections);
       session.closeResult(handle);
       assertEquals(0, clientResultBytes(database));
     }

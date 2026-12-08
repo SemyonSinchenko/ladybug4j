@@ -273,6 +273,11 @@ final class RecursiveTestOperator implements IterativeSink {
     }
 
     @Override
+    public int[] sharedStateReads() {
+      return new int[] {input.id()};
+    }
+
+    @Override
     public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState child) {
       Rows rows = (Rows) worker.execution().sharedState(input.id());
       if (rows.finalizes != 1)

@@ -257,6 +257,30 @@ final class ClientTables {
       metrics.add("bytes");
       values.add(holder.bytes());
     }
+    MemoryStatus.SpillStatus spill = status.spill();
+    String spillName = spill.directory() == null ? "off" : spill.directory();
+    String[] spillMetrics = {"quota_bytes", "used_bytes", "high_water_bytes"};
+    long[] spillValues = {spill.quotaBytes(), spill.usedBytes(), spill.highWaterBytes()};
+    for (int i = 0; i < spillMetrics.length; i++) {
+      sections.add("SPILL");
+      names.add(spillName);
+      pools.add(null);
+      metrics.add(spillMetrics[i]);
+      values.add(spillValues[i]);
+    }
+    for (MemoryStatus.QueryMemory query : status.queries()) {
+      String[] queryMetrics = {"spillable_bytes", "pinned_bytes", "working_bytes", "spilled_bytes"};
+      long[] queryValues = {
+        query.spillableBytes(), query.pinnedBytes(), query.workingBytes(), query.spilledBytes()
+      };
+      for (int i = 0; i < queryMetrics.length; i++) {
+        sections.add("QUERY");
+        names.add(query.name());
+        pools.add("EXECUTION");
+        metrics.add(queryMetrics[i]);
+        values.add(queryValues[i]);
+      }
+    }
     return new ClientTable(
         List.of(
             ClientTable.Column.strings("section", sections.toArray(String[]::new)),

@@ -98,6 +98,15 @@ final class StreamingExecution implements QueryProcessor.ProductionEnd {
     } catch (RuntimeException retainFailure) {
       result = attach(result, retainFailure);
     }
+    try {
+      // Every worker was joined and every shared state closed: the plan drops what is left and
+      // removes the execution's spill files before the scope and the governor close.
+      if (context.memoryPlan() != null) {
+        context.memoryPlan().close();
+      }
+    } catch (RuntimeException planFailure) {
+      result = attach(result, planFailure);
+    }
     result = closeQueryScope(queryScope, result);
     try {
       transaction.close();

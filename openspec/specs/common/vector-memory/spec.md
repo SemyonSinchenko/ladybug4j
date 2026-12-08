@@ -831,6 +831,10 @@ In the execution region, buffers that outlive the execution, first allocations a
 - **WHEN** code attempts to export or transfer an execution-region member to a client result
 - **THEN** the attempt fails deterministically before any export structure is created
 
+#### Scenario: Spillable state stays outside
+- **WHEN** an execution allocates spillable consumer state and then spills it
+- **THEN** each spillable buffer uses an owner arena counted with the spillable reason, and its bytes return to the budget when the spill releases it, before the execution ends
+
 ### Requirement: Execution region growth within the cap
 A buffer that replaces a grown buffer SHALL stay an execution-region member at any size while the closed-but-unreleased bytes plus the replacement stay within the cap, and SHALL use an owner arena counted with the cap reason past it. The first allocation of a buffer that starts empty SHALL NOT count as growth.
 

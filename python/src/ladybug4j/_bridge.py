@@ -169,16 +169,27 @@ def opt_in_optimizer_rules() -> tuple[str, ...]:
 
 
 def open_session(
-    path: str, memory_budget: int, threads: int, codegen: str, optimizer_rules: list[str]
+    path: str,
+    memory_budget: int,
+    threads: int,
+    codegen: str,
+    optimizer_rules: list[str],
+    spill_dir: str = "",
+    max_spill: int = 0,
 ) -> Session:
     """Opens ``path`` with the data budget in bytes, a worker count (0 for the engine
-    default), a Java codegen mode name such as ``EAGER``, and the opt-in optimizer rule
-    names to switch on."""
+    default), a Java codegen mode name such as ``EAGER``, the opt-in optimizer rule names to
+    switch on, the spill directory (empty for spilling off), and the spill quota in bytes (0
+    for none)."""
     import jpype
 
     rules = jpype.JArray(jpype.JString)(optimizer_rules)
     return Session(
-        call(lambda: _client_session().open(path, memory_budget, threads, codegen, rules))
+        call(
+            lambda: _client_session().open(
+                path, memory_budget, threads, codegen, rules, spill_dir, jpype.JLong(max_spill)
+            )
+        )
     )
 
 

@@ -24,6 +24,8 @@ import java.util.List;
  *     kind, reason, and owner purpose; only non-zero entries
  * @param jvm the JVM's own memory regions; never part of the budget, the pools, or {@link
  *     #totalBytes()}
+ * @param spill the database's spill directory, quota and spill bytes on disk (change 137)
+ * @param queries each running query's execution bytes by memory class (change 137)
  */
 public record MemoryStatus(
     long budgetBytes,
@@ -33,16 +35,56 @@ public record MemoryStatus(
     List<PoolStatus> pools,
     List<HolderStatus> holders,
     List<ArenaCount> arenas,
-    JvmMemory jvm) {
+    JvmMemory jvm,
+    SpillStatus spill,
+    List<QueryMemory> queries) {
 
   public MemoryStatus {
     pools = List.copyOf(pools);
     holders = List.copyOf(holders);
     arenas = List.copyOf(arenas);
-    if (jvm == null) {
-      throw new IllegalArgumentException("jvm");
+    queries = List.copyOf(queries);
+    if (jvm == null || spill == null) {
+      throw new IllegalArgumentException("jvm and spill");
     }
   }
+
+  /** This status with the database's spill figures and its running queries' memory classes. */
+  public MemoryStatus withSpill(SpillStatus spill, List<QueryMemory> queries) {
+    return new MemoryStatus(
+        budgetBytes,
+        queryLimitBytes,
+        exportInteropCopyBytes,
+        exportCopiedBytes,
+        pools,
+        holders,
+        arenas,
+        jvm,
+        spill,
+        queries);
+  }
+
+  /**
+   * The spill figures of a database.
+   *
+   * @param directory the configured spill directory, or {@code null} with spilling off
+   * @param quotaBytes the spill quota; 0 for none
+   * @param usedBytes the bytes of spill files that exist now
+   * @param highWaterBytes the most spill bytes that existed at once
+   */
+  public record SpillStatus(
+      String directory, long quotaBytes, long usedBytes, long highWaterBytes) {
+
+    /** Spilling off. */
+    public static final SpillStatus OFF = new SpillStatus(null, 0, 0, 0);
+  }
+
+  /**
+   * One running query's execution bytes by memory class: spillable consumer state, pinned state a
+   * later reader needs, and working memory, plus what its consumers spilled so far.
+   */
+  public record QueryMemory(
+      String name, long spillableBytes, long pinnedBytes, long workingBytes, long spilledBytes) {}
 
   /** The status of {@code pool}. */
   public PoolStatus pool(MemoryPool pool) {

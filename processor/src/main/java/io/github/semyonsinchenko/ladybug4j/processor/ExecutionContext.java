@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.spill.QueryMemoryPlan;
 import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
@@ -49,6 +50,13 @@ public final class ExecutionContext {
   private boolean timedResultWaits;
   private boolean timedOperators;
   private OperatorSharedState[] sharedStates;
+
+  /** The memory planner's view of this execution; {@code null} without one. */
+  private QueryMemoryPlan memoryPlan;
+
+  /** Which shared states closed; a read after close fails instead of touching freed memory. */
+  private boolean[] closedStates;
+
   private PipelineCompletion[] completions;
   private PhysicalPlan plan;
   private QueryProfile profile;
@@ -409,6 +417,7 @@ public final class ExecutionContext {
       retainedChunks.beginExecution(plan, stageBindings);
     }
     sharedStates = new OperatorSharedState[plan.operatorCount()];
+    closedStates = new boolean[plan.operatorCount()];
     completions = new PipelineCompletion[plan.pipelines().size()];
     for (int i = 0; i < completions.length; i++) {
       completions[i] = new PipelineCompletion();
@@ -429,6 +438,23 @@ public final class ExecutionContext {
     return completions[pipelineId];
   }
 
+  /**
+   * Gives this execution its memory plan (change 137): its spillable consumers register there and a
+   * pipeline with spillable consumers waits there for their minimum. Called before {@link
+   * QueryProcessor#start}; an execution without one, such as a test plan, spills nothing.
+   */
+  public void useMemoryPlan(QueryMemoryPlan plan) {
+    if (started) {
+      throw new IllegalStateException("the memory plan is set before the execution starts");
+    }
+    this.memoryPlan = plan;
+  }
+
+  /** The execution's memory plan, or {@code null} when it has none. */
+  public QueryMemoryPlan memoryPlan() {
+    return memoryPlan;
+  }
+
   /** The semi maskers targeting operator {@code operatorId}, in plan order. */
   int[] maskersOf(int operatorId) {
     return plan.maskersOf(operatorId);
@@ -443,6 +469,12 @@ public final class ExecutionContext {
     if (state == null) {
       throw new IllegalStateException("operator " + operatorId + " has no shared state yet");
     }
+    if (closedStates[operatorId]) {
+      throw new IllegalStateException(
+          "the shared state of operator "
+              + operatorId
+              + " was closed after the last pipeline that declared reading it");
+    }
     return state;
   }
 
@@ -450,8 +482,46 @@ public final class ExecutionContext {
     sharedStates[operatorId] = state;
   }
 
+  /**
+   * Closes, in reverse operator-ID order, the shared states whose last reading pipeline is the
+   * pipeline at {@code position}, which just finished and was finalized; the root pipeline's states
+   * stay until production ends (pipeline-runtime "Shared state ends with its last reader").
+   *
+   * @return {@code failure}, with every close failure attached
+   */
+  RuntimeException closeSharedStatesEndingAt(int position, RuntimeException failure) {
+    if (position >= plan.pipelines().size() - 1) {
+      return failure;
+    }
+    for (int id = sharedStates.length - 1; id >= 0; id--) {
+      OperatorSharedState state = sharedStates[id];
+      if (state != null && !closedStates[id] && plan.sharedStateEnd(id) == position) {
+        closedStates[id] = true;
+        failure = Cleanup.close(state, failure);
+      }
+    }
+    return failure;
+  }
+
+  /** The shared states by operator ID, closed ones included; for tests. */
   OperatorSharedState[] sharedStates() {
     return sharedStates;
+  }
+
+  /**
+   * Closes every shared state still open, in reverse operator-ID order, when production ends.
+   *
+   * @return {@code failure}, with every close failure attached
+   */
+  RuntimeException closeOpenSharedStates(RuntimeException failure) {
+    for (int id = sharedStates.length - 1; id >= 0; id--) {
+      OperatorSharedState state = sharedStates[id];
+      if (state != null && !closedStates[id]) {
+        closedStates[id] = true;
+        failure = Cleanup.close(state, failure);
+      }
+    }
+    return failure;
   }
 
   /**

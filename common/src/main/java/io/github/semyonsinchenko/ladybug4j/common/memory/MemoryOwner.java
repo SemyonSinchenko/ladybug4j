@@ -297,6 +297,33 @@ public final class MemoryOwner implements AutoCloseable {
     return allocate(allocator, size, purpose, governor, null, scope, true);
   }
 
+  /**
+   * Allocates like {@link #allocate(BufferAllocator, long, MemoryPurpose, MemoryGovernor,
+   * MemoryScope)} a buffer of spillable operator state: never a region member, so spilling its run
+   * returns its bytes to the budget at once. Under an {@code EXECUTION_REGION} governor the owner
+   * arena is counted with {@link RegionFallback#SPILLABLE}; under a {@code RESULT_STREAM_REGION}
+   * governor spillable state is a defect.
+   */
+  public static MemoryOwner allocateSpillable(
+      BufferAllocator allocator,
+      long size,
+      MemoryPurpose purpose,
+      MemoryGovernor governor,
+      MemoryScope scope) {
+    if (governor.resultRegion() != null) {
+      throw new IllegalArgumentException("spillable state under a result-stream governor");
+    }
+    if (size < 0) {
+      throw new IllegalArgumentException("negative allocation size: " + size);
+    }
+    ArenaReason reason = ArenaReason.OWNER;
+    if (governor.region() != null && size > 0) {
+      governor.metrics().recordRegionFallback(RegionFallback.SPILLABLE);
+      reason = ArenaReason.REGION_SPILLABLE;
+    }
+    return allocateWithOwnerArena(allocator, size, purpose, governor, null, scope, reason);
+  }
+
   private static MemoryOwner allocate(
       BufferAllocator allocator,
       long size,
@@ -338,6 +365,19 @@ public final class MemoryOwner implements AutoCloseable {
       governor.metrics().recordRegionFallback(fallback);
       reason = ArenaReason.of(fallback);
     }
+    return allocateWithOwnerArena(allocator, size, purpose, governor, credit, scope, reason);
+  }
+
+  /** An owner with an arena of its own, its rounded target reserved first. */
+  private static MemoryOwner allocateWithOwnerArena(
+      BufferAllocator allocator,
+      long size,
+      MemoryPurpose purpose,
+      MemoryGovernor governor,
+      WorkerMemoryCredit credit,
+      MemoryScope scope,
+      ArenaReason reason) {
+    long target = size == 0 ? 0 : allocator.getRoundingPolicy().getRoundedSize(size);
     if (credit != null) {
       credit.reserve(target);
     } else {

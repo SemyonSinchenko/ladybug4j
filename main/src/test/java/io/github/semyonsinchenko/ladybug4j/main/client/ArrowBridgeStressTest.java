@@ -366,7 +366,13 @@ class ArrowBridgeStressTest {
       BufferAllocator allocator = new RootAllocator();
       ClientSession session =
           ClientSession.open(
-              args[0], DatabaseOptions.defaultMemoryBudgetBytes(), 0, "EAGER", new String[0]);
+              args[0],
+              DatabaseOptions.defaultMemoryBudgetBytes(),
+              0,
+              "EAGER",
+              new String[0],
+              "",
+              0L);
       long handle = session.prepare(BULK_QUERY, 0);
       session.run(handle);
       ArrowArrayStream stream = ArrowArrayStream.allocateNew(allocator);

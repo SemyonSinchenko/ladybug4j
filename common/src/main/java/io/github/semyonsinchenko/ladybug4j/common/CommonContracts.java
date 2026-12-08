@@ -598,7 +598,9 @@ public final class CommonContracts {
               + " PAGE_CACHE then DERIVED, bounded polling waits, status, and a leak report at"
               + " close; the database page cache is the PAGE_CACHE consumer, the index store's"
               + " rebuilt indexes are the DERIVED consumer, and a successful query's result bytes"
-              + " move total-neutrally to a per-result CLIENT_RESULTS holder; no spilling yet");
+              + " move total-neutrally to a per-result CLIENT_RESULTS holder; with spilling on, a"
+              + " denied EXECUTION reservation spills through its query's memory plan before and"
+              + " during its bounded wait");
 
   /** The named pools of the database budget. */
   public static final SupportEntry MEMORY_POOL =
@@ -836,6 +838,153 @@ public final class CommonContracts {
           "explicit counted copy of selected rows into a dense window under CopyReason.COMPACT;"
               + " never implicit");
 
+  /** The spill directory and quota of a database (change 137). */
+  public static final SupportEntry SPILL_OPTIONS =
+      implemented(
+          "common",
+          "SpillOptions",
+          "LBJ-common-spill-options",
+          Set.of(),
+          "spill directory and non-negative quota; no directory means spilling is off,"
+              + " and a quota needs a directory");
+
+  /** The spill root of one open database. */
+  public static final SupportEntry SPILL_MANAGER =
+      implemented(
+          "common",
+          "SpillManager",
+          "LBJ-common-spill-manager",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "checks or creates the spill directory at open, removes unlocked owner"
+              + " directories of ended processes, holds a locked owner directory per database,"
+              + " and reserves spill bytes against the quota and the file store's usable space");
+
+  /** The spill files of one execution. */
+  public static final SupportEntry SPILL_DIRECTORY =
+      implemented(
+          "common",
+          "SpillDirectory",
+          "LBJ-common-spill-directory",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "engine-chosen file names confined to the execution's directory; every file"
+              + " deleted and its space returned when the execution ends");
+
+  /** Writes one spill file. */
+  public static final SupportEntry SPILL_WRITER =
+      implemented(
+          "common",
+          "SpillWriter",
+          "LBJ-common-spill-writer",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "uncompressed Arrow IPC stream written from the runs' own segments without an"
+              + " intermediate copy, CRC32C per message, space reserved before writing, a"
+              + " partial file removed on failure");
+
+  /** Reads spill files back. */
+  public static final SupportEntry SPILL_READER =
+      implemented(
+          "common",
+          "SpillReader",
+          "LBJ-common-spill-reader",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "reads a batch into governed spillable owners after length, buffer, offset,"
+              + " validity-tail, null-count and CRC32C checks; a failed check is the spill error");
+
+  /** A finished spill file and its descriptor. */
+  public static final SupportEntry SPILL_FILE =
+      implemented(
+          "common",
+          "SpillFile",
+          "LBJ-common-spill-file",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "per-batch offsets, lengths, rows and checksums kept in memory as the authority"
+              + " for reading; delete returns its space exactly once");
+
+  /** One batch described at the Arrow IPC level. */
+  public static final SupportEntry SPILL_BATCH =
+      implemented(
+          "common",
+          "SpillBatch",
+          "LBJ-common-spill-batch",
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "row count, field nodes in schema preorder, and borrowed buffer segments in IPC"
+              + " order");
+
+  /** The managed spill failure. */
+  public static final SupportEntry SPILL_EXCEPTION =
+      implemented(
+          "common",
+          "SpillException",
+          "LBJ-common-spill-exception",
+          Set.of(),
+          "quota, disk, validation or file-system failure of a spill, reported as"
+              + " LBJ-processor-spill-failed and never as a memory denial");
+
+  /** A spill directory that cannot be used. */
+  public static final SupportEntry INVALID_SPILL_OPTIONS_EXCEPTION =
+      implemented(
+          "common",
+          "InvalidSpillOptionsException",
+          "LBJ-common-invalid-spill-options-exception",
+          Set.of(),
+          "raised when the database opens, before any database file is read; the client"
+              + " reports it as an invalid argument");
+
+  /** Spillable operator state under a fair grant. */
+  public static final SupportEntry SPILLABLE_CONSUMER =
+      partial(
+          "common",
+          "SpillableConsumer",
+          "LBJ-common-spillable-consumer",
+          Set.of(StateOwnership.WORKER_LOCAL, StateOwnership.EXECUTION_GLOBAL),
+          "open run plus sealed runs; checks entitlement and grant before each batch,"
+              + " seals, borrows, or spills its own runs, and never waits; no operator is a"
+              + " consumer before change 138");
+
+  /** A sealed piece of consumer state that any thread may spill. */
+  public static final SupportEntry SPILLABLE_RUN =
+      implemented(
+          "common",
+          "SpillableRun",
+          "LBJ-common-spillable-run",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "in memory with a pin count, spilling, spilled or dropped, changed by"
+              + " compare-and-set; a pinned run is never spilled and a run is spilled at most"
+              + " once");
+
+  /** The plan-aware memory planner of spillable state (change 137). */
+  public static final SupportEntry MEMORY_PLANNER =
+      partial(
+          "common",
+          "MemoryPlanner",
+          "LBJ-common-memory-planner",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "max-min fair grants per spillable consumer from measured bytes only (budget"
+              + " minus client results, pinned, working and one batch's growth per consumer),"
+              + " borrowing with revocation, denied reservations that spill sealed runs on their"
+              + " own thread, and a pipeline-start minimum; no operator registers a consumer"
+              + " before change 138");
+
+  /** The memory planner's view of one execution. */
+  public static final SupportEntry QUERY_MEMORY_PLAN =
+      implemented(
+          "common",
+          "QueryMemoryPlan",
+          "LBJ-common-query-memory-plan",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "its consumers, pinned bytes and spill directory; the spill hook of its"
+              + " governor; memory classes for the memory status; closed when production ends");
+
+  /** What a denied reservation calls to spill. */
+  public static final SupportEntry SPILL_HOOK =
+      implemented(
+          "common",
+          "SpillHook",
+          "LBJ-common-spill-hook",
+          Set.of(),
+          "called by the governor before a limit denial and on every poll of a budget"
+              + " wait; frees memory on the calling thread and never reserves");
+
   private CommonContracts() {}
 
   /** Every {@code common} support entry in catalog order. */
@@ -917,6 +1066,20 @@ public final class CommonContracts {
         SELECTION_WRITER,
         SELECTION_CURSOR,
         PACKED_SLICE_WRITER,
-        COMPACTION);
+        COMPACTION,
+        SPILL_HOOK,
+        SPILL_OPTIONS,
+        SPILL_MANAGER,
+        SPILL_DIRECTORY,
+        SPILL_WRITER,
+        SPILL_READER,
+        SPILL_FILE,
+        SPILL_BATCH,
+        SPILL_EXCEPTION,
+        INVALID_SPILL_OPTIONS_EXCEPTION,
+        SPILLABLE_CONSUMER,
+        SPILLABLE_RUN,
+        MEMORY_PLANNER,
+        QUERY_MEMORY_PLAN);
   }
 }
