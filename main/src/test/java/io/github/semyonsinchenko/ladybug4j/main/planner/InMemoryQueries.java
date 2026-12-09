@@ -6,10 +6,18 @@ import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackend;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.codegen.StatementStages;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ExecutionRegion;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
+import io.github.semyonsinchenko.ladybug4j.common.spill.MemoryPlanner;
+import io.github.semyonsinchenko.ladybug4j.common.spill.QueryMemoryPlan;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillManager;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillOptions;
 import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
@@ -238,6 +246,58 @@ public final class InMemoryQueries {
     return prepare(storage, statistics, cypher, ParameterValues.empty(), "UTC", codegen);
   }
 
+  /**
+   * The spill setup of one execution (change 138): a memory manager whose budget is the query limit
+   * plus {@code headroomBytes}, a spill manager in {@code directory} with {@code quotaBytes} (0 for
+   * none), the database planner over both, and a query governor of {@code limitBytes}, in the
+   * execution-region mode when {@code region} is set.
+   */
+  public record Spilling(
+      java.nio.file.Path directory,
+      long limitBytes,
+      long headroomBytes,
+      long quotaBytes,
+      boolean region,
+      java.util.function.Consumer<ExecutionContext> started) {
+
+    public Spilling(
+        java.nio.file.Path directory,
+        long limitBytes,
+        long headroomBytes,
+        long quotaBytes,
+        boolean region) {
+      this(directory, limitBytes, headroomBytes, quotaBytes, region, context -> {});
+    }
+
+    /** {@code limitBytes} with 64 MiB of headroom, no quota, and the execution region. */
+    public static Spilling of(java.nio.file.Path directory, long limitBytes) {
+      return new Spilling(directory, limitBytes, 64L << 20, 0, true);
+    }
+
+    /** This setup, handing the execution's context to {@code hook} before it starts. */
+    public Spilling onStart(java.util.function.Consumer<ExecutionContext> hook) {
+      return new Spilling(directory, limitBytes, headroomBytes, quotaBytes, region, hook);
+    }
+  }
+
+  /**
+   * Executes {@code cypher} as {@link #execute(InMemoryStorage, PlannerStatistics, String,
+   * ExecutionOptions, CodegenOptions)} does, under {@code spilling}. After the execution, every
+   * spill byte, file and native byte of the query has returned.
+   */
+  public static Outcome executeSpilling(
+      InMemoryStorage storage,
+      PlannerStatistics statistics,
+      String cypher,
+      ExecutionOptions options,
+      CodegenOptions codegen,
+      Spilling spilling) {
+    try (Prepared statement =
+        prepare(storage, statistics, cypher, ParameterValues.empty(), "UTC", codegen)) {
+      return statement.execute(options, spilling);
+    }
+  }
+
   /** One prepared in-memory statement and the code generation backend its stages belong to. */
   public static final class Prepared implements AutoCloseable {
     private final InMemoryStorage storage;
@@ -275,10 +335,18 @@ public final class InMemoryQueries {
 
     /** One execution with {@code options}. */
     public Outcome execute(ExecutionOptions options) {
+      return execute(options, null);
+    }
+
+    /** One execution with {@code options} under {@code spilling}, or without spilling for null. */
+    public Outcome execute(ExecutionOptions options, Spilling spilling) {
       QueryProfile[] profile = new QueryProfile[1];
       List<List<Object>> rows =
-          InMemoryQueries.execute(
-              storage, plan, options, stages, parameters, done -> profile[0] = done);
+          spilling == null
+              ? InMemoryQueries.execute(
+                  storage, plan, options, stages, parameters, done -> profile[0] = done)
+              : InMemoryQueries.executeSpilling(
+                  storage, plan, options, stages, parameters, done -> profile[0] = done, spilling);
       return new Outcome(rows, stages.regionStatus(), profile[0], plan, stages.explain());
     }
 
@@ -332,6 +400,72 @@ public final class InMemoryQueries {
       ExecutionParameters parameters,
       java.util.function.Consumer<QueryProfile> profile) {
     return execute(storage, plan, options, stages, parameters, profile, 1L << 30);
+  }
+
+  private static List<List<Object>> executeSpilling(
+      InMemoryStorage storage,
+      PhysicalPlan plan,
+      ExecutionOptions options,
+      StatementStages stages,
+      ExecutionParameters parameters,
+      java.util.function.Consumer<QueryProfile> profile,
+      Spilling spilling) {
+    long limit = spilling.limitBytes();
+    MemoryManager manager =
+        new MemoryManager(
+            limit + spilling.headroomBytes(), limit, java.time.Duration.ofSeconds(10));
+    SpillManager spill =
+        SpillManager.open(new SpillOptions(spilling.directory(), spilling.quotaBytes()));
+    try {
+      MemoryPlanner planner = new MemoryPlanner(manager, spill, MemoryPlanner.Settings.defaults());
+      MemoryGovernor governor =
+          MemoryGovernor.child(
+              manager,
+              MemoryPool.EXECUTION,
+              "spilling query",
+              limit,
+              0,
+              new MemoryMetrics(),
+              spilling.region() ? SegmentLifetimeMode.EXECUTION_REGION : SegmentLifetimeMode.OWNER,
+              spilling.region() ? ExecutionRegion.Settings.defaults(limit) : null);
+      QueryMemoryPlan memoryPlan = planner.openQuery(governor, 1);
+      try (TaskScheduler scheduler = TaskScheduler.create(options.maxThreads());
+          Transaction transaction = storage.transaction()) {
+        MemoryScope scope = MemoryScope.create("in-memory query", ScopeRole.QUERY);
+        StageBindings bindings =
+            stages == null ? StageBindings.NONE : stages.bindingsForExecution();
+        ExecutionContext context =
+            ExecutionContext.create(transaction, governor, scope, options, bindings, 0, parameters);
+        context.useMemoryPlan(memoryPlan);
+        spilling.started().accept(context);
+        if (stages != null) {
+          stages.attachExecutor(context);
+        }
+        ResultBatches.Drained table;
+        try {
+          table = ResultBatches.execute(scheduler, plan, context);
+        } finally {
+          try {
+            scope.close();
+          } finally {
+            memoryPlan.close();
+          }
+        }
+        try (table) {
+          profile.accept(context.profile());
+          return PipelineFixture.rows(table);
+        }
+      } finally {
+        memoryPlan.close();
+        governor.close();
+      }
+    } finally {
+      long left = spill.usedBytes();
+      spill.close();
+      if (left != 0) {
+        throw new AssertionError("spill bytes left after the query: " + left);
+      }
+    }
   }
 
   private static List<List<Object>> execute(

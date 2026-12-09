@@ -143,7 +143,7 @@ final class TestConsumer extends SpillableConsumer {
     protected SpillFile writeAndRelease() {
       SpillFile file;
       try (SpillWriter writer =
-          plan.directory().newFile("test", SCHEMA, plan.governor().metrics())) {
+          plan.directory().newArrowFile("test", SCHEMA, plan.governor().metrics())) {
         for (ScratchBuffers.Allocation chunk : chunks) {
           long rows = chunk.owner().size() / 8;
           writer.write(

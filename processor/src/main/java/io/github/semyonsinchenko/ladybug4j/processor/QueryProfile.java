@@ -140,6 +140,21 @@ public final class QueryProfile {
     AGGREGATE_GROUPS,
     /** Workers of a capped distinct sink that stopped pulling their input at the cap. */
     AGGREGATE_LIMIT_STOPS,
+    /** Memory bytes of an operator's runs written to spill files (change 138). */
+    SPILLED_BYTES,
+    /** Runs of an operator written to spill files. */
+    SPILLED_RUNS,
+    /** Runs of an operator that a thread other than their owner spilled at a denied reservation. */
+    STOLEN_RUNS,
+    /** Memory bytes of an operator's spilled runs that its reader restored. */
+    SPILL_READ_BACK_BYTES,
+    /** Merge passes over sub-partitions of partitions larger than the reader's room. */
+    SPILL_MERGE_PASSES,
+    /**
+     * Probe passes of a spilled hash join's table (change 140), on its build: one when the table
+     * was loaded whole.
+     */
+    SPILL_PROBE_PASSES,
     /** Result rows an order-by sink was offered, factorization and multiplicity expanded. */
     ORDER_BY_INPUT_ROWS,
     /** Sort rows an order-by sink stored, including rows a later top-k reduction dropped. */

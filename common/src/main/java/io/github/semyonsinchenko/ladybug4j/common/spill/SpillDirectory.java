@@ -47,7 +47,15 @@ public final class SpillDirectory implements AutoCloseable {
    * @throws SpillException if {@code label} is not 1 to 64 letters, digits, {@code _} or {@code -}
    *     (nothing is created then), if the file cannot be created, or if the space is exhausted
    */
-  public SpillWriter newFile(String label, Schema schema, MemoryMetrics metrics) {
+  public SpillWriter newFile(String label, SpillSchema schema, MemoryMetrics metrics) {
+    return newArrowFile(label, schema.arrow(), metrics);
+  }
+
+  /**
+   * Creates a new spill file labelled {@code label} with an Arrow schema; see {@link
+   * #newFile(String, SpillSchema, MemoryMetrics)}.
+   */
+  SpillWriter newArrowFile(String label, Schema schema, MemoryMetrics metrics) {
     if (label == null || !LABEL.matcher(label).matches()) {
       throw new SpillException("invalid spill file label: " + label);
     }

@@ -138,18 +138,30 @@ final class HashJoinBuild implements PhysicalOperator {
 
   @Override
   public OperatorSharedState createSharedState(ExecutionContext context) {
-    return new HashTable(
-        id,
-        context,
-        Collections.nCopies(keys.size(), LogicalType.INTERNAL_ID),
-        payloadLayouts,
-        listLayouts,
-        0,
-        false,
-        KeyEquality.JOIN,
-        uniqueKeys,
-        true,
-        rowLimit);
+    HashTable table =
+        new HashTable(
+            id,
+            context,
+            Collections.nCopies(keys.size(), LogicalType.INTERNAL_ID),
+            payloadLayouts,
+            listLayouts,
+            0,
+            false,
+            KeyEquality.JOIN,
+            uniqueKeys,
+            true,
+            rowLimit);
+    OperatorSpill spill = OperatorSpill.of(context, id, "join");
+    if (spill != null) {
+      table.enableJoinSpill(spill);
+    }
+    return table;
+  }
+
+  /** The build spills partition runs (change 140). */
+  @Override
+  public boolean spillable() {
+    return true;
   }
 
   @Override
@@ -213,6 +225,8 @@ final class HashJoinBuild implements PhysicalOperator {
     private final ValueVector hashes;
     private final OperatorStageTap tap;
     private HashTable.WorkerPartitions partitions;
+    // Change 140: the worker's spillable consumer while the sink runs; null without spilling.
+    private HashTableConsumer consumer;
 
     LocalState(WorkerContext worker, OperatorLocalState input) {
       this.worker = worker;
@@ -274,8 +288,21 @@ final class HashJoinBuild implements PhysicalOperator {
         this.partitions =
             table.openPartitions(
                 worker.governor(), worker.workerIndex(), pipelineId(), tupleCapacity);
+        OperatorSpill spill = table.joinSpill();
+        if (spill != null) {
+          HashTableConsumer spilling =
+              new HashTableConsumer(
+                  "join build",
+                  spill,
+                  worker.workerIndex(),
+                  new HashTable.WorkerPartitions[] {partitions},
+                  tupleCapacity);
+          spill.register(spilling);
+          consumer = spilling;
+        }
       } catch (RuntimeException | Error failure) {
-        RuntimeException cleanup = Cleanup.close(scratch, null);
+        RuntimeException cleanup = Cleanup.close(partitions, null);
+        cleanup = Cleanup.close(scratch, cleanup);
         if (cleanup != null) {
           failure.addSuppressed(cleanup);
         }
@@ -316,6 +343,9 @@ final class HashJoinBuild implements PhysicalOperator {
 
     /** One batch; {@code stage} hashes the keys when bound, else the interpreted path. */
     private void append(KeyHashStage stage) {
+      if (consumer != null) {
+        consumer.checkGrant();
+      }
       for (int k = 0; k < keyViews.length; k++) {
         keyViews[k] = keyChunks[k].vector(keys.get(k).vectorPosition()).view();
         keyFlat[k] = keyChunks[k] == unflatKeyChunk ? -1 : flatPosition(keyChunks[k]);
@@ -432,6 +462,12 @@ final class HashJoinBuild implements PhysicalOperator {
 
     @Override
     public void combine() {
+      if (consumer != null) {
+        // The rest of the worker's partitions become runs; the consumer stays registered until
+        // the table drops them.
+        consumer.finishSink();
+        consumer = null;
+      }
       table.publish(worker.workerIndex(), partitions);
       partitions = null;
     }
@@ -439,10 +475,16 @@ final class HashJoinBuild implements PhysicalOperator {
     @Override
     public void close() {
       RuntimeException failure = null;
+      if (consumer != null) {
+        // The sink did not combine: its runs are dropped before its partitions close.
+        HashTableConsumer open = consumer;
+        consumer = null;
+        failure = table.joinSpill().drop(open, null);
+      }
       if (partitions != null) {
         HashTable.WorkerPartitions open = partitions;
         partitions = null;
-        failure = Cleanup.close(open, null);
+        failure = Cleanup.close(open, failure);
       }
       failure = Cleanup.close(hashScratch, failure);
       failure = Cleanup.close(tap, failure);

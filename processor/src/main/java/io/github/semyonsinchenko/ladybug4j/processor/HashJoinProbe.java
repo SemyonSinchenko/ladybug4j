@@ -188,14 +188,17 @@ final class HashJoinProbe implements PhysicalOperator {
 
   @Override
   public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
-    HashTable table = (HashTable) worker.execution().sharedState(build.id());
+    HashTable shared = (HashTable) worker.execution().sharedState(build.id());
+    // A spilled join probes the table of the current pass, with its filter (change 140).
+    HashTable table = shared.probeTable();
+    PassFilter filter = shared.probeFilter();
     if (!table.isFinalized()) {
       throw new IllegalStateException(
           "hash join probe " + id + " started before build " + build.id() + " was finalized");
     }
     return unflatKey
-        ? new UnflatKeyState(worker, input, table)
-        : new FlatKeyState(worker, input, table);
+        ? new UnflatKeyState(worker, input, table, filter)
+        : new FlatKeyState(worker, input, table, filter);
   }
 
   @Override
@@ -251,6 +254,8 @@ final class HashJoinProbe implements PhysicalOperator {
 
     final OperatorLocalState input;
     final HashTable table;
+    // The pass's filter of a spilled join (change 140, design D5); null when every tuple is probed.
+    final PassFilter filter;
     final DataChunk[] chunks;
     final MemoryMetrics metrics;
     final ValueVector[] payloadVectors;
@@ -260,12 +265,13 @@ final class HashJoinProbe implements PhysicalOperator {
     // A mark join's non-null BOOL mark, in the first key's chunk; null for other joins.
     final ValueVector markVector;
 
-    ProbeState(WorkerContext worker, OperatorLocalState input, HashTable table) {
+    ProbeState(WorkerContext worker, OperatorLocalState input, HashTable table, PassFilter filter) {
       super(id, worker);
       // Join keys are internal IDs; a build table of any other key schema cannot be probed.
       table.requireProbeKeys(Collections.nCopies(keys.size(), LogicalType.INTERNAL_ID));
       this.input = input;
       this.table = table;
+      this.filter = filter;
       this.chunks = worker.chunks().toArray(DataChunk[]::new);
       this.metrics = worker.governor().metrics();
       List<VectorLayout> layouts = build.payloadLayouts();
@@ -377,9 +383,13 @@ final class HashJoinProbe implements PhysicalOperator {
     private int[] stageTuples = HeapScratch.emptyInts();
     private final VectorView[] stageKeys = new VectorView[1];
     private boolean holding;
+    // With a pass filter: the saved positions the pass decides; grows once per batch.
+    private int[] passPositions = HeapScratch.emptyInts();
+    private int passCount;
 
-    UnflatKeyState(WorkerContext worker, OperatorLocalState input, HashTable table) {
-      super(worker, input, table);
+    UnflatKeyState(
+        WorkerContext worker, OperatorLocalState input, HashTable table, PassFilter filter) {
+      super(worker, input, table, filter);
       this.tap = new OperatorStageTap(worker, operatorId);
       DataPos key = keys.getFirst();
       this.keyChunk = worker.chunk(key.chunkPosition());
@@ -453,15 +463,23 @@ final class HashJoinProbe implements PhysicalOperator {
 
     /** Probes the saved batch and writes its output; false when nothing matched. */
     private boolean emit(KeyHashStage stage) {
+      if (filter != null && filterPass() == 0) {
+        return false;
+      }
       int matched = probe(stage);
       if (mode == Mode.MARK) {
+        if (filter != null && passCount < saved.selected()) {
+          refineSelection(passPositions, passCount);
+        }
         writeMarks(matched);
         return true;
       }
       if (matched == 0) {
         return false;
       }
-      refineSelection(matched);
+      if (matched < saved.selected()) {
+        refineSelection(matchedPositions, matched);
+      }
       int window = keyChunk.state().selection().domainCount();
       long copied = 0;
       for (int c = 0; c < payloadVectors.length; c++) {
@@ -478,16 +496,57 @@ final class HashJoinProbe implements PhysicalOperator {
     }
 
     /**
-     * Native {@code getMarkJoinResult} over an unflat key: every selected position's mark, true
-     * exactly when it matched; the selection stays as it is.
+     * The saved positions the pass decides, into {@link #passPositions} (design D5 of change 140):
+     * those whose key hash the filter keeps, and null keys in the first pass. Returns their count.
+     */
+    private int filterPass() {
+      int selected = saved.selected();
+      passPositions = HeapScratch.ensure(passPositions, selected, capacity);
+      VectorHashFunctions.computeHash(
+          KeyType.INTERNAL_ID,
+          keyVector,
+          keyChunk.state().selection(),
+          hashes.view(),
+          worker.execution().options().vectorIdHash());
+      VectorView keyView = keyVector.view();
+      VectorView hashView = hashes.view();
+      boolean nullable = keyView.mayHaveNulls();
+      boolean nullKeys = filter.nullKeys();
+      int count = 0;
+      for (int i = 0; i < selected; i++) {
+        int position = saved.position(i);
+        boolean decided =
+            nullable && !keyView.isValid(position)
+                ? nullKeys
+                : filter.keeps(hashView.getLong(position));
+        if (decided) {
+          passPositions[count++] = position;
+        }
+      }
+      passCount = count;
+      return count;
+    }
+
+    /** The probed positions: every saved one, or the pass's with a filter. */
+    private int selected() {
+      return filter == null ? saved.selected() : passCount;
+    }
+
+    private int position(int i) {
+      return filter == null ? saved.position(i) : passPositions[i];
+    }
+
+    /**
+     * Native {@code getMarkJoinResult} over an unflat key: every probed position's mark, true
+     * exactly when it matched; without a filter the selection stays as it is.
      */
     private void writeMarks(int matched) {
-      int selected = saved.selected();
+      int selected = selected();
       int window = keyChunk.state().selection().domainCount();
       markVector.setBaseAndCount(0, window);
       VectorView marks = markVector.openWriteView(0, window);
       for (int i = 0; i < selected; i++) {
-        int position = saved.position(i);
+        int position = position(i);
         marks.setBoolean(position, matchRow[position] >= 0);
       }
       profile.add(QueryProfile.Metric.MATCHES, operatorId, matched);
@@ -500,7 +559,7 @@ final class HashJoinProbe implements PhysicalOperator {
 
     /** Looks every saved position up; fills the matched positions and rows in ascending order. */
     private int probe(KeyHashStage stage) {
-      int selected = saved.selected();
+      int selected = selected();
       ensureScratch(selected, keyChunk.state().selection().domainCount());
       VectorView keyView = keyVector.view();
       boolean nullable = keyView.mayHaveNulls();
@@ -508,7 +567,7 @@ final class HashJoinProbe implements PhysicalOperator {
       switch (table.variant()) {
         case EMPTY -> {
           for (int i = 0; i < selected; i++) {
-            int position = saved.position(i);
+            int position = position(i);
             matchRow[position] = HashTable.NO_ENTRY;
             if (!nullable || keyView.isValid(position)) {
               probed++;
@@ -519,7 +578,7 @@ final class HashJoinProbe implements PhysicalOperator {
         }
         case DIRECT -> {
           for (int i = 0; i < selected; i++) {
-            int position = saved.position(i);
+            int position = position(i);
             matchRow[position] = HashTable.NO_ENTRY;
             if (nullable && !keyView.isValid(position)) {
               continue;
@@ -535,7 +594,7 @@ final class HashJoinProbe implements PhysicalOperator {
       profile.add(QueryProfile.Metric.PROBE_ROWS, operatorId, probed);
       int matched = 0;
       for (int i = 0; i < selected; i++) {
-        int position = saved.position(i);
+        int position = position(i);
         long row = matchRow[position];
         if (row >= 0) {
           matchedPositions[matched] = position;
@@ -569,7 +628,7 @@ final class HashJoinProbe implements PhysicalOperator {
       if (stage != null) {
         stageTuples = HeapScratch.ensure(stageTuples, selected, capacity);
         for (int i = 0; i < selected; i++) {
-          stageTuples[i] = saved.position(i);
+          stageTuples[i] = position(i);
         }
         stageKeys[0] = keyView;
         stage.hashKeys(stageKeys, NO_FLAT, stageTuples, selected, hashView);
@@ -585,7 +644,7 @@ final class HashJoinProbe implements PhysicalOperator {
       int probed = 0;
       int active = 0;
       for (int i = 0; i < selected; i++) {
-        int position = saved.position(i);
+        int position = position(i);
         matchRow[position] = HashTable.NO_ENTRY;
         if (nullable && !keyView.isValid(position)) {
           continue;
@@ -655,18 +714,18 @@ final class HashJoinProbe implements PhysicalOperator {
       return probed;
     }
 
-    /** Refines the key group's selection to the matched positions, keeping its form if it can. */
-    private void refineSelection(int matched) {
+    /**
+     * Refines the key group's selection to {@code positions[0..count)}, ascending, keeping its form
+     * if it can.
+     */
+    private void refineSelection(int[] positions, int count) {
       SelectionVector selection = keyChunk.state().selection();
-      if (matched == saved.selected()) {
-        return;
-      }
       int domain = selection.domainCount();
       SelectionWriter writer = keyChunk.selectionWriter();
       if (selection.form() == SelectionForm.BITMASK) {
         MemorySegment words = writer.beginBitmask(domain);
-        for (int i = 0; i < matched; i++) {
-          int position = matchedPositions[i];
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
           long at = (long) (position >>> 6) << 3;
           words.set(
               NativeLayouts.LE_LONG,
@@ -676,11 +735,11 @@ final class HashJoinProbe implements PhysicalOperator {
         writer.publishBitmask();
         return;
       }
-      MemorySegment out = writer.beginIndexed(domain, matched);
-      for (int i = 0; i < matched; i++) {
-        out.setAtIndex(NativeLayouts.LE_INT, i, matchedPositions[i]);
+      MemorySegment out = writer.beginIndexed(domain, count);
+      for (int i = 0; i < count; i++) {
+        out.setAtIndex(NativeLayouts.LE_INT, i, positions[i]);
       }
-      writer.publishIndexed(matched);
+      writer.publishIndexed(count);
     }
 
     @Override
@@ -726,8 +785,9 @@ final class HashJoinProbe implements PhysicalOperator {
     private boolean tupleOpen;
     private boolean tupleMatched;
 
-    FlatKeyState(WorkerContext worker, OperatorLocalState input, HashTable table) {
-      super(worker, input, table);
+    FlatKeyState(
+        WorkerContext worker, OperatorLocalState input, HashTable table, PassFilter filter) {
+      super(worker, input, table, filter);
       this.keyChunks = new DataChunk[keys.size()];
       this.keyVectors = new ValueVector[keys.size()];
       for (int k = 0; k < keys.size(); k++) {
@@ -784,11 +844,16 @@ final class HashJoinProbe implements PhysicalOperator {
     @Override
     boolean next() {
       if (mode == Mode.MARK) {
-        if (!input.getNextTuple()) {
-          return false;
+        while (true) {
+          if (!input.getNextTuple()) {
+            return false;
+          }
+          boolean keyed = readKeys();
+          if (filter == null || decides(keyed)) {
+            emitMark(keyed && hasMatch());
+            return true;
+          }
         }
-        emitMark(readKeys() && hasMatch());
-        return true;
       }
       while (true) {
         if (matchIndex < matchCount) {
@@ -817,7 +882,13 @@ final class HashJoinProbe implements PhysicalOperator {
         tupleMatched = false;
         matchCount = 0;
         matchIndex = 0;
-        if (!readKeys()) {
+        boolean keyed = readKeys();
+        if (filter != null && !decides(keyed)) {
+          // Another pass decides the tuple (change 140, design D5).
+          tupleOpen = false;
+          continue;
+        }
+        if (!keyed) {
           continue;
         }
         profile.add(QueryProfile.Metric.PROBE_ROWS, operatorId, 1);
@@ -909,6 +980,20 @@ final class HashJoinProbe implements PhysicalOperator {
           QueryProfile.Metric.OUTPUT_ROWS,
           operatorId,
           SelectionEdits.tupleCount(chunks, outputScope, worker.resultSet().multiplicity()));
+    }
+
+    /** Whether the pass decides the tuple whose keys were read: by its hash, or a null key. */
+    private boolean decides(boolean keyed) {
+      if (!keyed) {
+        return filter.nullKeys();
+      }
+      long hash = HashDefinitions.hashInternalId(keyTables[0], keyOffsets[0]);
+      for (int k = 1; k < keyTables.length; k++) {
+        hash =
+            HashDefinitions.combine(
+                hash, HashDefinitions.hashInternalId(keyTables[k], keyOffsets[k]));
+      }
+      return filter.keeps(hash);
     }
 
     /** Reads the flat keys; false when one is null. */

@@ -8,9 +8,15 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillBatch;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillException;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillReader;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillSchema;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.lang.foreign.MemorySegment;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -108,12 +114,41 @@ final class SortRun implements AutoCloseable {
     this.payloads = created;
   }
 
+  /** A run over already restored payload and list buffers, which it takes over. */
+  private SortRun(
+      OrderKeys keys,
+      List<VectorLayout> payloadLayouts,
+      List<List<VectorLayout>> listLayouts,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      int initialRows,
+      RowBuffer payloads,
+      RowBuffer[] lists) {
+    this.keys = keys;
+    this.governor = governor;
+    this.scope = scope;
+    this.initialRows = initialRows;
+    this.payloadLayouts = List.copyOf(payloadLayouts);
+    this.listLayouts = List.copyOf(listLayouts);
+    this.payloads = payloads;
+    this.lists = lists.clone();
+    this.listOffsets = new Column[lists.length];
+    for (int g = 0; g < lists.length; g++) {
+      listOffsets[g] = new Column();
+    }
+  }
+
   OrderKeys keys() {
     return keys;
   }
 
   long rows() {
     return rows;
+  }
+
+  /** The rows the record, weight and offsets columns hold without growing. */
+  long capacity() {
+    return capacity;
   }
 
   /** The record column; valid until the next {@link #reserve}. */
@@ -222,15 +257,49 @@ final class SortRun implements AutoCloseable {
    * to {@code k - 1}, in {@code target}; this run is left unchanged for its caller to close.
    */
   SortRun compact(long k, MemoryScope target, long[] rowScratch) {
+    return compactRange(0, Math.min(k, rows), target, rowScratch);
+  }
+
+  /**
+   * This sorted run's rows in sorted order as blocks of at most {@code blockRows} rows, each a
+   * fresh physically sorted run in a scope from {@code scopes} (change 139, design D1); this run is
+   * left unchanged for its caller to close. On failure no block stays open.
+   */
+  List<SortRun> compactBlocks(
+      int blockRows, java.util.function.Supplier<MemoryScope> scopes, long[] rowScratch) {
+    List<SortRun> blocks = new java.util.ArrayList<>();
+    try {
+      for (long first = 0; first < rows; first += blockRows) {
+        blocks.add(
+            compactRange(first, Math.min(blockRows, rows - first), scopes.get(), rowScratch));
+      }
+      return blocks;
+    } catch (RuntimeException | Error failure) {
+      RuntimeException cleanup = null;
+      for (SortRun block : blocks) {
+        cleanup = Cleanup.close(block, cleanup);
+      }
+      if (cleanup != null) {
+        failure.addSuppressed(cleanup);
+      }
+      throw failure;
+    }
+  }
+
+  /**
+   * A fresh run holding this sorted run's rows {@code [from, from + kept)} of its sorted order,
+   * numbered {@code 0} to {@code kept - 1}, in {@code target}.
+   */
+  private SortRun compactRange(long from, long kept, MemoryScope target, long[] rowScratch) {
     if (!sorted) {
       throw new IllegalStateException("compacting an unsorted run");
     }
-    long kept = Math.min(k, rows);
     SortRun fresh = new SortRun(keys, payloadLayouts, listLayouts, governor, target, initialRows);
     try {
       int batch = rowScratch.length;
-      for (long first = 0; first < kept; first += batch) {
-        int count = (int) Math.min(batch, kept - first);
+      for (long done = 0; done < kept; done += batch) {
+        long first = from + done;
+        int count = (int) Math.min(batch, kept - done);
         MemorySegment out = fresh.reserve(count);
         long base = fresh.rows;
         for (int i = 0; i < count; i++) {
@@ -281,6 +350,35 @@ final class SortRun implements AutoCloseable {
     }
   }
 
+  /**
+   * Appends the row at record {@code record} of {@code source}'s sorted order as this run's next
+   * row, in order: a merge pass's output block (change 139, design D4). {@code scratch} holds at
+   * least one entry.
+   */
+  void appendRecord(SortRun source, long record, long[] scratch) {
+    long row = keys.rowNumber(source.records.segment, record);
+    MemorySegment out = reserve(1);
+    long base = rows;
+    MemorySegment.copy(
+        source.records.segment,
+        record * keys.recordBytes(),
+        out,
+        base * keys.recordBytes(),
+        keys.recordBytes());
+    scratch[0] = row;
+    payloads.appendRows(source.payloads, scratch, 1);
+    for (int g = 0; g < lists.length; g++) {
+      appendListRange(g, source.lists[g], source.listStart(g, row), source.listCount(g, row));
+    }
+    keys.setRowNumber(out, base, base);
+    weights.segment.set(NativeLayouts.LE_LONG, base << 3, source.weight(row));
+    for (int g = 0; g < lists.length; g++) {
+      listOffsets[g].segment.set(NativeLayouts.LE_LONG, (base + 1) << 3, lists[g].rows());
+    }
+    rows++;
+    sorted = true;
+  }
+
   private void appendListRange(int group, RowBuffer source, long start, int count) {
     if (count == 0) {
       return;
@@ -297,6 +395,138 @@ final class SortRun implements AutoCloseable {
       listIndexScratch = new long[Math.max(count, initialRows)];
     }
     return listIndexScratch;
+  }
+
+  /**
+   * The schema of a sort block in a spill file (change 139, design D2): its key records as fixed
+   * binary, its weights, its payload columns in the row-buffer spill form, and each unflat payload
+   * group as a {@code large_list} over the block's list offsets whose item is a struct of the
+   * group's columns.
+   */
+  static SpillSchema spillSchema(
+      OrderKeys keys, List<VectorLayout> payloadLayouts, List<List<VectorLayout>> listLayouts) {
+    SpillSchema.Builder schema =
+        SpillSchema.builder()
+            .fixed("records", keys.recordBytes(), false)
+            .fixed("weights", Long.BYTES, false);
+    RowBuffer.addSpillFields(schema, "p", payloadLayouts, null);
+    for (int g = 0; g < listLayouts.size(); g++) {
+      SpillSchema.Builder group = SpillSchema.builder();
+      RowBuffer.addSpillFields(group, "c", listLayouts.get(g), null);
+      schema.largeListOfStruct("l" + g, group.build());
+    }
+    return schema.build();
+  }
+
+  /**
+   * The record batch of this physically sorted block (its row numbers are its record order) in
+   * {@link #spillSchema}; every buffer is a slice of the block's own segments.
+   */
+  SpillBatch describe() {
+    List<SpillBatch.FieldNode> nodes = new ArrayList<>();
+    List<MemorySegment> buffers = new ArrayList<>();
+    nodes.add(new SpillBatch.FieldNode(rows, 0));
+    buffers.add(MemorySegment.NULL);
+    buffers.add(records.segment.asSlice(0, rows * keys.recordBytes()));
+    nodes.add(new SpillBatch.FieldNode(rows, 0));
+    buffers.add(MemorySegment.NULL);
+    buffers.add(weights.segment.asSlice(0, rows << 3));
+    payloads.describe(nodes, buffers);
+    for (int g = 0; g < lists.length; g++) {
+      nodes.add(new SpillBatch.FieldNode(rows, 0));
+      buffers.add(MemorySegment.NULL);
+      buffers.add(listOffsets[g].segment.asSlice(0, (rows + 1) << 3));
+      nodes.add(new SpillBatch.FieldNode(lists[g].rows(), 0));
+      buffers.add(MemorySegment.NULL);
+      lists[g].describe(nodes, buffers);
+    }
+    return new SpillBatch(rows, nodes, buffers);
+  }
+
+  /**
+   * A block restored from {@code batch}, written by {@link #describe}, into spillable owners leased
+   * from {@code governor} in {@code scope}, which the block closes with itself.
+   *
+   * @throws SpillException if the batch does not hold the block's columns
+   */
+  static SortRun restore(
+      OrderKeys keys,
+      List<VectorLayout> payloadLayouts,
+      List<List<VectorLayout>> listLayouts,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      int initialRows,
+      SpillReader.Batch batch) {
+    long rows = batch.rows();
+    SpillVectors.BatchCursor cursor = new SpillVectors.BatchCursor("sort block", batch);
+    RowBuffer payloads = null;
+    RowBuffer[] lists = new RowBuffer[listLayouts.size()];
+    SortRun block = null;
+    try {
+      cursor.node(rows);
+      cursor.buffer();
+      MemorySegment records = cursor.buffer().asSlice(0, rows * keys.recordBytes());
+      cursor.node(rows);
+      cursor.buffer();
+      MemorySegment weights = cursor.buffer().asSlice(0, rows << 3);
+      payloads = RowBuffer.restore(payloadLayouts, rows, cursor, governor, scope);
+      MemorySegment[] offsets = new MemorySegment[lists.length];
+      for (int g = 0; g < lists.length; g++) {
+        cursor.node(rows);
+        cursor.buffer();
+        offsets[g] = cursor.buffer().asSlice(0, (rows + 1) << 3);
+        long tuples = offsets[g].get(NativeLayouts.LE_LONG, rows << 3);
+        cursor.node(tuples);
+        cursor.buffer();
+        lists[g] = RowBuffer.restore(listLayouts.get(g), tuples, cursor, governor, scope);
+      }
+      if (!cursor.atEnd()) {
+        throw new SpillException("a spilled sort block has more fields than its schema");
+      }
+      block =
+          new SortRun(
+              keys, payloadLayouts, listLayouts, governor, scope, initialRows, payloads, lists);
+      payloads = null;
+      java.util.Arrays.fill(lists, null);
+      own(block.records, SpillVectors.copy(records, governor, scope));
+      own(block.weights, SpillVectors.copy(weights, governor, scope));
+      for (int g = 0; g < offsets.length; g++) {
+        own(block.listOffsets[g], SpillVectors.copy(offsets[g], governor, scope));
+      }
+      block.rows = rows;
+      block.capacity = rows;
+      block.sorted = true;
+      return block;
+    } catch (RuntimeException | Error failure) {
+      RuntimeException cleanup = Cleanup.close(block, null);
+      cleanup = Cleanup.close(payloads, cleanup);
+      for (RowBuffer list : lists) {
+        cleanup = Cleanup.close(list, cleanup);
+      }
+      if (block == null) {
+        cleanup = Cleanup.close(scope, cleanup);
+      }
+      if (cleanup != null) {
+        failure.addSuppressed(cleanup);
+      }
+      if (failure instanceof IndexOutOfBoundsException malformed) {
+        throw new SpillException("a spilled sort block is malformed: " + malformed, malformed);
+      }
+      throw failure;
+    }
+  }
+
+  private static void own(Column column, MemoryOwner owner) {
+    BufferLease lease;
+    try {
+      lease = owner.lease();
+    } catch (RuntimeException | Error failure) {
+      owner.close();
+      throw failure;
+    }
+    column.owner = owner;
+    column.lease = lease;
+    column.segment = lease.segment();
   }
 
   /** The native bytes of every column, scratch included. */

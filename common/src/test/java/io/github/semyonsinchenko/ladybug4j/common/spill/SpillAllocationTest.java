@@ -58,7 +58,7 @@ class SpillAllocationTest {
         SpillColumns columns = columns(governor, scope, count);
         SpillBatch batch = columns.batch(rows[r]);
         SpillFile file;
-        try (SpillWriter writer = directory.newFile("w" + r, columns.schema(), metrics)) {
+        try (SpillWriter writer = directory.newArrowFile("w" + r, columns.schema(), metrics)) {
           long ownersBefore = metrics.snapshot().ownersAllocated();
           write[r] = AllocationBudget.bytesPerIteration(100, 50, () -> writer.write(batch));
           assertEquals(

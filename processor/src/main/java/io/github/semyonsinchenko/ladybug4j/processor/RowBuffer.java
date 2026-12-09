@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -8,6 +9,11 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillBatch;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillException;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillSchema;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillVectors;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
@@ -724,6 +730,168 @@ final class RowBuffer implements AutoCloseable {
     dropStoreViews();
     copiedBytes += copied;
     metrics.recordCompaction(count, copied);
+  }
+
+  /** The field metadata key of a spilled column's logical type, when the writer knows it. */
+  static final String LOGICAL_TYPE_KEY = "ladybug4j.logicalType";
+
+  private static final MemorySegment NO_BUFFER = MemorySegment.NULL;
+
+  /**
+   * Adds the fields of a hash-table buffer's columns in a spill file (change 138, design D3), named
+   * {@code prefix} plus the column index: fixed widths as integers or fixed-size binaries, a
+   * bit-packed Boolean, a string over the buffer's {@code int64} offsets, an internal ID as a
+   * struct of {@code table} and {@code offset}, and a nested column holding the column's validity
+   * whose one child is its store's tree. Each field records its layout, and its logical type when
+   * {@code types} is not {@code null}.
+   */
+  static void addSpillFields(
+      SpillSchema.Builder schema,
+      String prefix,
+      List<VectorLayout> layouts,
+      List<LogicalType> types) {
+    for (int c = 0; c < layouts.size(); c++) {
+      VectorLayout layout = layouts.get(c);
+      String name = prefix + c;
+      switch (ValueForm.of(layout)) {
+        case FIXED_1, FIXED_2, FIXED_4, FIXED_8, FIXED_16 ->
+            schema.fixed(name, layout.byteWidth(), true);
+        case BOOLEAN -> schema.bool(name);
+        case UTF8 -> schema.largeUtf8(name);
+        case INTERNAL_ID -> schema.internalId(name);
+        case LIST, FIXED_LIST, STRUCT, DENSE_UNION -> schema.nested(name, layout);
+      }
+      schema.metadata(SpillVectors.LAYOUT_KEY, layout.toString());
+      if (types != null) {
+        schema.metadata(LOGICAL_TYPE_KEY, types.get(c).toString());
+      }
+    }
+  }
+
+  /**
+   * Appends the field nodes and buffers of every row of this hash-table buffer in the form of
+   * {@link #spillFields}; the buffers are slices of this buffer's own segments. Clears validity
+   * bits past the last row in place.
+   */
+  void describe(List<SpillBatch.FieldNode> nodes, List<MemorySegment> buffers) {
+    if (!packedBooleans) {
+      throw new IllegalStateException("only a hash-table buffer is spilled");
+    }
+    long bitmap = (rows + 7) >>> 3;
+    for (Column column : columns) {
+      MemorySegment validity = column.validity.segment.asSlice(0, bitmap);
+      nodes.add(
+          new SpillBatch.FieldNode(rows, SpillVectors.clearTailAndCountNulls(validity, rows)));
+      buffers.add(validity);
+      switch (column.form) {
+        case FIXED_1, FIXED_2, FIXED_4, FIXED_8, FIXED_16 ->
+            buffers.add(column.values.segment.asSlice(0, rows * column.form.byteWidth()));
+        case BOOLEAN -> buffers.add(column.values.segment.asSlice(0, bitmap));
+        case UTF8 -> {
+          MemorySegment offsets = column.offsets.segment.asSlice(0, (rows + 1) << 3);
+          buffers.add(offsets);
+          long end = offsets.get(NativeLayouts.LE_LONG, rows << 3);
+          buffers.add(end == 0 ? NO_BUFFER : column.bytes.segment.asSlice(0, end));
+        }
+        case INTERNAL_ID -> {
+          nodes.add(new SpillBatch.FieldNode(rows, 0));
+          buffers.add(NO_BUFFER);
+          buffers.add(column.values.segment.asSlice(0, rows << 3));
+          nodes.add(new SpillBatch.FieldNode(rows, 0));
+          buffers.add(NO_BUFFER);
+          buffers.add(column.offsets.segment.asSlice(0, rows << 3));
+        }
+        case LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
+            SpillVectors.describe(
+                column.store, column.layout, Math.toIntExact(rows), nodes, buffers);
+      }
+    }
+  }
+
+  /**
+   * A hash-table buffer of {@code rows} rows restored from the next nodes and buffers of {@code
+   * cursor}, written by {@link #describe}: every buffer is copied into a spillable owner of its own
+   * leased from {@code governor} in {@code scope}, and nested stores are adopted, which validates
+   * them. The buffer is read only; it never grows.
+   *
+   * @throws SpillException if the batch does not hold the columns' nodes and buffers
+   */
+  static RowBuffer restore(
+      List<VectorLayout> layouts,
+      long rows,
+      SpillVectors.BatchCursor cursor,
+      MemoryGovernor governor,
+      MemoryScope scope) {
+    RowBuffer buffer =
+        new RowBuffer(
+            layouts,
+            governor,
+            scope,
+            governor.metrics(),
+            Math.max(1, rows),
+            INITIAL_STRING_BYTES,
+            true,
+            false,
+            null);
+    try {
+      int count = Math.toIntExact(rows);
+      for (Column column : buffer.columns) {
+        cursor.node(rows);
+        own(column.validity, SpillVectors.copyValidity(cursor.buffer(), count, governor, scope));
+        switch (column.form) {
+          case FIXED_1, FIXED_2, FIXED_4, FIXED_8, FIXED_16, BOOLEAN ->
+              own(column.values, SpillVectors.copy(cursor.buffer(), governor, scope));
+          case UTF8 -> {
+            MemorySegment offsets = cursor.buffer();
+            own(column.offsets, SpillVectors.copy(offsets, governor, scope));
+            own(column.bytes, SpillVectors.copy(cursor.buffer(), governor, scope));
+            column.bytesUsed = offsets.get(NativeLayouts.LE_LONG, rows << 3);
+          }
+          case INTERNAL_ID -> {
+            cursor.node(rows);
+            cursor.buffer();
+            own(column.values, SpillVectors.copy(cursor.buffer(), governor, scope));
+            cursor.node(rows);
+            cursor.buffer();
+            own(column.offsets, SpillVectors.copy(cursor.buffer(), governor, scope));
+          }
+          case LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
+              column.store = SpillVectors.restore(column.layout, count, cursor, governor, scope);
+        }
+      }
+      buffer.rows = rows;
+      buffer.capacity = rows;
+      return buffer;
+    } catch (IndexOutOfBoundsException malformed) {
+      RuntimeException cleanup = Cleanup.close(buffer, null);
+      SpillException failure =
+          new SpillException("a spilled row buffer is malformed: " + malformed, malformed);
+      if (cleanup != null) {
+        failure.addSuppressed(cleanup);
+      }
+      throw failure;
+    } catch (RuntimeException | Error failure) {
+      RuntimeException cleanup = Cleanup.close(buffer, null);
+      if (cleanup != null) {
+        failure.addSuppressed(cleanup);
+      }
+      throw failure;
+    }
+  }
+
+  private static void own(Buffer buffer, MemoryOwner owner) {
+    BufferLease lease;
+    try {
+      lease = owner.lease();
+    } catch (RuntimeException | Error failure) {
+      owner.close();
+      throw failure;
+    }
+    buffer.owner = owner;
+    buffer.lease = lease;
+    buffer.segment = lease.segment();
+    buffer.offset = 0;
+    buffer.borrowed = false;
   }
 
   /** The value form of column {@code column}. */

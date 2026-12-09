@@ -31,6 +31,13 @@ import java.util.concurrent.RejectedExecutionException;
  * ExecutionTimeoutException} of the join as suppressed. Happens-before comes from the futures'
  * completion.
  *
+ * <p>A spilled hash join probed in this pipeline plans its passes before the pipeline's shared
+ * states are created (change 140, design D4). With more than one pass, the workers run once per
+ * pass: worker {@code w} of pass {@code k} has index {@code k * maxThreads + w}, the source gets a
+ * fresh shared state per pass while every other shared state stays, and the next pass loads after
+ * every worker of the previous one ended. A failure or an early completion ends the passes;
+ * finalize runs once, after the last pass.
+ *
  * <p>Each task emits one JFR pipeline-task event and each worker one task-worker event; the
  * worker's sources report their morsels through its {@link MorselTracker}.
  *
@@ -44,6 +51,8 @@ public final class Task {
   private final Pipeline pipeline;
   private final ExecutionContext context;
   private final PhysicalPlan plan;
+  // Change 140: the table of the spilled join whose passes this task runs; null with one pass.
+  private HashTable passDriver;
 
   Task(PhysicalPlan plan, Pipeline pipeline, ExecutionContext context) {
     this.plan = plan;
@@ -59,26 +68,27 @@ public final class Task {
     PipelineTaskEvent event = new PipelineTaskEvent();
     event.begin();
     context.governor().metrics().startHighWaterWindow();
+    boolean iterativeSink = pipeline.sink() instanceof IterativeSink;
+    int passes = planJoinPasses(iterativeSink);
+    int maxThreads = context.options().maxThreads();
     List<PhysicalOperator> byId = new ArrayList<>(pipeline.operators());
     byId.sort(Comparator.comparingInt(PhysicalOperator::id));
-    for (PhysicalOperator operator : byId) {
-      OperatorSharedState state;
-      try {
-        state = operator.createSharedState(context);
-      } catch (RuntimeException | Error failure) {
-        throw fail(failure, operator.id());
+    context.workerSlots(passes > 1 ? maxThreads * passes : 0);
+    try {
+      for (PhysicalOperator operator : byId) {
+        OperatorSharedState state;
+        try {
+          state = operator.createSharedState(context);
+        } catch (RuntimeException | Error failure) {
+          throw fail(failure, operator.id());
+        }
+        context.installSharedState(operator.id(), state);
       }
-      context.installSharedState(operator.id(), state);
+    } finally {
+      context.workerSlots(0);
     }
     int workers = pipeline.workerCount(context.options(), pipeline.source().exactWork(context));
-    if (pipeline.sink().spillable() && context.memoryPlan() != null) {
-      try {
-        context.memoryPlan().pipelineStarting(workers);
-      } catch (RuntimeException | Error failure) {
-        throw fail(failure, pipeline.sink().id());
-      }
-    }
-    boolean iterativeSink = pipeline.sink() instanceof IterativeSink;
+    startSpillableSink(workers);
     // Change 124.13, design D1: one worker runs on the coordinator itself, unless the coordinator
     // is a scheduler thread, which must not hold its thread for a whole pipeline.
     boolean inline =
@@ -104,45 +114,67 @@ public final class Task {
         if (runner != null) cpu = runner.cpuNanos();
       }
     }
-    if (inline) {
-      WorkerOutcome outcome = runWorker(0, TaskWorkerEvent.submissionTime(timed), join);
-      context.profile().merge(outcome.profile());
-      cpu += outcome.cpuNanos();
-    }
-    for (int worker = 0; !iterativeSink && !inline && worker < workers; worker++) {
-      int index = worker;
-      long submitted = TaskWorkerEvent.submissionTime(timed);
-      try {
-        futures.add(scheduler.submit(() -> runWorker(index, submitted, null)));
-      } catch (RejectedExecutionException rejected) {
-        // The scheduler is closing, which cancels the execution; the jobs already submitted are
-        // cancelled and awaited below.
-        context.recordFailure(
-            QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, pipeline.id()));
-        break;
-      }
-    }
     try {
-      for (int i = 0; i < futures.size() && stuck == null; i++) {
-        WorkerOutcome outcome;
-        try {
-          outcome = join.await(futures.get(i));
-        } catch (ExecutionTimeoutException timeout) {
-          // The remaining workers are abandoned, not waited for and never interrupted: an
-          // interrupt must not reach a storage read. Queued ones never start; running ones stop at
-          // their next cancellation check. The caller's scope closure reports their state, and
-          // shared-arena buffers reject later accesses.
-          for (int j = i; j < futures.size(); j++) {
-            futures.get(j).cancel(false);
+      for (int pass = 0; pass < passes && stuck == null; pass++) {
+        if (pass > 0) {
+          // Every worker of the previous pass ended; a failure or an early completion ends the
+          // passes (design D4 of change 140).
+          if (context.firstError() != null
+              || context.completion(pipeline.id()).completedThrough() >= 0
+              || !endPass(pass - 1)
+              || !startPass(pass)) {
+            break;
           }
-          stuck = timeout;
-          continue;
+          // The sink's minimum was reserved for the first pass; the runs of earlier passes'
+          // consumers spill when a later pass's reservation is denied.
+          workers = pipeline.workerCount(context.options(), pipeline.source().exactWork(context));
+          inline = workers == 1 && !scheduler.isWorkerThread(Thread.currentThread());
+          futures.clear();
         }
-        if (outcome != null) {
+        int base = pass * maxThreads;
+        if (inline) {
+          WorkerOutcome outcome = runWorker(base, TaskWorkerEvent.submissionTime(timed), join);
           context.profile().merge(outcome.profile());
           cpu += outcome.cpuNanos();
         }
+        for (int worker = 0; !iterativeSink && !inline && worker < workers; worker++) {
+          int index = base + worker;
+          long submitted = TaskWorkerEvent.submissionTime(timed);
+          try {
+            futures.add(scheduler.submit(() -> runWorker(index, submitted, null)));
+          } catch (RejectedExecutionException rejected) {
+            // The scheduler is closing, which cancels the execution; the jobs already submitted
+            // are cancelled and awaited below.
+            context.recordFailure(
+                QueryExecutionException.cancelled(
+                    QueryExecutionException.NO_OPERATOR, pipeline.id()));
+            break;
+          }
+        }
+        for (int i = 0; i < futures.size() && stuck == null; i++) {
+          WorkerOutcome outcome;
+          try {
+            outcome = join.await(futures.get(i));
+          } catch (ExecutionTimeoutException timeout) {
+            // The remaining workers are abandoned, not waited for and never interrupted: an
+            // interrupt must not reach a storage read. Queued ones never start; running ones stop
+            // at their next cancellation check. The caller's scope closure reports their state,
+            // and shared-arena buffers reject later accesses.
+            for (int j = i; j < futures.size(); j++) {
+              futures.get(j).cancel(false);
+            }
+            stuck = timeout;
+            continue;
+          }
+          if (outcome != null) {
+            context.profile().merge(outcome.profile());
+            cpu += outcome.cpuNanos();
+          }
+        }
       }
+    } catch (RuntimeException | Error failure) {
+      // A pass that failed to load: the first error ends the execution below.
+      fail(failure, QueryExecutionException.NO_OPERATOR);
     } finally {
       join.close();
     }
@@ -185,6 +217,92 @@ public final class Task {
     RuntimeException closeFailure = context.closeSharedStatesEndingAt(pipeline.id(), null);
     if (closeFailure != null) {
       throw fail(closeFailure, QueryExecutionException.NO_OPERATOR);
+    }
+  }
+
+  /**
+   * Plans the probe passes of every spilled join probed in this pipeline, before its shared states
+   * exist (change 140, design D4): the first probe over a repeatable source, with no {@code LIMIT}
+   * or {@code SKIP} below it, may drive passes; every other one loads its whole table. Returns the
+   * number of passes.
+   */
+  private int planJoinPasses(boolean iterativeSink) {
+    boolean repeatable = !iterativeSink && pipeline.source().repeatableSource();
+    int sinkWorkers =
+        pipeline.sink().spillable() && context.memoryPlan() != null
+            ? context.options().maxThreads()
+            : 0;
+    boolean limited = false;
+    int passes = 1;
+    for (PhysicalOperator operator : pipeline.operators()) {
+      if (operator instanceof Limit || operator instanceof Skip) {
+        limited = true;
+      }
+      if (!(operator instanceof HashJoinProbe probe)) {
+        continue;
+      }
+      HashTable table = (HashTable) context.sharedState(probe.build().id());
+      if (!table.awaitsProbePlan()) {
+        continue;
+      }
+      boolean drive = passDriver == null && repeatable && !limited;
+      int count;
+      try {
+        count = table.planProbe(pipeline.id(), drive, sinkWorkers);
+      } catch (RuntimeException | Error failure) {
+        throw fail(failure, probe.id());
+      }
+      if (count > 1) {
+        passDriver = table;
+        passes = count;
+      }
+    }
+    return passes;
+  }
+
+  /** Waits for the minimum of a spillable sink's consumers before a pass's workers start. */
+  private void startSpillableSink(int workers) {
+    if (pipeline.sink().spillable() && context.memoryPlan() != null) {
+      try {
+        context.memoryPlan().pipelineStarting(workers);
+      } catch (RuntimeException | Error failure) {
+        throw fail(failure, pipeline.sink().id());
+      }
+    }
+  }
+
+  /**
+   * Ends pass {@code pass} for the sink's shared state; returns false, with the failure recorded,
+   * when that fails.
+   */
+  private boolean endPass(int pass) {
+    try {
+      context.sharedState(pipeline.sink().id()).passEnded();
+      return true;
+    } catch (RuntimeException | Error failure) {
+      fail(failure, pipeline.sink().id());
+      return false;
+    }
+  }
+
+  /**
+   * Starts pass {@code pass}: the source gets a fresh shared state and the driving join loads the
+   * pass's partitions. Returns false, with the failure recorded, when either fails.
+   */
+  private boolean startPass(int pass) {
+    PhysicalOperator source = pipeline.source();
+    try {
+      OperatorSharedState previous = context.sharedState(source.id());
+      context.installSharedState(source.id(), source.createSharedState(context));
+      RuntimeException closeFailure = Cleanup.close(previous, null);
+      if (closeFailure != null) {
+        throw closeFailure;
+      }
+      passDriver.loadProbePass(pass);
+      return true;
+    } catch (RuntimeException | Error failure) {
+      fail(failure, source.id());
+      return false;
     }
   }
 

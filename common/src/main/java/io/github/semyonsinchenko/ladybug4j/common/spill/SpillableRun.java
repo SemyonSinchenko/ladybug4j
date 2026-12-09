@@ -56,6 +56,27 @@ public abstract class SpillableRun {
   /** Releases the run's memory without spilling it; called once, by {@link #drop()}. */
   protected abstract void release();
 
+  /**
+   * Deletes the run's spill files other than {@link #file()}, such as a second stream it wrote;
+   * called once, by {@link #drop()} of a spilled run, after {@link #file()} was deleted. Does
+   * nothing by default.
+   */
+  protected void deleteOtherFiles() {}
+
+  /**
+   * Makes this new run one that was written straight to {@code written} and never held in memory,
+   * such as the output of a merge pass (change 139); called once, before the run is shared.
+   *
+   * @throws IllegalStateException if the run was pinned, spilled or dropped before
+   */
+  protected final void adoptSpilled(SpillFile written) {
+    file = written;
+    if (!state.compareAndSet(0, SPILLED)) {
+      file = null;
+      throw new IllegalStateException("only a new run adopts a spill file");
+    }
+  }
+
   /** Whether the run is in memory and unpinned, so a claim could succeed now; racy, a hint. */
   public final boolean claimable() {
     return state.get() == 0;
@@ -151,7 +172,11 @@ public abstract class SpillableRun {
         if (current == 0) {
           release();
         } else {
-          file.delete();
+          try {
+            file.delete();
+          } finally {
+            deleteOtherFiles();
+          }
         }
         return;
       }

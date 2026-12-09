@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillableConsumer;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
@@ -180,7 +181,21 @@ final class OrderBySink implements PhysicalOperator {
 
   @Override
   public OperatorSharedState createSharedState(ExecutionContext context) {
-    return new Runs(id, context);
+    return new Runs(
+        id,
+        context,
+        type == PhysicalOperatorType.ORDER_BY ? OperatorSpill.of(context, id, "sort") : null);
+  }
+
+  /** A full sort spills its runs (change 139); a top-k's state is bounded and never spills. */
+  @Override
+  public boolean spillable() {
+    return type == PhysicalOperatorType.ORDER_BY;
+  }
+
+  /** The rows of one block of a sealed run: four vectors (change 139, design D1). */
+  static int blockRows(int vectorCapacity) {
+    return 4 * vectorCapacity;
   }
 
   /** The sorted runs the workers published, by worker index. */
@@ -189,12 +204,28 @@ final class OrderBySink implements PhysicalOperator {
     private final int operatorId;
     private final ExecutionContext context;
     private final AtomicReferenceArray<SortRun> runs;
+    // The full sort's spill state; null when the execution spills nothing or for a top-k. With
+    // it, the workers' sealed runs live in its consumers instead of being published here.
+    final OperatorSpill spill;
     private boolean finalized;
 
-    Runs(int operatorId, ExecutionContext context) {
+    Runs(int operatorId, ExecutionContext context, OperatorSpill spill) {
       this.operatorId = operatorId;
       this.context = context;
-      this.runs = new AtomicReferenceArray<>(context.options().maxThreads());
+      this.runs = new AtomicReferenceArray<>(context.workerSlots());
+      this.spill = spill;
+    }
+
+    ExecutionContext context() {
+      return context;
+    }
+
+    /** The finished workers' sorted runs move to one archive consumer (change 140). */
+    @Override
+    public void passEnded() {
+      if (spill != null) {
+        spill.archiveFinished();
+      }
     }
 
     void publish(int workerIndex, SortRun run) {
@@ -258,7 +289,8 @@ final class OrderBySink implements PhysicalOperator {
 
     @Override
     public void close() {
-      RuntimeException failure = null;
+      // Spilled and pinned runs are dropped first, waiting for a spill in progress.
+      RuntimeException failure = spill == null ? null : spill.dropAll(context.profile(), null);
       for (int w = 0; w < runs.length(); w++) {
         failure = Cleanup.close(runs.getAndSet(w, null), failure);
       }
@@ -345,6 +377,8 @@ final class OrderBySink implements PhysicalOperator {
     private long[] compactScratch = HeapScratch.emptyLongs();
     private final int rowCapacity;
     private SortRun run;
+    // Change 139: the worker's spillable consumer while a spilling full sort runs; else null.
+    private SortConsumer consumer;
     private int runCount;
     private long boundary = -1;
     private long peakBytes;
@@ -429,6 +463,101 @@ final class OrderBySink implements PhysicalOperator {
       this.prefilterFirstKey = prefiltersFirstKey();
       this.keyRows = new int[keyChunks.length][];
       this.tap = new OperatorStageTap(worker, id);
+      if (runs.spill != null) {
+        SortConsumer spilling = new SortConsumer();
+        runs.spill.register(spilling);
+        consumer = spilling;
+      }
+    }
+
+    /**
+     * The worker's full-sort state as a spillable consumer (change 139, design D1): its open run is
+     * the current {@link SortRun}; a seal sorts it and copies it into sorted blocks, a {@link
+     * SortedRun}. Its open bytes and growth are computed on the owning thread and cached for
+     * others.
+     */
+    private final class SortConsumer extends SpillableConsumer {
+
+      private final SortedRun.Home home;
+      private volatile Thread owner = Thread.currentThread();
+      private volatile long cachedOpenBytes;
+      private volatile long cachedGrowthBytes;
+
+      SortConsumer() {
+        super("order-by #" + id + " worker " + worker.workerIndex());
+        this.home =
+            new SortedRun.Home(
+                runs.spill,
+                runs.spill.label(worker.workerIndex(), 0),
+                keys,
+                columns.payloadLayouts(),
+                columns.listLayouts(),
+                worker.vectorCapacity());
+        home.owner = owner;
+      }
+
+      @Override
+      public long bytes() {
+        return openBytes() + home.residentBytes.get();
+      }
+
+      @Override
+      public long openBytes() {
+        if (Thread.currentThread() != owner) {
+          return cachedOpenBytes;
+        }
+        long bytes = run == null ? 0 : run.allocatedBytes();
+        cachedOpenBytes = bytes;
+        return bytes;
+      }
+
+      @Override
+      public long batchGrowthBytes() {
+        if (Thread.currentThread() != owner) {
+          return cachedGrowthBytes;
+        }
+        long perRow = keys.recordBytes() + Long.BYTES;
+        long growth;
+        if (run == null || run.rows() == 0) {
+          growth = (long) worker.vectorCapacity() * (perRow + 64);
+        } else if (run.rows() + rowCapacity > run.capacity()) {
+          // The next batch doubles every column: the new buffers come before the old ones go.
+          growth = 2 * run.allocatedBytes();
+        } else {
+          // String bytes and nested children double on their own.
+          long payloadPerRow = run.payloads.allocatedBytes() / run.rows() + 1;
+          growth = 2 * rowCapacity * payloadPerRow;
+        }
+        cachedGrowthBytes = growth;
+        return growth;
+      }
+
+      @Override
+      protected void seal() {
+        if (run == null || run.rows() == 0) {
+          return;
+        }
+        run.sort(cancellation);
+        SortRun sealed = run;
+        java.util.List<SortRun> blocks =
+            sealed.compactBlocks(
+                blockRows(worker.vectorCapacity()), LocalState.this::freshScope, compactScratch());
+        run = null;
+        cachedOpenBytes = 0;
+        sealed.close();
+        addRun(new SortedRun(home, blocks));
+        profile.add(QueryProfile.Metric.ORDER_BY_RUNS, id, 1);
+      }
+
+      /** Seals the rest at the worker's combine and leaves the consumer without an owner. */
+      void finishSink() {
+        seal();
+        owner = null;
+        home.owner = null;
+        cachedOpenBytes = 0;
+        cachedGrowthBytes = 0;
+        ownedBy(null);
+      }
     }
 
     private long[] compactScratch() {
@@ -470,6 +599,9 @@ final class OrderBySink implements PhysicalOperator {
 
     /** One batch; {@code stage} pre-filters and encodes when bound, else the interpreted path. */
     private void consume(TopKStage stage) {
+      if (consumer != null) {
+        consumer.checkGrant();
+      }
       for (DataChunk chunk : scopeChunks) {
         if (chunk.state().selection().selectedCount() == 0) {
           return;
@@ -615,18 +747,30 @@ final class OrderBySink implements PhysicalOperator {
     }
 
     private MemoryScope freshScope() {
-      return worker
-          .execution()
-          .queryScope()
-          .createChild(
-              "order-by-" + id + "-worker-" + worker.workerIndex() + "-run-" + runCount++,
-              ScopeRole.SINK);
+      MemoryScope scope =
+          worker
+              .execution()
+              .queryScope()
+              .createChild(
+                  "order-by-" + id + "-worker-" + worker.workerIndex() + "-run-" + runCount++,
+                  ScopeRole.SINK);
+      if (consumer != null) {
+        scope.markSpillable();
+      }
+      return scope;
     }
 
     @Override
     public void combine() {
       try {
-        if (run != null) {
+        if (consumer != null) {
+          // Every row becomes a sealed run that the result scan merges (design D1).
+          if (run != null) {
+            peakBytes = Math.max(peakBytes, run.allocatedBytes());
+          }
+          consumer.finishSink();
+          consumer = null;
+        } else if (run != null) {
           run.sort(cancellation);
           if (bound >= 0 && run.rows() > bound) {
             SortRun fresh = run.compact(bound, freshScope(), compactScratch());
@@ -651,9 +795,16 @@ final class OrderBySink implements PhysicalOperator {
 
     @Override
     public void close() {
+      RuntimeException failure = null;
+      if (consumer != null) {
+        // The sink did not combine: its sealed runs are dropped before its open run closes.
+        SortConsumer open = consumer;
+        consumer = null;
+        failure = runs.spill.drop(open, null);
+      }
       SortRun open = run;
       run = null;
-      RuntimeException failure = Cleanup.close(open, null);
+      failure = Cleanup.close(open, failure);
       failure = Cleanup.close(tap, failure);
       if (failure != null) {
         throw failure;

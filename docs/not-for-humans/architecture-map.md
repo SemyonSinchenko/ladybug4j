@@ -198,6 +198,8 @@ native counterpart to claim.
 | `LBJ-common-spill-reader` | `common.spill.SpillReader` | JVM-specific (no native counterpart) | validated read-back into governed spillable owners |
 | `LBJ-common-spill-file` | `common.spill.SpillFile` | JVM-specific (no native counterpart) | descriptor of a finished spill file; delete returns its space once |
 | `LBJ-common-spill-batch` | `common.spill.SpillBatch` | JVM-specific (no native counterpart) | a batch as IPC field nodes and borrowed buffers |
+| `LBJ-common-spill-schema` | `common.spill.SpillSchema` | JVM-specific (no native counterpart) | a spill file's schema built in spill physical forms |
+| `LBJ-common-spill-vectors` | `common.spill.SpillVectors` | JVM-specific (no native counterpart) | value trees as spill field nodes and buffers, and their restore |
 | `LBJ-common-spill-exception` | `common.spill.SpillException` | JVM-specific (no native counterpart) | managed spill failure, LBJ-processor-spill-failed at query level |
 | `LBJ-common-invalid-spill-options-exception` | `common.spill.InvalidSpillOptionsException` | JVM-specific (no native counterpart) | unusable spill directory at open |
 | `LBJ-common-spillable-consumer` | `common.spill.SpillableConsumer` | JVM-specific (no native counterpart) | spillable operator state under a fair grant; never waits |

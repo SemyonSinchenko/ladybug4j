@@ -35,6 +35,8 @@ public final class ExecutionContext {
   private final MemoryGovernor governor;
   private final MemoryScope queryScope;
   private final ExecutionOptions options;
+  // Change 140: the sink worker slots of the pipeline creating its shared states; 0 by default.
+  private int workerSlots;
   private final StageBindings stageBindings;
   private final long executionId;
   private final ExecutionParameters parameters;
@@ -453,6 +455,19 @@ public final class ExecutionContext {
   /** The execution's memory plan, or {@code null} when it has none. */
   public QueryMemoryPlan memoryPlan() {
     return memoryPlan;
+  }
+
+  /**
+   * The worker indexes a sink's shared state must accept: {@code maxThreads}, times the passes of
+   * the pipeline whose shared states are being created (change 140, design D4).
+   */
+  int workerSlots() {
+    return workerSlots > 0 ? workerSlots : options.maxThreads();
+  }
+
+  /** Sets {@link #workerSlots()} while a pipeline creates its shared states; 0 resets it. */
+  void workerSlots(int slots) {
+    this.workerSlots = slots;
   }
 
   /** The semi maskers targeting operator {@code operatorId}, in plan order. */

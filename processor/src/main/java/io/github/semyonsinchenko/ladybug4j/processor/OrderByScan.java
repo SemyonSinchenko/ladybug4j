@@ -1,7 +1,14 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillFile;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillWriter;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillableConsumer;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillableRun;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -167,6 +174,22 @@ final class OrderByScan implements PhysicalOperator {
 
     private SortRun[] runs;
     private int[] workerIndexes;
+    // Change 139, design D3: with spilling, each merge source is a sealed run read block by
+    // block: its run, the consumer holding it (null for a merge-pass output), its current block,
+    // whether it is pinned in memory, the block read back for it (null when resident) and that
+    // block's bytes, and whether it was released. A source whose block ran out waits in
+    // `switching` until no row of the current batch refers to that block.
+    private final OperatorSpill spill;
+    private SortedRun[] sources;
+    private SpillableConsumer[] sourceConsumers;
+    private int[] blockIndex;
+    private boolean[] inMemory;
+    private SortRun[] readBack;
+    private long[] readBackBytes;
+    private boolean[] released;
+    private int switching = -1;
+    private MemoryScope readScope;
+    private final long[] appendScratch = new long[1];
     private long[] cursors;
     private long[] ends;
     private boolean[] exhausted;
@@ -205,6 +228,7 @@ final class OrderByScan implements PhysicalOperator {
       this.counts = new int[lists.length];
       this.starts = new long[lists.length];
       this.fixedDigits = new long[lists.length];
+      this.spill = shared.spill;
     }
 
     @Override
@@ -227,6 +251,10 @@ final class OrderByScan implements PhysicalOperator {
     }
 
     private void open() {
+      if (spill != null) {
+        openSpilled();
+        return;
+      }
       workerIndexes = shared.nonEmpty();
       int count = workerIndexes.length;
       runs = new SortRun[count];
@@ -251,9 +279,356 @@ final class OrderByScan implements PhysicalOperator {
       finished = true;
       pendingCount = 0;
       for (int r = 0; r < runs.length; r++) {
-        shared.release(workerIndexes[r]);
+        releaseSource(r);
       }
       worker.morsels().sourceExhausted();
+    }
+
+    /** Releases source {@code r}: a published run, or a sealed run and its block; once. */
+    private void releaseSource(int r) {
+      if (spill == null) {
+        shared.release(workerIndexes[r]);
+        return;
+      }
+      if (released[r]) {
+        return;
+      }
+      released[r] = true;
+      releaseBlock(r);
+      SortedRun source = sources[r];
+      if (inMemory[r]) {
+        source.unpin();
+      }
+      if (sourceConsumers[r] == null) {
+        spill.dropPassRun(source);
+      } else {
+        source.drop();
+        sourceConsumers[r].removeRun(source);
+      }
+    }
+
+    // -------------------------------------------------------------------------------------------
+    // Spilled sources (change 139, design D3-D4).
+
+    private void openSpilled() {
+      List<SortedRun> runList = new ArrayList<>();
+      List<SpillableConsumer> owners = new ArrayList<>();
+      for (SpillableConsumer consumer : spill.consumers()) {
+        for (SpillableRun run : consumer.runs()) {
+          if (run instanceof SortedRun sorted && sorted.rows() > 0) {
+            runList.add(sorted);
+            owners.add(consumer);
+          }
+        }
+      }
+      spillToFit(runList);
+      mergeInPasses(runList, owners);
+      int count = runList.size();
+      sources = runList.toArray(SortedRun[]::new);
+      sourceConsumers = owners.toArray(SpillableConsumer[]::new);
+      runs = new SortRun[count];
+      blockIndex = new int[count];
+      inMemory = new boolean[count];
+      readBack = new SortRun[count];
+      readBackBytes = new long[count];
+      released = new boolean[count];
+      cursors = new long[count];
+      ends = new long[count];
+      exhausted = new boolean[count];
+      pendingClose = new int[count];
+      long total = 0;
+      for (int r = 0; r < count; r++) {
+        worker.checkCancelled(operatorId);
+        inMemory[r] = sources[r].pin() == SpillableRun.Pin.IN_MEMORY;
+        loadBlock(r);
+        total += sources[r].rows();
+      }
+      worker.morsels().morselClaimed(operatorId, 0, total, null);
+      profile.add(QueryProfile.Metric.MORSELS, operatorId, 1);
+      buildTree();
+    }
+
+    /** Makes source {@code r}'s current block readable as {@code runs[r]}. */
+    private void loadBlock(int r) {
+      int block = blockIndex[r];
+      if (inMemory[r]) {
+        runs[r] = sources[r].residentBlock(block);
+      } else {
+        SortRun restored = sources[r].readBlock(block, worker.governor(), readScope());
+        long bytes = restored.allocatedBytes();
+        readBack[r] = restored;
+        readBackBytes[r] = bytes;
+        runs[r] = restored;
+        spill.addReadBack(bytes);
+        spill.plan().pinned(bytes);
+      }
+      cursors[r] = 0;
+      ends[r] = sources[r].blockRows(block);
+    }
+
+    /** Releases source {@code r}'s current block; idempotent. */
+    private void releaseBlock(int r) {
+      runs[r] = null;
+      if (inMemory[r]) {
+        sources[r].releaseBlock(blockIndex[r]);
+      } else if (readBack[r] != null) {
+        SortRun restored = readBack[r];
+        readBack[r] = null;
+        spill.plan().pinned(-readBackBytes[r]);
+        readBackBytes[r] = 0;
+        restored.close();
+      }
+    }
+
+    /** Moves the waiting source to its next block and replays it into the tree. */
+    private void loadSwitching() {
+      int r = switching;
+      switching = -1;
+      releaseBlock(r);
+      blockIndex[r]++;
+      loadBlock(r);
+      replay(r);
+    }
+
+    private MemoryScope readScope() {
+      if (readScope == null) {
+        readScope = worker.scope().createChild("order-by-" + operatorId + "-read", ScopeRole.SINK);
+        readScope.markSpillable();
+      }
+      return readScope;
+    }
+
+    /**
+     * The merge's room: the sort's grants, at most what the query could admit if every sorted run
+     * in memory were spilled, half of it kept for read-back copies and output batches.
+     */
+    private long mergeRoom(List<SortedRun> runList) {
+      long grants = spill.grants();
+      long resident = 0;
+      for (SortedRun run : runList) {
+        if (!run.isSpilled()) {
+          resident += run.bytes();
+        }
+      }
+      long free = worker.governor().limitBytes() - worker.governor().outstandingBytes() + resident;
+      return Math.max(0, Math.min(grants, free) / 2);
+    }
+
+    /**
+     * Spills sorted runs still in memory, largest first, until those left in memory and one block
+     * of every spilled run fit the merge's room: a run merged in memory stays whole until its last
+     * block is read (design D3).
+     */
+    private void spillToFit(List<SortedRun> runList) {
+      long room = mergeRoom(runList);
+      List<SortedRun> resident = new ArrayList<>();
+      long needed = 0;
+      for (SortedRun run : runList) {
+        if (run.isSpilled()) {
+          needed += run.largestBlockBytes();
+        } else {
+          needed += run.bytes();
+          resident.add(run);
+        }
+      }
+      resident.sort((a, b) -> Long.compare(b.bytes(), a.bytes()));
+      for (SortedRun run : resident) {
+        if (needed <= room) {
+          return;
+        }
+        worker.checkCancelled(operatorId);
+        long bytes = run.bytes();
+        if (run.trySpill() > 0) {
+          needed -= bytes - run.largestBlockBytes();
+        }
+      }
+    }
+
+    /**
+     * Merges runs in groups into new spilled runs until one block of every run fits the merge's
+     * room (design D4).
+     */
+    private void mergeInPasses(List<SortedRun> runList, List<SpillableConsumer> owners) {
+      while (runList.size() > 2) {
+        long room = mergeRoom(runList);
+        long largest = 0;
+        long needed = 0;
+        for (SortedRun run : runList) {
+          largest = Math.max(largest, run.largestBlockBytes());
+          needed += run.isSpilled() ? run.largestBlockBytes() : run.bytes();
+        }
+        if (needed <= room) {
+          return;
+        }
+        int fanIn = (int) Math.max(2, Math.min(runList.size(), room / Math.max(1, 2 * largest)));
+        List<SortedRun> group = new ArrayList<>(runList.subList(0, fanIn));
+        List<SpillableConsumer> groupOwners = new ArrayList<>(owners.subList(0, fanIn));
+        SortedRun merged = mergePass(group, groupOwners);
+        runList.subList(0, fanIn).clear();
+        owners.subList(0, fanIn).clear();
+        runList.add(merged);
+        owners.add(null);
+      }
+    }
+
+    /** Merges {@code group} into one spilled run, dropping the group's runs. */
+    private SortedRun mergePass(List<SortedRun> group, List<SpillableConsumer> groupOwners) {
+      int k = group.size();
+      SortedRun[] in = group.toArray(SortedRun[]::new);
+      boolean[] pinned = new boolean[k];
+      int[] block = new int[k];
+      SortRun[] current = new SortRun[k];
+      boolean[] owned = new boolean[k];
+      long[] cursor = new long[k];
+      SortedRun.Home home =
+          new SortedRun.Home(
+              spill,
+              spill.label(0, 1) + "-pass",
+              keys,
+              child.columns().payloadLayouts(),
+              child.columns().listLayouts(),
+              worker.vectorCapacity());
+      int blockRows = OrderBySink.blockRows(worker.vectorCapacity());
+      List<Long> outRows = new ArrayList<>();
+      long outBytes = 0;
+      SortRun out = null;
+      SpillWriter writer = null;
+      try {
+        writer =
+            spill
+                .plan()
+                .directory()
+                .newFile(
+                    home.label,
+                    SortRun.spillSchema(home.keys, home.payloadLayouts, home.listLayouts),
+                    spill.metrics());
+        for (int r = 0; r < k; r++) {
+          pinned[r] = in[r].pin() == SpillableRun.Pin.IN_MEMORY;
+          current[r] = passBlock(in[r], 0, pinned[r]);
+          owned[r] = !pinned[r];
+        }
+        while (true) {
+          int best = -1;
+          for (int r = 0; r < k; r++) {
+            if (current[r] == null) {
+              continue;
+            }
+            if (best < 0
+                || keys.compare(
+                        current[r].records(),
+                        cursor[r],
+                        current[r].payloads,
+                        current[best].records(),
+                        cursor[best],
+                        current[best].payloads)
+                    < 0) {
+              best = r;
+            }
+          }
+          if (best < 0) {
+            break;
+          }
+          if (out == null) {
+            out = passOutputBlock();
+          }
+          out.appendRecord(current[best], cursor[best], appendScratch);
+          if (out.rows() == blockRows) {
+            worker.checkCancelled(operatorId);
+            outBytes += out.allocatedBytes();
+            outRows.add(out.rows());
+            writer.write(out.describe());
+            SortRun written = out;
+            out = null;
+            written.close();
+          }
+          if (++cursor[best] == in[best].blockRows(block[best])) {
+            closePassBlock(in[best], block[best], current[best], owned[best]);
+            current[best] = null;
+            if (++block[best] < in[best].blockCount()) {
+              current[best] = passBlock(in[best], block[best], pinned[best]);
+              owned[best] = !pinned[best];
+              cursor[best] = 0;
+            }
+          }
+        }
+        if (out != null) {
+          outBytes += out.allocatedBytes();
+          outRows.add(out.rows());
+          writer.write(out.describe());
+          SortRun written = out;
+          out = null;
+          written.close();
+        }
+        SpillFile file = writer.finish();
+        long[] rows = new long[outRows.size()];
+        for (int b = 0; b < rows.length; b++) {
+          rows[b] = outRows.get(b);
+        }
+        SortedRun merged = new SortedRun(home, file, rows, outBytes);
+        spill.addPassRun(merged);
+        spill.addMergePass();
+        for (int r = 0; r < k; r++) {
+          if (pinned[r]) {
+            in[r].unpin();
+            pinned[r] = false;
+          }
+          if (groupOwners.get(r) == null) {
+            spill.dropPassRun(in[r]);
+          } else {
+            in[r].drop();
+            groupOwners.get(r).removeRun(in[r]);
+          }
+        }
+        return merged;
+      } catch (RuntimeException | Error failure) {
+        RuntimeException cleanup = Cleanup.close(out, null);
+        cleanup = Cleanup.close(writer, cleanup);
+        for (int r = 0; r < k; r++) {
+          if (owned[r]) {
+            cleanup = Cleanup.close(current[r], cleanup);
+          }
+          if (pinned[r]) {
+            try {
+              in[r].unpin();
+            } catch (RuntimeException e) {
+              cleanup = Cleanup.attach(cleanup, e);
+            }
+          }
+        }
+        if (cleanup != null) {
+          failure.addSuppressed(cleanup);
+        }
+        throw failure;
+      }
+    }
+
+    private SortRun passBlock(SortedRun run, int block, boolean resident) {
+      if (resident) {
+        return run.residentBlock(block);
+      }
+      SortRun restored = run.readBlock(block, worker.governor(), readScope());
+      spill.addReadBack(restored.allocatedBytes());
+      return restored;
+    }
+
+    private void closePassBlock(SortedRun run, int block, SortRun current, boolean owned) {
+      if (owned) {
+        current.close();
+      } else {
+        run.releaseBlock(block);
+      }
+    }
+
+    private SortRun passOutputBlock() {
+      MemoryScope scope = readScope().createChild("order-by-pass-block", ScopeRole.SINK);
+      scope.markSpillable();
+      return new SortRun(
+          keys,
+          child.columns().payloadLayouts(),
+          child.columns().listLayouts(),
+          worker.governor(),
+          scope,
+          worker.vectorCapacity());
     }
 
     // -------------------------------------------------------------------------------------------
@@ -320,9 +695,15 @@ final class OrderByScan implements PhysicalOperator {
     }
 
     /** Takes the next row of the merge into {@link #currentRun} and {@link #currentRow}. */
-    private boolean advance() {
+    private boolean advance(boolean mayLoad) {
       if (runs.length == 0) {
         return false;
+      }
+      if (switching >= 0) {
+        if (!mayLoad) {
+          return false;
+        }
+        loadSwitching();
       }
       int winner = losers[0];
       if (exhausted[winner]) {
@@ -333,6 +714,12 @@ final class OrderByScan implements PhysicalOperator {
       currentRow = keys.rowNumber(run.records(), cursors[winner]);
       cursors[winner]++;
       if (cursors[winner] == ends[winner]) {
+        if (spill != null && blockIndex[winner] + 1 < sources[winner].blockCount()) {
+          // The block's rows may still be gathered into this batch; the next block loads before
+          // the next row is taken (design D3).
+          switching = winner;
+          return true;
+        }
         exhausted[winner] = true;
         pendingClose[pendingCount++] = winner;
       }
@@ -352,7 +739,7 @@ final class OrderByScan implements PhysicalOperator {
           pendingClose[kept++] = r;
           continue;
         }
-        shared.release(workerIndexes[r]);
+        releaseSource(r);
       }
       pendingCount = kept;
     }
@@ -364,7 +751,7 @@ final class OrderByScan implements PhysicalOperator {
       int n = 0;
       while (n < capacity && limitRemaining > 0) {
         if (repeat == 0) {
-          if (!advance()) {
+          if (!advance(n == 0)) {
             break;
           }
           long weight = runs[currentRun].weight(currentRow);
@@ -407,7 +794,7 @@ final class OrderByScan implements PhysicalOperator {
 
     private boolean nextFactorized() {
       while (tupleCursor >= tupleEnd) {
-        if (limitRemaining == 0 || !advance()) {
+        if (limitRemaining == 0 || !advance(true)) {
           return false;
         }
         SortRun run = runs[currentRun];
@@ -511,7 +898,32 @@ final class OrderByScan implements PhysicalOperator {
 
     @Override
     public void close() {
-      // The sink's shared state owns the runs and closes any not yet released.
+      // The sink's shared state owns the runs and drops any not yet released; this source only
+      // returns what it read back and the pins it holds.
+      if (spill == null || sources == null) {
+        return;
+      }
+      RuntimeException failure = null;
+      for (int r = 0; r < sources.length; r++) {
+        if (released[r]) {
+          continue;
+        }
+        try {
+          if (readBack[r] != null) {
+            releaseBlock(r);
+          }
+          if (inMemory[r]) {
+            inMemory[r] = false;
+            sources[r].unpin();
+          }
+        } catch (RuntimeException e) {
+          failure = Cleanup.attach(failure, e);
+        }
+      }
+      failure = Cleanup.close(readScope, failure);
+      if (failure != null) {
+        throw failure;
+      }
     }
   }
 }

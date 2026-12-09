@@ -105,6 +105,11 @@ public final class ScanNodeTable implements PhysicalOperator {
   }
 
   @Override
+  public boolean repeatableSource() {
+    return true;
+  }
+
+  @Override
   public OperatorSharedState createSharedState(ExecutionContext context) {
     List<NodeTableSource> handles = new ArrayList<>(tables.size());
     long[] tableIds = new long[tables.size()];

@@ -139,7 +139,7 @@ class SpillFilesTest {
   }
 
   private SpillFile write(SpillColumns columns, long rows, int batches) {
-    try (SpillWriter writer = directory.newFile("test", columns.schema(), metrics)) {
+    try (SpillWriter writer = directory.newArrowFile("test", columns.schema(), metrics)) {
       for (int b = 0; b < batches; b++) {
         writer.write(columns.batch(rows));
       }
@@ -253,7 +253,7 @@ class SpillFilesTest {
     SpillBatch lying =
         new SpillBatch(100, List.of(new SpillBatch.FieldNode(100, 0)), columns.buffers);
     SpillFile file;
-    try (SpillWriter writer = directory.newFile("lying", columns.schema(), metrics)) {
+    try (SpillWriter writer = directory.newArrowFile("lying", columns.schema(), metrics)) {
       writer.write(lying);
       file = writer.finish();
     }
@@ -300,7 +300,7 @@ class SpillFilesTest {
   void aFailedWriterLeavesNoFile() {
     SpillColumns columns = everyForm(ROWS, 0);
     Path path;
-    try (SpillWriter writer = directory.newFile("partial", columns.schema(), metrics)) {
+    try (SpillWriter writer = directory.newArrowFile("partial", columns.schema(), metrics)) {
       writer.write(columns.batch(ROWS));
       path = writer.path();
       assertTrue(Files.exists(path));

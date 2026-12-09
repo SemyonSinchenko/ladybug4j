@@ -9,6 +9,11 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillBatch;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillException;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillReader;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillSchema;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillVectors;
 import io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
@@ -135,6 +140,7 @@ public final class HashTable implements OperatorSharedState {
   private final int operatorId;
   private final ExecutionContext context;
   private final KeyShape[] keyShapes;
+  private final List<LogicalType> logicalKeyTypes;
   // The scalar key type of each key, null for a nested key.
   private final KeyType[] keyTypes;
   private final List<VectorLayout> keyLayouts;
@@ -171,8 +177,26 @@ public final class HashTable implements OperatorSharedState {
   private final int partitionCount;
 
   private volatile int pipelineId = -1;
+  // Change 138: set before the first worker opens its partitions; see enableSpill.
+  boolean spillEnabled;
+  // Whether worker partitions lease in spillable scopes: a spilling table's and a pass table's.
+  private boolean spillableScopes;
+  private int[] stateWidths;
+  // The entry-region columns a spill writes after the hash: each list group's starts, each one's
+  // counts, then the state columns, each an array of chunk-capacity rows from listStartBase.
+  private int[] entryColumnWidths;
   private boolean finalized;
   private boolean closed;
+  // Change 140: a join table's spill state, null without spilling; its probe plan once planned;
+  // whether finalize may choose the direct variant (a pass table's may not); the merged build
+  // facts the direct variant needs, kept from a deferred finalize.
+  private OperatorSpill joinSpill;
+  private JoinPasses joinPasses;
+  private boolean directAllowed = true;
+  private long buildTableId = -1;
+  private long buildMinOffset = Long.MAX_VALUE;
+  private long buildMaxOffset = Long.MIN_VALUE;
+  private boolean buildMixedTables;
   private MemoryScope tableScope;
   private MemoryOwner directOwner;
   private BufferLease directLease;
@@ -213,6 +237,34 @@ public final class HashTable implements OperatorSharedState {
       boolean uniqueKeys,
       boolean chained,
       long rowLimit) {
+    this(
+        operatorId,
+        context,
+        keyTypes,
+        payloadLayouts,
+        listLayouts,
+        stateBytes,
+        stringState,
+        equality,
+        uniqueKeys,
+        chained,
+        rowLimit,
+        context.options().hashPartitionBits());
+  }
+
+  private HashTable(
+      int operatorId,
+      ExecutionContext context,
+      List<LogicalType> keyTypes,
+      List<VectorLayout> payloadLayouts,
+      List<List<VectorLayout>> listLayouts,
+      int stateBytes,
+      boolean stringState,
+      KeyEquality equality,
+      boolean uniqueKeys,
+      boolean chained,
+      long rowLimit,
+      int partitionBits) {
     if (keyTypes.isEmpty()) {
       throw new IllegalArgumentException("a hash table needs at least one key");
     }
@@ -267,11 +319,12 @@ public final class HashTable implements OperatorSharedState {
     this.uniqueKeys = uniqueKeys;
     this.chained = chained;
     this.rowLimit = rowLimit;
-    this.workers = new AtomicReferenceArray<>(context.options().maxThreads());
+    this.workers = new AtomicReferenceArray<>(context.workerSlots());
     this.chunkShift = context.options().joinChunkShift();
     this.chunkMask = (1L << chunkShift) - 1;
     this.maxChunkRows = chunkShift >= 20 ? MAX_CHUNK_ROWS : 1 << chunkShift;
-    this.partitionCount = 1 << context.options().hashPartitionBits();
+    this.partitionCount = 1 << partitionBits;
+    this.logicalKeyTypes = List.copyOf(keyTypes);
     this.partitionMask = partitionCount - 1;
   }
 
@@ -294,6 +347,11 @@ public final class HashTable implements OperatorSharedState {
 
   int partitionCount() {
     return partitionCount;
+  }
+
+  /** The mask of a partition index over hash bits 52 and up. */
+  int partitionMask() {
+    return partitionMask;
   }
 
   int keyCount() {
@@ -375,6 +433,300 @@ public final class HashTable implements OperatorSharedState {
   }
 
   /**
+   * Makes the table's worker partitions spillable (change 138): their scopes are spillable, seals
+   * close their chunks, string stores and list stores into runs, and {@link #finalizeRuns} reads no
+   * chunk buffer until a reader pins the partition. {@code stateWidths} are the widths of the state
+   * columns in entry order, summing to the state bytes. A chained table's links are not spilled;
+   * loading a partition rebuilds them (change 140, design D1). Called once, before any worker opens
+   * its partitions.
+   */
+  void enableSpill(int[] stateWidths) {
+    int sum = 0;
+    for (int width : stateWidths) {
+      if (width <= 0) {
+        throw new IllegalArgumentException("state column width must be positive: " + width);
+      }
+      sum += width;
+    }
+    if (sum != stateBytes) {
+      throw new IllegalArgumentException(
+          "state columns of " + sum + " bytes for " + stateBytes + " state bytes");
+    }
+    int groups = listLayouts.size();
+    int[] columns = new int[2 * groups + stateWidths.length];
+    Arrays.fill(columns, 0, groups, Long.BYTES);
+    Arrays.fill(columns, groups, 2 * groups, Integer.BYTES);
+    System.arraycopy(stateWidths, 0, columns, 2 * groups, stateWidths.length);
+    this.stateWidths = stateWidths.clone();
+    this.entryColumnWidths = columns;
+    this.spillEnabled = true;
+    this.spillableScopes = true;
+  }
+
+  /** The operator this table belongs to. */
+  int operatorId() {
+    return operatorId;
+  }
+
+  /**
+   * Makes a join table spill (change 140, design D1-D2): its workers' partitions spill as runs of
+   * {@code spill}, and {@link #finalizeState} defers the probe structure to {@link #planProbe}.
+   */
+  void enableJoinSpill(OperatorSpill spill) {
+    enableSpill(new int[0]);
+    this.joinSpill = spill;
+  }
+
+  /** The join's spill state, or {@code null} without spilling. */
+  OperatorSpill joinSpill() {
+    return joinSpill;
+  }
+
+  /** The execution this table belongs to. */
+  ExecutionContext context() {
+    return context;
+  }
+
+  /** A join build's finished workers' runs move to one archive consumer (change 140). */
+  @Override
+  public void passEnded() {
+    if (joinSpill != null) {
+      joinSpill.archiveFinished();
+    }
+  }
+
+  /**
+   * Whether a spilling join's finalize deferred its probe structure and no probe planned it yet.
+   */
+  boolean awaitsProbePlan() {
+    return joinSpill != null && finalized && joinPasses == null && !closed;
+  }
+
+  /**
+   * Plans the probe passes of a spilling join on the coordinating thread and loads the first
+   * (design D3): one pass over the whole table unless {@code drive}, else as many as the room
+   * needs. {@code sinkWorkers} is the number of spillable consumers the probe pipeline's sink
+   * registers. Returns the number of passes.
+   *
+   * @throws io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException if a
+   *     pass does not fit
+   */
+  int planProbe(int probePipelineId, boolean drive, int sinkWorkers) {
+    if (!awaitsProbePlan()) {
+      throw new IllegalStateException("hash table " + operatorId + " awaits no probe plan");
+    }
+    JoinPasses planned = JoinPasses.plan(this, probePipelineId, drive, sinkWorkers);
+    joinPasses = planned;
+    planned.load(0);
+    return planned.count();
+  }
+
+  /** Loads pass {@code pass} of the probe plan, releasing the previous one. */
+  void loadProbePass(int pass) {
+    joinPasses.load(pass);
+  }
+
+  /** The table the current probe pass reads: this table, or a sub-partition's pass table. */
+  HashTable probeTable() {
+    return joinPasses == null ? this : joinPasses.probeTable();
+  }
+
+  /** The current probe pass's filter, or {@code null} when every probe tuple is probed. */
+  PassFilter probeFilter() {
+    return joinPasses == null ? null : joinPasses.filter();
+  }
+
+  /**
+   * A one-partition chained table of this join table's schema for a sub-partition pass (change 140,
+   * design D6): its partitions lease in spillable scopes and it never chooses the direct variant.
+   */
+  HashTable joinPassTable() {
+    HashTable pass =
+        new HashTable(
+            operatorId,
+            context,
+            logicalKeyTypes,
+            payloadLayouts,
+            listLayouts,
+            stateBytes,
+            stringState,
+            equality,
+            uniqueKeys,
+            true,
+            NO_ROW_LIMIT,
+            0);
+    pass.spillableScopes = true;
+    pass.directAllowed = false;
+    return pass;
+  }
+
+  /**
+   * A table of this table's schema with one partition, for a merge pass over a sub-partition
+   * (change 138, design D5): its worker partitions take copies of this table's stored entries
+   * through {@link WorkerPartitions#appendStored} and finalize with {@link #finalizeRuns}.
+   */
+  HashTable passTable() {
+    HashTable pass =
+        new HashTable(
+            operatorId,
+            context,
+            logicalKeyTypes,
+            payloadLayouts,
+            listLayouts,
+            stateBytes,
+            stringState,
+            equality,
+            false,
+            false,
+            NO_ROW_LIMIT,
+            0);
+    pass.spillableScopes = true;
+    return pass;
+  }
+
+  /** The widths of the state columns in entry order; set by {@link #enableSpill}. */
+  int[] stateWidths() {
+    return stateWidths.clone();
+  }
+
+  /** Whether every worker partition keeps a string store for out-of-line state. */
+  boolean stringState() {
+    return stringState;
+  }
+
+  private static final MemorySegment NO_BUFFER = MemorySegment.NULL;
+
+  /**
+   * The Arrow schema of this table's spilled chunks (change 138, design D3): {@code hash}, one
+   * field per entry column (list starts and counts, change 140, then state columns), then the key
+   * and payload columns in their row-buffer spill form.
+   */
+  SpillSchema spillSchema() {
+    SpillSchema.Builder schema = SpillSchema.builder().fixed("hash", Long.BYTES, false);
+    for (int j = 0; j < entryColumnWidths.length; j++) {
+      schema.fixed("s" + j, entryColumnWidths[j], false);
+    }
+    RowBuffer.addSpillFields(schema, "k", keyLayouts, logicalKeyTypes);
+    RowBuffer.addSpillFields(schema, "p", payloadLayouts, null);
+    return schema.build();
+  }
+
+  /** The record batch of a sealed, resident chunk in {@link #spillSchema}, its buffers borrowed. */
+  SpillBatch describeChunk(Chunk chunk) {
+    long rows = chunk.rows;
+    List<SpillBatch.FieldNode> nodes = new ArrayList<>();
+    List<MemorySegment> buffers = new ArrayList<>();
+    nodes.add(new SpillBatch.FieldNode(rows, 0));
+    buffers.add(NO_BUFFER);
+    buffers.add(chunk.hashes.asSlice(0, rows << 3));
+    long prefix = 0;
+    for (int width : entryColumnWidths) {
+      nodes.add(new SpillBatch.FieldNode(rows, 0));
+      buffers.add(NO_BUFFER);
+      buffers.add(
+          chunk.region.asSlice(chunk.listStartBase + chunk.capacity * prefix, rows * width));
+      prefix += width;
+    }
+    chunk.keys.describe(nodes, buffers);
+    chunk.payloads.describe(nodes, buffers);
+    return new SpillBatch(rows, nodes, buffers);
+  }
+
+  /**
+   * Restores spilled {@code chunk} from {@code batch}, written by {@link #describeChunk}: a new
+   * entry region of the chunk's capacity holding its hashes and state columns, and key and payload
+   * buffers of its own, all spillable owners leased from {@code governor} in {@code scope}; {@code
+   * strings} becomes the chunk's string store.
+   *
+   * @throws SpillException if the batch does not match the chunk
+   */
+  void restoreChunk(
+      Chunk chunk,
+      SpillReader.Batch batch,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      PartitionStrings strings) {
+    long rows = chunk.rows;
+    if (batch.rows() != rows) {
+      throw new SpillException(
+          "a spilled chunk of hash table "
+              + operatorId
+              + " has "
+              + batch.rows()
+              + " rows, not "
+              + rows);
+    }
+    SpillVectors.BatchCursor cursor =
+        new SpillVectors.BatchCursor("hash table " + operatorId, batch);
+    ScratchBuffers.Allocation region =
+        ScratchBuffers.allocateSpillable(
+            chunkRegionBytes(chunk.capacity, listLayouts.size(), stateBytes, chained),
+            governor,
+            scope);
+    RowBuffer keys = null;
+    RowBuffer payloads = null;
+    try {
+      MemorySegment target = region.lease().segment();
+      cursor.node(rows);
+      cursor.buffer();
+      MemorySegment.copy(cursor.buffer(), 0, target, 0, rows << 3);
+      long prefix = 0;
+      for (int width : entryColumnWidths) {
+        cursor.node(rows);
+        cursor.buffer();
+        MemorySegment.copy(
+            cursor.buffer(),
+            0,
+            target,
+            chunk.listStartBase + chunk.capacity * prefix,
+            rows * width);
+        prefix += width;
+      }
+      keys = RowBuffer.restore(keyLayouts, rows, cursor, governor, scope);
+      payloads = RowBuffer.restore(payloadLayouts, rows, cursor, governor, scope);
+      if (!cursor.atEnd()) {
+        throw new SpillException(
+            "a spilled chunk of hash table " + operatorId + " has more fields than its schema");
+      }
+      chunk.restore(region.owner(), region.lease(), keys, payloads, strings, chained);
+    } catch (IndexOutOfBoundsException malformed) {
+      RuntimeException cleanup = closeRestore(region, keys, payloads);
+      SpillException failure =
+          new SpillException(
+              "a spilled chunk of hash table " + operatorId + " is malformed: " + malformed,
+              malformed);
+      if (cleanup != null) {
+        failure.addSuppressed(cleanup);
+      }
+      throw failure;
+    } catch (RuntimeException | Error failure) {
+      RuntimeException cleanup = closeRestore(region, keys, payloads);
+      if (cleanup != null) {
+        failure.addSuppressed(cleanup);
+      }
+      throw failure;
+    }
+  }
+
+  private static RuntimeException closeRestore(
+      ScratchBuffers.Allocation region, RowBuffer keys, RowBuffer payloads) {
+    RuntimeException failure = Cleanup.close(keys, null);
+    failure = Cleanup.close(payloads, failure);
+    failure = Cleanup.close(region.lease(), failure);
+    return Cleanup.close(region.owner(), failure);
+  }
+
+  /**
+   * Reads the current buffers of every chunk of merged partition {@code p} after its runs were
+   * pinned or read back (change 138).
+   */
+  void refreshPartition(int p) {
+    if (partitions[p] != null) {
+      partitions[p].refresh();
+    }
+  }
+
+  /**
    * Opens one worker's partitions in its own {@code SINK} scope; {@code batchCapacity} bounds the
    * tuples of one {@link WorkerPartitions#append} call. Nothing is allocated until an entry lands.
    */
@@ -385,6 +737,9 @@ public final class HashTable implements OperatorSharedState {
         context
             .queryScope()
             .createChild("hash-table-" + operatorId + "-worker-" + workerIndex, ScopeRole.SINK);
+    if (spillableScopes) {
+      scope.markSpillable();
+    }
     try {
       return new WorkerPartitions(this, governor, scope, batchCapacity);
     } catch (RuntimeException | Error failure) {
@@ -418,6 +773,18 @@ public final class HashTable implements OperatorSharedState {
       throw new IllegalStateException("hash table " + operatorId + " stores no chain links");
     }
     finalized = true;
+    mergeJoinPartitions(joinSpill == null);
+    if (joinSpill == null) {
+      buildProbeStructure();
+    }
+  }
+
+  /**
+   * Merges partition {@code p} of every worker in worker order, checks the reference space and the
+   * row limit, and keeps the build facts the direct variant needs; {@code fill} reads the chunks'
+   * buffers now, while a spilling join reads them when a pass loads the partition.
+   */
+  private void mergeJoinPartitions(boolean fill) {
     Partition[] merged = new Partition[partitionCount];
     long minOffset = Long.MAX_VALUE;
     long maxOffset = Long.MIN_VALUE;
@@ -445,7 +812,7 @@ public final class HashTable implements OperatorSharedState {
         continue;
       }
       requireReferenceSpace(p, chunks, partitionRows);
-      merged[p] = new Partition(chunks, partitionRows);
+      merged[p] = new Partition(chunks, partitionRows, fill);
       rows += partitionRows;
     }
     if (rows > rowLimit) {
@@ -456,34 +823,111 @@ public final class HashTable implements OperatorSharedState {
           pipelineId);
     }
     partitions = merged;
+    buildTableId = tableId;
+    buildMinOffset = minOffset;
+    buildMaxOffset = maxOffset;
+    buildMixedTables = mixedTables;
+  }
+
+  /**
+   * Chooses the probe structure from exact build facts and builds it over every merged partition,
+   * whose buffers are readable: the direct array or one chained directory per partition.
+   */
+  private void buildProbeStructure() {
     if (rows == 0) {
       variant = Variant.EMPTY;
     } else if (keyTypes.length == 1
         && keyTypes[0] == KeyType.INTERNAL_ID
         && equality == KeyEquality.JOIN
+        && directAllowed
         && context.options().directJoinEnabled()
-        && !mixedTables
-        && maxOffset - minOffset + 1 <= (long) context.options().directJoinDensity() * rows
-        && buildDirect(tableId, minOffset, maxOffset - minOffset + 1)) {
+        && !buildMixedTables
+        && buildMaxOffset - buildMinOffset + 1
+            <= (long) context.options().directJoinDensity() * rows
+        && buildDirect(buildTableId, buildMinOffset, buildMaxOffset - buildMinOffset + 1)) {
       variant = Variant.DIRECT;
     } else {
-      NestedValues[] nested = uniqueKeys ? newNestedKeys(context.governor()) : null;
-      try {
-        for (int p = 0; p < partitionCount; p++) {
-          if (merged[p] != null) {
-            buildChained(p, merged[p], nested);
-          }
-        }
-      } finally {
-        RuntimeException failure = closeNestedKeys(nested, null);
-        if (failure != null) {
-          throw failure;
-        }
-      }
+      buildChainedPartitions(null);
       variant = Variant.CHAINED;
     }
     context.profile().add(QueryProfile.Metric.JOIN_TABLE_BYTES, operatorId, bytes());
     context.profile().recordJoinVariant(operatorId, variant.name());
+  }
+
+  /**
+   * Builds the chained directory of every merged partition, or of {@code only}'s partitions; their
+   * buffers are readable.
+   */
+  private void buildChainedPartitions(int[] only) {
+    NestedValues[] nested = uniqueKeys ? newNestedKeys(context.governor()) : null;
+    try {
+      int count = only == null ? partitionCount : only.length;
+      for (int i = 0; i < count; i++) {
+        int p = only == null ? i : only[i];
+        if (partitions[p] != null) {
+          buildChained(p, partitions[p], nested);
+        }
+      }
+    } finally {
+      RuntimeException failure = closeNestedKeys(nested, null);
+      if (failure != null) {
+        throw failure;
+      }
+    }
+  }
+
+  /**
+   * Loads a spilling join's whole table after every run was pinned or read back (change 140, design
+   * D2): the probe structure as without spilling.
+   */
+  void loadWhole() {
+    for (int p = 0; p < partitionCount; p++) {
+      refreshPartition(p);
+    }
+    buildProbeStructure();
+  }
+
+  /**
+   * Loads the partitions {@code group} of a spilling join for one pass after their runs were pinned
+   * or read back: their chained directories. Other partitions are never probed in the pass.
+   */
+  void loadGroup(int[] group) {
+    for (int p : group) {
+      refreshPartition(p);
+    }
+    buildChainedPartitions(group);
+    if (variant == null) {
+      context.profile().recordJoinVariant(operatorId, Variant.CHAINED.name());
+    }
+    variant = Variant.CHAINED;
+  }
+
+  /**
+   * Releases the directories of {@code group}, loaded by {@link #loadGroup}, and marks them
+   * released: a later lookup there fails. Their runs are dropped by the caller.
+   */
+  void unloadGroup(int[] group) {
+    RuntimeException failure = null;
+    for (int p : group) {
+      Partition partition = partitions[p];
+      if (partition != null && !partition.released) {
+        partition.released = true;
+        failure = merge(failure, partition.releaseDirectory());
+      }
+    }
+    if (failure != null) {
+      throw failure;
+    }
+  }
+
+  /** The rows of merged partition {@code p} of a finalized table; zero when it is empty. */
+  long mergedRows(int p) {
+    return partitions[p] == null ? 0 : partitions[p].rows;
+  }
+
+  /** The bytes of the chained directory finalize would build for {@code rows} rows. */
+  static long directoryBytes(long rows) {
+    return rows == 0 ? 0 : (Long.highestOneBit(rows * 2 - 1) << 1) * Long.BYTES;
   }
 
   /**
@@ -519,7 +963,7 @@ public final class HashTable implements OperatorSharedState {
         continue;
       }
       requireReferenceSpace(p, chunks, partitionRows);
-      merged[p] = new Partition(chunks, partitionRows);
+      merged[p] = new Partition(chunks, partitionRows, !spillEnabled);
       rows += partitionRows;
     }
     partitions = merged;
@@ -652,9 +1096,16 @@ public final class HashTable implements OperatorSharedState {
     }
   }
 
-  private MemoryScope tableScope() {
+  /**
+   * The scope of the table's directories and direct array, and of a spilling join's read-back runs;
+   * spillable when the table's partitions are (change 140, design D7).
+   */
+  MemoryScope tableScope() {
     if (tableScope == null) {
       tableScope = context.queryScope().createChild("hash-table-" + operatorId, ScopeRole.SINK);
+      if (spillableScopes) {
+        tableScope.markSpillable();
+      }
     }
     return tableScope;
   }
@@ -712,6 +1163,9 @@ public final class HashTable implements OperatorSharedState {
         }
         allocated += part.allocatedBytes();
         for (Chunk chunk : part.chunks) {
+          if (!chunk.resident) {
+            continue;
+          }
           roundingBytes += chunk.owner.size() - chunkGroupBytes(chunk.capacity);
           entries += chunk.rows;
           keyBytes += usedBytes(keyLayouts, chunk.rows) + chunk.keys.allocatedBytes();
@@ -1055,8 +1509,8 @@ public final class HashTable implements OperatorSharedState {
     for (int w = 0; w < workers.length(); w++) {
       WorkerPartitions worker = workers.get(w);
       WorkerPartition part = worker == null ? null : worker.partitions[p];
-      if (part != null && part.strings != null) {
-        total += part.strings.garbageBytes();
+      if (part != null) {
+        total += part.stringGarbage();
       }
     }
     return total;
@@ -1501,7 +1955,15 @@ public final class HashTable implements OperatorSharedState {
       return;
     }
     closed = true;
-    RuntimeException failure = Cleanup.close(directLease, null);
+    RuntimeException failure = null;
+    if (joinPasses != null) {
+      failure = joinPasses.close(failure);
+    }
+    if (joinSpill != null) {
+      // Runs are dropped first, waiting for a spill in progress, before their chunks close.
+      failure = joinSpill.dropAll(context.profile(), failure);
+    }
+    failure = Cleanup.close(directLease, failure);
     failure = Cleanup.close(directOwner, failure);
     directLease = null;
     directOwner = null;
@@ -1555,7 +2017,11 @@ public final class HashTable implements OperatorSharedState {
     long slotMask;
     boolean released;
 
-    Partition(List<Chunk> merged, long rows) {
+    /**
+     * @param fill whether to read the chunks' buffers now; a table that spills (change 138) reads
+     *     them only in {@link #refresh}, after its reader pinned the partition's runs
+     */
+    Partition(List<Chunk> merged, long rows, boolean fill) {
       this.chunkCount = merged.size();
       this.rows = rows;
       this.chunks = merged.toArray(Chunk[]::new);
@@ -1566,13 +2032,26 @@ public final class HashTable implements OperatorSharedState {
       this.payloads = new RowBuffer[chunkCount];
       this.lists = new RowBuffer[chunkCount][];
       for (int c = 0; c < chunkCount; c++) {
+        chunkRows[c] = chunks[c].rows;
+        lists[c] = chunks[c].lists;
+      }
+      if (fill) {
+        refresh();
+      }
+    }
+
+    /** Reads every chunk's current buffers; each chunk must be resident. */
+    void refresh() {
+      for (int c = 0; c < chunkCount; c++) {
         Chunk chunk = chunks[c];
-        chunkRows[c] = chunk.rows;
+        if (!chunk.resident) {
+          throw new IllegalStateException(
+              "hash table " + operatorId + " chunk " + c + " is spilled and not read back");
+        }
         hashes[c] = chunk.hashes;
         nexts[c] = chunk.nexts;
         keys[c] = chunk.keys;
         payloads[c] = chunk.payloads;
-        lists[c] = chunk.lists;
         // Merged chunks never change again; readers on any thread share these views.
         chunk.keys.prepareNestedViews();
         chunk.payloads.prepareNestedViews();
@@ -1601,25 +2080,34 @@ public final class HashTable implements OperatorSharedState {
    * One chunk: its entry region of little-endian arrays (hash, next in a chained table, list
    * starts, list counts, state), its key columns, and its flat payload columns. The region and the
    * fixed-size buffers of the key and payload columns are one allocation under {@code owner}; only
-   * string bytes have owners of their own. The list stores and the string store belong to the
-   * worker partition.
+   * string bytes have owners of their own. The list stores belong to the worker partition, and the
+   * string store to the chunks appended between two seals of the worker partition (change 138).
+   *
+   * <p>Spilling (change 138): a sealed chunk's buffers are written and released by the thread that
+   * spills its run ({@link #release}), and restored from a read-back batch into new owners of the
+   * same capacity ({@link #restore}) by the thread that pinned the run; the run's state transitions
+   * order those writes before any reader. A chunk restored this way owns its key and payload
+   * buffers itself, and its region holds only the entry region.
    */
-  private static final class Chunk {
+  static final class Chunk {
     final int capacity;
-    final PartitionStrings strings;
-    final MemoryOwner owner;
-    final BufferLease lease;
-    final MemorySegment region;
-    final MemorySegment hashes;
+    PartitionStrings strings;
+    MemoryOwner owner;
+    BufferLease lease;
+    MemorySegment region;
+    MemorySegment hashes;
     // The chain links; null in a table without them.
-    final MemorySegment nexts;
+    MemorySegment nexts;
     final long listStartBase;
     final long listCountBase;
     final long stateBase;
-    final RowBuffer keys;
-    final RowBuffer payloads;
+    RowBuffer keys;
+    RowBuffer payloads;
     final RowBuffer[] lists;
     int rows;
+    // Change 138: no entry is appended after a seal; a spilled chunk holds no buffers.
+    boolean sealed;
+    boolean resident = true;
 
     Chunk(
         int capacity,
@@ -1633,25 +2121,81 @@ public final class HashTable implements OperatorSharedState {
         PartitionStrings strings) {
       this.capacity = capacity;
       this.strings = strings;
+      long longs = (long) capacity << 3;
+      this.listStartBase = chained ? 2 * longs : longs;
+      this.listCountBase = listStartBase + groups * longs;
+      this.stateBase = listCountBase + ((long) groups * capacity << 2);
+      this.lists = lists;
+      install(owner, lease, keys, payloads, chained);
+    }
+
+    private void install(
+        MemoryOwner owner, BufferLease lease, RowBuffer keys, RowBuffer payloads, boolean chained) {
       this.owner = owner;
       this.lease = lease;
       this.region = lease.segment();
       long longs = (long) capacity << 3;
       this.hashes = region.asSlice(0, longs);
       this.nexts = chained ? region.asSlice(longs, longs) : null;
-      this.listStartBase = chained ? 2 * longs : longs;
-      this.listCountBase = listStartBase + groups * longs;
-      this.stateBase = listCountBase + ((long) groups * capacity << 2);
       this.keys = keys;
       this.payloads = payloads;
-      this.lists = lists;
+      this.resident = true;
     }
 
-    RuntimeException close(RuntimeException failure) {
+    /**
+     * The native bytes the chunk holds: its allocation and its key and payload buffers; zero once
+     * released. A diagnostic reader on another thread may see a release in progress as zero.
+     */
+    long bytes() {
+      MemoryOwner region = owner;
+      RowBuffer keyColumns = keys;
+      RowBuffer payloadColumns = payloads;
+      if (!resident || region == null || keyColumns == null || payloadColumns == null) {
+        return 0;
+      }
+      return region.size() + keyColumns.allocatedBytes() + payloadColumns.allocatedBytes();
+    }
+
+    /** Releases the chunk's buffers, keeping its shape and rows; idempotent. */
+    RuntimeException release(RuntimeException failure) {
+      if (!resident) {
+        return failure;
+      }
+      resident = false;
       failure = Cleanup.close(keys, failure);
       failure = Cleanup.close(payloads, failure);
       failure = Cleanup.close(lease, failure);
-      return Cleanup.close(owner, failure);
+      failure = Cleanup.close(owner, failure);
+      keys = null;
+      payloads = null;
+      lease = null;
+      owner = null;
+      region = null;
+      hashes = null;
+      nexts = null;
+      return failure;
+    }
+
+    /**
+     * Installs restored buffers into a released chunk; a chained chunk's links are zero until its
+     * partition is loaded.
+     */
+    void restore(
+        MemoryOwner owner,
+        BufferLease lease,
+        RowBuffer keys,
+        RowBuffer payloads,
+        PartitionStrings strings,
+        boolean chained) {
+      if (resident) {
+        throw new IllegalStateException("a resident chunk cannot be restored");
+      }
+      this.strings = strings;
+      install(owner, lease, keys, payloads, chained);
+    }
+
+    RuntimeException close(RuntimeException failure) {
+      return release(failure);
     }
   }
 
@@ -1661,9 +2205,17 @@ public final class HashTable implements OperatorSharedState {
    */
   private static final class WorkerPartition {
     final List<Chunk> chunks = new ArrayList<>();
-    final RowBuffer[] lists;
-    final PartitionStrings strings;
+    // The list stores of the chunks appended since the last seal (change 140); the chunks of a
+    // sealed run keep the array they were created with.
+    RowBuffer[] lists;
+    // The store of the chunks appended since the last seal (change 138); one store without seals.
+    PartitionStrings strings;
     long rows;
+    // Change 138: the chunks before this index belong to sealed runs; the bytes of the open chunks
+    // before the last one, which no longer grow; and the bytes a next chunk would take.
+    int sealedChunks;
+    long fullOpenBytes;
+    long nextChunkBytes;
     // Per chunk, the call of WorkerPartitions.locateAll that last gave it a slot, and that slot.
     long[] slotCalls = HeapScratch.emptyLongs();
     int[] slots = HeapScratch.emptyInts();
@@ -1679,18 +2231,65 @@ public final class HashTable implements OperatorSharedState {
       this.strings = strings;
     }
 
+    /** The bytes of the resident chunks, the list stores, and the string stores. */
     long allocatedBytes() {
       if (closed) {
         return 0;
       }
       long total = 0;
+      PartitionStrings counted = null;
+      RowBuffer[] countedLists = null;
       for (Chunk chunk : chunks) {
-        total += chunk.owner.size() + chunk.keys.allocatedBytes() + chunk.payloads.allocatedBytes();
+        if (chunk.resident) {
+          total += chunk.bytes();
+          if (chunk.strings != null && chunk.strings != counted && chunk.strings != strings) {
+            total += chunk.strings.allocatedBytes();
+            counted = chunk.strings;
+          }
+          if (chunk.lists != lists && chunk.lists != countedLists) {
+            total += listBytes(chunk.lists);
+            countedLists = chunk.lists;
+          }
+        }
       }
-      for (RowBuffer list : lists) {
-        total += list.allocatedBytes();
-      }
+      total += listBytes(lists);
       return strings == null ? total : total + strings.allocatedBytes();
+    }
+
+    /** The bytes of {@code stores}; a released store counts zero. */
+    static long listBytes(RowBuffer[] stores) {
+      long total = 0;
+      for (RowBuffer list : stores) {
+        if (list != null) {
+          total += list.allocatedBytes();
+        }
+      }
+      return total;
+    }
+
+    /** The bytes of the chunks appended since the last seal and of their string and list stores. */
+    long openBytes() {
+      long stores = closed ? 0 : listBytes(lists);
+      if (strings != null) {
+        stores += strings.allocatedBytes();
+      }
+      if (closed || sealedChunks == chunks.size()) {
+        return stores;
+      }
+      return fullOpenBytes + chunks.getLast().bytes() + stores;
+    }
+
+    /** The replaced string bytes of every string store the resident chunks reference. */
+    long stringGarbage() {
+      long total = strings == null ? 0 : strings.garbageBytes();
+      PartitionStrings counted = strings;
+      for (Chunk chunk : chunks) {
+        if (chunk.resident && chunk.strings != null && chunk.strings != counted) {
+          total += chunk.strings.garbageBytes();
+          counted = chunk.strings;
+        }
+      }
+      return total;
     }
 
     RuntimeException close() {
@@ -1701,6 +2300,13 @@ public final class HashTable implements OperatorSharedState {
       RuntimeException failure = null;
       for (Chunk chunk : chunks) {
         failure = chunk.close(failure);
+        // A sealed run's stores, when the run was not dropped first; closing is idempotent.
+        failure = Cleanup.close(chunk.strings, failure);
+        if (chunk.lists != lists) {
+          for (RowBuffer list : chunk.lists) {
+            failure = Cleanup.close(list, failure);
+          }
+        }
       }
       for (RowBuffer list : lists) {
         failure = Cleanup.close(list, failure);
@@ -1722,6 +2328,10 @@ public final class HashTable implements OperatorSharedState {
     private final WorkerPartition[] partitions;
     private final int batchCapacity;
     private int[] kept = HeapScratch.emptyInts();
+    // Change 138: the bytes of a partition's first chunk; computed once when the table spills.
+    private final long firstChunkBytes;
+    private long[] storedRows = HeapScratch.emptyLongs();
+    private long[] listRows = HeapScratch.emptyLongs();
     private int[] ordered = HeapScratch.emptyInts();
     private final int[] partitionStarts;
     private final int[] partitionFill;
@@ -1793,6 +2403,8 @@ public final class HashTable implements OperatorSharedState {
         listChunkOf[g] = new int[table.listLayouts.get(g).size()];
       }
       this.keyWords = keyWordsOf(table.keyTypes);
+      this.firstChunkBytes =
+          table.spillEnabled ? table.chunkGroupBytes(table.nextChunkCapacity(0)) : 0;
     }
 
     /** The key words of keys of {@code types}, or 0 when they do not qualify (see the fields). */
@@ -1836,6 +2448,247 @@ public final class HashTable implements OperatorSharedState {
         out[i] = i;
       }
       return out;
+    }
+
+    /**
+     * Seals the entries appended since the last seal (change 138, design D2): resets the directory,
+     * so no handle refers to an older entry, and turns the chunks since the last seal of the
+     * partitions with the most open bytes into one run of {@code home} each, with the string store
+     * they reference, until at most {@code keepOpenBytes} stay open; a sealed partition's later
+     * entries go to new chunks and a new store. The partitions left open keep appending to their
+     * chunks; their older entries are no longer found, so a key may get another entry there, as
+     * after any directory reset. Called by the owning worker at a batch boundary.
+     */
+    List<HashTableRun> seal(HashTableRun.Home home, long keepOpenBytes) {
+      if (directory != null) {
+        resetDirectory();
+      }
+      List<HashTableRun> runs = new ArrayList<>();
+      long open = openBytes();
+      while (open > keepOpenBytes) {
+        int largest = -1;
+        long largestBytes = 0;
+        for (int p = 0; p < partitions.length; p++) {
+          WorkerPartition part = partitions[p];
+          if (part == null || part.closed || part.sealedChunks == part.chunks.size()) {
+            continue;
+          }
+          long bytes = part.openBytes();
+          if (largest < 0 || bytes > largestBytes) {
+            largest = p;
+            largestBytes = bytes;
+          }
+        }
+        if (largest < 0) {
+          break;
+        }
+        runs.add(sealPartition(largest, home));
+        open -= largestBytes;
+      }
+      return runs;
+    }
+
+    private HashTableRun sealPartition(int p, HashTableRun.Home home) {
+      WorkerPartition part = partitions[p];
+      Chunk[] sealed =
+          part.chunks.subList(part.sealedChunks, part.chunks.size()).toArray(Chunk[]::new);
+      for (Chunk chunk : sealed) {
+        chunk.sealed = true;
+      }
+      PartitionStrings store = part.strings;
+      if (store != null) {
+        part.strings = new PartitionStrings(governor, scope);
+      }
+      RowBuffer[] lists = part.lists;
+      if (lists.length > 0) {
+        part.lists = newLists();
+      }
+      part.sealedChunks = part.chunks.size();
+      part.fullOpenBytes = 0;
+      part.nextChunkBytes = firstChunkBytes;
+      return new HashTableRun(table, p, sealed, store, lists, home);
+    }
+
+    /** The bytes of every partition and of the directory. */
+    long bytes() {
+      long total = directoryBytes();
+      for (WorkerPartition part : partitions) {
+        if (part != null) {
+          total += part.allocatedBytes();
+        }
+      }
+      return total;
+    }
+
+    /**
+     * The bytes of the chunks appended since the last seal and of their string stores; read by the
+     * owning worker once per batch, so it reads a few fields per partition.
+     */
+    long openBytes() {
+      long total = 0;
+      for (WorkerPartition part : partitions) {
+        if (part != null) {
+          total += part.openBytes();
+        }
+      }
+      return total;
+    }
+
+    /**
+     * An upper bound of the chunk bytes one batch of at most {@code batch} entries may open: per
+     * partition, the next chunk's bytes when its last chunk has fewer free rows than the batch.
+     * String and nested buffer growth is not included (change 138, design D1).
+     */
+    long growthBytes(int batch) {
+      // A full directory below its maximum doubles within one batch.
+      long total = directory != null && slots < maxSlots ? 2 * directoryOwner.size() : 0;
+      // One string store's next buffer: a batch's strings rarely fill several stores at once, and
+      // a denial beyond the bound spills sealed runs (design D1). Likewise one partition's list
+      // stores doubling (change 140).
+      long strings = 0;
+      for (WorkerPartition part : partitions) {
+        if (part == null) {
+          total += firstChunkBytes;
+          continue;
+        }
+        if (part.strings != null) {
+          strings = Math.max(strings, part.strings.nextBufferBytes());
+        }
+        if (part.lists.length > 0) {
+          strings = Math.max(strings, WorkerPartition.listBytes(part.lists));
+        }
+        List<Chunk> chunks = part.chunks;
+        if (chunks.size() == part.sealedChunks
+            || chunks.getLast().capacity - chunks.getLast().rows < batch) {
+          total += part.nextChunkBytes;
+        }
+      }
+      return total + strings;
+    }
+
+    /**
+     * Appends copies of the stored entries {@code rows[0..count)} of one chunk of another table of
+     * this table's schema: their keys, payloads and hashes, with zeroed state, each to the
+     * partition of its hash. The worker handle of the copy of {@code rows[t]} lands at {@code
+     * handlesOut[t]}. A merge pass (change 138, design D5) copies the state with the aggregate's
+     * combine.
+     */
+    void appendStored(
+        RowBuffer keys,
+        RowBuffer payloads,
+        MemorySegment hashes,
+        long[] rows,
+        int count,
+        long[] handlesOut) {
+      int done = 0;
+      while (done < count) {
+        long hash = hashes.getAtIndex(NativeLayouts.LE_LONG, rows[done]);
+        int p = table.partitionOf(hash);
+        WorkerPartition partition = partition(p);
+        Chunk chunk = writableChunk(partition);
+        int base = chunk.rows;
+        // One run of consecutive rows of one partition, at most the chunk's free rows.
+        int segment = 1;
+        int room = chunk.capacity - base;
+        while (done + segment < count
+            && segment < room
+            && table.partitionOf(hashes.getAtIndex(NativeLayouts.LE_LONG, rows[done + segment]))
+                == p) {
+          segment++;
+        }
+        long chunkIndex = partition.chunks.size() - 1L;
+        if (chunkIndex > (REFERENCE_MASK >>> table.chunkShift)) {
+          throw referenceSpaceExhausted(p, chunkIndex);
+        }
+        storedRows = HeapScratch.ensure(storedRows, segment, count);
+        System.arraycopy(rows, done, storedRows, 0, segment);
+        chunk.keys.appendRows(keys, storedRows, segment);
+        chunk.payloads.appendRows(payloads, storedRows, segment);
+        long first = ((long) p << REFERENCE_BITS) | (chunkIndex << table.chunkShift) | base;
+        for (int t = 0; t < segment; t++) {
+          chunk.hashes.setAtIndex(
+              NativeLayouts.LE_LONG,
+              base + t,
+              hashes.getAtIndex(NativeLayouts.LE_LONG, storedRows[t]));
+          handlesOut[done + t] = first + t;
+        }
+        chunk.rows += segment;
+        partition.rows += segment;
+        done += segment;
+      }
+      appended += count;
+    }
+
+    /**
+     * Appends copies of the entries {@code rows[0..count)} of {@code source}, a resident chunk of a
+     * chained table of this table's schema, to partition 0: their keys, payloads, hashes and list
+     * rows (change 140, design D6). Consecutive entries with one list start share one copy of their
+     * list rows. Only a one-partition join pass table calls it.
+     */
+    void appendFromChunk(Chunk source, long[] rows, int count) {
+      WorkerPartition partition = partition(0);
+      int groups = listStarts.length;
+      long[] lastSource = new long[groups];
+      Arrays.fill(lastSource, -1);
+      long[] lastCopy = new long[groups];
+      int done = 0;
+      while (done < count) {
+        Chunk chunk = writableChunk(partition);
+        int base = chunk.rows;
+        int segment = Math.min(count - done, chunk.capacity - base);
+        long chunkIndex = partition.chunks.size() - 1L;
+        if (chunkIndex > (REFERENCE_MASK >>> table.chunkShift)) {
+          throw referenceSpaceExhausted(0, chunkIndex);
+        }
+        storedRows = HeapScratch.ensure(storedRows, segment, count);
+        System.arraycopy(rows, done, storedRows, 0, segment);
+        chunk.keys.appendRows(source.keys, storedRows, segment);
+        chunk.payloads.appendRows(source.payloads, storedRows, segment);
+        for (int t = 0; t < segment; t++) {
+          chunk.hashes.setAtIndex(
+              NativeLayouts.LE_LONG,
+              base + t,
+              source.hashes.getAtIndex(NativeLayouts.LE_LONG, storedRows[t]));
+        }
+        for (int g = 0; g < groups; g++) {
+          copyListHeads(source, chunk, partition.lists[g], g, base, segment, lastSource, lastCopy);
+        }
+        chunk.rows += segment;
+        partition.rows += segment;
+        done += segment;
+      }
+      appended += count;
+    }
+
+    /** Copies group {@code g}'s list rows and heads of the segment's entries; see the caller. */
+    private void copyListHeads(
+        Chunk source,
+        Chunk chunk,
+        RowBuffer target,
+        int g,
+        int base,
+        int segment,
+        long[] lastSource,
+        long[] lastCopy) {
+      MemorySegment from = source.region;
+      MemorySegment to = chunk.region;
+      for (int t = 0; t < segment; t++) {
+        long at = (long) g * source.capacity + storedRows[t];
+        long start = from.get(NativeLayouts.LE_LONG, source.listStartBase + (at << 3));
+        int listCount = from.get(NativeLayouts.LE_INT, source.listCountBase + (at << 2));
+        if (start != lastSource[g]) {
+          lastSource[g] = start;
+          lastCopy[g] = target.rows();
+          listRows = HeapScratch.ensure(listRows, listCount, Integer.MAX_VALUE);
+          for (int i = 0; i < listCount; i++) {
+            listRows[i] = start + i;
+          }
+          target.appendRows(source.lists[g], listRows, listCount);
+        }
+        long out = (long) g * chunk.capacity + base + t;
+        to.set(NativeLayouts.LE_LONG, chunk.listStartBase + (out << 3), lastCopy[g]);
+        to.set(NativeLayouts.LE_INT, chunk.listCountBase + (out << 2), listCount);
+      }
     }
 
     /** The entries this worker appended to partition {@code p}. */
@@ -2662,18 +3515,35 @@ public final class HashTable implements OperatorSharedState {
     private WorkerPartition partition(int p) {
       WorkerPartition partition = partitions[p];
       if (partition == null) {
-        int groups = table.listLayouts.size();
-        RowBuffer[] lists = new RowBuffer[groups];
+        partition =
+            new WorkerPartition(
+                newLists(), table.stringState ? new PartitionStrings(governor, scope) : null);
+        partition.nextChunkBytes = firstChunkBytes;
+        partitions[p] = partition;
+      }
+      return partition;
+    }
+
+    /** New, empty list stores, one per list group. */
+    private RowBuffer[] newLists() {
+      int groups = table.listLayouts.size();
+      RowBuffer[] lists = new RowBuffer[groups];
+      try {
         for (int g = 0; g < groups; g++) {
           lists[g] =
               RowBuffer.forHashTable(table.listLayouts.get(g), governor, scope, FIRST_CHUNK_ROWS);
         }
-        partition =
-            new WorkerPartition(
-                lists, table.stringState ? new PartitionStrings(governor, scope) : null);
-        partitions[p] = partition;
+      } catch (RuntimeException | Error failure) {
+        RuntimeException cleanup = null;
+        for (RowBuffer list : lists) {
+          cleanup = Cleanup.close(list, cleanup);
+        }
+        if (cleanup != null) {
+          failure.addSuppressed(cleanup);
+        }
+        throw failure;
       }
-      return partition;
+      return lists;
     }
 
     /**
@@ -2682,10 +3552,19 @@ public final class HashTable implements OperatorSharedState {
      */
     private Chunk writableChunk(WorkerPartition partition) {
       List<Chunk> chunks = partition.chunks;
-      if (!chunks.isEmpty() && chunks.getLast().rows < chunks.getLast().capacity) {
+      if (!chunks.isEmpty()
+          && chunks.getLast().rows < chunks.getLast().capacity
+          && !chunks.getLast().sealed) {
         return chunks.getLast();
       }
-      int capacity = table.nextChunkCapacity(chunks.isEmpty() ? 0 : chunks.getLast().capacity);
+      if (chunks.size() > partition.sealedChunks) {
+        // The open run's last chunk is full; it no longer grows.
+        partition.fullOpenBytes += chunks.getLast().bytes();
+      }
+      // After a seal (change 138) the capacities start over, so a run's first chunk is small.
+      int capacity =
+          table.nextChunkCapacity(
+              chunks.isEmpty() || chunks.getLast().sealed ? 0 : chunks.getLast().capacity);
       int groups = table.listLayouts.size();
       long[] keyBytes = RowBuffer.chunkBufferBytes(table.keyLayouts, capacity);
       long[] offsets = table.chunkOffsets(capacity);
@@ -2730,6 +3609,9 @@ public final class HashTable implements OperatorSharedState {
               partition.lists,
               partition.strings);
       chunks.add(chunk);
+      if (table.spillEnabled) {
+        partition.nextChunkBytes = table.chunkGroupBytes(table.nextChunkCapacity(capacity));
+      }
       return chunk;
     }
 

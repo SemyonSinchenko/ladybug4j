@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.common.spill;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SpillHook;
 import java.util.List;
 import java.util.concurrent.CancellationException;
@@ -35,6 +36,9 @@ public final class QueryMemoryPlan implements SpillHook, AutoCloseable {
   private final AtomicLong pinnedBytes = new AtomicLong();
   private final AtomicLong borrowRefusals = new AtomicLong();
   private final AtomicLong pipelineStartWaitNanos = new AtomicLong();
+  // Spills of this query's runs in progress on any thread (change 138).
+  private final java.util.concurrent.atomic.AtomicInteger spillsInFlight =
+      new java.util.concurrent.atomic.AtomicInteger();
   private SpillDirectory directory;
   private volatile boolean closed;
 
@@ -101,6 +105,11 @@ public final class QueryMemoryPlan implements SpillHook, AutoCloseable {
     planner.recompute();
   }
 
+  /** The least a spillable consumer must be able to hold when its pipeline starts. */
+  public long minRunBytes() {
+    return planner.settings().minRunBytes();
+  }
+
   /**
    * Waits until each of {@code consumers} new consumers can get the minimum run size, before a
    * pipeline's workers start (memory-manager "Pipeline start reserves each consumer's minimum").
@@ -143,10 +152,42 @@ public final class QueryMemoryPlan implements SpillHook, AutoCloseable {
     }
   }
 
-  /** The SpillHook of the query's governor: spills runs on the calling thread. */
+  /**
+   * The SpillHook of the query's governor: spills runs on the calling thread. When that frees less
+   * than {@code bytes} while other threads are spilling this query's runs, it waits for those
+   * spills, under the memory wait timeout, since their bytes return to the governor when they end
+   * (change 138); the caller then retries its reservation.
+   */
   @Override
   public long free(long bytes) {
-    return closed ? 0 : planner.steal(this, bytes);
+    if (closed) {
+      return 0;
+    }
+    long freed = planner.steal(this, bytes);
+    if (freed >= bytes || spillsInFlight.get() == 0) {
+      return freed;
+    }
+    long deadline = System.nanoTime() + waitTimeoutNanos();
+    while (spillsInFlight.get() > 0
+        && System.nanoTime() - deadline < 0
+        && !Thread.currentThread().isInterrupted()) {
+      LockSupport.parkNanos(MemoryPlanner.POLL_NANOS / 20);
+    }
+    return freed;
+  }
+
+  /** The memory wait timeout of the query's manager; one second for a standalone governor. */
+  private long waitTimeoutNanos() {
+    MemoryManager.Holder holder = governor.holder();
+    return holder == null ? MemoryPlanner.POLL_NANOS * 50 : holder.manager().waitTimeoutNanos();
+  }
+
+  void spillStarted() {
+    spillsInFlight.incrementAndGet();
+  }
+
+  void spillEnded() {
+    spillsInFlight.decrementAndGet();
   }
 
   boolean borrow(SpillableConsumer consumer, long bytes) {

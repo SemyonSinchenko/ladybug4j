@@ -2,7 +2,7 @@
 
 Depends on: 138-spill-aggregate-and-distinct.
 
-Status: draft, refreshed on 2026-12-08 against the tree after change 136 (see "Review 2026-12-08").
+Status: applied 2026-12-08 (design.md, tasks.md, spec delta); refreshed the same day (see "Review 2026-12-08").
 
 ## Why
 

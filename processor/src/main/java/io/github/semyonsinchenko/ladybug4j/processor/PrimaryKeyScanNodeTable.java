@@ -80,6 +80,11 @@ public final class PrimaryKeyScanNodeTable implements PhysicalOperator {
   }
 
   @Override
+  public boolean repeatableSource() {
+    return true;
+  }
+
+  @Override
   public int maxParallelism(ExecutionOptions options) {
     return 1;
   }

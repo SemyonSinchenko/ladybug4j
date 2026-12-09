@@ -108,6 +108,28 @@ final class StreamingTask {
   }
 
   /**
+   * Loads the whole table of every spilled join probed in the root pipeline (change 140, design
+   * D4): the root pipeline runs no passes, so a table that does not fit fails with the managed
+   * memory error.
+   */
+  private void loadSpilledJoins() {
+    for (PhysicalOperator operator : pipeline.operators()) {
+      if (operator instanceof HashJoinProbe probe) {
+        HashTable table = (HashTable) context.sharedState(probe.build().id());
+        if (table.awaitsProbePlan()) {
+          try {
+            table.planProbe(pipeline.id(), false, 0);
+          } catch (RuntimeException | Error failure) {
+            throw failure instanceof QueryExecutionException execution
+                ? execution
+                : QueryExecutionException.failed(failure, probe.id(), pipeline.id());
+          }
+        }
+      }
+    }
+  }
+
+  /**
    * Creates the root operators' shared states in operator-ID order and submits the workers. Any
    * failure is recorded and ends production; it never throws.
    */
@@ -123,6 +145,7 @@ final class StreamingTask {
     List<PhysicalOperator> byId = new ArrayList<>(pipeline.operators());
     byId.sort(Comparator.comparingInt(PhysicalOperator::id));
     try {
+      loadSpilledJoins();
       for (PhysicalOperator operator : byId) {
         OperatorSharedState state;
         try {

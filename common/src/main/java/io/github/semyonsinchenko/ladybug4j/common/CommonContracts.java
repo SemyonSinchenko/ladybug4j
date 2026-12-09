@@ -910,6 +910,29 @@ public final class CommonContracts {
           "row count, field nodes in schema preorder, and borrowed buffer segments in IPC"
               + " order");
 
+  /** The schema of a spill file, built in the physical forms spill files use (change 138). */
+  public static final SupportEntry SPILL_SCHEMA =
+      implemented(
+          "common",
+          "SpillSchema",
+          "LBJ-common-spill-schema",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "fixed widths, bit-packed Booleans, int64-offset strings, internal IDs and nested"
+              + " trees with their validity, each field with its layout in metadata");
+
+  /**
+   * Spill forms of canonical value trees: their field nodes and borrowed buffers, and their restore
+   * into adopted spillable owners (change 138).
+   */
+  public static final SupportEntry SPILL_VECTORS =
+      implemented(
+          "common",
+          "SpillVectors",
+          "LBJ-common-spill-vectors",
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "every nested form with nulls, a nullable dense union wrapped in a struct with its"
+              + " validity; restore validates the tree through adoption");
+
   /** The managed spill failure. */
   public static final SupportEntry SPILL_EXCEPTION =
       implemented(
@@ -932,14 +955,13 @@ public final class CommonContracts {
 
   /** Spillable operator state under a fair grant. */
   public static final SupportEntry SPILLABLE_CONSUMER =
-      partial(
+      implemented(
           "common",
           "SpillableConsumer",
           "LBJ-common-spillable-consumer",
           Set.of(StateOwnership.WORKER_LOCAL, StateOwnership.EXECUTION_GLOBAL),
           "open run plus sealed runs; checks entitlement and grant before each batch,"
-              + " seals, borrows, or spills its own runs, and never waits; no operator is a"
-              + " consumer before change 138");
+              + " seals, borrows, or spills its own runs, and never waits");
 
   /** A sealed piece of consumer state that any thread may spill. */
   public static final SupportEntry SPILLABLE_RUN =
@@ -954,7 +976,7 @@ public final class CommonContracts {
 
   /** The plan-aware memory planner of spillable state (change 137). */
   public static final SupportEntry MEMORY_PLANNER =
-      partial(
+      implemented(
           "common",
           "MemoryPlanner",
           "LBJ-common-memory-planner",
@@ -962,8 +984,8 @@ public final class CommonContracts {
           "max-min fair grants per spillable consumer from measured bytes only (budget"
               + " minus client results, pinned, working and one batch's growth per consumer),"
               + " borrowing with revocation, denied reservations that spill sealed runs on their"
-              + " own thread, and a pipeline-start minimum; no operator registers a consumer"
-              + " before change 138");
+              + " own thread, and a pipeline-start minimum; the grouped aggregate, DISTINCT, the"
+              + " full sort and the hash-join build register consumers (changes 138-140)");
 
   /** The memory planner's view of one execution. */
   public static final SupportEntry QUERY_MEMORY_PLAN =
@@ -1075,6 +1097,8 @@ public final class CommonContracts {
         SPILL_READER,
         SPILL_FILE,
         SPILL_BATCH,
+        SPILL_SCHEMA,
+        SPILL_VECTORS,
         SPILL_EXCEPTION,
         INVALID_SPILL_OPTIONS_EXCEPTION,
         SPILLABLE_CONSUMER,

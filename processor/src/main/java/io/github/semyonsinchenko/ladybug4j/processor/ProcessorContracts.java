@@ -686,8 +686,15 @@ public final class ProcessorContracts {
               + " null-extends unmatched, null-keyed and empty-build probe tuples, a mark probe"
               + " writing a non-null BOOL mark per flat tuple or per selected unflat position"
               + " (false for a null key), and a flat count probe writing 0 for an unmatched"
-              + " tuple; joins on other keys, including optional legs and subqueries correlated"
-              + " through a property, are not mapped");
+              + " tuple; with a spill directory each build worker's partitions are a spillable"
+              + " consumer whose sealed runs (list payload groups included, chain links rebuilt)"
+              + " spill as Arrow IPC, and the probe plans passes from measured run bytes: below a"
+              + " sink over a repeatable source with no LIMIT or SKIP under the probe the pipeline"
+              + " runs once per group of partitions or sub-partition, each probe tuple decided in"
+              + " one pass and null keys in the first (change 140); any other probe, including one"
+              + " in the root pipeline, reads its whole table back and fails with"
+              + " LBJ-processor-memory-limit when it does not fit; joins on other keys, including"
+              + " optional legs and subqueries correlated through a property, are not mapped");
 
   /** HashTable: the one off-heap, hash-partitioned hash table of the processor. */
   public static final SupportEntry HASH_TABLE =
@@ -759,8 +766,12 @@ public final class ProcessorContracts {
               + " pre-aggregation directories whose resets seal runs; finalize publishes"
               + " per-partition runs and the result scan merges, emits, and releases one partition"
               + " per morsel; Arrow-layout state columns leased from EXECUTION; SUM overflow fails"
-              + " with LBJ-processor-aggregate-overflow and memory denial with"
-              + " LBJ-processor-memory-limit; no spilling");
+              + " with LBJ-processor-aggregate-overflow; with a spill directory each worker's"
+              + " partitions are a spillable consumer whose sealed runs (DISTINCT tables included)"
+              + " are written as Arrow IPC and read back at the merge, and a partition larger than"
+              + " the merge room merges in passes over sub-partitions of up to 7 levels of 4 hash"
+              + " bits (change 138); without one, or past the deepest level, memory denial fails"
+              + " with LBJ-processor-memory-limit");
 
   /**
    * Distinct: native HashAggregate without aggregates and its HashAggregateScan, with the
@@ -782,8 +793,9 @@ public final class ProcessorContracts {
               + " pushed-down SKIP/LIMIT caps each worker at skip + limit distinct entries since"
               + " its directory's last reset, after which that worker completes the pipeline and"
               + " every worker stops pulling its input at its next batch or morsel, and the limit"
-              + " above selects the rows; limit 0 records no cap; memory denial fails with"
-              + " LBJ-processor-memory-limit; no spilling");
+              + " above selects the rows; limit 0 records no cap; with a spill directory its"
+              + " state spills and merges as the grouped aggregate's does (change 138); without"
+              + " one, memory denial fails with LBJ-processor-memory-limit");
 
   /**
    * Order-by: native OrderBy, OrderByMerge, and OrderByScan, or TopK and TopKScan, as one sink and
@@ -813,8 +825,11 @@ public final class ProcessorContracts {
               + " native's Cannot order by message; per-worker sorted runs in Arrow-layout columns"
               + " leased from EXECUTION, LSD radix sorted, merged by a single-threaded scan; top-k"
               + " state bounded by max(10240, 2 x (skip + limit)) rows per worker with a boundary"
-              + " filter; LIMIT 0 stores nothing; memory denial fails with"
-              + " LBJ-processor-memory-limit; no spilling");
+              + " filter; LIMIT 0 stores nothing; with a spill directory a full sort's workers"
+              + " seal sorted runs into physically sorted blocks written as Arrow IPC, and the"
+              + " scan merges them block by block, in passes when their blocks do not fit, while"
+              + " a top-k never spills (change 139); without one, memory denial fails with"
+              + " LBJ-processor-memory-limit");
 
   /** RecursiveExtend: the variable-length search of a recursive pattern (change 111). */
   public static final SupportEntry RECURSIVE_EXTEND =

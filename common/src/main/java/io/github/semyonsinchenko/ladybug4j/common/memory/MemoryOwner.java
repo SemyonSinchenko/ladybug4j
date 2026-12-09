@@ -338,6 +338,9 @@ public final class MemoryOwner implements AutoCloseable {
     if (credit != null && credit.governor() != governor) {
       throw new IllegalArgumentException("worker credit draws on a different governor");
     }
+    if (credit == null && scope != null && scope.isSpillable() && governor.resultRegion() == null) {
+      return allocateSpillable(allocator, size, purpose, governor, scope);
+    }
     long target = size == 0 ? 0 : allocator.getRoundingPolicy().getRoundedSize(size);
     ExecutionRegion region = governor.region();
     ResultStreamRegion stream = governor.resultRegion();

@@ -261,7 +261,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
 
   @Override
   public OperatorSharedState createSharedState(ExecutionContext context) {
-    return root ? new RootShared(context) : new Shared(context.options().maxThreads());
+    return root ? new RootShared(context) : new Shared(context.workerSlots());
   }
 
   @Override

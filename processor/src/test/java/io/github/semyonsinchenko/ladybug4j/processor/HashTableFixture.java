@@ -163,6 +163,52 @@ final class HashTableFixture implements AutoCloseable {
       long rowLimit,
       boolean uniqueKeys,
       VectorLayout payloadLayout) {
+    this(
+        governor,
+        options,
+        keyTypes,
+        equality,
+        stateBytes,
+        stringState,
+        rowLimit,
+        uniqueKeys,
+        payloadLayout,
+        true);
+  }
+
+  /**
+   * A fixture of an aggregate's table: grouping equality, {@code stateBytes} of state, and no chain
+   * links, as change 138's spill tests need.
+   */
+  static HashTableFixture aggregate(
+      MemoryGovernor governor,
+      ExecutionOptions options,
+      List<PhysicalTypeId> types,
+      int stateBytes) {
+    return new HashTableFixture(
+        governor,
+        options,
+        logical(types).toArray(LogicalType[]::new),
+        KeyEquality.GROUPING,
+        stateBytes,
+        false,
+        HashTable.NO_ROW_LIMIT,
+        false,
+        ID_PAYLOAD,
+        false);
+  }
+
+  private HashTableFixture(
+      MemoryGovernor governor,
+      ExecutionOptions options,
+      LogicalType[] keyTypes,
+      KeyEquality equality,
+      int stateBytes,
+      boolean stringState,
+      long rowLimit,
+      boolean uniqueKeys,
+      VectorLayout payloadLayout,
+      boolean chained) {
     this.governor = governor;
     this.baseline = governor.outstandingBytes();
     this.logicalTypes = List.of(keyTypes);
@@ -193,7 +239,7 @@ final class HashTableFixture implements AutoCloseable {
             stringState,
             equality,
             uniqueKeys,
-            true,
+            chained,
             rowLimit);
     chunk = DataChunk.create(TestPlans.capacity(), governor, scope);
     keyVectors = new ValueVector[types.size()];

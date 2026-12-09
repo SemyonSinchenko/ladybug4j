@@ -2,7 +2,7 @@
 
 Depends on: 137-add-spill-manager-arrow-ipc.
 
-Status: draft, refreshed on 2026-12-08 against the tree after change 136 (see "Review 2026-12-08").
+Status: applied 2026-12-08 (design.md, tasks.md, spec deltas); refreshed the same day against the tree after change 137 (see "Review 2026-12-08").
 
 ## Why
 
@@ -73,6 +73,9 @@ None.
 - `processor/hash-aggregate`: spilling behavior; "Aggregate memory accounting and limit" changes
   from failing to spilling when a spill directory is configured.
 - `processor/hash-table`: worker partitions spill and read back; the purpose's "later" wording.
+- `common/memory-manager`: open runs stay within half the fair share, a consumer seals only for its
+  open run, and a query-limit denial waits for its query's spills in flight (design D9, found by the
+  first real consumer).
 
 ## Impact
 

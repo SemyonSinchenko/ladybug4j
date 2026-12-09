@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
@@ -237,7 +238,42 @@ final class HashAggregate implements PhysicalOperator {
       }
       throw failure;
     }
-    return new Tables(id, context, main, distinct, aggregates.length == 0);
+    OperatorSpill spill = OperatorSpill.of(context, id, "agg");
+    if (spill != null) {
+      main.enableSpill(stateWidths(aggregates));
+      for (HashTable table : distinct) {
+        if (table != null) {
+          table.enableSpill(new int[0]);
+        }
+      }
+    }
+    return new Tables(id, context, main, distinct, aggregates.length == 0, spill);
+  }
+
+  /** The widths of the main table's state columns in entry order (change 138). */
+  static int[] stateWidths(AggregateSpec[] aggregates) {
+    int count = 0;
+    for (AggregateSpec aggregate : aggregates) {
+      AggregateFunction function = aggregate.function();
+      count += function.stateBytes() > function.columnWidth(0) ? 2 : 1;
+    }
+    int[] widths = new int[count];
+    int at = 0;
+    for (AggregateSpec aggregate : aggregates) {
+      AggregateFunction function = aggregate.function();
+      int value = function.columnWidth(0);
+      widths[at++] = value;
+      if (function.stateBytes() > value) {
+        widths[at++] = function.stateBytes() - value;
+      }
+    }
+    return widths;
+  }
+
+  /** Grouped aggregates and distincts spill their state (change 138). */
+  @Override
+  public boolean spillable() {
+    return true;
   }
 
   /**
@@ -252,18 +288,35 @@ final class HashAggregate implements PhysicalOperator {
     final HashTable[] distinct;
     // A distinct operator: its main table is its distinct state.
     private final boolean keysOnly;
+    // The operator's spill state; null when the execution spills nothing.
+    final OperatorSpill spill;
 
     Tables(
         int operatorId,
         ExecutionContext context,
         HashTable main,
         HashTable[] distinct,
-        boolean keysOnly) {
+        boolean keysOnly,
+        OperatorSpill spill) {
       this.operatorId = operatorId;
       this.context = context;
       this.main = main;
       this.distinct = distinct;
       this.keysOnly = keysOnly;
+      this.spill = spill;
+    }
+
+    /** The finished workers' runs move to one archive consumer (change 140). */
+    @Override
+    public void passEnded() {
+      if (spill != null) {
+        spill.archiveFinished();
+      }
+    }
+
+    /** The table of table index {@code t}: 0 the main table, {@code 1 + a} aggregate a's. */
+    HashTable table(int t) {
+      return t == 0 ? main : distinct[t - 1];
     }
 
     @Override
@@ -292,7 +345,9 @@ final class HashAggregate implements PhysicalOperator {
 
     @Override
     public void close() {
-      RuntimeException failure = Cleanup.close(main, null);
+      // Runs are dropped first, waiting for a spill in progress, before their chunks close.
+      RuntimeException failure = spill == null ? null : spill.dropAll(context.profile(), null);
+      failure = Cleanup.close(main, failure);
       for (HashTable table : distinct) {
         failure = Cleanup.close(table, failure);
       }
@@ -351,6 +406,8 @@ final class HashAggregate implements PhysicalOperator {
     private final long cap;
     private final OperatorStageTap tap;
     private HashTable.WorkerPartitions partitions;
+    // Change 138: the worker's spillable consumer while the sink runs; null without spilling.
+    private HashTableConsumer consumer;
 
     LocalState(WorkerContext worker, OperatorLocalState input) {
       this.worker = worker;
@@ -394,6 +451,19 @@ final class HashAggregate implements PhysicalOperator {
                 worker.pipeline().id(),
                 created.capacity());
         partitions.openDirectory(worker.execution().options().aggregateDirectorySlots());
+        if (tables.spill != null) {
+          HashTable.WorkerPartitions[] all =
+              new HashTable.WorkerPartitions[1 + tables.distinct.length];
+          all[0] = partitions;
+          for (int a = 0; a < tables.distinct.length; a++) {
+            all[1 + a] = created.distinctPartitions(a);
+          }
+          HashTableConsumer spilling =
+              new HashTableConsumer(
+                  "aggregate", tables.spill, worker.workerIndex(), all, created.capacity());
+          tables.spill.register(spilling);
+          consumer = spilling;
+        }
       } catch (RuntimeException | Error failure) {
         RuntimeException cleanup = Cleanup.close(partitions, null);
         cleanup = Cleanup.close(created, cleanup);
@@ -441,6 +511,9 @@ final class HashAggregate implements PhysicalOperator {
 
     /** One batch; {@code stage}'s parts hash when bound, else the interpreted path. */
     private void consume(AggregateStage stage) {
+      if (consumer != null) {
+        consumer.checkGrant();
+      }
       int count = aggregate.prepare(stage == null ? null : stage.groupKeys());
       if (count == 0) {
         return;
@@ -473,6 +546,12 @@ final class HashAggregate implements PhysicalOperator {
 
     @Override
     public void combine() {
+      if (consumer != null) {
+        // The rest of the worker's state becomes runs; the consumer stays registered until the
+        // shared state drops them (design D1).
+        consumer.finishSink();
+        consumer = null;
+      }
       partitions.closeDirectory();
       profile.add(QueryProfile.Metric.AGGREGATE_ENTRIES, id, partitions.appendedEntries());
       profile.add(QueryProfile.Metric.AGGREGATE_RESETS, id, partitions.resets());
@@ -484,6 +563,12 @@ final class HashAggregate implements PhysicalOperator {
     @Override
     public void close() {
       RuntimeException failure = null;
+      if (consumer != null) {
+        // The sink did not combine: its runs are dropped before its partitions close.
+        HashTableConsumer open = consumer;
+        consumer = null;
+        failure = tables.spill.drop(open, null);
+      }
       if (partitions != null) {
         HashTable.WorkerPartitions open = partitions;
         partitions = null;

@@ -40,6 +40,9 @@ public final class MemoryScope implements AutoCloseable {
   // Written under this scope's lock; volatile so that isClosed, called per scan batch, reads it
   // without taking the lock (change 129, design D5).
   private volatile boolean closed;
+  // Change 138, design D6: every owner allocated in this scope or a child created after marking is
+  // spillable state, so it never joins an execution region.
+  private volatile boolean spillable;
 
   private MemoryScope(String name, ScopeRole role, MemoryScope parent) {
     this.name = name;
@@ -56,6 +59,7 @@ public final class MemoryScope implements AutoCloseable {
   public synchronized MemoryScope createChild(String name, ScopeRole role) {
     ensureOpen();
     MemoryScope child = new MemoryScope(name, role, this);
+    child.spillable = spillable;
     children.add(child);
     return child;
   }
@@ -68,6 +72,20 @@ public final class MemoryScope implements AutoCloseable {
   /** The scope role. */
   public ScopeRole role() {
     return role;
+  }
+
+  /**
+   * Marks this scope's state spillable (change 138): every later allocation in it, and in children
+   * created after this call, uses an owner arena, never an execution-region member, so a spilled or
+   * released buffer returns its bytes to the budget at once. Call before the first allocation.
+   */
+  public void markSpillable() {
+    spillable = true;
+  }
+
+  /** Whether {@link #markSpillable()} was called on this scope or on its parent before creation. */
+  public boolean isSpillable() {
+    return spillable;
   }
 
   /** Whether {@link #close()} has won. */

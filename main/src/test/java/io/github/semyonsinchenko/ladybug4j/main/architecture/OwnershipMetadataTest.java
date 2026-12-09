@@ -80,6 +80,8 @@ class OwnershipMetadataTest {
           owns("LBJ-common-spill-reader", WORKER_LOCAL),
           owns("LBJ-common-spill-file", EXECUTION_GLOBAL),
           owns("LBJ-common-spill-batch", BATCH_LOCAL),
+          owns("LBJ-common-spill-schema", IMMUTABLE_PLAN),
+          owns("LBJ-common-spill-vectors", BATCH_LOCAL),
           owns("LBJ-common-spillable-consumer", WORKER_LOCAL, EXECUTION_GLOBAL),
           owns("LBJ-common-spillable-run", EXECUTION_GLOBAL),
           owns("LBJ-common-memory-metrics", EXECUTION_GLOBAL),

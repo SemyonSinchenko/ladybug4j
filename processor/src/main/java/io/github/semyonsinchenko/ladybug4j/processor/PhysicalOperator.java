@@ -40,6 +40,15 @@ public interface PhysicalOperator {
     return false;
   }
 
+  /**
+   * Whether a source produces the same tuples when its pipeline runs again with a fresh shared
+   * state: a storage scan within one snapshot does (change 140, design D4); a scan of an earlier
+   * pipeline's state need not.
+   */
+  default boolean repeatableSource() {
+    return false;
+  }
+
   /** Whether the operator ends a pipeline. */
   default boolean isSink() {
     return false;

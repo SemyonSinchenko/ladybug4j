@@ -138,6 +138,12 @@ public final class FactorizedTableScan implements PhysicalOperator {
     return true;
   }
 
+  /** The accumulated table is read, never consumed, until its last reading pipeline ends. */
+  @Override
+  public boolean repeatableSource() {
+    return true;
+  }
+
   @Override
   public OperatorSharedState createSharedState(ExecutionContext context) {
     RowBufferSource collected = (RowBufferSource) context.sharedState(child.producer().id());

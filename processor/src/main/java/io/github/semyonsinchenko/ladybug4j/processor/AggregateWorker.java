@@ -738,6 +738,11 @@ final class AggregateWorker implements AutoCloseable {
     }
   }
 
+  /** The worker's partitions of aggregate {@code a}'s {@code DISTINCT} table, or {@code null}. */
+  HashTable.WorkerPartitions distinctPartitions(int a) {
+    return distinctPartitions[a];
+  }
+
   /**
    * Closes the {@code DISTINCT} directories, adds their entries and resets to the profile, and
    * hands the partitions to their tables; once, at the sink's combine.

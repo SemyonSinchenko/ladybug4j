@@ -15,8 +15,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * before the batch grows its state:
  *
  * <ul>
- *   <li>its open run plus one batch's growth must stay within its entitlement, so everything it
- *       holds beyond its fair share is sealed and any thread can spill it;
+ *   <li>its open run plus one batch's growth must stay within half its entitlement, so everything
+ *       it holds beyond that is sealed and any thread can spill it, including a reservation its own
+ *       thread makes in the middle of a batch (change 138);
  *   <li>its bytes plus one batch's growth must stay within its grant: otherwise it seals, asks the
  *       planner for more, and when refused spills its own sealed runs on its own thread.
  * </ul>
@@ -124,12 +125,14 @@ public abstract class SpillableConsumer {
   public final void checkGrant() {
     long growth = batchGrowthBytes();
     long limit = grant;
-    boolean seal = sealRequested || openBytes() + growth > entitlement;
+    boolean seal = sealRequested || openBytes() + growth > entitlement / 2;
     if (!seal && bytes() + growth <= limit) {
       return;
     }
-    sealRequested = false;
-    seal();
+    if (seal) {
+      sealRequested = false;
+      seal();
+    }
     long need = bytes() + growth - limit;
     QueryMemoryPlan current = plan;
     if (need > 0 && (current == null || !current.borrow(this, need))) {
@@ -166,9 +169,23 @@ public abstract class SpillableConsumer {
     return claimable;
   }
 
-  /** Spills {@code run} of this consumer on the calling thread and counts it. */
-  final long spill(SpillableRun run) {
-    long freed = run.trySpill();
+  /**
+   * Spills {@code run} of this consumer on the calling thread and counts it; 0 when the run was
+   * pinned, already claimed, or dropped.
+   */
+  public final long spill(SpillableRun run) {
+    QueryMemoryPlan current = plan;
+    long freed;
+    if (current != null) {
+      current.spillStarted();
+    }
+    try {
+      freed = run.trySpill();
+    } finally {
+      if (current != null) {
+        current.spillEnded();
+      }
+    }
     if (freed > 0) {
       spilledBytes.addAndGet(freed);
       spilledRuns.incrementAndGet();

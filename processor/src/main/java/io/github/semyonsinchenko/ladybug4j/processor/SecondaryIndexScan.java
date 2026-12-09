@@ -85,6 +85,11 @@ public final class SecondaryIndexScan implements PhysicalOperator {
   }
 
   @Override
+  public boolean repeatableSource() {
+    return true;
+  }
+
+  @Override
   public int maxParallelism(ExecutionOptions options) {
     return 1;
   }

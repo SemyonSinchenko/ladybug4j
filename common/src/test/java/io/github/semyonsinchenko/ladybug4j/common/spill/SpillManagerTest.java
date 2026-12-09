@@ -81,11 +81,11 @@ class SpillManagerTest {
       SpillColumns columns = longs(governor, scope, 10);
       SpillDirectory a = first.openExecution(7);
       SpillDirectory b = second.openExecution(7);
-      try (SpillWriter w = a.newFile("x", columns.schema(), metrics)) {
+      try (SpillWriter w = a.newArrowFile("x", columns.schema(), metrics)) {
         w.write(columns.batch(10));
         w.finish();
       }
-      try (SpillWriter w = b.newFile("x", columns.schema(), metrics)) {
+      try (SpillWriter w = b.newArrowFile("x", columns.schema(), metrics)) {
         w.write(columns.batch(10));
         w.finish();
       }
@@ -114,7 +114,7 @@ class SpillManagerTest {
         assertThrows(
             SpillException.class,
             () ->
-                directory.newFile(
+                directory.newArrowFile(
                     label,
                     new org.apache.arrow.vector.types.pojo.Schema(java.util.List.of()),
                     metrics),
@@ -161,7 +161,7 @@ class SpillManagerTest {
     try (SpillManager manager = SpillManager.open(new SpillOptions(temp, 4096))) {
       SpillDirectory directory = manager.openExecution(3);
       SpillColumns columns = longs(governor, scope, 1000);
-      SpillWriter writer = directory.newFile("big", columns.schema(), metrics);
+      SpillWriter writer = directory.newArrowFile("big", columns.schema(), metrics);
       SpillException failure =
           assertThrows(SpillException.class, () -> writer.write(columns.batch(1000)));
       assertTrue(failure.getMessage().contains("quota of 4096 bytes"), failure.getMessage());

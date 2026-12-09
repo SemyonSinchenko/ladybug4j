@@ -171,7 +171,7 @@ final class SimpleAggregate implements PhysicalOperator {
     State(ExecutionContext context, HashTable[] distinct) {
       this.context = context;
       this.distinct = distinct;
-      this.workers = new AtomicReferenceArray<>(context.options().maxThreads());
+      this.workers = new AtomicReferenceArray<>(context.workerSlots());
     }
 
     /** Leases worker {@code index}'s zeroed state entry in its own {@code SINK} scope. */
