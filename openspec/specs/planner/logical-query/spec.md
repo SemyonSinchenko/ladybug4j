@@ -194,7 +194,7 @@ The planner SHALL enumerate legal plans for each query graph from start scans, e
 - **THEN** its alternatives include a primary-key lookup over the outer plan that binds the join node's remaining properties, encoded as native `LKP(...)`, and it passes the plan validator
 
 ### Requirement: Unsupported constructs fail before planning output
-The planner SHALL have one unsupported-plan support entry. The following constructs SHALL fail through it, naming the construct: the optional-match primary-key lookup leg, shortest paths, `UNWIND`, `UNION`, table functions, DDL, DML, and write plans. Planning a statement that contains one MUST throw `UnsupportedFeatureException` before a plan is produced.
+The planner SHALL have one unsupported-plan support entry. The following constructs SHALL fail through it, naming the construct: the optional-match primary-key lookup leg, grouped reachable counts, DDL, DML, and write plans. Planning a statement that contains one MUST throw `UnsupportedFeatureException` before a plan is produced.
 
 #### Scenario: Optional match placeholder
 - **WHEN** the planner is given a bound statement whose optional leg native would plan as a primary-key lookup
@@ -464,11 +464,11 @@ Planning a query-graph collection in a new context SHALL save the current join-o
 - **THEN** after the nested planning the enclosing context holds exactly the plans it held before
 
 ### Requirement: Regular queries plan as a list of single queries
-The planner SHALL plan every single query of a regular query. A regular query with more than one single query SHALL then fail with the unsupported-plan diagnostic naming `UNION`, before any plan is returned.
+The planner SHALL plan every single query of a regular query. Several single queries SHALL be joined by a union under the first single query's columns, as native `createUnionPlan` does, with a distinct over the columns for `UNION`. Each arm SHALL be validated against its own single query.
 
 #### Scenario: Hand-built union
-- **WHEN** a bound regular query with two single-part single queries is planned
-- **THEN** planning fails with `LBJ-planner-unsupported-plans` naming `UNION`, and no plan is observable
+- **WHEN** a bound regular query with two single-part single queries joined by `UNION` is planned
+- **THEN** the plan is a distinct over a union of both single queries' plans
 
 ### Requirement: Reference interpreter key ordering
 The logical plan interpreter SHALL order an order-by's rows with the key ordering and null placement of the `processor/order-by` capability: nulls after every value for an ascending key and before every value for a descending key, as native `v0.22.1` does. Tied rows SHALL keep their input order.
@@ -754,3 +754,24 @@ An equality bound as an exact comparison of mismatched exact types (binder/query
 #### Scenario: No primary-key lookup for a mixed equality
 - **WHEN** `MATCH (n:P) WHERE n.k = -1 RETURN n.x` and `MATCH (n:P) WHERE n.k = 340282366920938463463374607431768211455 RETURN n.x` are planned with `k` a `UINT128` primary key
 - **THEN** the first plan has no primary-key lookup candidate and a filter applies the equality, and the second, whose constant is a `UINT128`, has the lookup candidate
+
+### Requirement: Shortest-path recursive extends
+A shortest-path relationship SHALL plan as a recursive extend whose bound pattern carries its search kind, and a weighted one its weight; explain SHALL print the kind, and the weight property in parentheses, in place of the path semantic. A weighted extend's schema SHALL hold the cost after the length and the tracked path's element IDs.
+
+#### Scenario: Explain shows the kind
+- **WHEN** `MATCH (a)-[e:E* ALL WSHORTEST(w) 1..3]->(b) RETURN b` is explained
+- **THEN** the recursive extend prints `*1..3 ALL_WEIGHTED_SHORTEST(w)` and its schema holds the cost of `e`
+
+### Requirement: UNWIND plans
+An unwind clause SHALL plan as native `planUnwindClause`: over a dummy scan when it opens the query, otherwise over the plan before it, with every group its list depends on flattened first, and its alias in a new unflat group. Optimizer passes SHALL treat it as native does: filters, limits and distinct removal do not pass it, projection push-down keeps the properties its list reads, and its cardinality is its child's.
+
+#### Scenario: Unwind over a match
+- **WHEN** `MATCH (a:N) UNWIND [a.id, a.id * 10] AS x RETURN a.name, x` is planned
+- **THEN** the unwind's child flattens the group of `a`, and the alias `x` is the only expression of a new unflat group
+
+### Requirement: Table function call plan
+A bound call clause SHALL plan as a `TABLE_FUNCTION_CALL` leaf holding the bound rows, with one unflat group of its output variables in column order. A call after earlier reading clauses SHALL join their plan by a cross product, and the clause's predicate SHALL apply as filters of its conjuncts above it.
+
+#### Scenario: Call after a match
+- **WHEN** `MATCH (p:Person) CALL show_tables() RETURN count(*)` is planned
+- **THEN** the plan crosses the match plan with the table function call, and over an empty `Person` table the count is 0, as natively

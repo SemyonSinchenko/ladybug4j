@@ -103,7 +103,7 @@ class HashTableTest {
         }
       }
       // Nested keys whose complete schema holds an unsupported descendant.
-      LogicalType json = LogicalType.of(LogicalTypeId.JSON);
+      LogicalType json = LogicalType.of(LogicalTypeId.POINTER);
       rejected.add(LogicalType.list(json));
       rejected.add(LogicalType.array(json, 2));
       rejected.add(LogicalType.struct(List.of()));

@@ -70,6 +70,14 @@ public final class FrontierRuntime implements AutoCloseable {
   private long epoch;
   private long stamp;
   private int level;
+
+  /**
+   * The nodes a level above the sources may expand from, by graph node table, or {@code null} for
+   * every node (change 152): a shortest-path search with a node predicate reaches a failing node as
+   * a destination but never continues through it.
+   */
+  private io.github.semyonsinchenko.ladybug4j.storage.SemiMask[] expansionMask;
+
   private int parity;
   private long entries;
   private boolean dense;
@@ -471,13 +479,15 @@ public final class FrontierRuntime implements AutoCloseable {
       int from = 0;
       while (from < entries && !stop(current)) {
         int table = sparseTable[parity].getAtIndex(LE_INT, from);
+        io.github.semyonsinchenko.ladybug4j.storage.SemiMask mask = expandable(table);
         int count = 0;
         while (from < entries
             && count < vectorCapacity
             && sparseTable[parity].getAtIndex(LE_INT, from) == table) {
-          put(slot.boundOffsets, count++, get(sparseOffset[parity], from++));
+          long offset = get(sparseOffset[parity], from++);
+          if (mask == null || mask.isMasked(offset)) put(slot.boundOffsets, count++, offset);
         }
-        expandBound(slot, table, count, current);
+        if (count > 0) expandBound(slot, table, count, current);
       }
       return;
     }
@@ -485,6 +495,7 @@ public final class FrontierRuntime implements AutoCloseable {
       int t = 0;
       while (claim >= morselBase[t + 1]) t++;
       Node node = nodes[t];
+      io.github.semyonsinchenko.ladybug4j.storage.SemiMask mask = expandable(t);
       long start = (claim - morselBase[t]) * morselSize[t];
       long end = Math.min(node.size, start + morselSize[t]);
       int count = 0;
@@ -494,6 +505,7 @@ public final class FrontierRuntime implements AutoCloseable {
         while (word != 0) {
           long offset = (w << 6) + Long.numberOfTrailingZeros(word);
           word &= word - 1;
+          if (mask != null && !mask.isMasked(offset)) continue;
           put(slot.boundOffsets, count++, offset);
           if (count == vectorCapacity) {
             expandBound(slot, t, count, current);
@@ -504,6 +516,24 @@ public final class FrontierRuntime implements AutoCloseable {
       }
       if (count > 0) expandBound(slot, t, count, current);
     }
+  }
+
+  /**
+   * Restricts expansion above the sources to the nodes {@code mask} admits, one entry per graph
+   * node table ({@code null} entries admit every node of their table); {@code null} lifts the
+   * restriction. Coordinator only, between runs.
+   */
+  public void expandOnly(io.github.semyonsinchenko.ladybug4j.storage.SemiMask[] mask) {
+    ensureOpen();
+    if (running) throw new IllegalStateException("runtime is running");
+    if (mask != null && mask.length != nodes.length)
+      throw new IllegalArgumentException("mask: one entry per graph node table");
+    expansionMask = mask;
+  }
+
+  /** The expansion mask of {@code table} at the current level, or {@code null} for every node. */
+  private io.github.semyonsinchenko.ladybug4j.storage.SemiMask expandable(int table) {
+    return level == 0 || expansionMask == null ? null : expansionMask[table];
   }
 
   private void expandBound(Slot slot, int table, int count, IterationControl current) {

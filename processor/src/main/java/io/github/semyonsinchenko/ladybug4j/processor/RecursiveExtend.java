@@ -16,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.graph.PathSemantic;
 import io.github.semyonsinchenko.ladybug4j.graph.RecursiveGraph;
 import io.github.semyonsinchenko.ladybug4j.graph.RecursiveRun;
 import io.github.semyonsinchenko.ladybug4j.graph.TimeRespectingSearch;
+import io.github.semyonsinchenko.ladybug4j.graph.WeightedShortestSearch;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargetType;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
@@ -72,6 +73,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
   private final List<VectorLayout> layouts;
   private final String description;
   private final TimeRespecting timeRespecting;
+  private final Shortest shortest;
   private final int hash;
 
   /**
@@ -166,6 +168,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         names,
         layouts,
         description,
+        null,
         null);
   }
 
@@ -175,7 +178,10 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
    * after the length, which requires recording; {@code reversePath} reports them from the
    * destination to the source, for a search that started at the pattern's right node. {@code
    * timeRespecting}, when not null, runs every source through a {@link TimeRespectingSearch}
-   * (change 150) instead of the frontier runtime; it requires a non-recording walk.
+   * (change 150) instead of the frontier runtime; it requires a non-recording walk. {@code
+   * shortest}, when not null, runs native's shortest-path kinds (change 152): an unweighted one
+   * records first visits and enumerates them, a weighted one runs a {@link WeightedShortestSearch}
+   * and adds its cost column last.
    */
   RecursiveExtend(
       int id,
@@ -198,15 +204,24 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       List<String> names,
       List<VectorLayout> layouts,
       String description,
-      TimeRespecting timeRespecting) {
+      TimeRespecting timeRespecting,
+      Shortest shortest) {
+    if (shortest != null && (timeRespecting != null || (!recording && !emptyPattern)))
+      throw new IllegalArgumentException("a shortest search records paths and is not temporal");
+    if (shortest != null
+        && shortest.weighted()
+        && !emptyPattern
+        && shortest.weights().length != graph.steps().size())
+      throw new IllegalArgumentException("shortest: one weight per step");
     if (timeRespecting != null && (recording || forceEnumeration || trackPath))
       throw new IllegalArgumentException("timeRespecting requires a non-recording walk");
     if (timeRespecting != null && timeRespecting.valueColumns().length != graph.steps().size())
       throw new IllegalArgumentException("timeRespecting: one value column per step");
     if (trackPath && !recording && !emptyPattern)
       throw new IllegalArgumentException("trackPath requires recording steps");
-    if (layouts.size() != (trackPath ? 5 : 3))
-      throw new IllegalArgumentException("three output columns, five with path tracking");
+    if (layouts.size() != (trackPath ? 5 : 3) + (shortest != null && shortest.weighted() ? 1 : 0))
+      throw new IllegalArgumentException(
+          "three output columns, five with path tracking, one more with a cost");
     if (lowerBound < 0 || upperBound < lowerBound) throw new IllegalArgumentException("bounds");
     if (limit < 0) throw new IllegalArgumentException("limit");
     if (nodeTables.length != graph.nodes().size())
@@ -236,6 +251,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
     this.layouts = List.copyOf(layouts);
     this.description = description;
     this.timeRespecting = timeRespecting;
+    this.shortest = shortest;
     this.hash = 31 * id + PhysicalOperatorType.RECURSIVE_EXTEND.stableCode();
   }
 
@@ -322,6 +338,28 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
 
   TimeRespecting timeRespecting() {
     return timeRespecting;
+  }
+
+  /** The shortest-path search, or {@code null} for a variable-length pattern. */
+  Shortest shortest() {
+    return shortest;
+  }
+
+  /**
+   * A shortest-path search (change 152): {@code allPaths} keeps every tied path, otherwise one per
+   * destination. A weighted search has one weight per graph step and the native function name its
+   * weight errors report; an unweighted one has {@code null} weights.
+   */
+  record Shortest(boolean allPaths, WeightedShortestSearch.StepWeight[] weights, String function) {
+    Shortest {
+      if ((weights == null) != (function == null))
+        throw new IllegalArgumentException("a weighted search names its function");
+      weights = weights == null ? null : weights.clone();
+    }
+
+    boolean weighted() {
+      return weights != null;
+    }
   }
 
   boolean enumerating() {
@@ -553,9 +591,16 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         searchTimeRespecting(runner, coordinator);
         return;
       }
+      Shortest shortest = operator.shortest();
+      if (shortest != null && shortest.weighted()) {
+        searchWeighted(runner, coordinator, shortest);
+        return;
+      }
       RecursiveRun policy =
           new RecursiveRun(
-              io.github.semyonsinchenko.ladybug4j.graph.Activation.WALK,
+              shortest != null
+                  ? io.github.semyonsinchenko.ladybug4j.graph.Activation.FIRST_VISIT
+                  : io.github.semyonsinchenko.ladybug4j.graph.Activation.WALK,
               !operator.enumerating(),
               operator.enumerating(),
               List.of(),
@@ -571,6 +616,10 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
                 runner.slots(),
                 capacity,
                 stepFactory(runner));
+        if (shortest != null) {
+          // A node failing the node predicate is a destination, never an intermediate node.
+          runtime.expandOnly(masks(pathMasks));
+        }
         if (operator.enumerating()) {
           enumerate(runner, coordinator);
         } else {
@@ -588,6 +637,89 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
           runtime = null;
         }
         runner.recordPaths(enumerated, emitted);
+      }
+    }
+
+    /**
+     * Change 152: a weighted shortest-path search on the coordinator, one source at a time in
+     * source order, each source's paths emitted before the next source runs. A negative or null
+     * weight fails as native's runtime error.
+     */
+    private void searchWeighted(LevelRunner runner, WorkerContext coordinator, Shortest shortest) {
+      MemoryGovernor governor = coordinator.governor();
+      MemoryScope scope = coordinator.scope();
+      try (WeightedShortestSearch search =
+              new WeightedShortestSearch(
+                  operator.graph(),
+                  shortest.weights(),
+                  operator.upperBound(),
+                  shortest.allPaths(),
+                  shortest.function(),
+                  coordinator.snapshot(),
+                  governor,
+                  runner.execution().queryScope(),
+                  capacity,
+                  stepFactory(runner));
+          DataChunk paths = weightedPathChunk(governor, scope, operator.trackPath());
+          Emitter emitter = new Emitter(governor, scope, runner)) {
+        search.expandOnly(masks(pathMasks));
+        boolean track = operator.trackPath();
+        forEachSource(
+            runner,
+            null,
+            (table, offset) -> {
+              if (emitter.stopped || emitted >= operator.limit()) return;
+              try {
+                search.run(table, offset, runner.control());
+              } catch (WeightedShortestSearch.InvalidWeightException failure) {
+                throw io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException
+                    .runtime(failure.getMessage());
+              }
+              while (!emitter.stopped) {
+                int count =
+                    search.fill(
+                        paths.vector(0),
+                        paths.vector(1),
+                        paths.vector(track ? 4 : 2),
+                        track ? paths.vector(2) : null,
+                        track ? paths.vector(3) : null,
+                        operator.reversePath());
+                if (count <= 0) break;
+                emitter.begin();
+                if (track) emitter.bindPaths(paths.vector(2).view(), paths.vector(3).view());
+                emitter.bindCosts(paths.vector(track ? 4 : 2).view());
+                ValueVector destinations = paths.vector(0);
+                for (int i = 0; i < count; i++) {
+                  long tableId = destinations.tableIdAt(i);
+                  long dst = destinations.offsetAt(i);
+                  if (!allows(tableId, dst)) continue;
+                  if (!emitter.append(
+                      nodeTableIds[table], offset, tableId, dst, paths.vector(1).getLong(i), i)) {
+                    if (!emitter.stopped) complete(runner);
+                    break;
+                  }
+                }
+                emitter.flush();
+              }
+              enumerated += search.emittedPaths();
+            });
+        runner.recordPaths(enumerated, emitted);
+      }
+    }
+
+    /** The fill chunk of a weighted search: destination, length, then elements, then cost. */
+    private DataChunk weightedPathChunk(
+        MemoryGovernor governor, MemoryScope scope, boolean trackPath) {
+      DataChunk chunk = pathChunk(governor, scope, trackPath);
+      try {
+        chunk.setVector(
+            trackPath ? 4 : 2,
+            ValueVector.allocate(
+                VectorLayout.fixedWidth(8, false), capacity, chunk.state(), governor, scope));
+        return chunk;
+      } catch (RuntimeException | Error failure) {
+        chunk.close();
+        throw failure;
       }
     }
 
@@ -823,7 +955,8 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
                   pathMask,
                   outputMask,
                   outputTables,
-                  remaining);
+                  remaining,
+                  operator.shortest() != null && !operator.shortest().allPaths());
               enumerateRun(runner, enumerator, emitter, paths, offset, nodeTableIds[table]);
             });
       }
@@ -1073,17 +1206,17 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
             ValueVector.allocate(
                 VectorLayout.fixedWidth(8, false), capacity, chunk.state(), governor, scope));
         boolean track = operator.trackPath();
-        this.views =
-            track
-                ? new VectorView[] {
-                  chunk.vector(0).view(), chunk.vector(1).view(), chunk.vector(2).view(), null, null
-                }
-                : new VectorView[] {
-                  chunk.vector(0).view(), chunk.vector(1).view(), chunk.vector(2).view()
-                };
-        this.chunkOf = track ? new int[] {0, 0, 0, 1, 1} : new int[] {0, 0, 0};
+        boolean weighted = operator.shortest() != null && operator.shortest().weighted();
+        int columns = 3 + (track ? 2 : 0) + (weighted ? 1 : 0);
+        this.views = new VectorView[columns];
+        views[0] = chunk.vector(0).view();
+        views[1] = chunk.vector(1).view();
+        views[2] = chunk.vector(2).view();
+        // Element lists and costs are read at each row's position in the fill batch.
+        this.chunkOf = new int[columns];
+        for (int c = 3; c < columns; c++) chunkOf[c] = 1;
         this.positions =
-            track
+            columns > 3
                 ? new int[][] {new int[capacity], new int[capacity]}
                 : new int[][] {new int[capacity]};
         for (int i = 0; i < capacity; i++) positions[0][i] = i;
@@ -1101,6 +1234,11 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       void bindPaths(VectorView nodeIds, VectorView relIds) {
         views[3] = nodeIds;
         views[4] = relIds;
+      }
+
+      /** The costs of the current weighted fill batch, read at each row's path position. */
+      void bindCosts(VectorView costs) {
+        views[views.length - 1] = costs;
       }
 
       boolean append(

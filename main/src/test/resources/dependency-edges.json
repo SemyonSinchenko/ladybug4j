@@ -6,6 +6,7 @@
   ],
   "allowed": {
     "common": [],
+    "re2j": [],
     "parser": [
       "common"
     ],
@@ -19,7 +20,8 @@
     ],
     "function": [
       "common",
-      "catalog"
+      "catalog",
+      "re2j"
     ],
     "storage": [
       "common",

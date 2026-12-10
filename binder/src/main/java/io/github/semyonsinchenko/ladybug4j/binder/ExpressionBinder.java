@@ -622,11 +622,6 @@ final class ExpressionBinder {
   /** Native {@code bindFunctionExpression}: catalog entry kind first, then the family binder. */
   private BoundExpression bindFunction(ParsedFunctionExpression parsed) {
     String name = upper(parsed.functionName());
-    if (name.equals("STARTS_WITH") || name.equals("ENDS_WITH")) {
-      // Parser-level string operators native lowers to functions (design D4).
-      bindChildren(parsed);
-      UnsupportedExpressions.reject(name + " operator: " + parsed.rawName());
-    }
     if (name.equals("CAST")) {
       return bindCast(parsed);
     }
@@ -687,13 +682,15 @@ final class ExpressionBinder {
   }
 
   /**
-   * Native {@code CostFunction::rewriteFunc}: only a weighted shortest path defines the cost of a
-   * recursive relationship, and shortest paths arrive with change 152, so every recursive
-   * relationship gets native's message. A named path argument reaches an unchecked cast natively
-   * and is unsupported.
+   * Native {@code CostFunction::rewriteFunc}: a weighted shortest path's cost is its virtual {@code
+   * _COST} property (change 152); any other recursive relationship gets native's message. A named
+   * path argument reaches an unchecked cast natively and is unsupported.
    */
   private BoundExpression bindCostRewrite(BoundExpression child, ParsedFunctionExpression parsed) {
     if (child instanceof RelExpression rel && rel.isRecursive()) {
+      if (rel.recursive().orElseThrow().cost().isPresent()) {
+        return rel.recursive().orElseThrow().cost().get();
+      }
       throw new BinderException(
           BINDER + "Cost function is not defined for " + child.render(), parsed.span());
     }
@@ -926,6 +923,9 @@ final class ExpressionBinder {
     if (overload.scalarImplementation().isNested()) {
       return bindNestedFunction(overload, children, parsed, parsed.rawName(), parsed.span());
     }
+    if (overload.scalarImplementation().isRegex()) {
+      return bindRegexFunction(overload, children, parsed);
+    }
     List<LogicalType> parameterTypes = new ArrayList<>();
     LogicalType resultType;
     if (overload.returnType() == LogicalTypeId.DECIMAL) {
@@ -949,6 +949,85 @@ final class ExpressionBinder {
             nullable(overload, casted),
             null,
             parsed.span()));
+  }
+
+  /**
+   * Native's regex functions (change 156.1). {@code REGEXP_REPLACE}'s option is checked as native
+   * {@code getExecFunc} does, before the arguments are cast; a pattern that is not a {@code STRING}
+   * literal compiles as given, through the internal {@code _REGEXP_REPLACE_RAW} under the call's
+   * own name; the list functions return {@code LIST(STRING)}.
+   */
+  private BoundExpression bindRegexFunction(
+      FunctionOverload overload, List<BoundExpression> children, ParsedFunctionExpression parsed) {
+    ScalarImplementation implementation = overload.scalarImplementation();
+    if (implementation == ScalarImplementation.REGEXP_REPLACE && children.size() == 4) {
+      requireGlobalOption(children.get(3));
+    }
+    List<BoundExpression> casted = new ArrayList<>();
+    for (int i = 0; i < children.size(); i++) {
+      casted.add(implicitCast(children.get(i), LogicalType.of(overload.parameterTypes().get(i))));
+    }
+    LogicalType result =
+        overload.returnType() == LogicalTypeId.LIST
+            ? LogicalType.list(LogicalType.STRING)
+            : LogicalType.of(overload.returnType());
+    ScalarFunctionExpression call =
+        new ScalarFunctionExpression(
+            ExpressionType.FUNCTION,
+            overload,
+            casted,
+            result,
+            nullable(overload, casted),
+            null,
+            parsed.span());
+    boolean literalPattern =
+        children.get(1) instanceof LiteralExpression literal
+            && literal.type().id() == LogicalTypeId.STRING;
+    if (implementation != ScalarImplementation.REGEXP_REPLACE || literalPattern) {
+      return call;
+    }
+    FunctionOverload raw =
+        state.registry.lookup("_REGEXP_REPLACE_RAW").orElseThrow().overloads().stream()
+            .filter(candidate -> candidate.parameterTypes().size() == children.size())
+            .findFirst()
+            .orElseThrow();
+    return new ScalarFunctionExpression(
+        ExpressionType.FUNCTION,
+        raw,
+        casted,
+        result,
+        call.nullable(),
+        null,
+        parsed.span(),
+        call.uniqueName(),
+        call.render());
+  }
+
+  /** Native's checks of {@code REGEXP_REPLACE}'s option: a {@code STRING} literal {@code g}. */
+  private static void requireGlobalOption(BoundExpression option) {
+    if (!(option instanceof LiteralExpression literal)) {
+      throw new BinderException(
+          BINDER
+              + option.render()
+              + " has type "
+              + option.expressionType()
+              + " but LITERAL was expected.",
+          option.span());
+    }
+    if (literal.type().id() != LogicalTypeId.STRING) {
+      throw new BinderException(
+          BINDER
+              + option.render()
+              + " has data type "
+              + option.type()
+              + " but STRING was expected.",
+          option.span());
+    }
+    if (!(literal.value() instanceof BoundValue.StringValue value)
+        || !java.util.Arrays.equals(value.value().copyBytes(), new byte[] {'g'})) {
+      throw new BinderException(
+          BINDER + "regex_replace can only support global replace option: g.", option.span());
+    }
   }
 
   /**
@@ -1713,8 +1792,20 @@ final class ExpressionBinder {
     LogicalType result = target;
     if (source == LogicalTypeId.INTERVAL && target.id() == LogicalTypeId.STRING) {
       kernel = "_INTERVAL_TO_TEXT";
+    } else if (source == LogicalTypeId.BLOB && target.id() == LogicalTypeId.STRING) {
+      kernel = "_BLOB_TO_TEXT";
+    } else if (source == LogicalTypeId.UUID && target.id() == LogicalTypeId.STRING) {
+      kernel = "_UUID_TO_TEXT";
+    } else if (source == LogicalTypeId.JSON && target.id() == LogicalTypeId.STRING) {
+      kernel = "_JSON_TO_TEXT";
     } else if (source != LogicalTypeId.STRING) {
       return null;
+    } else if (target.id() == LogicalTypeId.BLOB) {
+      kernel = "BLOB";
+    } else if (target.id() == LogicalTypeId.UUID) {
+      kernel = "UUID";
+    } else if (target.id() == LogicalTypeId.JSON) {
+      kernel = "_TEXT_TO_JSON";
     } else if (target.id() == LogicalTypeId.INTERVAL) {
       kernel = "_TEXT_TO_INTERVAL";
     } else if (target.id() == LogicalTypeId.DATE) {
@@ -2537,6 +2628,8 @@ final class ExpressionBinder {
           BoundValue.DateValue _,
           BoundValue.TimestampValue _,
           BoundValue.IntervalValue _,
+          BoundValue.BlobValue _,
+          BoundValue.UuidValue _,
           BoundValue.StringListValue _ ->
           false;
     };
@@ -2573,14 +2666,15 @@ final class ExpressionBinder {
   }
 
   /**
-   * Whether a constant involves a nested value: a list, struct, map, or union function or a
-   * nested-typed node.
+   * Whether a constant evaluates through the execution engine: it involves a nested value (a list,
+   * struct, map, or union function or a nested-typed node) or a string function of change 156.
    */
   private static boolean involvesLists(BoundExpression expression) {
     if (isNested(expression.type())
         || (expression instanceof ScalarFunctionExpression function
             && (function.overload().scalarImplementation().isList()
-                || function.overload().scalarImplementation().isNested()))) {
+                || function.overload().scalarImplementation().isNested()
+                || function.overload().scalarImplementation().isText()))) {
       return true;
     }
     for (BoundExpression child : expression.children()) {

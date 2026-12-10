@@ -46,7 +46,9 @@ public final class BinderContracts {
               + " native's timestamp parser (overflowing temporal casts fail beyond native),"
               + " INTERVAL with interval() and duration(), CAST and comparison STRING constants"
               + " folded by native's interval parser, native's operators over DATE, TIMESTAMP and"
-              + " INTERVAL, and INTERVAL * INT64 in both orders beyond native, and"
+              + " INTERVAL, and INTERVAL * INT64 in both orders beyond native, BLOB, UUID and JSON"
+              + " with native's casts to and from STRING, BLOB(), UUID(), OCTET_LENGTH, ENCODE and"
+              + " DECODE (change 158), and"
               + " LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted,"
               + " node and relationship values of directed patterns with the native field order and"
               + " the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and"
@@ -154,7 +156,9 @@ public final class BinderContracts {
           "BoundRegularQuery",
           "LBJ-binder-bound-regular-query",
           PLAN,
-          "one normalized single query (UNION is rejected by the parser)");
+          "normalized single queries, several joined by UNION or UNION ALL with native's column"
+              + " count, column type and mixing checks; the first single query's columns, each"
+              + " nullable when nullable in any single query");
 
   /** One normalized single query. */
   public static final SupportEntry NORMALIZED_SINGLE_QUERY =
@@ -184,7 +188,30 @@ public final class BinderContracts {
           "BoundReadingClause",
           "LBJ-binder-bound-reading-clause",
           PLAN,
-          "sealed over BoundMatchClause, dispatched exhaustively by every consumer");
+          "sealed over BoundMatchClause, BoundUnwindClause and BoundCallClause, dispatched"
+              + " exhaustively by every consumer");
+
+  /** A bound in-query CALL of a table function (change 157). */
+  public static final SupportEntry BOUND_CALL_CLAUSE =
+      implemented(
+          "binder",
+          "BoundCallClause",
+          "LBJ-binder-bound-call-clause",
+          PLAN,
+          "in-query CALL of the catalog table functions, rows computed at binding; standalone"
+              + " CALL and the session, storage and projected-graph table functions are not"
+              + " implemented");
+
+  /** A bound UNWIND clause (change 153). */
+  public static final SupportEntry BOUND_UNWIND_CLAUSE =
+      implemented(
+          "binder",
+          "BoundUnwindClause",
+          "LBJ-binder-bound-unwind-clause",
+          PLAN,
+          "the list expression, an ARRAY cast to its list and a null literal unwinding as a"
+              + " STRING list, and the alias variable of the element type; an untyped null"
+              + " parameter and node or relationship lists fail as unsupported types");
 
   /** A bound MATCH clause. */
   public static final SupportEntry BOUND_MATCH_CLAUSE =
@@ -284,7 +311,18 @@ public final class BinderContracts {
           "PathSemantic",
           "LBJ-binder-path-semantic",
           PLAN,
-          "native walk, trail and ACYCLIC kinds as bound from the pattern keyword");
+          "native walk, trail and ACYCLIC kinds as bound from the pattern keyword; every"
+              + " shortest-path kind is ACYCLIC");
+
+  /** The search kind of a recursive relationship (change 152). */
+  public static final SupportEntry RECURSIVE_SEARCH =
+      implemented(
+          "binder",
+          "RecursiveSearch",
+          "LBJ-binder-recursive-search",
+          PLAN,
+          "every path within the bounds, or native's SHORTEST, ALL SHORTEST, WSHORTEST and ALL"
+              + " WSHORTEST kinds");
 
   /** Recursive details of a variable-length relationship. */
   public static final SupportEntry RECURSIVE_INFO =
@@ -294,7 +332,8 @@ public final class BinderContracts {
           "LBJ-binder-recursive-info",
           PLAN,
           "bounds, semantic, the comprehension's intermediate node and relationship, the split"
-              + " predicates, and the virtual INT64 path length");
+              + " predicates, and the virtual INT64 path length; a shortest-path kind's search,"
+              + " and a weighted one's weight property and virtual DOUBLE cost");
 
   /** A recognized time-respecting path condition (change 150). */
   public static final SupportEntry TIME_RESPECTING_CONDITION =
@@ -358,6 +397,8 @@ public final class BinderContracts {
         NORMALIZED_QUERY_PART,
         BOUND_READING_CLAUSE,
         BOUND_MATCH_CLAUSE,
+        BOUND_UNWIND_CLAUSE,
+        BOUND_CALL_CLAUSE,
         BOUND_PROJECTION_BODY,
         BOUND_STATEMENT_RESULT,
         QUERY_GRAPH,
@@ -367,6 +408,7 @@ public final class BinderContracts {
         PARAMETER_VALUES,
         PARAMETER_SIGNATURE,
         PATH_SEMANTIC,
+        RECURSIVE_SEARCH,
         RECURSIVE_INFO,
         TIME_RESPECTING_CONDITION,
         RECURSIVE_PATH,

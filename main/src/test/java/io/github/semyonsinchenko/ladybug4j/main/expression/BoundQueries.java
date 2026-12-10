@@ -64,11 +64,9 @@ final class BoundQueries {
     }
     for (NormalizedQueryPart part : query.singleQueries().get(0).queryParts()) {
       for (BoundReadingClause reading : part.readingClauses()) {
-        BoundMatchClause match =
-            switch (reading) {
-              case BoundMatchClause clause -> clause;
-            };
-        match.predicate().ifPresent(filters::add);
+        if (reading instanceof BoundMatchClause match) {
+          match.predicate().ifPresent(filters::add);
+        }
       }
       BoundProjectionBody body = part.projectionBody();
       for (BoundExpression expression : body.projectionExpressions()) {

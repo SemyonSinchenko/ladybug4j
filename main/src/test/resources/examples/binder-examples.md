@@ -88,6 +88,6 @@ MATCH (p:Person {firstName: "Ann", lastName: "Lee"}) RETURN p.ID
 <!-- expect: unsupported LBJ-binder-unsupported-patterns -->
 
 ```cypher
-MATCH (p:Person) RETURN lower(p.firstName)
+MATCH (p:Person) RETURN levenshtein(p.firstName, "A")
 ```
 <!-- expect: unsupported LBJ-function-unsupported-builtin -->

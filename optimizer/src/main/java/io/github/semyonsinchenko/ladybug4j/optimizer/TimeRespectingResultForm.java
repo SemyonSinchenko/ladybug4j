@@ -102,6 +102,7 @@ final class TimeRespectingResultForm implements OptimizerPass {
             List.of(mark(join.probe(), probeRead, context), mark(join.build(), null, context)));
       }
       case LogicalOperator.ScanNodeTable _,
+          LogicalOperator.Unwind _,
           LogicalOperator.Extend _,
           LogicalOperator.PathPropertyProbe _,
           LogicalOperator.NodeLabelFilter _,
@@ -109,6 +110,7 @@ final class TimeRespectingResultForm implements OptimizerPass {
           LogicalOperator.MultiplicityReducer _,
           LogicalOperator.Limit _,
           LogicalOperator.Intersect _,
+          LogicalOperator.Union _,
           LogicalOperator.CrossProduct _,
           LogicalOperator.SemiMasker _,
           LogicalOperator.Accumulate _,
@@ -117,6 +119,7 @@ final class TimeRespectingResultForm implements OptimizerPass {
           LogicalOperator.CountAntiEdgeChain _,
           LogicalOperator.QueryPrimaryKeyLookup _,
           LogicalOperator.DummyScan _,
+          LogicalOperator.TableFunctionCall _,
           LogicalOperator.ExpressionsScan _,
           LogicalOperator.EmptyResult _ -> {
         List<LogicalOperator> children = new ArrayList<>();

@@ -27,7 +27,7 @@ class LdbcCompatibilityTest {
 
   private static final String GENDER_COUNTS = "MATCH (p:Person) RETURN p.gender, COUNT(*);";
   private static final String NATIVE_GENDER_ROWS = "[[\"female\", \"136\"], [\"male\", \"114\"]]";
-  private static final String UNWIND = "UNWIND [1, 2] AS x RETURN x;";
+  private static final String WRITE = "MATCH (a) SET a.x = 1 RETURN a;";
 
   @TempDir Path scratch;
 
@@ -126,8 +126,8 @@ class LdbcCompatibilityTest {
                 entry("wrong", GENDER_COUNTS, ", \"rows\": [[\"female\", \"1\"]]"),
                 entry("gender", GENDER_COUNTS, ", \"rows\": " + NATIVE_GENDER_ROWS),
                 entry(
-                    "unwind",
-                    UNWIND,
+                    "write",
+                    WRITE,
                     ", \"excluded\": {\"diagnosticId\": \"LBJ-parser-unsupported-clauses\"}")),
             "1,4");
     assertEquals(new LdbcCompatibility.Summary(2, 2, 2, 0), run.summary());
@@ -135,10 +135,10 @@ class LdbcCompatibilityTest {
         List.of(
             "FAIL     wrong with 1 worker: native returned 1 rows, ladybug4j 2",
             "PASS     gender with 1 worker (2 rows)",
-            "EXCLUDED unwind with 1 worker: fails at prepare with LBJ-parser-unsupported-clauses",
+            "EXCLUDED write with 1 worker: fails at prepare with LBJ-parser-unsupported-clauses",
             "FAIL     wrong with 4 workers: native returned 1 rows, ladybug4j 2",
             "PASS     gender with 4 workers (2 rows)",
-            "EXCLUDED unwind with 4 workers: fails at prepare with LBJ-parser-unsupported-clauses",
+            "EXCLUDED write with 4 workers: fails at prepare with LBJ-parser-unsupported-clauses",
             "2 passed, 2 failed, 2 excluded, 0 known failures"),
         run.lines());
   }

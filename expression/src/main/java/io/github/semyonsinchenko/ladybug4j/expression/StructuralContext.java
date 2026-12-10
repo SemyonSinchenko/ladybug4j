@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.ListWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.NestedComparator;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.PathWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.PatternCache;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.RegexCache;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.StructWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.UnionWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ValueAccess;
@@ -44,7 +45,7 @@ final class StructuralContext implements AutoCloseable {
 
   /** The context of a kernel without structural operands. */
   static final StructuralContext NONE =
-      new StructuralContext(null, null, null, null, null, null, null, null, null, null);
+      new StructuralContext(null, null, null, null, null, null, null, null, null, null, null);
 
   final ValueAccess[] accesses;
   final ArgumentAccess arguments;
@@ -55,6 +56,7 @@ final class StructuralContext implements AutoCloseable {
   final PathWriter paths;
   final NestedComparator comparator;
   final PatternCache patterns;
+  final RegexCache regexes;
   private final MemoryMetrics metrics;
 
   private StructuralContext(
@@ -67,6 +69,7 @@ final class StructuralContext implements AutoCloseable {
       PathWriter paths,
       NestedComparator comparator,
       PatternCache patterns,
+      RegexCache regexes,
       MemoryMetrics metrics) {
     this.metrics = metrics;
     this.accesses = accesses;
@@ -78,6 +81,7 @@ final class StructuralContext implements AutoCloseable {
     this.paths = paths;
     this.comparator = comparator;
     this.patterns = patterns;
+    this.regexes = regexes;
   }
 
   /**
@@ -199,6 +203,7 @@ final class StructuralContext implements AutoCloseable {
         paths,
         comparator,
         usesPatterns(implementation) ? new PatternCache() : null,
+        implementation.isRegex() ? new RegexCache() : null,
         governor.metrics());
   }
 
@@ -259,7 +264,8 @@ final class StructuralContext implements AutoCloseable {
         || implementation == ScalarImplementation.MONTH_NAME
         || implementation == ScalarImplementation.INTERVAL_TO_TEXT
         || implementation == ScalarImplementation.FORMAT_LOCAL
-        || implementation == ScalarImplementation.FORMAT_INSTANT;
+        || implementation == ScalarImplementation.FORMAT_INSTANT
+        || implementation.computesText();
   }
 
   /** Whether the kernel keeps a compiled datetime pattern or text scratch per evaluator. */
@@ -391,6 +397,40 @@ final class StructuralContext implements AutoCloseable {
           CAST_TO_TIMESTAMP_NS,
           CAST_TO_TIMESTAMP_TZ,
           CONTAINS,
+          STARTS_WITH,
+          ENDS_WITH,
+          LOWER,
+          UPPER,
+          INITCAP,
+          TRIM,
+          LTRIM,
+          RTRIM,
+          REPEAT,
+          REPLACE,
+          LPAD,
+          RPAD,
+          SUBSTRING,
+          LEFT,
+          RIGHT,
+          REVERSE,
+          STRING_EXTRACT,
+          STRING_LIST_EXTRACT,
+          STRING_SIZE,
+          SPLIT_PART,
+          BLOB_TO_TEXT,
+          TEXT_TO_BLOB,
+          UUID_TO_TEXT,
+          TEXT_TO_UUID,
+          COPY_TEXT,
+          OCTET_LENGTH,
+          DECODE,
+          REGEXP_FULL_MATCH,
+          REGEXP_MATCHES,
+          REGEXP_REPLACE,
+          REGEXP_REPLACE_RAW,
+          REGEXP_EXTRACT,
+          REGEXP_EXTRACT_ALL,
+          REGEXP_SPLIT_TO_ARRAY,
           TO_DATE,
           COUNT,
           SUM,

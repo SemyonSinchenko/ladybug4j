@@ -18,7 +18,12 @@ public final class Utf8Constant {
   private final long nativeHash;
 
   Utf8Constant(String literal) {
-    bytes = literal.getBytes(StandardCharsets.UTF_8);
+    this(literal.getBytes(StandardCharsets.UTF_8));
+  }
+
+  /** A constant of arbitrary bytes: a {@code BLOB} constant (change 158) need not be UTF-8. */
+  Utf8Constant(byte[] value) {
+    bytes = value.clone();
     MemorySegment mutable = Arena.ofAuto().allocate(bytes.length);
     MemorySegment.copy(MemorySegment.ofArray(bytes), 0, mutable, 0, bytes.length);
     nativeHash = StringKernels.hash(mutable, 0, bytes.length, null);

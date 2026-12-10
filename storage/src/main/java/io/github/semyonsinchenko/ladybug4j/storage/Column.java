@@ -707,7 +707,8 @@ final class Column {
         requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
         yield new Pairing(ValueForm.BOOLEAN, 1, false);
       }
-      case STRING -> {
+      // BLOB and JSON are string chunks (change 158); JSON keeps its own physical code.
+      case STRING, BLOB, JSON -> {
         requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
         yield new Pairing(ValueForm.STRING, 0, false);
       }
@@ -716,9 +717,10 @@ final class Column {
         // On disk one eight-byte unsigned offset, not the 16-byte in-memory internalID_t.
         yield new Pairing(ValueForm.INTERNAL_ID, 8, false);
       }
-      case INT128, UINT128 -> {
+      // A UUID is a stored INT128 whose top bit native flips, so signed order is text order.
+      case INT128, UINT128, UUID -> {
         requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
-        yield new Pairing(ValueForm.WIDE, 16, id == LogicalTypeId.INT128);
+        yield new Pairing(ValueForm.WIDE, 16, id != LogicalTypeId.UINT128);
       }
       case INTERVAL -> {
         requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
@@ -732,19 +734,7 @@ final class Column {
             ? new Pairing(ValueForm.WIDE, 16, true)
             : new Pairing(ValueForm.INTEGER, decimalPhysical.width(), true);
       }
-      case ANY,
-          NODE,
-          REL,
-          RECURSIVE_REL,
-          BLOB,
-          LIST,
-          ARRAY,
-          STRUCT,
-          UNION,
-          MAP,
-          POINTER,
-          UUID,
-          JSON ->
+      case ANY, NODE, REL, RECURSIVE_REL, LIST, ARRAY, STRUCT, UNION, MAP, POINTER ->
           throw noDecodableBody(tableName, columnId, columnName, type, support);
     };
   }

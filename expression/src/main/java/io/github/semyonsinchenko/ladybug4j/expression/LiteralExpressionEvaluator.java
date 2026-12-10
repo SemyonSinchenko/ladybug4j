@@ -93,6 +93,9 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
         && type != LogicalTypeId.DATE
         && !TimestampText.isTimestamp(type)
         && type != LogicalTypeId.STRING
+        && type != LogicalTypeId.BLOB
+        && type != LogicalTypeId.UUID
+        && type != LogicalTypeId.JSON
         && type != LogicalTypeId.BOOL) {
       throw new IllegalArgumentException("no literal layout for " + type);
     }

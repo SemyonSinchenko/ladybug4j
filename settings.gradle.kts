@@ -38,5 +38,6 @@ include("graph")
 include("main")
 include("tools")
 include("codegen")
+include("re2j")
 
 rootProject.name = "ladybug4j"

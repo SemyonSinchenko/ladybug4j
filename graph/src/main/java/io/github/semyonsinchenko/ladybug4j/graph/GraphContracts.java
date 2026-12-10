@@ -39,7 +39,20 @@ public final class GraphContracts {
           "PathEnumerator",
           "LBJ-graph-path-enumerator",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "used by variable-length patterns");
+          "used by variable-length patterns, and by SHORTEST and ALL SHORTEST over first-visit"
+              + " parent records, one path per destination for SHORTEST");
+
+  /** WeightedShortestSearch: the search of WSHORTEST and ALL WSHORTEST patterns (change 152). */
+  public static final SupportEntry WEIGHTED_SHORTEST_SEARCH =
+      implemented(
+          "graph",
+          "WeightedShortestSearch",
+          "LBJ-graph-weighted-shortest-search",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "the lowest total weight over every path of at most the upper bound's hops, one source"
+              + " at a time, by per-level relaxation with dominated states dropped; integer and"
+              + " floating weights read as DOUBLE, a negative or null weight failing with native's"
+              + " runtime text; one path per destination, or every tied simple path");
 
   /** RecursiveGraph runtime contract. */
   public static final SupportEntry RECURSIVE_GRAPH =
@@ -204,6 +217,7 @@ public final class GraphContracts {
         FRONTIER_VIEW,
         FRONTIER_RUNTIME,
         TIME_RESPECTING_SEARCH,
+        WEIGHTED_SHORTEST_SEARCH,
         MULTIPLICITY_OVERFLOW);
   }
 }

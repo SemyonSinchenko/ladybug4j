@@ -89,7 +89,7 @@ def test_a_result_with_no_rows_shows_its_header_and_zero_rows(app):
     ("statement", "prefix"),
     [
         ("MATCH (p:Person RETURN p", "LBJ-client-parser: "),
-        ("UNWIND [1, 2] AS x RETURN x", "LBJ-parser-unsupported-clauses: "),
+        ("MATCH (a) SET a.x = 1 RETURN a", "LBJ-parser-unsupported-clauses: "),
     ],
     ids=["syntax-error", "unsupported-feature"],
 )

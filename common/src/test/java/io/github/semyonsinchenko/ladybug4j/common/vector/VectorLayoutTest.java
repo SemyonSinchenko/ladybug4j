@@ -135,7 +135,7 @@ class VectorLayoutTest {
             DOUBLE,
             FLOAT ->
             assertEquals(VectorLayout.fixedWidth(type.width(), true), layout, type.name());
-        case STRING -> assertEquals(VectorLayout.utf8(true), layout);
+        case STRING, JSON -> assertEquals(VectorLayout.utf8(true), layout, type.name());
         case INTERNAL_ID -> assertEquals(VectorLayout.internalId(), layout);
         default -> assertEquals(VectorLayout.unsupported(type.name()), layout, type.name());
       }

@@ -1,10 +1,12 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundCallClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundReadingClause;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundUnwindClause;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
@@ -77,11 +79,12 @@ final class PropertyCollector {
 
   private void visitPart(NormalizedQueryPart part) {
     for (BoundReadingClause reading : part.readingClauses()) {
-      BoundMatchClause clause =
-          switch (reading) {
-            case BoundMatchClause match -> match;
-          };
-      clause.predicate().ifPresent(this::visit);
+      switch (reading) {
+        case BoundMatchClause clause -> clause.predicate().ifPresent(this::visit);
+        // Native PropertyCollector::visitUnwind collects the unwound expression.
+        case BoundUnwindClause unwind -> visit(unwind.inExpression());
+        case BoundCallClause call -> call.predicate().ifPresent(this::visit);
+      }
     }
     BoundProjectionBody body = part.projectionBody();
     for (BoundExpression expression : body.projectionExpressions()) {

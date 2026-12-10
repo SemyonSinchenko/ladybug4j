@@ -16,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedSubqueryExpre
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedVariableExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.SubqueryType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ArrowDirection;
+import io.github.semyonsinchenko.ladybug4j.parser.query.CallClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClauseType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.NodePattern;
@@ -33,6 +34,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.query.RelPattern;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ReturnClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.SingleQuery;
 import io.github.semyonsinchenko.ladybug4j.parser.query.SortItem;
+import io.github.semyonsinchenko.ladybug4j.parser.query.UnwindClause;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -150,11 +152,15 @@ final class Transformer {
     if (!regularQuery.oC_Return().isEmpty()) {
       throw new IllegalStateException("RETURN-not-at-end must have been reported by the parser");
     }
-    SingleQuery singleQuery = transformSingleQuery(regularQuery.oC_SingleQuery());
-    if (!regularQuery.oC_Union().isEmpty()) {
-      throw unsupported(UnsupportedSyntax.UNION, regularQuery.oC_Union(0));
+    List<SingleQuery> singleQueries = new ArrayList<>();
+    List<Boolean> unionAll = new ArrayList<>();
+    singleQueries.add(transformSingleQuery(regularQuery.oC_SingleQuery()));
+    // Native transformQuery: every UNION arm in order, with its ALL flag (change 154).
+    for (CypherParser.OC_UnionContext union : regularQuery.oC_Union()) {
+      singleQueries.add(transformSingleQuery(union.oC_SingleQuery()));
+      unionAll.add(union.ALL() != null);
     }
-    return new RegularQuery(List.of(singleQuery), List.of(), firstParameters(), span(ctx));
+    return new RegularQuery(singleQueries, unionAll, firstParameters(), span(ctx));
   }
 
   /**
@@ -220,11 +226,38 @@ final class Transformer {
     if (ctx.oC_Match() != null) {
       return transformMatch(ctx.oC_Match());
     } else if (ctx.oC_Unwind() != null) {
-      throw unsupported(UnsupportedSyntax.UNWIND, ctx);
+      CypherParser.OC_UnwindContext unwind = ctx.oC_Unwind();
+      return new UnwindClause(
+          transformExpression(unwind.oC_Expression()),
+          transformVariable(unwind.oC_Variable()),
+          span(unwind));
     } else if (ctx.iC_InQueryCall() != null) {
-      throw unsupported(UnsupportedSyntax.IN_QUERY_CALL, ctx);
+      return transformInQueryCall(ctx.iC_InQueryCall());
     }
     throw unsupported(UnsupportedSyntax.LOAD_FROM, ctx);
+  }
+
+  /** Native {@code transformInQueryCall}. */
+  private CallClause transformInQueryCall(CypherParser.IC_InQueryCallContext ctx) {
+    List<CallClause.YieldItem> yieldItems = new ArrayList<>();
+    if (ctx.oC_YieldItems() != null) {
+      for (CypherParser.OC_YieldItemContext item : ctx.oC_YieldItems().oC_YieldItem()) {
+        List<CypherParser.OC_VariableContext> variables = item.oC_Variable();
+        yieldItems.add(
+            variables.size() == 2
+                ? new CallClause.YieldItem(
+                    transformVariable(variables.get(0)),
+                    Optional.of(transformVariable(variables.get(1))))
+                : new CallClause.YieldItem(transformVariable(variables.get(0)), Optional.empty()));
+      }
+    }
+    return new CallClause(
+        transformFunctionInvocation(ctx.oC_FunctionInvocation()),
+        ctx.oC_Where() == null
+            ? Optional.empty()
+            : Optional.of(transformExpression(ctx.oC_Where().oC_Expression())),
+        yieldItems,
+        span(ctx));
   }
 
   private UnsupportedSyntaxException unsupportedUpdatingClause(
@@ -330,14 +363,14 @@ final class Transformer {
       }
       if (detail.iC_RecursiveDetail() != null) {
         relType = recursiveRelType(detail.iC_RecursiveDetail());
-        if (relType == QueryRelType.SHORTEST
-            || relType == QueryRelType.ALL_SHORTEST
-            || relType == QueryRelType.WEIGHTED_SHORTEST
-            || relType == QueryRelType.ALL_WEIGHTED_SHORTEST) {
-          // Native parses the shortest kinds; this stage does not transform their plans yet.
-          throw unsupported(UnsupportedSyntax.RECURSIVE_RELATIONSHIP, ctx);
+        RecursiveRelPatternInfo info = transformRecursiveDetail(detail.iC_RecursiveDetail());
+        CypherParser.IC_RecursiveTypeContext type = detail.iC_RecursiveDetail().iC_RecursiveType();
+        if (type != null && type.WSHORTEST() != null) {
+          info =
+              info.withWeightProperty(
+                  transformSymbolicName(type.oC_PropertyKeyName().oC_SymbolicName()));
         }
-        recursive = Optional.of(transformRecursiveDetail(detail.iC_RecursiveDetail()));
+        recursive = Optional.of(info);
       }
       if (detail.iC_Properties() != null) {
         properties = transformProperties(detail.iC_Properties());
@@ -415,7 +448,8 @@ final class Transformer {
         nodeProjections,
         hasProjectionLists,
         Optional.of(span(comprehension)),
-        span(detail));
+        span(detail),
+        Optional.empty());
   }
 
   /**
@@ -669,11 +703,10 @@ final class Transformer {
     if (stringOperator == null) {
       return left;
     }
-    if (stringOperator.oC_RegularExpression() != null) {
-      throw unsupported(UnsupportedSyntax.REGEX_MATCH, ctx);
-    }
     String functionName;
-    if (stringOperator.STARTS() != null) {
+    if (stringOperator.oC_RegularExpression() != null) {
+      functionName = "REGEXP_FULL_MATCH";
+    } else if (stringOperator.STARTS() != null) {
       functionName = "STARTS_WITH";
     } else if (stringOperator.ENDS() != null) {
       functionName = "ENDS_WITH";

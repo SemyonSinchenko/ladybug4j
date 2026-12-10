@@ -48,6 +48,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryK
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.TableFunctionCall;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanEstimates;
 import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
@@ -173,10 +174,9 @@ public final class CardinalityEstimator {
     for (NormalizedSingleQuery single : query.singleQueries()) {
       for (NormalizedQueryPart part : single.queryParts()) {
         for (BoundReadingClause reading : part.readingClauses()) {
-          BoundMatchClause clause =
-              switch (reading) {
-                case BoundMatchClause match -> match;
-              };
+          if (!(reading instanceof BoundMatchClause clause)) {
+            continue;
+          }
           for (QueryGraph graph : clause.collection().graphs()) {
             for (NodeExpression node : graph.nodes()) {
               long domain = 0;
@@ -473,6 +473,8 @@ public final class CardinalityEstimator {
           // Native stores placeholder statistics for INTERVAL: no range estimate.
           BoundValue.IntervalValue _,
           BoundValue.StringValue _,
+          BoundValue.BlobValue _,
+          BoundValue.UuidValue _,
           BoundValue.StringListValue _ ->
           Double.NaN;
     };
@@ -697,12 +699,25 @@ public final class CardinalityEstimator {
             yield new Estimate(cardinality, child.cost(), child.multipliers());
           }
           case Extend extend -> extend(extend);
+          // Native estimates an unwind at its child's cardinality.
+          case LogicalOperator.Unwind unwind -> estimate(unwind.child());
           case RecursiveExtend extend -> recursiveExtend(extend);
           // One row in, one row out: the probe adds the path value to each extended row.
           case PathPropertyProbe probe -> estimate(probe.child());
           case HashJoin join -> hashJoin(join);
           case Intersect intersect -> intersect(intersect);
           case CrossProduct crossProduct -> crossProduct(crossProduct);
+          // A union's rows are its children's rows, and its cost theirs (change 154).
+          case LogicalOperator.Union union -> {
+            long cardinality = 0;
+            long cost = 0;
+            for (LogicalOperator child : union.children()) {
+              Estimate estimate = estimate(child);
+              cardinality = add(cardinality, estimate.cardinality());
+              cost = add(cost, estimate.cost());
+            }
+            yield new Estimate(atLeastOne(cardinality), cost, Map.of());
+          }
           case Aggregate aggregate -> {
             Estimate child = estimate(aggregate.child());
             yield new Estimate(aggregate(aggregate, child.cardinality()), child.cost(), Map.of());
@@ -722,6 +737,7 @@ public final class CardinalityEstimator {
           case CountExtendChain ignored -> new Estimate(1, 0, Map.of());
           case CountAntiEdgeChain ignored -> new Estimate(1, 0, Map.of());
           case DummyScan ignored -> new Estimate(1, 0, Map.of());
+          case TableFunctionCall call -> new Estimate(Math.max(1, call.rows().size()), 0, Map.of());
           case ExpressionsScan scan -> new Estimate(expressionsScan(scan), 0, Map.of());
           case EmptyResult ignored -> new Estimate(1, 0, Map.of());
           case NodeLabelFilter _,

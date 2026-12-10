@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import decimal
+import uuid
 import threading
 import weakref
 from collections.abc import Mapping
@@ -99,11 +100,16 @@ def _parameter_values(parameters: Mapping[str, object] | None) -> list[tuple[str
             values.append(("date", name, (value - _EPOCH).days))
         elif isinstance(value, datetime.timedelta):
             values.append(("interval", name, (0, value.days, value.seconds * 1_000_000 + value.microseconds)))
+        elif isinstance(value, uuid.UUID):
+            values.append(("uuid", name, value.int))
+        elif isinstance(value, (bytes, bytearray, memoryview)):
+            values.append(("blob", name, bytes(value)))
         else:
             raise UnsupportedFeatureError(
                 "LBJ-main-client-parameter-types",
                 f"parameter {name} has the type {type(value).__name__}; supported are None, bool,"
-                " int, float, decimal.Decimal, str, datetime.date, datetime.datetime and datetime.timedelta",
+                " int, float, decimal.Decimal, str, bytes, uuid.UUID, datetime.date, datetime.datetime"
+                " and datetime.timedelta",
             )
     return values
 

@@ -31,6 +31,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryK
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.TableFunctionCall;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
 import io.github.semyonsinchenko.ladybug4j.planner.ScanNodeTableType;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskKeyType;
@@ -98,6 +99,7 @@ final class HashJoinSipOptimizer extends NativePass {
               case Intersect intersect -> intersect(intersect, context);
               case ScanNodeTable _,
                   Extend _,
+                  LogicalOperator.Unwind _,
                   RecursiveExtend _,
                   PathPropertyProbe _,
                   NodeLabelFilter _,
@@ -109,6 +111,7 @@ final class HashJoinSipOptimizer extends NativePass {
                   OrderBy _,
                   MultiplicityReducer _,
                   Limit _,
+                  LogicalOperator.Union _,
                   CrossProduct _,
                   SemiMasker _,
                   Accumulate _,
@@ -117,6 +120,7 @@ final class HashJoinSipOptimizer extends NativePass {
                   CountAntiEdgeChain _,
                   QueryPrimaryKeyLookup _,
                   DummyScan _,
+                  TableFunctionCall _,
                   ExpressionsScan _,
                   EmptyResult _ ->
                   operator;

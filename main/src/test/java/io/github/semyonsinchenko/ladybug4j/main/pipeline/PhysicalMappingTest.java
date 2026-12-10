@@ -105,8 +105,8 @@ class PhysicalMappingTest {
           Map.entry("HASH_JOIN(COUNT)", "implemented"),
           Map.entry("SEMI_MASKER(NODE, SCAN_NODE, tables=1)", "implemented"),
           Map.entry("SEMI_MASKER(NODE, EXTEND_NBR_NODE, tables=1)", "implemented"),
-          Map.entry("INTERSECT", "LBJ-processor-intersect"),
-          Map.entry("CROSS_PRODUCT", "LBJ-processor-cross-product"),
+          Map.entry("INTERSECT", "implemented"),
+          Map.entry("CROSS_PRODUCT", "implemented"),
           Map.entry("AGGREGATE", "implemented"),
           Map.entry("DISTINCT", "implemented"),
           Map.entry("ORDER_BY", "implemented"),
@@ -498,10 +498,10 @@ class PhysicalMappingTest {
     assertEquals(
         "DISTINCT payload " + id.render() + " of type " + id.type(), propertyPayload.getMessage());
 
-    // A UUID property is not admitted inside a value, so the value has no execution layout.
+    // A POINTER property is not admitted inside a value, so the value has no execution layout.
     List<LogicalType.StructField> fields =
         new ArrayList<>(((LogicalType.StructTypeInfo) b.type().extraTypeInfo()).fields());
-    fields.add(new LogicalType.StructField("span", LogicalType.of(LogicalTypeId.UUID)));
+    fields.add(new LogicalType.StructField("span", LogicalType.of(LogicalTypeId.POINTER)));
     BoundExpression.NodeExpression unsupported =
         new BoundExpression.NodeExpression(
             b.uniqueName(),
@@ -759,8 +759,8 @@ class PhysicalMappingTest {
 
   /**
    * "Optional accumulate stays deferred" and "Accumulate carries no mark": a logical accumulate has
-   * only its type, child and schema, so a marked accumulate never reaches mapping and needs no
-   * rejection (change 116).
+   * only its type, its flat expressions (change 142), child and schema, so a marked accumulate
+   * never reaches mapping and needs no rejection (change 116).
    */
   @Test
   void accumulateCarriesNoMark() {
@@ -768,7 +768,7 @@ class PhysicalMappingTest {
     for (var component : LogicalOperator.Accumulate.class.getRecordComponents()) {
       components.add(component.getName());
     }
-    assertEquals(List.of("accumulateType", "child", "schema"), components);
+    assertEquals(List.of("accumulateType", "flatExpressions", "child", "schema"), components);
   }
 
   /**

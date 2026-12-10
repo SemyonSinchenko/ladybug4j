@@ -179,6 +179,21 @@ class HashJoinPipelineTest {
         assertTrue(buildText.startsWith(keys), buildText);
       }
     }
+    // Or, as native v0.22.1 plans it (change 141), an intersection on b over builds keyed by a and
+    // o, each finished in its own pipeline before the intersection's.
+    for (PhysicalOperator intersect : operators(multiKey, PhysicalOperatorType.INTERSECT)) {
+      twoKeys = true;
+      Pipeline probePipeline = pipelineOf(multiKey, intersect);
+      List<PhysicalOperator> builds = intersect.children().subList(1, intersect.children().size());
+      assertEquals(2, builds.size(), multiKey.explain());
+      for (PhysicalOperator build : builds) {
+        assertSame(PhysicalOperatorType.INTERSECT_BUILD, build.type());
+        assertTrue(build.describe().endsWith("intersect=#" + intersect.id()), build.describe());
+        Pipeline buildPipeline = pipelineOf(multiKey, build);
+        assertSame(build, buildPipeline.sink(), multiKey.explain());
+        assertTrue(probePipeline.dependencies().contains(buildPipeline), multiKey.explain());
+      }
+    }
     assertTrue(twoKeys, multiKey.explain());
     assertEquals(2, operators(fixture.map(STACKED), PhysicalOperatorType.HASH_JOIN_BUILD).size());
     PhysicalPlan probeToBuild = fixture.mapFragment(probeToBuild());

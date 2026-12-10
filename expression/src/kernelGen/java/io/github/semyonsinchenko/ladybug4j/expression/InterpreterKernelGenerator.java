@@ -952,6 +952,7 @@ public final class InterpreterKernelGenerator {
           "NestedComparator",
           "PathWriter",
           "PatternCache",
+          "RegexCache",
           "StructWriter",
           "UnionWriter",
           "ValueAccess",
@@ -978,6 +979,7 @@ public final class InterpreterKernelGenerator {
       case "StructWriter" -> "context.structs";
       case "PathWriter" -> "context.paths";
       case "PatternCache" -> "context.patterns";
+      case "RegexCache" -> "context.regexes";
       case "UnionWriter" -> "context.unions";
       case "NestedComparator" -> "context.comparator";
       case "int" -> "position";

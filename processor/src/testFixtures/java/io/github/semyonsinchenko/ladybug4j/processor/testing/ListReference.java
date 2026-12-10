@@ -23,6 +23,7 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.ListDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ListWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.NestedComparator;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.NestedDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.StringDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.StructWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.UnionWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ValueAccess;
@@ -45,10 +46,13 @@ final class ListReference {
 
   private ListReference() {}
 
-  /** Whether {@code function} is evaluated here: a nested function or a nested comparison. */
+  /**
+   * Whether {@code function} is evaluated here: a nested function, a nested comparison, or a string
+   * function of change 156, which writes its value through a {@link ValueWriter} as well.
+   */
   static boolean handles(ScalarFunctionExpression function) {
     ScalarImplementation implementation = function.overload().scalarImplementation();
-    if (implementation.isList() || implementation.isNested()) {
+    if (implementation.isList() || implementation.isNested() || implementation.isText()) {
       return true;
     }
     return !function.children().isEmpty() && isNested(function.children().getFirst().type());
@@ -439,8 +443,143 @@ final class ListReference {
         writer.finish();
         return OUTPUT;
       }
+      case STARTS_WITH, ENDS_WITH -> {
+        byte[] text = bytes(arguments, 0);
+        byte[] affix = bytes(arguments, 1);
+        MemorySegment t = MemorySegment.ofArray(text);
+        MemorySegment f = MemorySegment.ofArray(affix);
+        return implementation == ScalarImplementation.STARTS_WITH
+            ? StringDefinitions.startsWith(t, 0, text.length, f, 0, affix.length)
+            : StringDefinitions.endsWith(t, 0, text.length, f, 0, affix.length);
+      }
+      case STRING_SIZE -> {
+        byte[] text = bytes(arguments, 0);
+        return StringDefinitions.size(MemorySegment.ofArray(text), 0, text.length);
+      }
+      case LOWER,
+          UPPER,
+          INITCAP,
+          TRIM,
+          LTRIM,
+          RTRIM,
+          REPEAT,
+          REPLACE,
+          LPAD,
+          RPAD,
+          SUBSTRING,
+          LEFT,
+          RIGHT,
+          REVERSE,
+          STRING_EXTRACT,
+          STRING_LIST_EXTRACT,
+          SPLIT_PART -> {
+        ValueWriter writer = new ValueWriter(out.layout(), 1, governor);
+        owned.add(writer);
+        writer.bind(out);
+        RuntimeException failure = text(implementation, arguments, writer, errors);
+        if (failure != null) {
+          return failure;
+        }
+        writer.finish();
+        return OUTPUT;
+      }
       default -> throw new AssertionError("no list reference for " + implementation);
     }
+  }
+
+  private static byte[] bytes(List<Object> arguments, int index) {
+    return ((RowReferenceEvaluator.Str) arguments.get(index)).bytes();
+  }
+
+  /** A string function of change 156 written at row 0; its native error when it fails. */
+  private static RuntimeException text(
+      ScalarImplementation implementation,
+      List<Object> arguments,
+      ValueWriter writer,
+      ErrorSink errors) {
+    byte[] text = bytes(arguments, 0);
+    MemorySegment t = MemorySegment.ofArray(text);
+    int n = text.length;
+    switch (implementation) {
+      case LOWER -> {
+        StringDefinitions.lower(t, 0, n, writer, 0, errors);
+        return errors.takeFailure() ? StringDefinitions.lowerFailure(t, 0, n, writer, 0) : null;
+      }
+      case UPPER -> {
+        StringDefinitions.upper(t, 0, n, writer, 0, errors);
+        return errors.takeFailure() ? StringDefinitions.upperFailure(t, 0, n, writer, 0) : null;
+      }
+      case INITCAP -> {
+        StringDefinitions.initCap(t, 0, n, writer, 0, errors);
+        return errors.takeFailure() ? StringDefinitions.initCapFailure(t, 0, n, writer, 0) : null;
+      }
+      case TRIM -> StringDefinitions.trim(t, 0, n, writer, 0);
+      case LTRIM -> StringDefinitions.ltrim(t, 0, n, writer, 0);
+      case RTRIM -> StringDefinitions.rtrim(t, 0, n, writer, 0);
+      case REPEAT -> {
+        long count = (Long) arguments.get(1);
+        StringDefinitions.repeat(t, 0, n, count, writer, 0, errors);
+        return errors.takeFailure()
+            ? StringDefinitions.repeatFailure(t, 0, n, count, writer, 0)
+            : null;
+      }
+      case REPLACE -> {
+        byte[] search = bytes(arguments, 1);
+        byte[] replacement = bytes(arguments, 2);
+        StringDefinitions.replace(
+            t,
+            0,
+            n,
+            MemorySegment.ofArray(search),
+            0,
+            search.length,
+            MemorySegment.ofArray(replacement),
+            0,
+            replacement.length,
+            writer,
+            0);
+      }
+      case LPAD, RPAD -> {
+        long width = (Long) arguments.get(1);
+        byte[] pad = bytes(arguments, 2);
+        MemorySegment p = MemorySegment.ofArray(pad);
+        boolean left = implementation == ScalarImplementation.LPAD;
+        if (left) {
+          StringDefinitions.lpad(t, 0, n, width, p, 0, pad.length, writer, 0, errors);
+        } else {
+          StringDefinitions.rpad(t, 0, n, width, p, 0, pad.length, writer, 0, errors);
+        }
+        if (errors.takeFailure()) {
+          return left
+              ? StringDefinitions.lpadFailure(t, 0, n, width, p, 0, pad.length, writer, 0)
+              : StringDefinitions.rpadFailure(t, 0, n, width, p, 0, pad.length, writer, 0);
+        }
+      }
+      case SUBSTRING ->
+          StringDefinitions.substring(
+              t, 0, n, (Long) arguments.get(1), (Long) arguments.get(2), writer, 0);
+      case LEFT -> StringDefinitions.left(t, 0, n, (Long) arguments.get(1), writer, 0);
+      case RIGHT -> StringDefinitions.right(t, 0, n, (Long) arguments.get(1), writer, 0);
+      case REVERSE -> StringDefinitions.reverse(t, 0, n, writer, 0);
+      case STRING_EXTRACT -> StringDefinitions.extract(t, 0, n, (Long) arguments.get(1), writer, 0);
+      case STRING_LIST_EXTRACT ->
+          StringDefinitions.listExtract(t, 0, n, (Long) arguments.get(1), writer, 0);
+      case SPLIT_PART -> {
+        byte[] separator = bytes(arguments, 1);
+        StringDefinitions.splitPart(
+            t,
+            0,
+            n,
+            MemorySegment.ofArray(separator),
+            0,
+            separator.length,
+            (Long) arguments.get(2),
+            writer,
+            0);
+      }
+      default -> throw new AssertionError(implementation);
+    }
+    return null;
   }
 
   private static ListWriter writer(

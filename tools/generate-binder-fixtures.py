@@ -178,6 +178,7 @@ UNSUPPORTED_FEATURES = {
     "LBJ-binder-unsupported-types",
     "LBJ-binder-unsupported-patterns",
     "LBJ-function-unsupported-builtin",
+    "LBJ-function-table-functions",
 }
 # Coverage the corpus must keep (task 1.3); prefixes of entry ids.
 REQUIRED_ID_PREFIXES = [

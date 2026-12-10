@@ -15,14 +15,19 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.TypeAdmission;
+import io.github.semyonsinchenko.ladybug4j.function.CastRules;
+import io.github.semyonsinchenko.ladybug4j.function.TableFunctions;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
-import io.github.semyonsinchenko.ladybug4j.parser.UnsupportedSyntax;
+import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.query.CallClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClauseType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.QueryPart;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ReadingClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
 import io.github.semyonsinchenko.ladybug4j.parser.query.SingleQuery;
+import io.github.semyonsinchenko.ladybug4j.parser.query.UnwindClause;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -51,34 +56,72 @@ final class QueryBinder {
   private final ExpressionBinder expressions;
   private final MatchBinder matches;
   private final ProjectionBinder projections;
+  private final TableFunctionBinder tableFunctions;
 
   QueryBinder(BindingState state) {
     this.state = state;
     this.expressions = new ExpressionBinder(state);
     this.matches = expressions.matches();
     this.projections = new ProjectionBinder(state, expressions);
+    this.tableFunctions = new TableFunctionBinder(state);
   }
 
   /**
-   * Native {@code bindQuery}: binds every single query with a cleared scope. A {@code UNION} of
-   * several single queries has no supported semantics yet; it is rejected with the parser's stable
-   * syntax code before anything binds, which only a statement built without the parser can reach.
+   * Native {@code bindQuery}: binds every single query with a cleared scope, then checks that the
+   * single queries of a {@code UNION} have the same number of columns, each of the first one's
+   * type, and are all joined by {@code UNION} or all by {@code UNION ALL} (change 154).
    */
   BoundRegularQuery bind(RegularQuery query, CatalogSnapshot snapshot) {
-    if (query.singleQueries().size() > 1) {
-      throw UnsupportedSyntax.UNION.at(query.singleQueries().get(1).span());
-    }
     List<NormalizedSingleQuery> singleQueries = new ArrayList<>();
     for (SingleQuery single : query.singleQueries()) {
       state.scope.clear();
       singleQueries.add(bindSingleQuery(single));
     }
+    List<BoundStatementResult.Column> columns =
+        new ArrayList<>(singleQueries.getFirst().statementResult().columns());
+    for (int i = 1; i < singleQueries.size(); i++) {
+      List<BoundStatementResult.Column> other = singleQueries.get(i).statementResult().columns();
+      if (other.size() != columns.size()) {
+        throw new BinderException(
+            ExpressionBinder.BINDER + "The number of columns to union/union all must be the same.",
+            query.singleQueries().get(i).span());
+      }
+      for (int c = 0; c < columns.size(); c++) {
+        BoundExpression expression = other.get(c).expression();
+        if (!expression.type().equals(columns.get(c).type())) {
+          throw new BinderException(
+              ExpressionBinder.BINDER
+                  + expression.render()
+                  + " has data type "
+                  + expression.type()
+                  + " but "
+                  + columns.get(c).type()
+                  + " was expected.",
+              expression.span());
+        }
+        if (other.get(c).nullable() && !columns.get(c).nullable()) {
+          BoundStatementResult.Column first = columns.get(c);
+          columns.set(
+              c,
+              new BoundStatementResult.Column(
+                  first.name(), first.type(), true, first.expression()));
+        }
+      }
+    }
+    for (int i = 1; i < query.isUnionAll().size(); i++) {
+      if (query.isUnionAll().get(i) != query.isUnionAll().getFirst()) {
+        throw new BinderException(
+            ExpressionBinder.BINDER + "Union and union all can not be used together.",
+            query.span());
+      }
+    }
     return new BoundRegularQuery(
         singleQueries,
-        singleQueries.getFirst().statementResult(),
+        new BoundStatementResult(columns),
         new BindingDependencies(snapshot.version(), state.registry.version()),
         ParameterSignature.of(state.parameterNames, state.parameters),
-        state.valueDependent);
+        state.valueDependent,
+        !query.isUnionAll().isEmpty() && query.isUnionAll().getFirst());
   }
 
   /** Native {@code saveScope}: an independent copy of the current variable scope. */
@@ -91,9 +134,22 @@ final class QueryBinder {
     state.scope.restore(saved);
   }
 
+  /**
+   * One bound reading clause before the rewriters run: a match, an unwind (change 153), or a table
+   * function call (change 157).
+   */
+  private sealed interface Clause permits Matched, Unwound, Called {}
+
+  private record Called(BoundCallClause call) implements Clause {}
+
+  private record Matched(MatchBinder.Bound bound) implements Clause {}
+
+  private record Unwound(BoundExpression in, BoundExpression.VariableExpression out)
+      implements Clause {}
+
   /** One bound query part before the bound-statement rewriters run. */
   private record BoundPart(
-      List<MatchBinder.Bound> clauses,
+      List<Clause> clauses,
       ProjectionBinder.Bound projection,
       Optional<BoundExpression> predicate) {}
 
@@ -107,20 +163,27 @@ final class QueryBinder {
   private NormalizedSingleQuery bindSingleQuery(SingleQuery single) {
     List<BoundPart> parts = new ArrayList<>();
     for (QueryPart part : single.queryParts()) {
-      List<MatchBinder.Bound> clauses = bindReadingClauses(part.readingClauses());
+      List<Clause> clauses = bindReadingClauses(part.readingClauses());
       ProjectionBinder.BoundWith with = projections.bindWithClause(part);
       parts.add(new BoundPart(clauses, with.projection(), with.predicate()));
     }
-    List<MatchBinder.Bound> finalClauses = bindReadingClauses(single.readingClauses());
+    List<Clause> finalClauses = bindReadingClauses(single.readingClauses());
     ProjectionBinder.Bound returned = projections.bindReturnClause(single.returnClause());
     parts.add(new BoundPart(finalClauses, returned, Optional.empty()));
 
     List<WithProjectionRewriter.Part> rewriterInput = new ArrayList<>();
     for (BoundPart part : parts) {
       List<BoundExpression> readingPredicates = new ArrayList<>();
-      for (MatchBinder.Bound clause : part.clauses()) {
-        if (clause.predicate != null) {
-          readingPredicates.add(clause.predicate);
+      for (Clause clause : part.clauses()) {
+        switch (clause) {
+          case Matched matched -> {
+            if (matched.bound().predicate != null) {
+              readingPredicates.add(matched.bound().predicate);
+            }
+          }
+          // Native PropertyCollector::visitUnwind collects the unwound expression.
+          case Unwound unwound -> readingPredicates.add(unwound.in());
+          case Called called -> called.call().predicate().ifPresent(readingPredicates::add);
         }
       }
       rewriterInput.add(
@@ -183,6 +246,14 @@ final class QueryBinder {
       if (i < parts.size() - 1) {
         requireCarriable(parts.get(i).projection().body());
       }
+      for (Clause clause : parts.get(i).clauses()) {
+        if (clause instanceof Unwound unwound) {
+          requireEvaluableValues(unwound.in(), "UNWIND expression");
+        }
+        if (clause instanceof Called called && called.call().predicate().isPresent()) {
+          requireEvaluableValues(called.call().predicate().get(), "CALL predicate");
+        }
+      }
       for (MatchBinder.Bound match : matches.get(i)) {
         if (match.predicate != null) {
           requireEvaluableValues(match.predicate, "WHERE predicate");
@@ -205,22 +276,57 @@ final class QueryBinder {
     List<NormalizedQueryPart> normalized = new ArrayList<>();
     for (int i = 0; i < parts.size(); i++) {
       List<BoundReadingClause> readingClauses = new ArrayList<>();
-      for (MatchBinder.Bound match : matches.get(i)) {
-        readingClauses.add(
-            new BoundMatchClause(
-                match.collection.snapshot(), Optional.ofNullable(match.predicate), match.type));
+      // Matches keep their order among the part's unwinds; merged matches keep the first's place.
+      java.util.Iterator<MatchBinder.Bound> normalizedMatches = matches.get(i).iterator();
+      boolean merged = matches.get(i).size() < matchCount(parts.get(i).clauses());
+      boolean firstMatch = true;
+      for (Clause clause : parts.get(i).clauses()) {
+        switch (clause) {
+          case Matched _ -> {
+            if (merged && !firstMatch) {
+              continue;
+            }
+            firstMatch = false;
+            MatchBinder.Bound match = normalizedMatches.next();
+            readingClauses.add(
+                new BoundMatchClause(
+                    match.collection.snapshot(), Optional.ofNullable(match.predicate), match.type));
+          }
+          case Unwound unwound ->
+              readingClauses.add(
+                  new BoundUnwindClause(republishPatterns(unwound.in()), unwound.out()));
+          case Called called -> {
+            BoundCallClause call = called.call();
+            readingClauses.add(
+                new BoundCallClause(
+                    call.functionName(),
+                    call.columns(),
+                    call.rows(),
+                    call.predicate().map(this::republishPatterns)));
+          }
+        }
       }
       normalized.add(new NormalizedQueryPart(readingClauses, bodies.get(i), predicates.get(i)));
     }
     return new NormalizedSingleQuery(normalized, new BoundStatementResult(columns));
   }
 
-  private List<MatchBinder.Bound> bindReadingClauses(List<ReadingClause> clauses) {
-    List<MatchBinder.Bound> bound = new ArrayList<>();
+  private List<Clause> bindReadingClauses(List<ReadingClause> clauses) {
+    List<Clause> bound = new ArrayList<>();
     for (ReadingClause clause : clauses) {
       bound.add(bindReadingClause(clause));
     }
     return bound;
+  }
+
+  private static int matchCount(List<Clause> clauses) {
+    int count = 0;
+    for (Clause clause : clauses) {
+      if (clause instanceof Matched) {
+        count++;
+      }
+    }
+    return count;
   }
 
   /**
@@ -295,10 +401,140 @@ final class QueryBinder {
   }
 
   /** Native {@code bindReadingClause}: one case per reading-clause kind. */
-  private MatchBinder.Bound bindReadingClause(ReadingClause clause) {
+  private Clause bindReadingClause(ReadingClause clause) {
     return switch (clause) {
-      case MatchClause match -> matches.bindMatchClause(match);
+      case MatchClause match -> new Matched(matches.bindMatchClause(match));
+      case UnwindClause unwind -> bindUnwind(unwind);
+      case CallClause call -> bindCall(call);
     };
+  }
+
+  /**
+   * Native {@code bindInQueryCall} (change 157, design D4): the name must be a table function; its
+   * constant arguments give its rows at binding. {@code YIELD} names every output column once,
+   * optionally renamed; each output becomes a new variable, and the clause's {@code WHERE} binds
+   * over them.
+   */
+  private Clause bindCall(CallClause clause) {
+    ParsedFunctionExpression function = (ParsedFunctionExpression) clause.function();
+    String typedName = function.functionName();
+    SourceSpan span = function.span();
+    String name = typedName.toUpperCase(java.util.Locale.ROOT);
+    Optional<String> kind = state.registry.nativeEntryKind(typedName);
+    if (kind.isEmpty()) {
+      throw new BinderException(
+          ExpressionBinder.CATALOG + "function " + typedName + " does not exist.", span);
+    }
+    if (kind.get().equals("STANDALONE_TABLE_FUNCTION_ENTRY")) {
+      throw TableFunctions.reject(name);
+    }
+    if (!kind.get().equals("TABLE_FUNCTION_ENTRY")) {
+      throw new BinderException(
+          ExpressionBinder.BINDER + typedName + " is not a table or algorithm function.", span);
+    }
+    List<BoundExpression> arguments = new ArrayList<>();
+    for (var child : function.children()) {
+      arguments.add(expressions.bind(child));
+    }
+    TableFunctionBinder.Table table = tableFunctions.bind(name, typedName, arguments, span);
+    List<String> outputs = new ArrayList<>(table.names());
+    if (!clause.yieldItems().isEmpty()) {
+      java.util.Map<String, String> renamed = new java.util.HashMap<>();
+      for (CallClause.YieldItem item : clause.yieldItems()) {
+        if (!table.names().contains(item.column())
+            || renamed.put(item.column(), item.alias().orElse(item.column())) != null) {
+          renamed = null;
+          break;
+        }
+      }
+      if (renamed == null || renamed.size() != table.names().size()) {
+        throw new BinderException(
+            ExpressionBinder.BINDER + "Output variables must all appear in the yield clause.",
+            span);
+      }
+      for (int i = 0; i < outputs.size(); i++) {
+        outputs.set(i, renamed.get(outputs.get(i)));
+      }
+    }
+    List<BoundExpression.VariableExpression> columns = new ArrayList<>();
+    for (int i = 0; i < outputs.size(); i++) {
+      String output = outputs.get(i);
+      if (state.scope.contains(output)) {
+        throw new BinderException(
+            ExpressionBinder.BINDER + "Variable " + output + " already exists.", span);
+      }
+      BoundExpression.VariableExpression column =
+          new BoundExpression.VariableExpression(
+              state.uniqueName(output), output, table.types().get(i), output, span);
+      state.scope.add(output, column);
+      columns.add(column);
+    }
+    Optional<BoundExpression> predicate = clause.where().map(expressions::bindWhere);
+    return new Called(new BoundCallClause(name, columns, table.rows(), predicate));
+  }
+
+  /**
+   * Native {@code bindUnwindClause} (change 153): an {@code ARRAY} is cast to its list, a null
+   * literal unwinds as a {@code STRING} list, and any other expression must be a list; the alias is
+   * a new variable of the element type. A list whose element type contains {@code ANY} unwinds as
+   * native's {@code purgeAny(type, STRING)}. An untyped null parameter, which native unwinds as
+   * {@code ANY}, and node or relationship lists, which native binds as query nodes, are not
+   * supported.
+   */
+  private Clause bindUnwind(UnwindClause clause) {
+    BoundExpression in = expressions.bind(clause.expression());
+    if (in.type().id() == LogicalTypeId.ARRAY) {
+      in = expressions.implicitCast(in, LogicalType.list(CastRules.elementType(in.type())));
+    }
+    if (in instanceof BoundExpression.ParameterExpression && in.type().id() == LogicalTypeId.ANY) {
+      UnsupportedTypes.reject("UNWIND of an untyped null parameter " + in.render());
+    }
+    if (in instanceof LiteralExpression literal
+        && literal.value() instanceof BoundValue.NullValue) {
+      in = expressions.implicitCast(in, LogicalType.list(LogicalType.STRING));
+    } else if (in.type().id() != LogicalTypeId.LIST) {
+      throw new BinderException(
+          ExpressionBinder.BINDER
+              + in.render()
+              + " has data type "
+              + in.type()
+              + " but LIST was expected.",
+          in.span());
+    } else {
+      LogicalType purged = purgeAny(in.type());
+      if (!purged.equals(in.type())) {
+        in = expressions.implicitCast(in, purged);
+      }
+    }
+    LogicalType element = CastRules.elementType(in.type());
+    if (element.id() == LogicalTypeId.NODE
+        || element.id() == LogicalTypeId.REL
+        || element.id() == LogicalTypeId.RECURSIVE_REL) {
+      UnsupportedTypes.reject("UNWIND of a " + element.id() + " list " + in.render());
+    }
+    String name = clause.alias();
+    if (state.scope.contains(name)) {
+      throw new BinderException(
+          ExpressionBinder.BINDER + "Variable " + name + " already exists.", clause.span());
+    }
+    BoundExpression.VariableExpression out =
+        new BoundExpression.VariableExpression(
+            state.uniqueName(name), name, element, name, clause.span());
+    state.scope.add(name, out);
+    return new Unwound(in, out);
+  }
+
+  /** Native {@code LogicalTypeUtils::purgeAny} with {@code STRING}: every {@code ANY} replaced. */
+  private static LogicalType purgeAny(LogicalType type) {
+    if (type.id() == LogicalTypeId.ANY) {
+      return LogicalType.STRING;
+    }
+    if (type.extraTypeInfo() instanceof LogicalType.ListTypeInfo list
+        && type.id() == LogicalTypeId.LIST) {
+      LogicalType child = purgeAny(list.child());
+      return child.equals(list.child()) ? type : LogicalType.list(child);
+    }
+    return type;
   }
 
   /**
@@ -306,9 +542,21 @@ final class QueryBinder {
    * plain {@code MATCH}, one leading clause absorbs the others; a part with an optional clause
    * keeps every clause.
    */
-  private List<MatchBinder.Bound> normalizeMatchClauses(List<MatchBinder.Bound> clauses) {
+  private List<MatchBinder.Bound> normalizeMatchClauses(List<Clause> all) {
+    List<MatchBinder.Bound> clauses = new ArrayList<>();
+    boolean others = false;
+    for (Clause clause : all) {
+      switch (clause) {
+        case Matched matched -> clauses.add(matched.bound());
+        case Unwound _, Called _ -> others = true;
+      }
+    }
     if (clauses.isEmpty()) {
       return List.of();
+    }
+    // Native rewrites only a part whose every reading clause is a plain MATCH.
+    if (others) {
+      return clauses;
     }
     for (MatchBinder.Bound clause : clauses) {
       if (clause.type != MatchClauseType.MATCH) {

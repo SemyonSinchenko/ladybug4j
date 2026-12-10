@@ -27,6 +27,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryK
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.TableFunctionCall;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskPosition;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargetType;
@@ -87,6 +88,7 @@ final class LimitPushDownOptimizer extends NativePass {
         yield new Distinct(distinct.keys(), distinct.payloads(), skip, limit, distinct.child());
       }
       case ScanNodeTable _,
+          LogicalOperator.Unwind _,
           Extend _,
           NodeLabelFilter _,
           Flatten _,
@@ -94,6 +96,7 @@ final class LimitPushDownOptimizer extends NativePass {
           Aggregate _,
           OrderBy _,
           Intersect _,
+          LogicalOperator.Union _,
           CrossProduct _,
           SemiMasker _,
           CountRelTable _,
@@ -101,6 +104,7 @@ final class LimitPushDownOptimizer extends NativePass {
           CountAntiEdgeChain _,
           QueryPrimaryKeyLookup _,
           DummyScan _,
+          TableFunctionCall _,
           ExpressionsScan _,
           EmptyResult _ ->
           operator;

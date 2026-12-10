@@ -26,6 +26,7 @@ import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import io.github.semyonsinchenko.ladybug4j.graph.PathSemantic;
 import io.github.semyonsinchenko.ladybug4j.graph.RecursiveGraph;
 import io.github.semyonsinchenko.ladybug4j.graph.TimeRespectingSearch;
+import io.github.semyonsinchenko.ladybug4j.graph.WeightedShortestSearch;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.CorrelatedScans;
 import io.github.semyonsinchenko.ladybug4j.planner.CountChainHop;
@@ -186,9 +187,20 @@ public final class PhysicalMapper {
       case LogicalOperator.PathPropertyProbe probe -> requirePathProbe(probe);
       case LogicalOperator.HashJoin join -> rejectHashJoin(join);
       case LogicalOperator.SemiMasker masker -> rejectSemiMasker(masker);
-      case LogicalOperator.Intersect intersect ->
-          throw Intersect.reject("INTERSECT on " + intersect.intersectNodeId().render());
-      case LogicalOperator.CrossProduct ignored -> throw CrossProduct.reject("CROSS_PRODUCT");
+      case LogicalOperator.Intersect intersect -> {
+        for (int b = 0; b < intersect.builds().size(); b++) {
+          IntersectShape.of(intersect, b);
+        }
+      }
+      case LogicalOperator.CrossProduct cross -> {
+        for (BoundExpression payload : cross.build().schema().expressionsInScope()) {
+          if (!VectorLayouts.of(payload.type()).isSupported()) {
+            throw Placeholder.fail(
+                ProcessorContracts.CROSS_PRODUCT,
+                "CROSS_PRODUCT build column " + payload.render() + " of type " + payload.type());
+          }
+        }
+      }
       case LogicalOperator.Aggregate aggregate -> requireAggregate(aggregate);
       case LogicalOperator.Distinct distinct -> requireDistinct(distinct);
       case LogicalOperator.OrderBy orderBy -> requireOrderBy(orderBy);
@@ -210,6 +222,18 @@ public final class PhysicalMapper {
       case LogicalOperator.Extend extend -> rejectExtend(extend);
       case LogicalOperator.Accumulate accumulate -> rejectAccumulate(accumulate);
       case LogicalOperator.QueryPrimaryKeyLookup lookup -> requireLookup(lookup);
+      case LogicalOperator.Union union -> {
+        for (BoundExpression column : union.expressions()) {
+          requireCollectible(column);
+        }
+      }
+      case LogicalOperator.Unwind unwind -> {
+        if (!VectorLayouts.of(unwind.out()).isSupported()) {
+          throw Placeholder.fail(
+              ProcessorContracts.UNWIND,
+              "UNWIND element " + unwind.out().render() + " of type " + unwind.out().type());
+        }
+      }
       case LogicalOperator.NodeLabelFilter _,
           LogicalOperator.Flatten _,
           LogicalOperator.Filter _,
@@ -217,6 +241,7 @@ public final class PhysicalMapper {
           LogicalOperator.MultiplicityReducer _,
           LogicalOperator.Limit _,
           LogicalOperator.DummyScan _,
+          LogicalOperator.TableFunctionCall _,
           LogicalOperator.ExpressionsScan _,
           LogicalOperator.EmptyResult _ -> {}
     }
@@ -488,6 +513,150 @@ public final class PhysicalMapper {
     }
   }
 
+  /**
+   * The columns of one intersect build (native {@code mapIntersect}): its key, the flat payloads of
+   * its key group and flat groups, and its one unflat group, which holds the intersect node's IDs
+   * unless they are flat. Every build expression but the key reaches the intersect group.
+   */
+  private record IntersectShape(
+      PropertyExpression key, List<BoundExpression> flat, List<BoundExpression> list) {
+
+    static IntersectShape of(LogicalOperator.Intersect intersect, int b) {
+      PropertyExpression key = intersect.keyNodeIds().get(b);
+      Schema build = intersect.builds().get(b).schema();
+      int keyGroup = build.groupPos(key);
+      List<BoundExpression> flat = new ArrayList<>();
+      List<BoundExpression> list = new ArrayList<>();
+      int listGroup = -1;
+      boolean hasId = false;
+      for (BoundExpression expression : build.expressionsInScope()) {
+        if (expression.uniqueName().equals(key.uniqueName())) {
+          continue;
+        }
+        hasId |= expression.uniqueName().equals(intersect.intersectNodeId().uniqueName());
+        int group = build.groupPos(expression);
+        FactorizationGroup factorization = build.group(group);
+        if (group == keyGroup || factorization.flat() || factorization.singleState()) {
+          flat.add(expression);
+        } else if (listGroup < 0 || listGroup == group) {
+          listGroup = group;
+          list.add(expression);
+        } else {
+          throw new PlannerInvariantException(
+              "INTERSECT build of " + key.render() + " has two unflat groups");
+        }
+      }
+      if (!hasId) {
+        throw new PlannerInvariantException(
+            "INTERSECT build of "
+                + key.render()
+                + " lacks "
+                + intersect.intersectNodeId().render());
+      }
+      IntersectShape shape = new IntersectShape(key, flat, list);
+      if (!list.isEmpty() && shape.idColumn(list, intersect.intersectNodeId()) < 0) {
+        throw new PlannerInvariantException(
+            "INTERSECT build of " + key.render() + " has an unflat group without the intersect ID");
+      }
+      return shape;
+    }
+
+    int idColumn(List<BoundExpression> columns, PropertyExpression id) {
+      for (int c = 0; c < columns.size(); c++) {
+        if (columns.get(c).uniqueName().equals(id.uniqueName())) {
+          return c;
+        }
+      }
+      return -1;
+    }
+  }
+
+  /**
+   * Native {@code mapIntersect}: the probe side first when its builds depend on it, then one
+   * intersect build sink per key over its own pipeline layout, each sorting its list of intersect
+   * node IDs, then the intersect, which takes the ID after the builds.
+   */
+  private PhysicalOperator intersect(LogicalOperator.Intersect intersect, PipelineLayout layout) {
+    boolean probeFirst = intersect.sipInfo().dependency() == SipDependency.BUILD_DEPENDS_ON_PROBE;
+    PhysicalOperator probeTop = probeFirst ? build(intersect.probe(), layout) : null;
+    List<PipelineLayout> buildLayouts = new ArrayList<>();
+    List<PhysicalOperator> buildTops = new ArrayList<>();
+    for (LogicalOperator side : intersect.builds()) {
+      PipelineLayout buildLayout = new PipelineLayout(side.schema());
+      buildLayouts.add(buildLayout);
+      buildTops.add(build(side, buildLayout));
+    }
+    if (!probeFirst) {
+      probeTop = build(intersect.probe(), layout);
+    }
+    PropertyExpression id = intersect.intersectNodeId();
+    int intersectId = nextId() + intersect.builds().size();
+    List<Intersect.BuildSide> sides = new ArrayList<>();
+    for (int b = 0; b < buildTops.size(); b++) {
+      IntersectShape shape = IntersectShape.of(intersect, b);
+      PipelineLayout buildLayout = buildLayouts.get(b);
+      List<String> payloadNames = new ArrayList<>();
+      List<DataPos> payloads = new ArrayList<>();
+      List<VectorLayout> payloadLayouts = new ArrayList<>();
+      List<DataPos> flatOutputs = new ArrayList<>();
+      for (BoundExpression payload : shape.flat()) {
+        payloadNames.add(payload.render());
+        payloads.add(buildLayout.position(payload));
+        payloadLayouts.add(VectorLayouts.of(payload));
+        flatOutputs.add(layout.position(payload));
+      }
+      List<DataPos> listPositions = new ArrayList<>();
+      List<VectorLayout> listLayouts = new ArrayList<>();
+      List<DataPos> listOutputs = new ArrayList<>();
+      for (BoundExpression payload : shape.list()) {
+        listPositions.add(buildLayout.position(payload));
+        listLayouts.add(VectorLayouts.of(payload));
+        listOutputs.add(layout.position(payload));
+      }
+      int listIdColumn = shape.idColumn(shape.list(), id);
+      HashJoinBuild sink =
+          register(
+              new HashJoinBuild(
+                  nextId(),
+                  intersectId,
+                  buildTops.get(b),
+                  List.of(shape.key().render()),
+                  List.of(buildLayout.position(shape.key())),
+                  payloadNames,
+                  payloads,
+                  payloadLayouts,
+                  shape.list().isEmpty() ? List.of() : List.of(listPositions),
+                  shape.list().isEmpty() ? List.of() : List.of(listLayouts),
+                  buildLayout.descriptor(),
+                  false,
+                  HashTable.NO_ROW_LIMIT,
+                  true,
+                  listIdColumn));
+      sinkLayouts.put(sink, buildLayout);
+      sides.add(
+          new Intersect.BuildSide(
+              sink,
+              shape.key().render(),
+              layout.position(shape.key()),
+              listIdColumn,
+              listIdColumn >= 0 ? -1 : shape.idColumn(shape.flat(), id),
+              listOutputs,
+              flatOutputs));
+    }
+    if (nextId() != intersectId) {
+      throw new IllegalStateException("INTERSECT would not take ID " + intersectId);
+    }
+    return register(
+        new Intersect(
+            intersectId,
+            probeTop,
+            sides,
+            id.render(),
+            layout.position(id),
+            intersect.sipInfo().direction().name(),
+            PipelineLayout.groupsInScope(intersect.schema())));
+  }
+
   private void rejectScan(LogicalOperator.ScanNodeTable scan) {
     switch (scan.scanType()) {
       case SECONDARY_INDEX_SCAN -> {
@@ -627,7 +796,8 @@ public final class PhysicalMapper {
       List<String> names,
       List<VectorLayout> layouts,
       String description,
-      RecursiveExtend.TimeRespecting timeRespecting) {}
+      RecursiveExtend.TimeRespecting timeRespecting,
+      RecursiveExtend.Shortest shortest) {}
 
   /** One relationship table of the recursive graph with the directions the extend scans. */
   private record StepDraft(RelTableSource table, List<RelDirection> directions) {}
@@ -661,13 +831,15 @@ public final class PhysicalMapper {
               List.of(),
               List.of(),
               "rel=[] dir=" + recursive.direction() + " empty",
+              null,
               null));
       return;
     }
     boolean recording =
         info.semantic() != io.github.semyonsinchenko.ladybug4j.binder.PathSemantic.WALK
             || info.nodePredicate().isPresent()
-            || recursive.trackPath();
+            || recursive.trackPath()
+            || info.search().shortest();
     TimeRespectingCondition timeRespecting =
         recursive.timeRespectingApplied() ? recursive.timeRespecting().get() : null;
     if (timeRespecting != null && recording) {
@@ -736,6 +908,8 @@ public final class PhysicalMapper {
     }
     ExpressionDescription[] predicates = new ExpressionDescription[steps.size()];
     int[] valueColumns = new int[steps.size()];
+    WeightedShortestSearch.StepWeight[] weights =
+        info.search().weighted() ? new WeightedShortestSearch.StepWeight[steps.size()] : null;
     List<RecursiveGraph.RelStep> relSteps = new ArrayList<>(steps.size());
     for (int step = 0; step < steps.size(); step++) {
       StepDraft draft = steps.get(step);
@@ -777,6 +951,24 @@ public final class PhysicalMapper {
         }
         valueColumns[step] = slot;
       }
+      if (weights != null) {
+        PropertyExpression weight = info.weight().orElseThrow();
+        int column = relColumn(table, weight);
+        if (column < 2) {
+          throw Placeholder.fail(
+              ProcessorContracts.RECURSIVE_EXTEND,
+              "weight property "
+                  + weight.propertyName()
+                  + " is not a column of "
+                  + table.tableName());
+        }
+        int slot = columns.indexOf(column);
+        if (slot < 0) {
+          slot = columns.size();
+          columns.add(column);
+        }
+        weights[step] = new WeightedShortestSearch.StepWeight(slot, weightType(weight.type().id()));
+      }
       relSteps.add(
           new RecursiveGraph.RelStep(
               table,
@@ -811,6 +1003,10 @@ public final class PhysicalMapper {
         .append(info.upperBound())
         .append(" semantic=")
         .append(info.semantic());
+    if (info.search().shortest()) {
+      description.append(" search=").append(info.search());
+      info.weight().ifPresent(w -> description.append(" weight=").append(w.propertyName()));
+    }
     info.relPredicate()
         .ifPresent(predicate -> description.append(" predicate=").append(predicate.render()));
     description
@@ -849,6 +1045,20 @@ public final class PhysicalMapper {
       names.add(recursive.pathRelIds().uniqueName());
       description.append(" trackPath");
     }
+    RecursiveExtend.Shortest shortest = null;
+    if (info.search().shortest()) {
+      String function = null;
+      if (weights != null) {
+        // Native's function names: the paths variant runs when the path value is used.
+        function =
+            info.search().allPaths()
+                ? "ALL_WEIGHTED_SP_PATHS"
+                : recursive.trackPath() ? "WEIGHTED_SP_PATHS" : "WEIGHTED_SP_DESTINATIONS";
+        layouts.add(VectorLayouts.of(LogicalTypeId.DOUBLE));
+        names.add(info.cost().orElseThrow().uniqueName());
+      }
+      shortest = new RecursiveExtend.Shortest(info.search().allPaths(), weights, function);
+    }
     preparedRecursive.put(
         recursive,
         new PreparedRecursive(
@@ -873,7 +1083,30 @@ public final class PhysicalMapper {
                         !recursive.rel().leftNodeName().equals(recursive.boundNode().uniqueName())),
                     valueColumns,
                     searchForm(timeRespecting.form()),
-                    orderedSteps(timeRespecting) ? storage.temporalAdjacency() : null)));
+                    orderedSteps(timeRespecting) ? storage.temporalAdjacency() : null),
+            shortest));
+  }
+
+  /** The search's reading of a {@code WSHORTEST} weight column of an admitted type. */
+  private static final Map<LogicalTypeId, WeightedShortestSearch.WeightType> WEIGHT_TYPES =
+      Map.of(
+          LogicalTypeId.INT8, WeightedShortestSearch.WeightType.INT8,
+          LogicalTypeId.UINT8, WeightedShortestSearch.WeightType.UINT8,
+          LogicalTypeId.INT16, WeightedShortestSearch.WeightType.INT16,
+          LogicalTypeId.UINT16, WeightedShortestSearch.WeightType.UINT16,
+          LogicalTypeId.INT32, WeightedShortestSearch.WeightType.INT32,
+          LogicalTypeId.UINT32, WeightedShortestSearch.WeightType.UINT32,
+          LogicalTypeId.INT64, WeightedShortestSearch.WeightType.INT64,
+          LogicalTypeId.UINT64, WeightedShortestSearch.WeightType.UINT64,
+          LogicalTypeId.FLOAT, WeightedShortestSearch.WeightType.FLOAT,
+          LogicalTypeId.DOUBLE, WeightedShortestSearch.WeightType.DOUBLE);
+
+  private static WeightedShortestSearch.WeightType weightType(LogicalTypeId type) {
+    WeightedShortestSearch.WeightType weight = WEIGHT_TYPES.get(type);
+    if (weight == null) {
+      throw new PlannerInvariantException("weight of type " + type + " passed the binder");
+    }
+    return weight;
   }
 
   /**
@@ -947,6 +1180,8 @@ public final class PhysicalMapper {
               BoundValue.DateValue _,
               BoundValue.StringValue _,
               BoundValue.TimestampValue _,
+              BoundValue.BlobValue _,
+              BoundValue.UuidValue _,
               BoundValue.StringListValue _ ->
               throw new PlannerInvariantException(
                   "time-respecting bound " + bound.render() + " is not an interval or a day count");
@@ -1103,6 +1338,7 @@ public final class PhysicalMapper {
         FactorizationGroup group = dummy.schema().group(0);
         yield register(new DummyScan(nextId(), 0, group.flat() || group.singleState()));
       }
+      case LogicalOperator.TableFunctionCall call -> tableFunctionCall(call, layout);
       case LogicalOperator.EmptyResult ignored -> register(new EmptyResult(nextId()));
       case LogicalOperator.Extend extend -> extend(extend, layout);
       case LogicalOperator.RecursiveExtend recursive -> recursiveExtend(recursive, layout);
@@ -1135,6 +1371,8 @@ public final class PhysicalMapper {
                 PipelineLayout.groupsInScope(labels.schema())));
       }
       case LogicalOperator.Projection projection -> projection(projection, layout);
+      case LogicalOperator.Unwind unwind -> unwind(unwind, layout);
+      case LogicalOperator.Union union -> union(union, layout);
       case LogicalOperator.Flatten flatten -> {
         PhysicalOperator child = build(flatten.child(), layout);
         yield register(
@@ -1160,9 +1398,9 @@ public final class PhysicalMapper {
       case LogicalOperator.QueryPrimaryKeyLookup lookup -> queryPrimaryKeyLookup(lookup, layout);
       case LogicalOperator.CountExtendChain chain -> countExtendChain(chain, layout);
       case LogicalOperator.CountAntiEdgeChain chain -> countAntiEdgeChain(chain, layout);
-      case LogicalOperator.Intersect _,
-          LogicalOperator.CrossProduct _,
-          LogicalOperator.CountRelTable _ ->
+      case LogicalOperator.Intersect intersect -> intersect(intersect, layout);
+      case LogicalOperator.CrossProduct cross -> crossProduct(cross, layout);
+      case LogicalOperator.CountRelTable _ ->
           throw new PlannerInvariantException(
               logical.type() + " reached physical construction after validation");
     };
@@ -1554,6 +1792,8 @@ public final class PhysicalMapper {
           BoundValue.IntervalValue _,
           BoundValue.NullValue _,
           BoundValue.BooleanValue _,
+          BoundValue.BlobValue _,
+          BoundValue.UuidValue _,
           BoundValue.StringListValue _ ->
           null;
     };
@@ -1603,6 +1843,14 @@ public final class PhysicalMapper {
             "RECURSIVE_EXTEND path element IDs are not slots 3 and 4 of its chunk");
       }
     }
+    if (recursive.recursive().cost().isPresent()) {
+      DataPos cost = layout.position(recursive.recursive().cost().get());
+      if (cost.vectorPosition() != (recursive.trackPath() ? 5 : 3)
+          || cost.chunkPosition() != bound.chunkPosition()) {
+        throw new PlannerInvariantException(
+            "RECURSIVE_EXTEND cost is not the last slot of its chunk");
+      }
+    }
     // Elements are reported left to right in the pattern; a search from the right node reverses.
     boolean reversePath =
         recursive.trackPath()
@@ -1630,7 +1878,8 @@ public final class PhysicalMapper {
                 prepared.names(),
                 prepared.layouts(),
                 prepared.description(),
-                prepared.timeRespecting()));
+                prepared.timeRespecting(),
+                prepared.shortest()));
     mappedTargets.put(recursive, physical);
     sinkLayouts.put(physical, layout);
     if (recursive.nodePredicateChild().isPresent()) {
@@ -1761,7 +2010,8 @@ public final class PhysicalMapper {
             new int[] {chunk},
             PipelineLayout.groupsInScope(chain.schema()),
             new int[] {0},
-            false));
+            false,
+            null));
   }
 
   /**
@@ -2115,6 +2365,131 @@ public final class PhysicalMapper {
     return mapped;
   }
 
+  /**
+   * Native {@code mapUnionAll} (change 154): each arm's columns go into a collector of their own,
+   * whose rows a union scan reads in arm order. The arms' columns line up by position with the
+   * union's; an internal ID is nullable when it is nullable in any arm.
+   */
+  private PhysicalOperator union(LogicalOperator.Union union, PipelineLayout layout) {
+    // The union's columns, each once; an arm supplies, for each, its own column at the first
+    // result position the union column takes, so arms line up by position whatever they repeat.
+    List<BoundExpression> columns = union.schema().expressionsInScope();
+    int[] firstPosition = new int[columns.size()];
+    for (int c = 0; c < columns.size(); c++) {
+      firstPosition[c] = union.expressions().indexOf(columns.get(c));
+    }
+    List<List<BoundExpression>> armColumns = new ArrayList<>();
+    for (LogicalOperator arm : union.children()) {
+      // An arm's columns are its projection's, under its order, skip and limit operators.
+      LogicalOperator top = arm;
+      while (!(top instanceof LogicalOperator.Projection) && top.children().size() == 1) {
+        top = top.children().getFirst();
+      }
+      if (!(top instanceof LogicalOperator.Projection projection)
+          || projection.expressions().size() != union.expressions().size()) {
+        throw new PlannerInvariantException("UNION arm has no projection of the union's width");
+      }
+      List<BoundExpression> projected = new ArrayList<>();
+      for (int c = 0; c < columns.size(); c++) {
+        projected.add(projection.expressions().get(firstPosition[c]));
+      }
+      armColumns.add(projected);
+    }
+    boolean[] nullable = new boolean[columns.size()];
+    List<LogicalType> types = new ArrayList<>();
+    List<String> names = new ArrayList<>();
+    for (int c = 0; c < columns.size(); c++) {
+      types.add(columns.get(c).type());
+      names.add(columns.get(c).uniqueName());
+      for (List<BoundExpression> arm : armColumns) {
+        nullable[c] |= arm.get(c).nullable();
+      }
+    }
+    List<ResultCollector> collectors = new ArrayList<>();
+    for (int a = 0; a < union.children().size(); a++) {
+      LogicalOperator arm = union.children().get(a);
+      PipelineLayout armLayout = new PipelineLayout(arm.schema());
+      PhysicalOperator top = build(arm, armLayout);
+      List<DataPos> positions = new ArrayList<>();
+      TreeSet<Integer> expanded = new TreeSet<>(arm.schema().groupsInScope());
+      for (BoundExpression column : armColumns.get(a)) {
+        DataPos position = armLayout.position(column);
+        positions.add(position);
+        expanded.add(position.chunkPosition());
+      }
+      ResultCollector collector =
+          register(
+              ResultCollector.unionArm(
+                  nextId(),
+                  top,
+                  names,
+                  types,
+                  positions,
+                  expanded.stream().mapToInt(Integer::intValue).toArray(),
+                  armLayout.descriptor(),
+                  nullable));
+      sinkLayouts.put(collector, armLayout);
+      collectors.add(collector);
+    }
+    DataPos first = layout.position(columns.getFirst());
+    for (int c = 0; c < columns.size(); c++) {
+      DataPos position = layout.position(columns.get(c));
+      if (position.chunkPosition() != first.chunkPosition() || position.vectorPosition() != c) {
+        throw new PlannerInvariantException(
+            "UNION column " + c + " is not slot " + c + " of its group");
+      }
+    }
+    return register(
+        new FactorizedTableScan(
+            nextId(),
+            collectors,
+            first.chunkPosition(),
+            PipelineLayout.groupsInScope(union.schema())));
+  }
+
+  /**
+   * Native {@code mapUnwind} (change 153): a list that is not already a column is computed first,
+   * into an operator-owned flat chunk, by a projection; the unwind then reads one list per input
+   * tuple and writes its elements into the alias's chunk.
+   */
+  private PhysicalOperator unwind(LogicalOperator.Unwind unwind, PipelineLayout layout) {
+    PhysicalOperator child = build(unwind.child(), layout);
+    Schema input = unwind.child().schema();
+    DataPos list;
+    PhysicalOperator top = child;
+    if (input.groupPos(unwind.in()) >= 0) {
+      list = layout.position(unwind.in());
+    } else {
+      ExpressionDescription description = ExpressionMapper.map(unwind.in(), layout.inputs(input));
+      Set<Integer> flatChunks = layout.flatChunks(input);
+      list = layout.moveToOwnedChunk(unwind.in());
+      Projection computed =
+          register(
+              new Projection(
+                  nextId(),
+                  child,
+                  List.of(unwind.in().render()),
+                  List.of(new ExpressionStageRegion.Computed(description, list, true)),
+                  new int[0],
+                  PipelineLayout.groupsInScope(input)));
+      inputFlatChunks.put(computed, flatChunks);
+      top = computed;
+    }
+    DataPos out = layout.position(unwind.out());
+    if (out.vectorPosition() != 0) {
+      throw new PlannerInvariantException("UNWIND alias is not slot 0 of its group");
+    }
+    return register(
+        new Unwind(
+            nextId(),
+            top,
+            list,
+            out.chunkPosition(),
+            VectorLayouts.of(unwind.out()),
+            PipelineLayout.groupsInScope(unwind.schema()),
+            "list=" + unwind.in().render() + " at " + list + " out=chunk " + out.chunkPosition()));
+  }
+
   private PhysicalOperator limit(LogicalOperator.Limit limit, PipelineLayout layout) {
     PhysicalOperator child = build(limit.child(), layout);
     Schema input = limit.child().schema();
@@ -2150,34 +2525,25 @@ public final class PhysicalMapper {
     for (BoundExpression payload : payloads) {
       names.add(payload.uniqueName());
     }
-    ResultCollector collector = collector(childTop, false, names, payloads, input, childLayout);
-    accumulateCollectors.put(accumulate, collector);
-    // Payloads from unflat groups land in one output group per input group, after a single-state
-    // group of the flat payloads (OperatorSchemas.mergeSchema); within a chunk they are its
-    // leading slots in payload order.
-    int[] columnChunks = new int[payloads.size()];
-    Map<Integer, Integer> slots = new HashMap<>();
-    for (int i = 0; i < payloads.size(); i++) {
-      DataPos position = layout.position(payloads.get(i));
-      int expected = slots.getOrDefault(position.chunkPosition(), 0);
-      if (position.vectorPosition() != expected) {
-        throw new PlannerInvariantException(
-            "accumulated payload "
-                + payloads.get(i).render()
-                + " is not slot "
-                + expected
-                + " of its group");
-      }
-      slots.put(position.chunkPosition(), expected + 1);
-      columnChunks[i] = position.chunkPosition();
+    int[] columnChunks = payloadChunks(payloads, layout);
+    Set<Integer> distinctChunks = new java.util.LinkedHashSet<>();
+    for (int chunk : columnChunks) {
+      distinctChunks.add(chunk);
     }
     Schema output = accumulate.schema();
     List<Integer> singleState = new ArrayList<>();
-    for (int chunk : slots.keySet()) {
+    for (int chunk : distinctChunks) {
       if (output.group(chunk).singleState()) {
         singleState.add(chunk);
       }
     }
+    FactorizedTable.Shape shape =
+        distinctChunks.size() > 1
+            ? accumulateShape(payloads, columnChunks, singleState, input, childLayout)
+            : FactorizedTable.Shape.flat(payloads.size());
+    ResultCollector collector =
+        collector(childTop, false, names, payloads, input, childLayout, shape);
+    accumulateCollectors.put(accumulate, collector);
     return register(
         new FactorizedTableScan(
             nextId(),
@@ -2186,7 +2552,133 @@ public final class PhysicalMapper {
             singleState.stream().mapToInt(Integer::intValue).toArray(),
             PipelineLayout.groupsInScope(output),
             java.util.stream.IntStream.range(0, payloads.size()).toArray(),
-            accumulate.accumulateType() == AccumulateType.OPTIONAL_));
+            accumulate.accumulateType() == AccumulateType.OPTIONAL_,
+            distinctChunks.size() > 1 ? shape : null));
+  }
+
+  /**
+   * The output chunk of each payload of a materialized side: payloads from unflat groups land in
+   * one output group per input group, after a single-state group of the flat payloads ({@link
+   * io.github.semyonsinchenko.ladybug4j.planner.OperatorSchemas} {@code mergeSchema}); within a
+   * chunk they are its leading slots in payload order.
+   */
+  private static int[] payloadChunks(List<BoundExpression> payloads, PipelineLayout layout) {
+    int[] columnChunks = new int[payloads.size()];
+    Map<Integer, Integer> slots = new HashMap<>();
+    for (int i = 0; i < payloads.size(); i++) {
+      DataPos position = layout.position(payloads.get(i));
+      int expected = slots.getOrDefault(position.chunkPosition(), 0);
+      if (position.vectorPosition() != expected) {
+        throw new PlannerInvariantException(
+            "materialized payload "
+                + payloads.get(i).render()
+                + " is not slot "
+                + expected
+                + " of its group");
+      }
+      slots.put(position.chunkPosition(), expected + 1);
+      columnChunks[i] = position.chunkPosition();
+    }
+    return columnChunks;
+  }
+
+  /**
+   * Native {@code mapCrossProduct} (change 154): the build side is mapped first into an accumulate
+   * collector over every expression in its scope, stored as factorized tuples when they lie in
+   * several groups; the probe side streams, and the cross product reads the build tuples back for
+   * every probe batch. An optional cross product yields a row of nulls over an empty build.
+   */
+  private PhysicalOperator crossProduct(LogicalOperator.CrossProduct cross, PipelineLayout layout) {
+    Schema buildSchema = cross.build().schema();
+    PipelineLayout buildLayout = new PipelineLayout(buildSchema);
+    PhysicalOperator buildTop = build(cross.build(), buildLayout);
+    List<BoundExpression> payloads = buildSchema.expressionsInScope();
+    List<String> names = new ArrayList<>();
+    for (BoundExpression payload : payloads) {
+      names.add(payload.uniqueName());
+    }
+    int[] columnChunks = payloadChunks(payloads, layout);
+    Set<Integer> chunks = new java.util.LinkedHashSet<>();
+    for (int chunk : columnChunks) {
+      chunks.add(chunk);
+    }
+    List<Integer> singleState = new ArrayList<>();
+    for (int chunk : chunks) {
+      if (cross.schema().group(chunk).singleState()) {
+        singleState.add(chunk);
+      }
+    }
+    FactorizedTable.Shape shape =
+        chunks.size() > 1
+            ? accumulateShape(payloads, columnChunks, singleState, buildSchema, buildLayout)
+            : FactorizedTable.Shape.flat(payloads.size());
+    ResultCollector collector =
+        collector(buildTop, false, names, payloads, buildSchema, buildLayout, shape);
+    PhysicalOperator probeTop = build(cross.probe(), layout);
+    boolean optional = cross.accumulateType() == AccumulateType.OPTIONAL_;
+    int id = nextId();
+    FactorizedTableScan reader =
+        new FactorizedTableScan(
+            id,
+            collector,
+            columnChunks,
+            singleState.stream().mapToInt(Integer::intValue).toArray(),
+            PipelineLayout.groupsInScope(cross.schema()),
+            java.util.stream.IntStream.range(0, payloads.size()).toArray(),
+            optional,
+            chunks.size() > 1 ? shape : null);
+    return register(new CrossProduct(id, probeTop, collector, reader, optional));
+  }
+
+  /**
+   * The stored-tuple shape of an accumulate whose payloads go to several output chunks (change
+   * 142): the payloads of the one single-state chunk are the tuple's flat columns and must come
+   * from flat or single-state input groups; every other chunk is a list group fed by exactly one
+   * unflat input group, which feeds no other chunk.
+   */
+  private static FactorizedTable.Shape accumulateShape(
+      List<BoundExpression> payloads,
+      int[] columnChunks,
+      List<Integer> singleState,
+      Schema input,
+      PipelineLayout childLayout) {
+    if (singleState.size() > 1) {
+      throw new PlannerInvariantException(
+          "accumulate output has several single-state groups " + singleState);
+    }
+    List<Integer> flat = new ArrayList<>();
+    Map<Integer, List<Integer>> lists = new LinkedHashMap<>();
+    Map<Integer, Integer> listInputs = new HashMap<>();
+    for (int i = 0; i < payloads.size(); i++) {
+      BoundExpression payload = payloads.get(i);
+      FactorizationGroup group = input.group(input.groupPos(payload));
+      boolean flatInput = group.flat() || group.singleState();
+      int inputChunk = childLayout.position(payload).chunkPosition();
+      if (singleState.contains(columnChunks[i])) {
+        if (!flatInput) {
+          throw new PlannerInvariantException(
+              "accumulated payload " + payload.render() + " is flat but its input group is not");
+        }
+        flat.add(i);
+        continue;
+      }
+      Integer previous = listInputs.putIfAbsent(columnChunks[i], inputChunk);
+      if (flatInput || (previous != null && previous != inputChunk)) {
+        throw new PlannerInvariantException(
+            "accumulated group " + columnChunks[i] + " is not one unflat input group");
+      }
+      lists.computeIfAbsent(columnChunks[i], chunk -> new ArrayList<>()).add(i);
+    }
+    if (new HashSet<>(listInputs.values()).size() != listInputs.size()) {
+      throw new PlannerInvariantException("one input group feeds several accumulated groups");
+    }
+    int[][] listPayloads = new int[lists.size()][];
+    int g = 0;
+    for (List<Integer> members : lists.values()) {
+      listPayloads[g++] = members.stream().mapToInt(Integer::intValue).toArray();
+    }
+    return new FactorizedTable.Shape(
+        flat.stream().mapToInt(Integer::intValue).toArray(), listPayloads);
   }
 
   /**
@@ -2194,6 +2686,24 @@ public final class PhysicalMapper {
    * accumulate collected, mapped before this scan because a correlated leg's probe side maps first
    * ({@code BUILD_DEPENDS_ON_PROBE}). The scan's pipeline therefore depends on the collector's.
    */
+  /** The source of an in-query {@code CALL} (change 157): output column {@code i} at slot i. */
+  private PhysicalOperator tableFunctionCall(
+      LogicalOperator.TableFunctionCall call, PipelineLayout layout) {
+    DataPos first = layout.position(call.columns().getFirst());
+    List<VectorLayout> layouts = new ArrayList<>();
+    for (int c = 0; c < call.columns().size(); c++) {
+      DataPos position = layout.position(call.columns().get(c));
+      if (position.chunkPosition() != first.chunkPosition() || position.vectorPosition() != c) {
+        throw new PlannerInvariantException(
+            "TABLE_FUNCTION_CALL column " + c + " is not slot " + c + " of its group");
+      }
+      layouts.add(VectorLayouts.of(call.columns().get(c)));
+    }
+    return register(
+        new TableFunctionCall(
+            nextId(), call.functionName(), first.chunkPosition(), layouts, call.rows()));
+  }
+
   private PhysicalOperator expressionsScan(
       LogicalOperator.ExpressionsScan scan, PipelineLayout layout) {
     LogicalOperator.Accumulate accumulate = expressionsScanLinks.get(scan);
@@ -2206,10 +2716,20 @@ public final class PhysicalMapper {
     int[] chunks = new int[columns.length];
     for (int i = 0; i < columns.length; i++) {
       BoundExpression expression = scan.expressions().get(i);
-      columns[i] = collector.names().indexOf(expression.uniqueName());
-      if (columns[i] < 0) {
+      int payload = collector.names().indexOf(expression.uniqueName());
+      if (payload < 0) {
         throw new PlannerInvariantException(
             "EXPRESSIONS_SCAN reads " + expression.render() + ", which its accumulate lacks");
+      }
+      // A factorized accumulate stores its unflat payloads as lists; the planner flattens the
+      // correlated expressions before the accumulate, so a scan never reads one (change 142).
+      columns[i] = collector.shape().tupleColumn(payload);
+      if (columns[i] < 0) {
+        throw new PlannerInvariantException(
+            "EXPRESSIONS_SCAN reads "
+                + expression.render()
+                + ", an unflat accumulated payload of "
+                + collector.describe());
       }
       DataPos position = layout.position(expression);
       if (position.vectorPosition() != i) {
@@ -2226,7 +2746,8 @@ public final class PhysicalMapper {
             new int[0],
             PipelineLayout.groupsInScope(scan.schema()),
             columns,
-            false));
+            false,
+            null));
   }
 
   /**
@@ -2607,6 +3128,18 @@ public final class PhysicalMapper {
       List<BoundExpression> payloads,
       Schema input,
       PipelineLayout layout) {
+    return collector(
+        child, root, names, payloads, input, layout, FactorizedTable.Shape.flat(payloads.size()));
+  }
+
+  private ResultCollector collector(
+      PhysicalOperator child,
+      boolean root,
+      List<String> names,
+      List<BoundExpression> payloads,
+      Schema input,
+      PipelineLayout layout,
+      FactorizedTable.Shape shape) {
     List<LogicalType> types = new ArrayList<>();
     List<DataPos> positions = new ArrayList<>();
     boolean[] nullableIds = new boolean[payloads.size()];
@@ -2618,18 +3151,30 @@ public final class PhysicalMapper {
       positions.add(position);
       expanded.add(position.chunkPosition());
     }
+    int[] expandedChunks = expanded.stream().mapToInt(Integer::intValue).toArray();
     ResultCollector collector =
         register(
-            ResultCollector.withTypes(
-                nextId(),
-                child,
-                root,
-                names,
-                types,
-                positions,
-                expanded.stream().mapToInt(Integer::intValue).toArray(),
-                layout.descriptor(),
-                nullableIds));
+            root
+                ? ResultCollector.withTypes(
+                    nextId(),
+                    child,
+                    true,
+                    names,
+                    types,
+                    positions,
+                    expandedChunks,
+                    layout.descriptor(),
+                    nullableIds)
+                : ResultCollector.accumulate(
+                    nextId(),
+                    child,
+                    names,
+                    types,
+                    positions,
+                    expandedChunks,
+                    layout.descriptor(),
+                    nullableIds,
+                    shape));
     sinkLayouts.put(collector, layout);
     return collector;
   }
@@ -3289,6 +3834,8 @@ public final class PhysicalMapper {
           BoundValue.IntervalValue _,
           BoundValue.NullValue _,
           BoundValue.BooleanValue _,
+          BoundValue.BlobValue _,
+          BoundValue.UuidValue _,
           BoundValue.StringListValue _ ->
           Optional.empty();
     };

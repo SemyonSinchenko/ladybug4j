@@ -237,7 +237,7 @@ When a literal limit sits above a distinct through projections, multiplicity red
 - **THEN** its distinct carries limit 10, the `LIMIT 10` operator remains, and the interpreter returns a result that the naive evaluator accepts
 
 ### Requirement: Semi-mask SIP selection
-For each hash join not marked `PROHIBIT` whose probe child is not an accumulate, the optimizer SHALL apply native build-to-probe SIP to an inner join when the build side has a filter or index scan or the probe cardinality exceeds `SIP_RATIO` times the build's. Otherwise, unless marked `PROHIBIT_PROBE_TO_BUILD`, it SHALL apply probe-to-build SIP to an inner, left, mark or count join when native probe qualification holds and the probe is the smaller side. Only an inner join SHALL get build-to-probe SIP. An intersection marked `PROHIBIT_PROBE_TO_BUILD` SHALL get `v0.22.1` build-to-probe maskers on its probe side's node scans.
+For each hash join not marked `PROHIBIT` whose probe child is not an accumulate, the optimizer SHALL apply native build-to-probe SIP to an inner join when the build side has a filter or index scan or the probe cardinality exceeds `SIP_RATIO` times the build's. Otherwise, unless marked `PROHIBIT_PROBE_TO_BUILD`, it SHALL apply probe-to-build SIP to an inner, left, mark or count join when native probe qualification holds and the probe is the smaller side. Only an inner join SHALL get build-to-probe SIP. An intersection marked `PROHIBIT_PROBE_TO_BUILD` SHALL get `v0.22.1` build-to-probe maskers on its probe side's node scans. Divergence from native: a masker targets every plain scan of its key node on the probe side, so where native masks only the scans no other masker targets, the build's masker SHALL be declined and the trace SHALL name the reason; results are unchanged.
 
 #### Scenario: Filtered build masks the probe
 - **WHEN** benchmark query 1 is optimized with fixture statistics
@@ -274,6 +274,10 @@ For each hash join not marked `PROHIBIT` whose probe child is not an accumulate,
 #### Scenario: Mark and count joins with a small probe side
 - **WHEN** an unnested `EXISTS` subquery and an unnested `COUNT` subquery whose probe sides are estimated smaller than their build sides are optimized with statistics
 - **THEN** each gets native probe-to-build SIP, and each result equals the plan without SIP for 1 and 3 workers
+
+#### Scenario: Partially masked intersection probe
+- **WHEN** an intersection marked `PROHIBIT_PROBE_TO_BUILD` has a probe-side scan of a build key that another masker already targets
+- **THEN** no build-to-probe masker is placed for that key, the trace names the declined mask, and the result equals the plan without SIP
 
 ### Requirement: Semi-mask targets and thresholds
 Semi-mask targets SHALL be plain node scans of the key node and extensions whose neighbour is the key node, in the opposite subtree. Primary-key scans MUST NOT be targets. For probe-to-build SIP, extension targets SHALL be dropped when the cardinality native compares with `MIN_EXTEND_OUTPUT_FOR_PROBE_TO_BUILD_SIP` (`10000`) is below it, and a dropped extension MUST NOT be targeted by the recorded semi masker. Intersections SHALL get only probe-to-build node-scan masks.
@@ -595,8 +599,8 @@ For each shape in the optimizer fixture manifest's `database.shapePlans`, the re
 - **WHEN** a change's enumeration or cost model makes the optimizer choose a plan other than native's for a recorded shape
 - **THEN** the chosen plan costs no more than native's recorded plan under the native cost formulas, returns the same result, and the change's design records both plans' measured times, with the chosen plan no slower
 
-### Requirement: Native join-order transitions
-By default, cost-based join-order enumeration SHALL offer exactly the transitions native `v0.22.1` `plan_join_order.cpp` offers: extensions as `isNodeSequentialOnPlan` allows, hash joins below the subgraph's maximum retained cost, and no seeded reference plan. A change MAY offer further transitions, or relax a native gate, when its design records why, with measurements of the plans the transitions change; every recorded workload shape SHALL then still pass "Native join order on recorded workload shapes". Until the processor executes an intersection (change 141), enumeration SHALL offer no worst-case optimal intersection, so cycles close through hash joins.
+### Requirement: Native join-order transitions with intersections
+By default, cost-based join-order enumeration SHALL offer exactly the transitions native `v0.22.1` `plan_join_order.cpp` offers: extensions as `isNodeSequentialOnPlan` allows, hash joins below the subgraph's maximum retained cost, and no seeded reference plan. A change MAY offer further transitions, or relax a native gate, when its design records why, with measurements of the plans the transitions change; every recorded workload shape SHALL then still pass "Native join order on recorded workload shapes". Enumeration SHALL offer native's worst-case optimal intersections, which the processor executes.
 
 #### Scenario: Unfiltered chains are not continued
 - **WHEN** a query graph is enumerated with a cost model and the default transitions, and a plan scans `a`, then extends to `b` with no filter below the outermost extension
@@ -606,9 +610,9 @@ By default, cost-based join-order enumeration SHALL offer exactly the transition
 - **WHEN** a hash-join candidate is offered for a subgraph during cost-based enumeration with the default transitions
 - **THEN** it is added only when native `computeHashJoinCost` over its unflattened inputs, with the output estimated on them, is below the subgraph's maximum retained cost, read once before the subgraph's candidates; a candidate for a subgraph without plans is compared with the largest cost
 
-#### Scenario: Cycles close through hash joins until intersections execute
-- **WHEN** benchmark query 30 is enumerated with a cost model
-- **THEN** no plan contains an intersection, its cycle closes through a hash join, and statistics-free enumeration still offers the intersection closure
+#### Scenario: Cycles close through intersections
+- **WHEN** benchmark query 30 is enumerated with a cost model and fixture statistics
+- **THEN** the chosen plan closes its cycle through an intersection on native `v0.22.1`'s intersect node `c` over builds keyed by `creator` and `post`, and it returns the reference result
 
 #### Scenario: An added transition is guarded
 - **WHEN** a change offers a transition that native does not offer

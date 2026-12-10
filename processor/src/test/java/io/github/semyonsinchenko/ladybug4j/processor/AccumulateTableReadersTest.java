@@ -49,13 +49,13 @@ class AccumulateTableReadersTest {
   /** The expressions-scan form: column {@code w} only, as {@code PhysicalMapper} maps it. */
   private static FactorizedTableScan expressionsScan(int id, ResultCollector accumulate) {
     return new FactorizedTableScan(
-        id, accumulate, new int[] {0}, new int[0], new int[] {0}, new int[] {1}, false);
+        id, accumulate, new int[] {0}, new int[0], new int[] {0}, new int[] {1}, false, null);
   }
 
   /** The accumulate's own scan: every column, one row of nulls when empty (optional). */
   private static FactorizedTableScan accumulateScan(int id, ResultCollector accumulate) {
     return new FactorizedTableScan(
-        id, accumulate, new int[] {0, 0}, new int[0], new int[] {0}, new int[] {0, 1}, true);
+        id, accumulate, new int[] {0, 0}, new int[0], new int[] {0}, new int[] {0, 1}, true, null);
   }
 
   private static void assertBalanced(MemoryGovernor governor, String label) {

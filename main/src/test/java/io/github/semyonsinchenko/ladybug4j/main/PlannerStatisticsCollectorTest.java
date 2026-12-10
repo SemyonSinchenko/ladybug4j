@@ -258,6 +258,7 @@ class PlannerStatisticsCollectorTest {
     columnIds.put(properties.nextPropertyId(), columns);
     CatalogEntry.NodeTablePayload widened =
         new CatalogEntry.NodeTablePayload(
+            "",
             new CatalogEntry.PropertyCollection(
                 properties.nextColumnId() + 1,
                 properties.nextPropertyId() + 1,

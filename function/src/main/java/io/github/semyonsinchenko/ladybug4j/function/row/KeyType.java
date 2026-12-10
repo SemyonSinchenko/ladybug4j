@@ -72,10 +72,10 @@ public enum KeyType {
       case INTERVAL -> INTERVAL;
       case FLOAT -> FLOAT;
       case DOUBLE -> DOUBLE;
-      case STRING -> STRING;
+      // Native stores, compares and hashes JSON as a string (change 158).
+      case STRING, JSON -> STRING;
       case INTERNAL_ID -> INTERNAL_ID;
-      case ANY, ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, JSON, LIST, ARRAY, STRUCT, POINTER ->
-          null;
+      case ANY, ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, LIST, ARRAY, STRUCT, POINTER -> null;
     };
   }
 

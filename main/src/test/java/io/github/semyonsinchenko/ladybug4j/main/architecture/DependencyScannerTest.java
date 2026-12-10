@@ -48,6 +48,7 @@ class DependencyScannerTest {
           "graph",
           "codegen",
           "tools",
+          "re2j",
           "main");
 
   static Map<String, Set<String>> allowedEdges() throws IOException {
@@ -56,16 +57,17 @@ class DependencyScannerTest {
     Matcher section =
         Pattern.compile("\"allowed\":\\s*\\{(.*?)\\n\\s*\\}", Pattern.DOTALL).matcher(json);
     assertTrue(section.find());
-    Matcher module = Pattern.compile("\"([a-z]+)\":\\s*\\[([^\\]]*)\\]").matcher(section.group(1));
+    Matcher module =
+        Pattern.compile("\"([a-z0-9]+)\":\\s*\\[([^\\]]*)\\]").matcher(section.group(1));
     while (module.find()) {
       Set<String> targets = new HashSet<>();
-      Matcher target = Pattern.compile("\"([a-z]+)\"").matcher(module.group(2));
+      Matcher target = Pattern.compile("\"([a-z0-9]+)\"").matcher(module.group(2));
       while (target.find()) {
         targets.add(target.group(1));
       }
       edges.put(module.group(1), targets);
     }
-    assertEquals(15, edges.size());
+    assertEquals(16, edges.size());
     return edges;
   }
 
@@ -436,6 +438,7 @@ class DependencyScannerTest {
   void committedTableKeepsTheModuleDependencyInvariants() throws IOException {
     Map<String, Set<String>> edges = allowedEdges();
     assertEquals(Set.of(), edges.get("common"), "common depends on no module");
+    assertEquals(Set.of(), edges.get("re2j"), "re2j depends on no module");
     assertTrue(
         Set.of("common", "function", "expression", "processor").containsAll(edges.get("codegen")),
         "codegen edges: " + edges.get("codegen"));
@@ -446,6 +449,9 @@ class DependencyScannerTest {
     assertFalse(reachable(edges, "tools").contains("main"), "tools -> main");
     assertFalse(reachable(edges, "planner").contains("storage"), "planner -> storage");
     for (Map.Entry<String, Set<String>> module : edges.entrySet()) {
+      if (!module.getKey().equals("function")) {
+        assertFalse(module.getValue().contains("re2j"), module.getKey() + " -> re2j");
+      }
       if (!module.getKey().equals("main")) {
         assertFalse(module.getValue().contains("tools"), module.getKey() + " -> tools");
         assertFalse(module.getValue().contains("codegen"), module.getKey() + " -> codegen");

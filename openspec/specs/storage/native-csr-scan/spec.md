@@ -172,7 +172,7 @@ The system SHALL decode only projected relationship property columns for survivi
 - **THEN** the output vector marks that child null without reading bytes for a null string
 
 #### Scenario: Unsupported property body is rejected
-- **WHEN** a projected relationship property uses a type whose value body this stage does not decode, such as `UUID`
+- **WHEN** a projected relationship property uses a type whose value body this stage does not decode, such as `POINTER`
 - **THEN** opening the scan fails with the stable unsupported-feature diagnostic before reading pages
 
 ### Requirement: Committed visibility for relationship rows

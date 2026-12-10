@@ -148,8 +148,8 @@ class SupportMatrixTest {
     String json = Files.readString(Path.of("../support-matrix.json"), StandardCharsets.UTF_8);
     String types = section(json, "types", "codecs");
     // Change 123 adds DECIMAL; UINT128 stays without an export. Change 124 adds the timestamps,
-    // and change 144 adds INTERVAL.
-    assertEquals(31, countOccurrences(types, "\"level\": \"A0\""));
+    // and change 144 adds INTERVAL, change 158 BLOB, UUID and JSON.
+    assertEquals(34, countOccurrences(types, "\"level\": \"A0\""));
     for (String exported :
         List.of(
             "\"name\": \"INT64\"",
@@ -174,6 +174,9 @@ class SupportMatrixTest {
             "\"name\": \"INTERVAL\"",
             "\"name\": \"BOOL\"",
             "\"name\": \"STRING\"",
+            "\"name\": \"BLOB\"",
+            "\"name\": \"UUID\"",
+            "\"name\": \"JSON\"",
             "\"name\": \"INTERNAL_ID\"",
             "\"name\": \"LIST\"",
             "\"name\": \"ARRAY\"",

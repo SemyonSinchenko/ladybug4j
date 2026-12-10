@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.SubqueryExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import java.util.ArrayList;
 import java.util.List;
@@ -472,7 +473,10 @@ public sealed interface LogicalOperator {
       }
       var info = recursive();
       out.append('*').append(info.lowerBound()).append("..").append(info.upperBound());
-      if (info.semantic() != io.github.semyonsinchenko.ladybug4j.binder.PathSemantic.WALK) {
+      if (info.search().shortest()) {
+        out.append(' ').append(info.search().name());
+        info.weight().ifPresent(w -> out.append('(').append(w.propertyName()).append(')'));
+      } else if (info.semantic() != io.github.semyonsinchenko.ladybug4j.binder.PathSemantic.WALK) {
         out.append(' ').append(info.semantic().name());
       }
       out.append("]-");
@@ -684,6 +688,100 @@ public sealed interface LogicalOperator {
     @Override
     public String printExpressions() {
       return "";
+    }
+  }
+
+  /**
+   * Native {@code LogicalUnwind} (change 153): every element of the list {@code in}, read from a
+   * flat input, bound to {@code out} in a new unflat group; a null or empty list yields no row.
+   */
+  record Unwind(
+      BoundExpression in,
+      BoundExpression.VariableExpression out,
+      LogicalOperator child,
+      Schema schema)
+      implements LogicalOperator {
+
+    public Unwind {
+      Objects.requireNonNull(in, "in");
+      Objects.requireNonNull(out, "out");
+      Objects.requireNonNull(child, "child");
+      schema =
+          checked(schema, OperatorSchemas.unwind(child.schema(), out), LogicalOperatorType.UNWIND);
+    }
+
+    public Unwind(
+        BoundExpression in, BoundExpression.VariableExpression out, LogicalOperator child) {
+      this(in, out, child, null);
+    }
+
+    @Override
+    public LogicalOperatorType type() {
+      return LogicalOperatorType.UNWIND;
+    }
+
+    @Override
+    public List<LogicalOperator> children() {
+      return List.of(child);
+    }
+
+    @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      if (sameChildren(children(), children)) {
+        return this;
+      }
+      return new Unwind(in, out, children.getFirst());
+    }
+
+    /** Native {@code LogicalUnwind::getExpressionsForPrinting}: the list expression. */
+    @Override
+    public String printExpressions() {
+      return in.render();
+    }
+  }
+
+  /**
+   * Native {@code LogicalUnion} ({@code UNION_ALL}, change 154): every row of each child, the
+   * single queries of a {@code UNION}, under the first child's columns {@code expressions}. Each
+   * child is materialized whole, so the output is one unflat group of the expressions; the arms'
+   * own groups need no flattening.
+   */
+  record Union(List<BoundExpression> expressions, List<LogicalOperator> children, Schema schema)
+      implements LogicalOperator {
+
+    public Union {
+      expressions = List.copyOf(expressions);
+      children = List.copyOf(children);
+      if (children.size() < 2) {
+        throw new PlannerInvariantException("UNION_ALL needs two children");
+      }
+      schema = checked(schema, OperatorSchemas.union(expressions), LogicalOperatorType.UNION_ALL);
+    }
+
+    public Union(List<BoundExpression> expressions, List<LogicalOperator> children) {
+      this(expressions, children, null);
+    }
+
+    @Override
+    public LogicalOperatorType type() {
+      return LogicalOperatorType.UNION_ALL;
+    }
+
+    @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      if (sameChildren(children(), children)) {
+        return this;
+      }
+      return new Union(expressions, children);
+    }
+
+    @Override
+    public String printExpressions() {
+      StringBuilder out = new StringBuilder();
+      for (BoundExpression expression : expressions) {
+        out.append(out.isEmpty() ? "" : ",").append(expression.render());
+      }
+      return out.toString();
     }
   }
 
@@ -1506,11 +1604,16 @@ public sealed interface LogicalOperator {
    * Native {@code LogicalAccumulate} without a mark: materializes its child, the probe side of a
    * probe-to-build SIP join, and keeps every in-scope expression.
    */
-  record Accumulate(AccumulateType accumulateType, LogicalOperator child, Schema schema)
+  record Accumulate(
+      AccumulateType accumulateType,
+      List<BoundExpression> flatExpressions,
+      LogicalOperator child,
+      Schema schema)
       implements LogicalOperator {
 
     public Accumulate {
       Objects.requireNonNull(accumulateType, "accumulateType");
+      flatExpressions = List.copyOf(flatExpressions);
       Objects.requireNonNull(child, "child");
       schema =
           checked(
@@ -1518,7 +1621,20 @@ public sealed interface LogicalOperator {
     }
 
     public Accumulate(AccumulateType accumulateType, LogicalOperator child) {
-      this(accumulateType, child, null);
+      this(accumulateType, List.of(), child, null);
+    }
+
+    /**
+     * Native {@code LogicalAccumulate} with {@code flatExprs}: the expressions whose groups the
+     * factorization rule flattens below it ({@link FlattenRules}), as native {@code
+     * appendAccumulate(flatExprs)} and {@code FactorizationRewriter::visitAccumulate} do (change
+     * 142).
+     */
+    public Accumulate(
+        AccumulateType accumulateType,
+        List<BoundExpression> flatExpressions,
+        LogicalOperator child) {
+      this(accumulateType, flatExpressions, child, null);
     }
 
     @Override
@@ -1536,7 +1652,7 @@ public sealed interface LogicalOperator {
       if (sameChildren(children(), children)) {
         return this;
       }
-      return new Accumulate(accumulateType, children.getFirst());
+      return new Accumulate(accumulateType, flatExpressions, children.getFirst());
     }
 
     @Override
@@ -1917,6 +2033,58 @@ public sealed interface LogicalOperator {
     @Override
     public String printExpressions() {
       return key().render();
+    }
+  }
+
+  /**
+   * Native {@code LogicalTableFunctionCall} of an in-query {@code CALL} (change 157): a leaf whose
+   * rows the binder computed, one unflat group of the output variables in column order.
+   */
+  record TableFunctionCall(
+      String functionName,
+      List<BoundExpression.VariableExpression> columns,
+      List<List<BoundValue>> rows,
+      Schema schema)
+      implements LogicalOperator {
+
+    public TableFunctionCall {
+      Objects.requireNonNull(functionName, "functionName");
+      columns = List.copyOf(columns);
+      rows = List.copyOf(rows);
+      schema =
+          checked(
+              schema,
+              OperatorSchemas.expressionsScan(List.copyOf(columns)),
+              LogicalOperatorType.TABLE_FUNCTION_CALL);
+    }
+
+    public TableFunctionCall(
+        String functionName,
+        List<BoundExpression.VariableExpression> columns,
+        List<List<BoundValue>> rows) {
+      this(functionName, columns, rows, null);
+    }
+
+    @Override
+    public LogicalOperatorType type() {
+      return LogicalOperatorType.TABLE_FUNCTION_CALL;
+    }
+
+    @Override
+    public List<LogicalOperator> children() {
+      return List.of();
+    }
+
+    @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      sameChildren(List.of(), children);
+      return this;
+    }
+
+    /** Native {@code LogicalTableFunctionCall::getExpressionsForPrinting}: the function name. */
+    @Override
+    public String printExpressions() {
+      return functionName;
     }
   }
 

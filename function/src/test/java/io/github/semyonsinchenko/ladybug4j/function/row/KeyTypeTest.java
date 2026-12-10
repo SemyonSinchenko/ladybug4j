@@ -40,7 +40,6 @@ class KeyTypeTest {
           PhysicalTypeId.ANY,
           PhysicalTypeId.ALP_EXCEPTION_FLOAT,
           PhysicalTypeId.ALP_EXCEPTION_DOUBLE,
-          PhysicalTypeId.JSON,
           PhysicalTypeId.LIST,
           PhysicalTypeId.ARRAY,
           PhysicalTypeId.STRUCT,
@@ -63,12 +62,14 @@ class KeyTypeTest {
         rejected++;
       } else {
         admitted++;
-        assertEquals(type, key.physicalType());
+        // Physical JSON keys as a STRING (change 158).
+        assertEquals(
+            type == PhysicalTypeId.JSON ? PhysicalTypeId.STRING : type, key.physicalType());
       }
     }
-    // Change 123 admits INT128 and UINT128, change 144 INTERVAL.
-    assertEquals(16, admitted);
-    assertEquals(8, rejected);
+    // Change 123 admits INT128 and UINT128, change 144 INTERVAL, change 158 JSON.
+    assertEquals(17, admitted);
+    assertEquals(7, rejected);
     assertEquals(PhysicalTypeId.values().length, admitted + rejected);
     assertEquals(EnumSet.allOf(PhysicalTypeId.class).size(), admitted + rejected);
   }

@@ -248,3 +248,10 @@ The system SHALL decode only the catalog and metadata sections of a validated no
 #### Scenario: Pending artifacts block catalog inspection
 - **WHEN** an active WAL, frozen WAL, or shadow artifact is present beside the database
 - **THEN** catalog inspection refuses without mutation, consistent with the W0 open-refusal contract
+
+### Requirement: Table comments
+The decoded node table and rel group payloads SHALL keep each table's native comment text, empty when the table has none.
+
+#### Scenario: Uncommented tables
+- **WHEN** the benchmark schema catalog is decoded
+- **THEN** every table's comment is empty, and `show_tables` returns an empty `comment` for each

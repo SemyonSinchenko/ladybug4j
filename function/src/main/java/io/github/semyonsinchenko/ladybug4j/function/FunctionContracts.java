@@ -80,7 +80,52 @@ public final class FunctionContracts {
           Set.of(StateOwnership.WORKER_LOCAL),
           "dictionary rows evaluated, bytes, comparisons avoided, and fallbacks with their reason");
 
-  /** Deferred code-point, case, and collation string operations. */
+  /** Native string functions over UTF-8 byte ranges (change 156). */
+  public static final SupportEntry TEXT_FUNCTIONS =
+      implemented(
+          "function",
+          "TextFunctions",
+          "LBJ-function-text-functions",
+          Set.of(),
+          "v0.22.1 STARTS_WITH, ENDS_WITH, LOWER, UPPER, INITCAP, TRIM, LTRIM, RTRIM, REPEAT,"
+              + " REPLACE, LPAD, RPAD, SPLIT_PART, SUBSTR, LEFT, RIGHT, REVERSE, ARRAY_EXTRACT, and"
+              + " SIZE and LIST_EXTRACT over STRING; invalid UTF-8 fails case mapping for every"
+              + " invalid sequence and segments as one cluster per byte; CONCAT, CONCAT_WS,"
+              + " STRING_SPLIT and LEVENSHTEIN are not implemented");
+
+  /** Native regex functions over the vendored RE2/J (change 156.1). */
+  public static final SupportEntry REGEX_FUNCTIONS =
+      implemented(
+          "function",
+          "RegexFunctions",
+          "LBJ-function-regex-functions",
+          Set.of(),
+          "v0.22.1 REGEXP_FULL_MATCH (and =~), REGEXP_MATCHES, REGEXP_REPLACE, REGEXP_EXTRACT,"
+              + " REGEXP_EXTRACT_ALL and REGEXP_SPLIT_TO_ARRAY with native's escape, rewrite,"
+              + " empty-match and invalid-pattern rules; patterns compile with RE2/J 1.9, whose"
+              + " corner cases may differ from native RE2, once per evaluator and pattern text");
+
+  /** Native text forms of BLOB and UUID (change 158). */
+  public static final SupportEntry BLOB_UUID_TEXT =
+      implemented(
+          "function",
+          "BlobUuidText",
+          "LBJ-function-blob-uuid-text",
+          Set.of(),
+          "v0.22.1 Blob::toString and fromString with native's conversion messages, and"
+              + " UUID::toString and fromString over the stored INT128 with its top bit flipped");
+
+  /** Native utf8proc 2.4.0 case and grapheme tables (change 156). */
+  public static final SupportEntry UTF8PROC_TABLES =
+      implemented(
+          "function",
+          "Utf8procTables",
+          "LBJ-function-utf8proc-tables",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "case mappings and grapheme boundary classes of Unicode 12.1.0 generated from the"
+              + " pinned third_party/utf8proc, with utf8proc's grapheme break rules");
+
+  /** Deferred code-point and collation string operations. */
   public static final SupportEntry UNSUPPORTED_STRING_OPERATIONS =
       placeholder(
           "function", "UnsupportedStringOperations", "LBJ-function-unsupported-string-operations");
@@ -608,6 +653,10 @@ public final class FunctionContracts {
         STRING_KERNELS,
         DICTIONARY_STRING_FILTER,
         STRING_KERNEL_METRICS,
+        TEXT_FUNCTIONS,
+        UTF8PROC_TABLES,
+        BLOB_UUID_TEXT,
+        REGEX_FUNCTIONS,
         UNSUPPORTED_STRING_OPERATIONS,
         FUNCTION_DESCRIPTOR,
         REWRITE_FUNCTION_SET,

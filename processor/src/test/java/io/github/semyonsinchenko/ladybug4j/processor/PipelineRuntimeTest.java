@@ -178,9 +178,10 @@ class PipelineRuntimeTest {
   }
 
   /**
-   * Change 115: an accumulate whose payloads lie in two unflat groups is scanned one row per batch,
-   * each column into its own chunk, so the parent sees every expanded tuple of the input once: the
-   * cross product of both groups times the multiplicity.
+   * Changes 115 and 142: an accumulate whose payloads lie in two unflat groups stores one tuple per
+   * input batch with both groups' rows as lists, repeated for the multiplicity, and its scan emits
+   * each stored tuple as one batch, so the parent sees every tuple of the input once: the cross
+   * product of both groups times the multiplicity.
    */
   @Test
   void anAccumulateOverTwoUnflatGroupsReturnsEveryTupleOnce() {
@@ -192,18 +193,18 @@ class PipelineRuntimeTest {
         new TestPlans.NumberSource(
             0, batches, rows, SelectionForm.ALL, second, multiplicity, 0, null);
     ResultSetDescriptor childDescriptor = TestPlans.descriptor(1, 1);
-    ResultCollector accumulate =
-        new ResultCollector(
-            1,
-            source,
-            false,
-            List.of("v", "w"),
-            List.of(LogicalTypeId.INT64, LogicalTypeId.INT64),
-            List.of(new DataPos(0, 0), new DataPos(1, 0)),
-            new int[] {0, 1},
-            childDescriptor);
+    FactorizedTable.Shape shape = new FactorizedTable.Shape(new int[0], new int[][] {{0}, {1}});
+    ResultCollector accumulate = twoColumnAccumulate(source, childDescriptor, shape);
     FactorizedTableScan scan =
-        new FactorizedTableScan(2, accumulate, new int[] {0, 1}, new int[0], new int[] {0, 1});
+        new FactorizedTableScan(
+            2,
+            accumulate,
+            new int[] {0, 1},
+            new int[0],
+            new int[] {0, 1},
+            new int[] {0, 1},
+            false,
+            shape);
     TestPlans.CountingSink sink = new TestPlans.CountingSink(3, scan, new int[] {0, 1}, true, null);
     Pipeline child =
         new Pipeline(0, List.of(source, accumulate), List.of(), childDescriptor, List.of());
@@ -220,13 +221,15 @@ class PipelineRuntimeTest {
       TestPlans.CountingSink.Shared shared =
           (TestPlans.CountingSink.Shared) context.sharedStates()[3];
       assertEquals(batches * rows * second * multiplicity, shared.tuples.get(), threads + "");
-      // Each first-group value appears once per second-group row and multiplicity unit.
+      // A batch carries both lists factorized: each first-group value appears once per stored
+      // tuple, which is repeated per multiplicity unit, never once per second-group row.
       List<Long> values = new ArrayList<>(shared.values);
       values.sort(null);
-      assertEquals(batches * rows * second * multiplicity, values.size(), threads + "");
+      assertEquals(batches * rows * multiplicity, values.size(), threads + "");
       for (int i = 0; i < values.size(); i++) {
-        assertEquals(i / (second * multiplicity), values.get(i), threads + " at " + i);
+        assertEquals(i / multiplicity, values.get(i), threads + " at " + i);
       }
+      assertEquals(batches * multiplicity, shared.forms.size(), "one batch per stored tuple");
     }
   }
 
@@ -239,19 +242,18 @@ class PipelineRuntimeTest {
   void theNullRowOfAnEmptyAccumulateCoversItsSingleStateColumn() {
     TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 0, 1, SelectionForm.ALL);
     ResultSetDescriptor childDescriptor = TestPlans.descriptor(1, 1);
-    ResultCollector accumulate =
-        new ResultCollector(
-            1,
-            source,
-            false,
-            List.of("v", "w"),
-            List.of(LogicalTypeId.INT64, LogicalTypeId.INT64),
-            List.of(new DataPos(0, 0), new DataPos(1, 0)),
-            new int[] {0, 1},
-            childDescriptor);
+    FactorizedTable.Shape shape = new FactorizedTable.Shape(new int[] {1}, new int[][] {{0}});
+    ResultCollector accumulate = twoColumnAccumulate(source, childDescriptor, shape);
     FactorizedTableScan scan =
         new FactorizedTableScan(
-            2, accumulate, new int[] {0, 1}, new int[] {1}, new int[] {0}, new int[] {0, 1}, true);
+            2,
+            accumulate,
+            new int[] {0, 1},
+            new int[] {1},
+            new int[] {0},
+            new int[] {0, 1},
+            true,
+            shape);
     WindowSink sink = new WindowSink(3, scan);
     ResultSetDescriptor parentDescriptor =
         new ResultSetDescriptor(
@@ -275,6 +277,25 @@ class PipelineRuntimeTest {
       List<String> windows = ((WindowSink.Shared) context.sharedStates()[3]).windows;
       assertEquals(List.of("v: 1 null, w: 1 null"), windows, threads + " workers");
     }
+  }
+
+  /**
+   * Accumulate {@code 1} of {@code v} (chunk 0) and {@code w} (chunk 1) stored as {@code shape}.
+   */
+  private static ResultCollector twoColumnAccumulate(
+      TestPlans.NumberSource source, ResultSetDescriptor descriptor, FactorizedTable.Shape shape) {
+    return ResultCollector.accumulate(
+        1,
+        source,
+        List.of("v", "w"),
+        List.of(
+            io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.of(LogicalTypeId.INT64),
+            io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.of(LogicalTypeId.INT64)),
+        List.of(new DataPos(0, 0), new DataPos(1, 0)),
+        new int[] {0, 1},
+        descriptor,
+        new boolean[2],
+        shape);
   }
 
   /** Records, per batch, the window size of slot 0 of chunks 0 and 1 and whether row 0 is null. */

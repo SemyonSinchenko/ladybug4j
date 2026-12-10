@@ -329,11 +329,14 @@ class BinderOracleCorpusTest {
         for (NormalizedSingleQuery single : query.singleQueries()) {
           for (NormalizedQueryPart part : single.queryParts()) {
             for (BoundReadingClause reading : part.readingClauses()) {
-              BoundMatchClause match =
-                  switch (reading) {
-                    case BoundMatchClause clause -> clause;
-                  };
-              match.predicate().ifPresent(p -> collectFunctions(p, usedFunctions));
+              switch (reading) {
+                case BoundMatchClause match ->
+                    match.predicate().ifPresent(p -> collectFunctions(p, usedFunctions));
+                case io.github.semyonsinchenko.ladybug4j.binder.BoundUnwindClause unwind ->
+                    collectFunctions(unwind.inExpression(), usedFunctions);
+                case io.github.semyonsinchenko.ladybug4j.binder.BoundCallClause call ->
+                    call.predicate().ifPresent(p -> collectFunctions(p, usedFunctions));
+              }
             }
             BoundProjectionBody body = part.projectionBody();
             List<BoundExpression> expressions = new ArrayList<>(body.projectionExpressions());
@@ -369,6 +372,8 @@ class BinderOracleCorpusTest {
       }
     }
     reachable.add(FunctionContracts.UNSUPPORTED_BUILTIN.diagnosticId());
+    // Change 157: the table functions this engine does not implement fail while binding a CALL.
+    reachable.add(FunctionContracts.TABLE_FUNCTIONS.diagnosticId());
     assertEquals(reachable, features);
   }
 

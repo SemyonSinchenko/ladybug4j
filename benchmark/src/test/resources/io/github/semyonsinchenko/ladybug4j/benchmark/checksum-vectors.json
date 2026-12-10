@@ -371,6 +371,18 @@
       ],
       "checksum": "0cf10e43cf90d047",
       "unorderedChecksum": "b5b958ade74a778d"
+    },
+    {
+      "name": "blob-uuid-json-change-158",
+      "types": ["BLOB", "UUID", "JSON"],
+      "rows": [
+        ["00ff615c27", "00000000-0000-0000-0000-000000000000", "{\"k\": 1}"],
+        [null, "ffffffff-ffff-ffff-ffff-ffffffffffff", null],
+        ["", "80000000-0000-0000-8fff-ffffffffffff", "[]"],
+        ["deadbeef", null, "{\"s\": \"é\"}"]
+      ],
+      "checksum": "fc93975d68116874",
+      "unorderedChecksum": "456e7d20c5de672f"
     }
   ]
 }

@@ -2,8 +2,10 @@ package io.github.semyonsinchenko.ladybug4j.main.planner;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -35,6 +37,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 /**
@@ -75,8 +78,9 @@ class BenchmarkNativePlanTest {
 
   /**
    * Queries whose native shape Ladybug4j does not enumerate for a reason outside the lookup join:
-   * q30's worst-case optimal intersection starts its probe at {@code creator} where native starts
-   * at {@code post}, and no enumerated plan has native's intersection shape.
+   * q30 intersects on native's node and build keys, but its probe starts at {@code creator}, which
+   * the native cost formulas price below native's {@code post} start (change 141, design D6); see
+   * {@link #q30IntersectsOnNativesNodeAndBuildKeys()}.
    */
   private static final Set<String> OUTSIDE_LOOKUP_SCOPE = Set.of("q30");
 
@@ -162,6 +166,42 @@ class BenchmarkNativePlanTest {
                         assertNativeShape(name, query, steps(expected));
                       }
                     }));
+  }
+
+  /**
+   * Change 141: q30 closes its triangle through native's intersection on c over creator and post.
+   */
+  @Test
+  void q30IntersectsOnNativesNodeAndBuildKeys() {
+    MemoryGovernor governor = new MemoryGovernor(256L << 20, new MemoryMetrics());
+    try (MemoryScope scope = MemoryScope.create("benchmark-native-plan", ScopeRole.QUERY);
+        OptimizerFixtureDatabase database = NativeFixtures.optimizerDatabase(governor, scope)) {
+      BoundStatement statement = database.bind(PlannerFixtures.benchmarkQuery(30));
+      PlannerStatistics statistics = database.collector.collect(statement);
+      LogicalPlan chosen =
+          Optimizer.optimize(statement, Optional.of(statistics), statistics.snapshotId()).plan();
+      LogicalOperator.Intersect intersect = intersect(chosen.root());
+      assertNotNull(intersect, chosen.explain());
+      assertEquals("c._ID", intersect.intersectNodeId().render(), chosen.explain());
+      Set<String> keys = new java.util.TreeSet<>();
+      for (PropertyExpression key : intersect.keyNodeIds()) {
+        keys.add(key.render());
+      }
+      assertEquals(Set.of("creator._ID", "post._ID"), keys, chosen.explain());
+    }
+  }
+
+  private static LogicalOperator.Intersect intersect(LogicalOperator operator) {
+    if (operator instanceof LogicalOperator.Intersect intersect) {
+      return intersect;
+    }
+    for (LogicalOperator child : operator.children()) {
+      LogicalOperator.Intersect found = intersect(child);
+      if (found != null) {
+        return found;
+      }
+    }
+    return null;
   }
 
   private static void assertNativeShape(String name, String query, List<String> expected) {

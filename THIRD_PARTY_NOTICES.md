@@ -16,6 +16,7 @@ notices; nothing in this table substitutes for the vendored full texts under
 | LDBC SNB social-network data | https://ldbcouncil.org/ (SNB datasets) | CC BY 4.0 | `licenses/CC-BY-4.0.txt` | Attribution for benchmark data downloaded/generated from the pinned workload repository; datasets are never committed to this repo |
 | ANTLR 4 runtime | https://github.com/antlr/antlr4 (tag `4.13.2`, `LICENSE.txt`: https://raw.githubusercontent.com/antlr/antlr4/4.13.2/LICENSE.txt) | BSD-3-Clause | `licenses/antlr4-runtime-BSD-3-Clause.txt` | Runtime of the generated parser, bundled in the distributable jar; the jar ships no license text |
 | FlatBuffers Java | https://github.com/google/flatbuffers (tag `v25.2.10`, `LICENSE`: https://raw.githubusercontent.com/google/flatbuffers/v25.2.10/LICENSE) | Apache-2.0 | `licenses/flatbuffers-Apache-2.0.txt` | Arrow IPC schema encoding, bundled in the distributable jar; the jar ships no license text |
+| RE2/J | https://github.com/google/re2j (release `1.9`, `LICENSE`: https://raw.githubusercontent.com/google/re2j/re2j-1.9/LICENSE) | BSD-3-Clause | `licenses/re2j-BSD-3-Clause.txt` | Vendored source of the regex engine in `re2j/`, renamed and patched as `re2j/provenance.yaml` records; compiled into the distributable jar |
 
 ## Bundled artifacts of the distributable jar
 

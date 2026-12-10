@@ -86,7 +86,11 @@ class KernelDescriptorsTest {
         assertEquals(overload.sideEffect(), descriptor.sideEffect(), overload.toString());
         assertEquals(overload.vectorCapability(), descriptor.capability(), overload.toString());
         assertEquals(overload.codegenAbiVersion(), descriptor.kernelAbiVersion());
-        assertEquals(overload.returnType().physicalType(), descriptor.outputType());
+        // A JSON result is computed by its STRING kernel (change 158).
+        PhysicalTypeId output = overload.returnType().physicalType();
+        assertEquals(
+            output == PhysicalTypeId.JSON ? PhysicalTypeId.STRING : output,
+            descriptor.outputType());
         used.add(descriptor);
       }
     }
@@ -857,11 +861,54 @@ class KernelDescriptorsTest {
         .append("LIST_CONTAINS[LIST, INTERVAL] -> v1\n")
         .append("LIST_POSITION[LIST, INTERVAL] -> v1\n")
         .append("MAP_EXTRACT[LIST, INTERVAL] -> v1\n");
+    // Change 156: the string functions, after every earlier descriptor.
+    expected
+        .append("STARTS_WITH[STRING, STRING] -> v1\n")
+        .append("ENDS_WITH[STRING, STRING] -> v1\n")
+        .append("LOWER[STRING] -> v1\n")
+        .append("UPPER[STRING] -> v1\n")
+        .append("INITCAP[STRING] -> v1\n")
+        .append("TRIM[STRING] -> v1\n")
+        .append("LTRIM[STRING] -> v1\n")
+        .append("RTRIM[STRING] -> v1\n")
+        .append("REPEAT[STRING, INT64] -> v1\n")
+        .append("REPLACE[STRING, STRING, STRING] -> v1\n")
+        .append("LPAD[STRING, INT64, STRING] -> v1\n")
+        .append("RPAD[STRING, INT64, STRING] -> v1\n")
+        .append("SUBSTRING[STRING, INT64, INT64] -> v1\n")
+        .append("LEFT[STRING, INT64] -> v1\n")
+        .append("RIGHT[STRING, INT64] -> v1\n")
+        .append("REVERSE[STRING] -> v1\n")
+        .append("STRING_EXTRACT[STRING, INT64] -> v1\n")
+        .append("STRING_LIST_EXTRACT[STRING, INT64] -> v1\n")
+        .append("STRING_SIZE[STRING] -> v1\n")
+        .append("SPLIT_PART[STRING, STRING, INT64] -> v1\n")
+        .append("BLOB_TO_TEXT[STRING] -> v1\n")
+        .append("TEXT_TO_BLOB[STRING] -> v1\n")
+        .append("UUID_TO_TEXT[INT128] -> v1\n")
+        .append("TEXT_TO_UUID[STRING] -> v1\n")
+        .append("COPY_TEXT[STRING] -> v1\n")
+        .append("OCTET_LENGTH[STRING] -> v1\n")
+        .append("DECODE[STRING] -> v1\n");
+    // Change 156.1: the regex functions, after every earlier descriptor.
+    expected
+        .append("REGEXP_FULL_MATCH[STRING, STRING] -> v1\n")
+        .append("REGEXP_MATCHES[STRING, STRING] -> v1\n")
+        .append("REGEXP_REPLACE[STRING, STRING, STRING] -> v1\n")
+        .append("REGEXP_REPLACE[STRING, STRING, STRING, STRING] -> v1\n")
+        .append("REGEXP_REPLACE_RAW[STRING, STRING, STRING] -> v1\n")
+        .append("REGEXP_REPLACE_RAW[STRING, STRING, STRING, STRING] -> v1\n")
+        .append("REGEXP_EXTRACT[STRING, STRING] -> v1\n")
+        .append("REGEXP_EXTRACT[STRING, STRING, INT64] -> v1\n")
+        .append("REGEXP_EXTRACT_ALL[STRING, STRING] -> v1\n")
+        .append("REGEXP_EXTRACT_ALL[STRING, STRING, INT64] -> v1\n")
+        .append("REGEXP_SPLIT_TO_ARRAY[STRING, STRING] -> v1\n");
     // Change 135.17 D2 and D3: the grouping equality, canonical NaN hash and total-order floating
     // order-key bodies have no descriptor. D5 adds the exact mixed comparison bodies; D10 and D11
     // change the versioned bodies above. Change 144 adds the interval bodies, change 136 the
-    // aggregate state steps, which have no descriptor.
-    expected.append("bodies=c3f6d958ac7a920ea8c7d56ebde0633e864f60c027275611d4cd3045ee80ae23\n");
+    // aggregate state steps, which have no descriptor. Change 156 adds the string bodies, change
+    // 156.1 the regex bodies.
+    expected.append("bodies=28976f7bf67afce1ec6e8d5e907ec7dfd121acb74641618a9f62895d262c4309\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }

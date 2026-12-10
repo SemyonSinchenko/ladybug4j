@@ -837,3 +837,10 @@ A scan SHALL NOT use the stored minimum or maximum of an `INTERVAL` column chunk
 #### Scenario: No zone-map skip
 - **WHEN** a filter on an `INTERVAL` property is run over chunks whose stored statistics are the placeholders 0 and `UINT64_MAX`
 - **THEN** no chunk is skipped by that filter, the rows equal those of an unfiltered scan with the filter applied above it, and the scan counters record no zone-map skip
+
+### Requirement: BLOB, UUID and JSON columns decode
+`BLOB` and `JSON` columns SHALL decode through the string chunk path and `UUID` columns through the 16-byte integer path, top level, nested in lists and structs, and as relationship properties, keeping each stored value's bytes.
+
+#### Scenario: Native fixture values
+- **WHEN** every query of `special-types-db`'s `api-captures.json` runs
+- **THEN** each cell renders as the text native's `lbug_value_to_string` printed, including ordering by `UUID` and `BLOB`, casts to `STRING`, `octet_length`, and grouping by `JSON`

@@ -133,16 +133,14 @@ class TypesTest {
           LogicalTypeId.ARRAY,
           LogicalTypeId.STRUCT,
           LogicalTypeId.MAP,
-          LogicalTypeId.UNION);
+          LogicalTypeId.UNION,
+          LogicalTypeId.BLOB,
+          LogicalTypeId.UUID,
+          LogicalTypeId.JSON);
   // Change 122 made the last scan-only rows queryable; the class stays in the vocabulary.
   private static final Set<LogicalTypeId> SCAN = EnumSet.noneOf(LogicalTypeId.class);
   private static final Set<LogicalTypeId> CATALOG =
-      EnumSet.of(
-          LogicalTypeId.ANY,
-          LogicalTypeId.BLOB,
-          LogicalTypeId.POINTER,
-          LogicalTypeId.UUID,
-          LogicalTypeId.JSON);
+      EnumSet.of(LogicalTypeId.ANY, LogicalTypeId.POINTER);
   private static final Set<LogicalTypeId> NONE = EnumSet.noneOf(LogicalTypeId.class);
 
   private static final Path CHANGES = Path.of("../openspec/changes");
@@ -310,7 +308,11 @@ class TypesTest {
     assertEquals(TypeSupport.QUERY, LogicalTypeId.INTERVAL.support());
     assertEquals(PhysicalTypeId.INTERVAL, LogicalTypeId.INTERVAL.physicalType());
     assertEquals(ArrowFormat.DURATION_MICRO, LogicalTypeId.INTERVAL.arrowFormat());
-    assertEquals("06", LogicalTypeId.UUID.since());
-    assertEquals(TypeSupport.CATALOG, LogicalTypeId.UUID.support());
+    // Change 158's contract edit: BLOB, UUID and JSON become QUERY; their native formats stay.
+    for (LogicalTypeId id : List.of(LogicalTypeId.BLOB, LogicalTypeId.UUID, LogicalTypeId.JSON)) {
+      assertEquals("158", id.since(), id.name());
+      assertEquals(TypeSupport.QUERY, id.support(), id.name());
+    }
+    assertEquals(ArrowFormat.UUID, LogicalTypeId.UUID.arrowFormat());
   }
 }

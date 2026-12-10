@@ -310,6 +310,33 @@
   query: "MATCH (p:Person) WHERE p CONTAINS \"a\" RETURN p.ID"
   span: "p CONTAINS \"a\""
 
+# String functions (change 156).
+- id: string-ends-with-function
+  intent: bound
+  query: "MATCH (p:Person) WHERE ends_with(p.firstName, \"n\") RETURN p.ID"
+- id: string-starts-with-function
+  intent: bound
+  query: "MATCH (p:Person) WHERE starts_with(p.firstName, \"A\") RETURN p.ID"
+- id: string-case-trim
+  intent: bound
+  query: "MATCH (p:Person) RETURN upper(p.firstName), initcap(p.lastName), trim(p.firstName), ltrim(p.firstName), rtrim(p.lastName)"
+- id: string-repeat-replace-pad
+  intent: bound
+  query: "MATCH (p:Person) RETURN repeat(p.firstName, 2), replace(p.firstName, \"a\", \"b\"), lpad(p.firstName, 8, \"*\"), rpad(p.lastName, 8, \"*\")"
+- id: string-graphemes
+  intent: bound
+  query: "MATCH (p:Person) RETURN substring(p.firstName, 2, 3), left(p.firstName, 2), right(p.lastName, 2), reverse(p.firstName), array_extract(p.firstName, 1), size(p.lastName), list_extract(p.lastName, 2)"
+- id: string-split-part
+  intent: bound
+  query: "MATCH (p:Person) RETURN split_part(p.firstName, \"a\", 1), split_part(\"a,b\", \",\", 2) AS b"
+- id: string-functions-folded
+  intent: bound
+  query: "RETURN lower(\"ABC\") AS l, substr(\"hello\", 2, 3), lpad(\"x\", 3, \"-\")"
+- id: string-function-implicit-cast
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN lower(p.ID)"
+  feature: LBJ-binder-unsupported-casts
+
 # DATE / TO_DATE literal conversion: valid, invalid, and edge strings.
 - id: date-valid-00
   intent: bound
@@ -981,13 +1008,13 @@
   query: "MATCH (p:Person) WHERE p.ID = 1 XOR p.ID = 2 RETURN p.ID"
   feature: LBJ-binder-unsupported-expressions
 - id: unsupported-starts-with
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) WHERE p.firstName STARTS WITH \"A\" RETURN p.ID"
-  feature: LBJ-binder-unsupported-expressions
+  note: "bound since change 156; the id keeps its pre-156 name"
 - id: unsupported-ends-with
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) WHERE p.firstName ENDS WITH \"A\" RETURN p.ID"
-  feature: LBJ-binder-unsupported-expressions
+  note: "bound since change 156; the id keeps its pre-156 name"
 - id: unsupported-double-literal
   intent: bound
   query: "MATCH (c:Comment) WHERE c.length > 1.5 RETURN c.ID"
@@ -1068,9 +1095,9 @@
   query: "MATCH (p:Person) RETURN COUNT(p.creationDate)"
   note: "bound since change 124; the id keeps its pre-124 name"
 - id: unsupported-builtin-lower
-  intent: unsupported
+  intent: bound
   query: "MATCH (p:Person) RETURN lower(p.firstName)"
-  feature: LBJ-function-unsupported-builtin
+  note: "bound since change 156; the id keeps its pre-156 name"
 - id: unsupported-builtin-collect
   intent: unsupported
   query: "MATCH (p:Person) RETURN COLLECT(p.ID)"
@@ -2102,6 +2129,180 @@
 - id: case-whitespace-raw-name
   intent: bound
   query: "MATCH (p:Person) RETURN CASE  WHEN p.ID > 1 THEN 1 END AS c, CASE  WHEN p.ID > 1 THEN 1 END"
+
+# Change 157: in-query CALL of the catalog table functions.
+- id: call-show-tables
+  intent: bound
+  query: "CALL show_tables() RETURN *"
+- id: call-table-info-node
+  intent: bound
+  query: "CALL table_info(\"Person\") RETURN *"
+- id: call-table-info-rel
+  intent: bound
+  query: "CALL table_info(\"knows\") RETURN *"
+- id: call-show-connection
+  intent: bound
+  query: "CALL show_connection(\"knows\") RETURN *"
+- id: call-yield-renamed
+  intent: bound
+  query: "CALL show_tables() YIELD id AS i, name AS n, type AS t, `database name` AS d, comment AS c RETURN n, t"
+- id: call-where
+  intent: bound
+  query: "CALL show_tables() WHERE type = \"NODE\" RETURN name"
+- id: call-after-match
+  intent: bound
+  query: "MATCH (p:Person) CALL show_tables() RETURN count(*)"
+- id: call-folded-function-argument
+  intent: bound
+  query: "CALL table_info(lower(\"PERSON\")) RETURN name"
+- id: call-db-version
+  intent: bound
+  query: "CALL db_version() RETURN *"
+- id: call-storage-version
+  intent: bound
+  query: "CALL storage_version() RETURN *"
+- id: call-show-sequences
+  intent: bound
+  query: "CALL show_sequences() RETURN *"
+- id: call-show-macros
+  intent: bound
+  query: "CALL show_macros() RETURN *"
+- id: call-show-indexes
+  intent: bound
+  query: "CALL show_indexes() RETURN *"
+- id: call-show-attached-databases
+  intent: bound
+  query: "CALL show_attached_databases() RETURN *"
+- id: call-show-warnings
+  intent: bound
+  query: "CALL show_warnings() RETURN *"
+- id: call-show-loaded-extensions
+  intent: bound
+  query: "CALL show_loaded_extensions() RETURN *"
+- id: call-show-official-extensions
+  intent: bound
+  query: "CALL show_official_extensions() RETURN *"
+- id: call-show-projected-graphs
+  intent: bound
+  query: "CALL show_projected_graphs() RETURN *"
+- id: call-yield-missing-column
+  intent: binder-error
+  query: "CALL show_tables() YIELD name RETURN name"
+  span: "show_tables()"
+- id: call-missing-table
+  intent: catalog-error
+  query: "CALL table_info(\"Nope\") RETURN *"
+  span: "table_info(\"Nope\")"
+- id: call-connection-of-node
+  intent: binder-error
+  query: "CALL show_connection(\"Person\") RETURN *"
+  span: "show_connection(\"Person\")"
+- id: call-unknown-function
+  intent: catalog-error
+  query: "CALL nope() RETURN *"
+  span: "nope()"
+- id: call-scalar-function
+  intent: binder-error
+  query: "CALL lower(\"a\") RETURN *"
+  span: "lower(\"a\")"
+- id: call-wrong-arity
+  intent: binder-error
+  query: "CALL table_info() RETURN *"
+  span: "table_info()"
+- id: call-non-boolean-where
+  intent: binder-error
+  query: "CALL table_info(\"Person\") WHERE name RETURN *"
+  span: "table_info(\"Person\")"
+- id: call-current-setting
+  intent: unsupported
+  query: "CALL current_setting(\"threads\") RETURN *"
+  feature: LBJ-function-table-functions
+- id: call-show-functions
+  intent: unsupported
+  query: "CALL show_functions() RETURN *"
+  feature: LBJ-function-table-functions
+- id: call-with-projected-literal-argument
+  intent: bound
+  query: "WITH \"Person\" AS t CALL table_info(t) RETURN *"
+- id: call-with-property-argument
+  intent: binder-error
+  query: "MATCH (p:Person) CALL table_info(p.firstName) RETURN *"
+  span: "p.firstName"
+
+# Change 158: BLOB, UUID and JSON functions and casts.
+- id: type-blob-literal
+  intent: bound
+  query: "RETURN BLOB('\\\\xAA\\\\xBB'), TO_BLOB('ab')"
+- id: type-blob-functions
+  intent: bound
+  query: "RETURN octet_length(BLOB('\\\\xAA b')), encode('café'), decode(BLOB('ok'))"
+- id: type-blob-cast-string
+  intent: bound
+  query: "RETURN CAST(BLOB('\\\\x00a') AS STRING)"
+- id: type-uuid-literal
+  intent: bound
+  query: "RETURN UUID('{A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11}'), TO_UUID('a0eebc999c0b4ef8bb6d6bb9bd380a11')"
+- id: type-uuid-cast
+  intent: bound
+  query: "RETURN CAST('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11' AS UUID), CAST(UUID('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11') AS STRING)"
+- id: type-json-cast
+  intent: bound
+  query: "RETURN CAST('{\"a\": 1}' AS JSON), CAST(CAST('[1]' AS JSON) AS STRING)"
+- id: type-blob-bad-escape
+  intent: conversion-error
+  query: "RETURN BLOB('\\\\xgg')"
+  span: "BLOB('\\\\xgg')"
+- id: type-blob-unterminated
+  intent: conversion-error
+  query: "RETURN BLOB('\\\\xa')"
+  span: "BLOB('\\\\xa')"
+- id: type-blob-non-ascii
+  intent: conversion-error
+  query: "RETURN BLOB('é')"
+  span: "BLOB('é')"
+- id: type-uuid-invalid
+  intent: conversion-error
+  query: "RETURN UUID('0')"
+  span: "UUID('0')"
+- id: type-decode-invalid
+  intent: runtime-error
+  query: "RETURN decode(BLOB('\\\\xFF'))"
+  span: "decode(BLOB('\\\\xFF'))"
+
+# Change 156.1: the regex functions and the =~ operator.
+- id: regex-folded
+  intent: bound
+  query: "RETURN regexp_matches('anabanana', '(an)*') AS m, regexp_full_match('abc', 'a.c') AS f, regexp_replace('banana', 'a*', '-', 'g') AS r, regexp_extract('hello_world', '([a-z ]+)_?', 1) AS e"
+- id: regex-list-folded
+  intent: bound
+  query: "RETURN regexp_extract_all('hello_world', '([a-z ]+)_?') AS a, regexp_split_to_array('hello world', ' ') AS s"
+- id: regex-match-operator
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.firstName =~ 'A.*' RETURN p.ID"
+- id: regex-columns
+  intent: bound
+  query: "MATCH (p:Person) RETURN regexp_full_match(p.firstName, 'A.*'), regexp_matches(p.firstName, p.lastName), regexp_replace(p.firstName, p.lastName, 'x'), regexp_replace(p.firstName, 'a', 'x', 'g'), regexp_extract(p.firstName, 'A(.)', 1), regexp_extract_all(p.firstName, p.lastName, 0), regexp_split_to_array(p.firstName, 'a')"
+- id: regex-group-out-of-range
+  intent: runtime-error
+  query: "RETURN regexp_extract('abc', 'b', -1)"
+  span: "regexp_extract('abc', 'b', -1)"
+- id: regex-invalid-pattern-group
+  intent: runtime-error
+  query: "RETURN regexp_extract_all('abc', '(')"
+  span: "regexp_extract_all('abc', '(')"
+- id: regex-replace-option-value
+  intent: binder-error
+  query: "RETURN regexp_replace('abc', 'b', 'x', 'l')"
+  span: "'l'"
+- id: regex-replace-option-type
+  intent: binder-error
+  query: "RETURN regexp_replace('abc', 'b', 'x', 5)"
+  span: "5"
+- id: regex-replace-option-property
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN regexp_replace(p.firstName, 'b', 'x', p.lastName)"
+  span: "p.lastName"
+  span-occurrence: 0
 
 # Change 120: query parameters, bound through the C API's typed bind calls before execution.
 # `parameters` maps each name to {type: value}; ANY is an untyped null, DATE an ISO date.

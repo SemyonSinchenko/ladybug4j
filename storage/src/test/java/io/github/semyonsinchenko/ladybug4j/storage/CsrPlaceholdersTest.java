@@ -144,7 +144,7 @@ class CsrPlaceholdersTest {
         SyntheticCsrTable.relationship("uuid", 401, 2, 2)
             .rows(1, 2)
             .direction(RelDirection.FWD, fwd)
-            .property("token", SyntheticCsrTable.UUID_TYPE)
+            .property("token", SyntheticCsrTable.UNSUPPORTED_TYPE)
             .nextRelOffset(1)
             .build(tempDir)) {
       MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
@@ -198,7 +198,7 @@ class CsrPlaceholdersTest {
             .rows(1, 2)
             .direction(RelDirection.FWD, new long[1][])
             .emptyGroups()
-            .property("token", SyntheticCsrTable.UUID_TYPE)
+            .property("token", SyntheticCsrTable.UNSUPPORTED_TYPE)
             .build(tempDir)) {
       MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
       RelTable table = built.open().tables().get(0);

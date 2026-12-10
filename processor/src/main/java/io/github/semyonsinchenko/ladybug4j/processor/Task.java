@@ -239,6 +239,8 @@ public final class Task {
         limited = true;
       }
       if (!(operator instanceof HashJoinProbe probe)) {
+        // An intersect or path-property probe never drives passes (change 141, design D5).
+        loadWhole(operator, sinkWorkers);
         continue;
       }
       HashTable table = (HashTable) context.sharedState(probe.build().id());
@@ -258,6 +260,33 @@ public final class Task {
       }
     }
     return passes;
+  }
+
+  /** Loads the whole table of each spilled build {@code operator} reads, other than a join's. */
+  private void loadWhole(PhysicalOperator operator, int sinkWorkers) {
+    for (HashJoinBuild build : wholeLoadedBuilds(operator)) {
+      HashTable table = (HashTable) context.sharedState(build.id());
+      if (!table.awaitsProbePlan()) {
+        continue;
+      }
+      try {
+        table.planProbe(pipeline.id(), false, sinkWorkers);
+      } catch (RuntimeException | Error failure) {
+        throw fail(failure, operator.id());
+      }
+    }
+  }
+
+  /**
+   * The builds an intersect or a path-property probe reads: spilled join tables those operators
+   * read back whole, as they run no probe passes; none for any other operator.
+   */
+  static List<HashJoinBuild> wholeLoadedBuilds(PhysicalOperator operator) {
+    return switch (operator) {
+      case Intersect intersect -> intersect.builds();
+      case PathPropertyProbe probe -> probe.builds();
+      default -> List.of();
+    };
   }
 
   /** Waits for the minimum of a spillable sink's consumers before a pass's workers start. */

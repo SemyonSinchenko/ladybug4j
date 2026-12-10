@@ -50,7 +50,7 @@ public final class Types {
     INTERNAL_ID(      42,  PhysicalTypeId.INTERNAL_ID,   ArrowFormat.STRUCT,                   TypeSupport.QUERY,    "19"),
     UINT128(          43,  PhysicalTypeId.UINT128,       ArrowFormat.NOT_EXPORTABLE,           TypeSupport.QUERY,    "123"),
     STRING(           50,  PhysicalTypeId.STRING,        ArrowFormat.UTF8,                     TypeSupport.QUERY,    "19"),
-    BLOB(             51,  PhysicalTypeId.STRING,        ArrowFormat.BINARY,                   TypeSupport.CATALOG,  "06"),
+    BLOB(             51,  PhysicalTypeId.STRING,        ArrowFormat.BINARY,                   TypeSupport.QUERY,    "158"),
     LIST(             52,  PhysicalTypeId.LIST,          ArrowFormat.LIST,                     TypeSupport.QUERY,    "109"),
     ARRAY(            53,  PhysicalTypeId.ARRAY,         ArrowFormat.FIXED_SIZE_LIST,          TypeSupport.QUERY,    "109"),
     STRUCT(           54,  PhysicalTypeId.STRUCT,        ArrowFormat.STRUCT,                   TypeSupport.QUERY,     "112"),
@@ -58,8 +58,8 @@ public final class Types {
     UNION(            56,  PhysicalTypeId.STRUCT,        ArrowFormat.UNION,                    TypeSupport.QUERY,     "112"),
     POINTER(          58,  PhysicalTypeId.POINTER,       ArrowFormat.NOT_EXPORTABLE,           TypeSupport.CATALOG,  "06"),
     // Arrow: carries the "arrow.uuid" extension name metadata.
-    UUID(             59,  PhysicalTypeId.INT128,        ArrowFormat.UUID,                     TypeSupport.CATALOG,  "06"),
-    JSON(             60,  PhysicalTypeId.JSON,          ArrowFormat.NOT_EXPORTABLE,           TypeSupport.CATALOG,  "06");
+    UUID(             59,  PhysicalTypeId.INT128,        ArrowFormat.UUID,                     TypeSupport.QUERY,    "158"),
+    JSON(             60,  PhysicalTypeId.JSON,          ArrowFormat.NOT_EXPORTABLE,           TypeSupport.QUERY,    "158");
 
     private final int nativeCode;
     private final PhysicalTypeId physicalType;

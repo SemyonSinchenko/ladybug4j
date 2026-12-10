@@ -24,8 +24,6 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
-import io.github.semyonsinchenko.ladybug4j.parser.UnsupportedSyntax;
-import io.github.semyonsinchenko.ladybug4j.parser.UnsupportedSyntaxException;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedSubqueryExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.SubqueryType;
@@ -344,20 +342,31 @@ class SubqueryBindingTest {
             + " COUNT { MATCH (a)-[:knows]->(b:Person) }");
   }
 
+  /** Change 154: native {@code bindQuery}'s union checks and their texts. */
   @Test
-  void parsedRejectionsAreUnchanged() {
-    UnsupportedSyntaxException unwind =
-        assertThrows(
-            UnsupportedSyntaxException.class,
-            () -> BinderFixtures.parse("UNWIND [1] AS x RETURN x"));
-    assertEquals(UnsupportedSyntax.UNWIND, unwind.feature());
-    UnsupportedSyntaxException union =
-        assertThrows(
-            UnsupportedSyntaxException.class,
-            () ->
-                BinderFixtures.parse(
-                    "MATCH (a:Person) RETURN a.ID UNION MATCH (b:Person) RETURN b.ID"));
-    assertEquals(UnsupportedSyntax.UNION, union.feature());
-    assertInstanceOf(UnsupportedFeatureException.class, union);
+  void unionChecksUseNativeTexts() {
+    BoundRegularQuery union =
+        bind("MATCH (a:Person) RETURN a.ID UNION ALL MATCH (b:Person) RETURN b.ID");
+    assertEquals(2, union.singleQueries().size());
+    assertTrue(union.unionAll());
+    String[][] cases = {
+      {
+        "MATCH (a:Person) RETURN a.ID UNION MATCH (b:Person) RETURN b.ID, b.firstName",
+        "Binder exception: The number of columns to union/union all must be the same."
+      },
+      {
+        "MATCH (a:Person) RETURN a.ID UNION MATCH (b:Person) RETURN b.firstName",
+        "Binder exception: b.firstName has data type STRING but INT64 was expected."
+      },
+      {
+        "MATCH (a:Person) RETURN a.ID UNION MATCH (b:Person) RETURN b.ID UNION ALL MATCH"
+            + " (c:Person) RETURN c.ID",
+        "Binder exception: Union and union all can not be used together."
+      },
+    };
+    for (String[] c : cases) {
+      RuntimeException failure = assertThrows(RuntimeException.class, () -> bind(c[0]), c[0]);
+      assertEquals(c[1], failure.getMessage(), c[0]);
+    }
   }
 }

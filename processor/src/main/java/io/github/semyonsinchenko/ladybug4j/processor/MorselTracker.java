@@ -190,8 +190,9 @@ final class MorselTracker {
             case SPILL -> event.copiedSpillBytes = bytes;
             case GROW -> event.copiedGrowBytes = bytes;
             case RESULT -> event.copiedResultBytes = bytes;
-            // Only an Arrow export widens decimals or converts intervals; a scan records neither.
-            case DECIMAL_WIDENING, INTERVAL_NANOS -> {}
+            // Only an Arrow export widens decimals or converts intervals and UUIDs; a scan records
+            // none of them.
+            case DECIMAL_WIDENING, INTERVAL_NANOS, UUID_BYTES -> {}
           }
         }
       }

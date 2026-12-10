@@ -114,15 +114,19 @@ final class StreamingTask {
    */
   private void loadSpilledJoins() {
     for (PhysicalOperator operator : pipeline.operators()) {
-      if (operator instanceof HashJoinProbe probe) {
-        HashTable table = (HashTable) context.sharedState(probe.build().id());
+      List<HashJoinBuild> builds =
+          operator instanceof HashJoinProbe probe
+              ? List.of(probe.build())
+              : Task.wholeLoadedBuilds(operator);
+      for (HashJoinBuild build : builds) {
+        HashTable table = (HashTable) context.sharedState(build.id());
         if (table.awaitsProbePlan()) {
           try {
             table.planProbe(pipeline.id(), false, 0);
           } catch (RuntimeException | Error failure) {
             throw failure instanceof QueryExecutionException execution
                 ? execution
-                : QueryExecutionException.failed(failure, probe.id(), pipeline.id());
+                : QueryExecutionException.failed(failure, operator.id(), pipeline.id());
           }
         }
       }

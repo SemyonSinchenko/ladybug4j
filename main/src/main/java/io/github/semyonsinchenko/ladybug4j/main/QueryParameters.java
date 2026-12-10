@@ -123,6 +123,25 @@ public final class QueryParameters {
     return with(name, new BoundValue.FloatValue(value));
   }
 
+  /** A copy with {@code name} set to {@code value} as a {@code UUID} (change 158). */
+  public QueryParameters withUuid(String name, java.util.UUID value) {
+    Objects.requireNonNull(value, "value");
+    // The stored form: the canonical value with its top bit flipped, as native stores it.
+    return with(
+        name,
+        new BoundValue.UuidValue(
+            value.getLeastSignificantBits(), value.getMostSignificantBits() ^ Long.MIN_VALUE));
+  }
+
+  /** A copy with {@code name} set to a copy of {@code value} as a {@code BLOB} (change 158). */
+  public QueryParameters withBlob(String name, byte[] value) {
+    Objects.requireNonNull(value, "value");
+    return with(name, new BlobBytes(value.clone()));
+  }
+
+  /** The bytes of a {@code BLOB} parameter, encoded when the values are bound. */
+  private record BlobBytes(byte[] bytes) {}
+
   /**
    * @throws IllegalArgumentException for a value outside the {@code INT128} range
    */
@@ -403,6 +422,8 @@ public final class QueryParameters {
               case BoundValue.TimestampValue timestamp -> timestamp;
               case BoundValue.IntervalValue interval -> interval;
               case String text -> new BoundValue.StringValue(strings.encode(text));
+              case BoundValue.UuidValue uuid -> uuid;
+              case BlobBytes blob -> new BoundValue.BlobValue(strings.encodeBytes(blob.bytes()));
               default -> throw new IllegalStateException("parameter value " + entry.getValue());
             });
       }

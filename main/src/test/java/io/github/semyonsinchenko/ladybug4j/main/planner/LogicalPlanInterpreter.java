@@ -285,6 +285,12 @@ public final class LogicalPlanInterpreter {
                   filter
                       .tableIds()
                       .contains(((InternalId) row.get(filter.nodeId().uniqueName())).tableId()));
+      case LogicalOperator.Union union ->
+          throw new UnsupportedOperationException(
+              "the reference interpreter has no union: " + union.printExpressions());
+      case LogicalOperator.Unwind unwind ->
+          throw new UnsupportedOperationException(
+              "the reference interpreter has no unwind: " + unwind.printExpressions());
       case Flatten ignored -> {
         Iterator<Map<String, Object>> input = pull(childId(id, 0));
         yield new Pull() {
@@ -369,6 +375,8 @@ public final class LogicalPlanInterpreter {
       case CountAntiEdgeChain chain ->
           once(countRow(chain.countExpression(), antiEdgeChain(chain)));
       case DummyScan ignored -> once(new HashMap<>());
+      case LogicalOperator.TableFunctionCall call ->
+          throw new UnsupportedOperationException("table function calls are not interpreted");
       case EmptyResult ignored -> java.util.Collections.emptyIterator();
     };
   }

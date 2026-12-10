@@ -455,6 +455,8 @@ public final class ExpressionMapper {
       case BoundValue.IntervalValue i ->
           new Int128(IntervalMath.word0(i.months(), i.days()), i.micros());
       case BoundValue.StringValue s -> s.value();
+      case BoundValue.BlobValue b -> b.value();
+      case BoundValue.UuidValue u -> new Int128(u.low(), u.high());
       case BoundValue.StringListValue s -> s.values();
     };
   }

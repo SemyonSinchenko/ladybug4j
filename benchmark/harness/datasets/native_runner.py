@@ -223,18 +223,20 @@ def int128_word(value: int) -> int:
 def word(type_name: str, scale: int, value) -> int:
     """The 64-bit word of one value of `type_name`. Integers, dates and timestamps are their
     two's-complement value; DECIMAL `value` is the unscaled integer, INTERVAL a
-    (months, days, micros) tuple, INTERNAL_ID an (offset, table) tuple, STRING UTF-8 bytes."""
+    (months, days, micros) tuple, INTERNAL_ID an (offset, table) tuple, STRING and JSON UTF-8 bytes,
+    BLOB its bytes, UUID its canonical 128-bit value (change 158)."""
     if value is None:
         return NULL_WORD
     if type_name in SIGNED_TYPES:
         return value & MASK
     if type_name == "BOOL":
         return 1 if value else 0
-    if type_name == "INT128":
+    if type_name in ("INT128", "UUID"):
+        # A UUID is its canonical 128-bit value, the 16 big-endian bytes of arrow.uuid.
         return int128_word(value)
     if type_name in ("DOUBLE", "FLOAT"):
         return double_word(value)
-    if type_name == "STRING":
+    if type_name in ("STRING", "JSON", "BLOB"):
         fnv = FNV_OFFSET_BASIS
         for byte in value:
             fnv = ((fnv ^ byte) * FNV_PRIME) & MASK
@@ -300,8 +302,12 @@ def vector_value(type_name: str, scale: int, value):
         return number
     if type_name in ("UINT64", "INT128"):
         return int(value)
-    if type_name == "STRING":
+    if type_name in ("STRING", "JSON"):
         return value.encode()
+    if type_name == "BLOB":
+        return bytes.fromhex(value)
+    if type_name == "UUID":
+        return int(value.replace("-", ""), 16)
     if type_name == "INTERNAL_ID":
         return value["offset"], value["table"]
     if type_name == "DECIMAL":
@@ -1486,6 +1492,26 @@ class Native:
             return serial
         if type_name == "STRING":
             return text(lib.lbug_value_get_string, lambda raw: raw)
+        if type_name == "UUID":
+            # Native text of the value; its 32 hex digits are the canonical 128-bit value.
+            return text(lib.lbug_value_get_uuid, lambda raw: int(raw.decode().replace("-", ""), 16))
+        if type_name == "JSON":
+            def json_text(value):
+                pointer = lib.lbug_value_to_string(ref(value))
+                raw = ctypes.string_at(pointer)
+                lib.lbug_destroy_string(ctypes.c_void_p(pointer))
+                return raw
+            return json_text
+        if type_name == "BLOB":
+            def blob(value):
+                out = ctypes.POINTER(ctypes.c_uint8)()
+                length = ctypes.c_uint64()
+                if lib.lbug_value_get_blob(ref(value), ref(out), ref(length)) != 0:
+                    raise RuntimeError("reading a BLOB value failed")
+                raw = ctypes.string_at(out, length.value)
+                lib.lbug_destroy_blob(out)
+                return raw
+            return blob
         if type_name == "DECIMAL":
             return text(lib.lbug_value_get_decimal_as_string,
                         lambda raw: unscaled(raw.decode(), scale))

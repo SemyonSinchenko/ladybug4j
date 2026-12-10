@@ -502,6 +502,16 @@ public final class ProcessorContracts {
               + " directly to its offset with table-ID, bounds, and visibility checks and no index"
               + " probe, reading the node's remaining properties into reused output vectors");
 
+  /** TableFunctionCall (change 157). */
+  public static final SupportEntry TABLE_FUNCTION_CALL =
+      implemented(
+          "processor",
+          "TableFunctionCall",
+          "LBJ-processor-table-function-call",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "one worker emitting the rows the binder computed for a catalog table function, at"
+              + " most a chunk's capacity per batch, into worker-owned vectors");
+
   /** DummyScan. */
   public static final SupportEntry DUMMY_SCAN =
       implemented(
@@ -528,11 +538,13 @@ public final class ProcessorContracts {
           "LBJ-processor-factorized-table-scan",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "row ranges of up to the execution vector capacity from a finalized accumulated"
-              + " table, written densely when every column"
-              + " goes to one chunk and one row per batch across the chunks of an accumulate"
-              + " with several payload groups; an expressions scan reads some columns of a"
-              + " correlated optional leg's outer accumulate, and an optional accumulate's scan"
-              + " yields one null row when nothing was accumulated");
+              + " table, written densely when every column goes to one chunk, and one stored"
+              + " tuple per batch across the chunks of an accumulate with several payload"
+              + " groups, each list whole or in pieces of its chunk's capacity; an expressions"
+              + " scan reads some flat columns of a correlated optional leg's outer accumulate,"
+              + " and an optional accumulate's scan yields one null row when nothing was"
+              + " accumulated; as UNION_ALL_SCAN it reads every UNION arm's table in arm order,"
+              + " and a cross product reads its build tables through it for every probe batch");
 
   /** ScanRelTable. */
   public static final SupportEntry SCAN_REL_TABLE =
@@ -655,7 +667,8 @@ public final class ProcessorContracts {
 
   /**
    * FactorizedAccumulate: a regular accumulate with unflat payloads maps (change 115), and so does
-   * an unmarked optional one (change 116); a marked accumulate is not representable.
+   * an unmarked optional one (change 116); payloads in several groups are stored as factorized
+   * tuples (change 142); a marked accumulate is not representable.
    */
   public static final SupportEntry FACTORIZED_ACCUMULATE =
       partial(
@@ -664,8 +677,21 @@ public final class ProcessorContracts {
           "LBJ-processor-accumulate-factorized",
           Set.of(),
           "regular and unmarked optional accumulates with payloads in flat, single-state or"
-              + " unflat groups, every tuple expanded by the collector, an optional one yielding"
-              + " one null row over empty input; marked accumulates are not mapped");
+              + " unflat groups: one group stored as its selected rows, several groups as one"
+              + " factorized tuple per input batch with each unflat group's rows as one list,"
+              + " repeated per multiplicity; an optional one yields one null row over empty input;"
+              + " marked accumulates are not mapped");
+
+  /** Unwind: native UNWIND over one list per input tuple (change 153). */
+  public static final SupportEntry UNWIND =
+      partial(
+          "processor",
+          "Unwind",
+          "LBJ-processor-unwind",
+          Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.WORKER_LOCAL),
+          "the elements of one flat list per input tuple into a new unflat chunk, at most the"
+              + " chunk capacity per batch, a null or empty list emitting nothing; element types"
+              + " without a vector layout are not mapped");
 
   /** HashJoin: the inner and left hash join behind the build sink and the probe operator. */
   public static final SupportEntry HASH_JOIN =
@@ -730,13 +756,37 @@ public final class ProcessorContracts {
               + " bitmaps merged by union at finalize, mask edges ordering every producer pipeline"
               + " before its consumers; path and node-ID-list keys and GDS targets are not mapped");
 
-  /** Deferred physical contract Intersect. */
+  /** Worst-case optimal intersection over sorted neighbour lists (change 141). */
   public static final SupportEntry INTERSECT =
-      placeholder("processor", "Intersect", "LBJ-processor-intersect");
+      implemented(
+          "processor",
+          "Intersect",
+          "LBJ-processor-intersect",
+          Set.of(
+              StateOwnership.IMMUTABLE_PLAN,
+              StateOwnership.EXECUTION_GLOBAL,
+              StateOwnership.WORKER_LOCAL),
+          "one intersect build per key on the hash-join build, each build tuple's intersect-node"
+              + " IDs sorted by table ID and offset; a probe over flat keys that intersects every"
+              + " combination of build tuples smallest list first by galloping search, emitting"
+              + " every pair of equal IDs (parallel edges give n x m rows, where native v0.22.1"
+              + " pairs them one to one), at most one vector per batch, resumable; builds spill"
+              + " as join builds and are read back whole, never in probe passes");
 
   /** Deferred physical contract CrossProduct. */
   public static final SupportEntry CROSS_PRODUCT =
-      placeholder("processor", "CrossProduct", "LBJ-processor-cross-product");
+      implemented(
+          "processor",
+          "CrossProduct",
+          "LBJ-processor-cross-product",
+          Set.of(
+              StateOwnership.IMMUTABLE_PLAN,
+              StateOwnership.EXECUTION_GLOBAL,
+              StateOwnership.WORKER_LOCAL),
+          "regular and optional cross products: the build side collected once into the"
+              + " execution's tables, as factorized tuples when its columns lie in several groups,"
+              + " and read back whole for every probe batch through a worker-local cursor; an"
+              + " optional one yields a row of nulls over an empty build");
 
   /**
    * Aggregate: native HashAggregate and SimpleAggregate with their finalize and scan operators
@@ -840,8 +890,10 @@ public final class ProcessorContracts {
           Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.EXECUTION_GLOBAL),
           "variable-length walk, TRAIL and ACYCLIC patterns, with path tracking for directed"
               + " patterns whose path value is used: each row also carries the path's intermediate"
-              + " node IDs and relationship IDs, enumerated through parent recording; shortest"
-              + " paths unsupported until change 152");
+              + " node IDs and relationship IDs, enumerated through parent recording; SHORTEST and"
+              + " ALL SHORTEST over first-visit parent records, a node predicate tested on the"
+              + " intermediate nodes during the search; WSHORTEST and ALL WSHORTEST through the"
+              + " weighted shortest search, with the cost column");
 
   /** PathPropertyProbe: the recursive relationship's value over a tracking extend (change 114). */
   public static final SupportEntry PATH_PROPERTY_PROBE =
@@ -944,6 +996,7 @@ public final class ProcessorContracts {
         PRIMARY_KEY_SCAN_NODE_TABLE,
         QUERY_PRIMARY_KEY_LOOKUP,
         DUMMY_SCAN,
+        TABLE_FUNCTION_CALL,
         EMPTY_RESULT,
         FACTORIZED_TABLE_SCAN,
         SCAN_REL_TABLE,
@@ -958,6 +1011,7 @@ public final class ProcessorContracts {
         RESULT_COLLECTOR,
         SECONDARY_INDEX_SCAN,
         FACTORIZED_ACCUMULATE,
+        UNWIND,
         HASH_JOIN,
         HASH_TABLE,
         SEMI_MASKER,

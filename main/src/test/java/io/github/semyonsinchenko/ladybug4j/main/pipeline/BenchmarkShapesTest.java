@@ -1,14 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.main.pipeline;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.main.testing.BenchmarkData;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
@@ -43,49 +39,43 @@ class BenchmarkShapesTest {
 
   /**
    * Change 43 "LDBC aggregate shapes run": every LDBC regression query with an aggregate maps
-   * without an aggregate diagnostic. A query still needing an operator of a later change fails with
-   * that operator's diagnostic: intersect (q30).
+   * without an aggregate diagnostic.
    */
   @Test
   void ldbcAggregateShapesMapWithoutAnAggregateDiagnostic() {
     for (int query : new int[] {12, 13, 14, 15, 16, 18, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29}) {
-      try {
-        PhysicalPlan plan = fixture.map(PipelineFixture.benchmarkQuery(query));
-        boolean aggregate = false;
-        for (int id = 0; id < plan.operatorCount(); id++) {
-          aggregate |= plan.operator(id).type() == PhysicalOperatorType.AGGREGATE;
-        }
-        assertTrue(aggregate, "q" + query + " maps an aggregate\n" + plan.explain());
-      } catch (UnsupportedFeatureException unsupported) {
-        assertNotEquals("LBJ-processor-aggregate", unsupported.diagnosticId(), "q" + query);
-        assertEquals("LBJ-processor-intersect", unsupported.diagnosticId(), "q" + query);
+      PhysicalPlan plan = fixture.map(PipelineFixture.benchmarkQuery(query));
+      boolean aggregate = false;
+      for (int id = 0; id < plan.operatorCount(); id++) {
+        aggregate |= plan.operator(id).type() == PhysicalOperatorType.AGGREGATE;
       }
+      assertTrue(aggregate, "q" + query + " maps an aggregate\n" + plan.explain());
     }
   }
 
+  /**
+   * Change 141: q30 runs with the cost-based plan and with a forced intersection plan, and both
+   * return its one row.
+   */
   @Test
-  void anAggregateQueryExecutesAndAnIntersectionStillFailsAtMapping() {
+  void anAggregateQueryAndAnIntersectionExecute() {
     // No place of the data is named Berlin, so q12 counts no comment.
     PhysicalPlan q12 = fixture.map(PipelineFixture.benchmarkQuery(12));
     assertEquals(List.of(List.of("0")), NativeOracleTest.render(fixture.executeInAllModes(q12, 4)));
-    // Cost-based join order offers no intersection until change 141, so q30 closes its triangle
-    // through a hash join and runs; the LDBC compatibility suite compares it with native.
     PhysicalPlan q30 = fixture.map(PipelineFixture.benchmarkQuery(30));
-    assertEquals(1, NativeOracleTest.render(fixture.executeInAllModes(q30, 4)).size());
-    // COUNT(DISTINCT c.ID) counts c._ID, so no hash join for c.ID sits above the intersection, as
-    // in native v0.22.1: the fragment is the intersection itself.
+    List<List<Object>> expected = NativeOracleTest.render(fixture.executeInAllModes(q30, 4));
+    assertEquals(1, expected.size());
     LogicalPlan forced = fixture.optimizeWithIntersection(PipelineFixture.benchmarkQuery(30));
-    LogicalOperator intersection =
+    assertNotNull(
         PhysicalMappingTest.find(
-            forced.root(), operator -> operator.type() == LogicalOperatorType.INTERSECT);
-    assertNotNull(intersection);
-    UnsupportedFeatureException intersect =
-        assertThrows(UnsupportedFeatureException.class, () -> fixture.mapFragment(intersection));
-    assertEquals("LBJ-processor-intersect", intersect.diagnosticId());
-    UnsupportedFeatureException whole =
-        assertThrows(
-            UnsupportedFeatureException.class, () -> PhysicalMapper.map(forced, fixture.storage));
-    assertEquals("LBJ-processor-intersect", whole.diagnosticId());
+            forced.root(), operator -> operator.type() == LogicalOperatorType.INTERSECT));
+    PhysicalPlan intersected = PhysicalMapper.map(forced, fixture.storage);
+    for (int workers : new int[] {1, 4}) {
+      assertEquals(
+          expected,
+          NativeOracleTest.render(fixture.executeInAllModes(intersected, workers)),
+          intersected.explain());
+    }
   }
 
   /** Change 45 "Nulls last ascending" and "Nulls first descending" over Person.birthday. */

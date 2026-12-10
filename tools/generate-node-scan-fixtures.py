@@ -7143,6 +7143,349 @@ def generate_interval_only() -> int:
 
 
 # ---------------------------------------------------------------------------------------------
+# special-types-db (change 158): BLOB, UUID and JSON node and relationship properties, top level
+# and nested. Values are verified through liblbug's own text renderings: the stored STRING
+# dictionaries and INT128 codecs are the generic paths the other databases already pin.
+
+SPECIAL_DB = "special-types-db"
+SPECIAL_TABLE = "N"
+SPECIAL_REL_TABLE = "R"
+SPECIAL_ROWS = 300
+SPECIAL_VALUES_FILE = f"{SPECIAL_DB}/expected-values.json"
+SPECIAL_VALUES_SCHEMA = "ladybug4j.special-types-expected-values/1"
+SPECIAL_CAPTURES_FILE = f"{SPECIAL_DB}/api-captures.json"
+SPECIAL_COLUMNS = [("b", "BLOB"), ("u", "UUID"), ("j", "JSON"), ("lb", "BLOB[]"),
+                   ("lu", "UUID[]"), ("sj", "STRUCT(j JSON, u UUID)")]
+# Extremes of the signed order of the stored (top-bit-flipped) value and the text order.
+SPECIAL_UUID_EDGES = [0, (1 << 128) - 1, 1 << 127, (1 << 127) - 1, 1, 0x8000_0000_0000_0000]
+
+
+def special_blob(row: int) -> bytes | None:
+    """Bytes covering printable ASCII, the escaped quote and backslash, control and high bytes."""
+    if row % 11 == 3:
+        return None
+    if row % 13 == 0:
+        return b""
+    pattern = bytes([(row * 37 + k * 59) % 256 for k in range(row % 7 + 1)])
+    return pattern + b"a'\"\\z" + bytes([row % 256])
+
+
+def special_uuid(row: int) -> int | None:
+    if row % 17 == 5:
+        return None
+    if row < len(SPECIAL_UUID_EDGES):
+        return SPECIAL_UUID_EDGES[row]
+    return (row * 0x9E37_79B9_7F4A_7C15_F39C_C060_5CED_C835 + 0x1234_5678) % (1 << 128)
+
+
+def special_json(row: int) -> str | None:
+    if row % 19 == 7:
+        return None
+    return '{"k": %d, "s": "v%d \u00e9", "a": [%d, null]}' % (row, row % 5, row % 3)
+
+
+def uuid_text(value: int) -> str:
+    digits = f"{value:032x}"
+    return f"{digits[:8]}-{digits[8:12]}-{digits[12:16]}-{digits[16:20]}-{digits[20:]}"
+
+
+def blob_text(value: bytes) -> str:
+    """Native Blob::toString: bytes 32..126 except backslash and quotes as themselves."""
+    return "".join(chr(b) if 32 <= b <= 126 and chr(b) not in "\\'\"" else f"\\x{b:02X}"
+                   for b in value)
+
+
+def blob_literal(value: bytes) -> str:
+    # Every byte escaped; the Cypher string escape doubles the backslash.
+    return "BLOB('" + "".join(f"\\\\x{b:02X}" for b in value) + "')"
+
+
+def special_row(row: int) -> dict:
+    out = {"b": special_blob(row), "u": special_uuid(row), "j": special_json(row)}
+    if row % 4 != 1:
+        out["lb"] = [special_blob(row + 1), special_blob(row + 2)]
+        out["lu"] = [special_uuid(row + 3), special_uuid(row + 4)]
+    if row % 6 != 2:
+        out["sj"] = {"j": special_json(row + 5), "u": special_uuid(row + 6)}
+    return out
+
+
+def special_value(type_name: str, value) -> str:
+    if value is None:
+        return f"CAST(NULL AS {type_name})"
+    if type_name == "BLOB":
+        return blob_literal(value)
+    if type_name == "UUID":
+        return f"UUID('{uuid_text(value)}')"
+    return "CAST('" + value.replace("'", "\\'") + "' AS JSON)"
+
+
+def special_create(row: int) -> str:
+    values = special_row(row)
+    fields = [f"id: {row}", f"b: {special_value('BLOB', values['b'])}",
+              f"u: {special_value('UUID', values['u'])}", f"j: {special_value('JSON', values['j'])}"]
+    if "lb" in values:
+        fields.append("lb: [" + ", ".join(special_value("BLOB", v) for v in values["lb"]) + "]")
+        fields.append("lu: [" + ", ".join(special_value("UUID", v) for v in values["lu"]) + "]")
+    if "sj" in values:
+        fields.append(f"sj: {{j: {special_value('JSON', values['sj']['j'])}, "
+                      f"u: {special_value('UUID', values['sj']['u'])}}}")
+    return f"CREATE (:{SPECIAL_TABLE} {{{', '.join(fields)}}});"
+
+
+def special_rel_rows() -> list:
+    return [[row, (row * 7 + 3) % SPECIAL_ROWS, row] for row in range(0, SPECIAL_ROWS, 5)]
+
+
+def special_rel_create(source: int, target: int, row: int) -> str:
+    return (f"MATCH (a:{SPECIAL_TABLE} {{id: {source}}}), (b:{SPECIAL_TABLE} {{id: {target}}}) "
+            f"CREATE (a)-[:{SPECIAL_REL_TABLE} {{b: {special_value('BLOB', special_blob(row))}, "
+            f"u: {special_value('UUID', special_uuid(row))}}}]->(b);")
+
+
+def special_ddl() -> list:
+    columns = ", ".join(f"{name} {type_name}" for name, type_name in SPECIAL_COLUMNS)
+    return [f"CREATE NODE TABLE {SPECIAL_TABLE}(id INT64, {columns}, PRIMARY KEY(id));",
+            f"CREATE REL TABLE {SPECIAL_REL_TABLE}(FROM {SPECIAL_TABLE} TO {SPECIAL_TABLE}, "
+            "b BLOB, u UUID);"]
+
+
+def build_special_db(binary: Path, db_path: Path, history_dir: Path, tmp_dir: Path) -> None:
+    """One single-threaded CLI session in row order, then a checkpoint."""
+    statements = ["CALL threads=1;", *special_ddl(), "BEGIN TRANSACTION;"]
+    statements += [special_create(row) for row in range(SPECIAL_ROWS)]
+    statements += [special_rel_create(*row) for row in special_rel_rows()]
+    statements += ["COMMIT;", "CHECKPOINT;", ":quit", ""]
+    tag = f"{db_path.parent.name}-{db_path.name}"
+    run_lbug_script(binary, db_path, "\n".join(statements), history_dir, tmp_dir, f"{tag}-create")
+    assert_clean_close(db_path)
+
+
+def special_chunk_facts(decoded: dict) -> dict:
+    """Codec, value count and pages of every top-level segment of N's special columns."""
+    tables = tables_by_name(decoded)
+    groups = decoded["walker"][tables[SPECIAL_TABLE]]["groups"]
+    if len(groups) != 1:
+        die(f"{SPECIAL_DB}.{SPECIAL_TABLE}: expected one node group, got {len(groups)}")
+    out = {}
+    chunks = groups[0]["body"]["chunks"]
+    for (name, type_name), chunk in zip(SPECIAL_COLUMNS, chunks[1:]):
+        if "[" in type_name or "(" in type_name:
+            continue
+        out[name] = [{"codec": CODEC_NAMES.get(seg["meta"]["comp"]["alg"], "UNKNOWN"),
+                      "numValues": seg["meta"]["numValues"], "numPages": seg["meta"]["numPages"],
+                      "hasNullChunk": seg["nullMeta"] is not None}
+                     for seg in chunk["segments"]]
+    return out
+
+
+def special_values_document() -> bytes:
+    """BLOB as lower-case hex of its bytes, UUID as text, JSON as text; null is JSON null."""
+    def encode(value):
+        if isinstance(value, bytes):
+            return value.hex()
+        if isinstance(value, int):
+            return uuid_text(value)
+        if isinstance(value, list):
+            return [encode(v) for v in value]
+        if isinstance(value, dict):
+            return {k: encode(v) for k, v in value.items()}
+        return value
+
+    doc = {"schema": SPECIAL_VALUES_SCHEMA,
+           "encoding": "a BLOB is the lower-case hex of its bytes, a UUID its text, a JSON its "
+                       "text; an absent column is null",
+           "tables": {
+               SPECIAL_TABLE: {"rows": [{"id": row, **encode(special_row(row))}
+                                        for row in range(SPECIAL_ROWS)]},
+               SPECIAL_REL_TABLE: {"columns": ["from", "to", "b", "u"],
+                                   "rows": [[a, b, encode(special_blob(r)), encode(special_uuid(r))]
+                                            for a, b, r in special_rel_rows()]}}}
+    return (json.dumps(doc, separators=(",", ":"), ensure_ascii=False) + "\n").encode()
+
+
+SPECIAL_API_QUERIES = {
+    "top-level-N": f"MATCH (n:{SPECIAL_TABLE}) RETURN n.id, n.b, n.u, n.j ORDER BY n.id",
+    "nested-N": f"MATCH (n:{SPECIAL_TABLE}) RETURN n.id, n.lb, n.lu, n.sj ORDER BY n.id",
+    "rel-R": f"MATCH (a:{SPECIAL_TABLE})-[e:{SPECIAL_REL_TABLE}]->(b:{SPECIAL_TABLE}) "
+             "RETURN a.id, b.id, e.b, e.u ORDER BY a.id, b.id",
+    "order-u": f"MATCH (n:{SPECIAL_TABLE}) RETURN n.id, n.u ORDER BY n.u, n.id",
+    "order-b": f"MATCH (n:{SPECIAL_TABLE}) RETURN n.id, n.b ORDER BY n.b, n.id",
+    "functions": f"MATCH (n:{SPECIAL_TABLE}) RETURN n.id, CAST(n.b AS STRING), "
+                 "CAST(n.u AS STRING), CAST(n.j AS STRING), octet_length(n.b) ORDER BY n.id",
+    "group-j": f"MATCH (n:{SPECIAL_TABLE}) RETURN n.j, count(*) ORDER BY n.j",
+}
+
+
+def special_api_captures(db_path: Path) -> dict:
+    from lbug_oracle import ORACLE_ASSET, oracle_library
+
+    request = {"library": str(oracle_library()), "db": str(db_path),
+               "queries": SPECIAL_API_QUERIES}
+    with tempfile.TemporaryDirectory(prefix="special-api-") as scratch:
+        result = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()),
+                                 "--floats-api-worker"], input=json.dumps(request), text=True,
+                                capture_output=True, cwd=scratch, timeout=300)
+    if result.returncode:
+        die(f"{SPECIAL_DB}: liblbug capture failed ({result.returncode}): {result.stderr[-800:]}")
+    answer = json.loads(result.stdout)
+    if answer["version"] != ORACLE_ASSET["reportedVersion"]:
+        die(f"{SPECIAL_DB}: wrong liblbug version {answer['version']!r}")
+    return {"oracle": {key: ORACLE_ASSET[key] for key in
+                       ("asset", "assetUrl", "assetSha256", "reportedVersion")},
+            "entryPoint": "lbug_connection_query on the shipped database opened read-only; every "
+                          "cell is native text through lbug_value_to_string",
+            "queries": SPECIAL_API_QUERIES, "results": answer["results"]}
+
+
+def special_cross_check(captures: dict) -> None:
+    """Native's text of every stored value equals the recipe rendered by native's rules."""
+    results = captures["results"]
+
+    def text(type_name: str, value):
+        if value is None:
+            return None
+        return {"BLOB": blob_text, "UUID": uuid_text}.get(type_name, lambda v: v)(value)
+
+    top = results["top-level-N"]["rows"]
+    want = [[str(row), text("BLOB", special_blob(row)), text("UUID", special_uuid(row)),
+             text("JSON", special_json(row))] for row in range(SPECIAL_ROWS)]
+    if top != want:
+        die(f"{SPECIAL_DB}: liblbug rows of {SPECIAL_TABLE} disagree with the recipe")
+    order_u = [cell for _, cell in results["order-u"]["rows"]]
+    nonnull = sorted(text("UUID", special_uuid(r)) for r in range(SPECIAL_ROWS)
+                     if special_uuid(r) is not None)
+    if order_u[:len(nonnull)] != nonnull:
+        die(f"{SPECIAL_DB}: native UUID order is not the order of the text form")
+    order_b = [int(row) for row, _ in results["order-b"]["rows"]]
+    by_bytes = sorted((r for r in range(SPECIAL_ROWS) if special_blob(r) is not None),
+                      key=lambda r: (special_blob(r), r))
+    if order_b[:len(by_bytes)] != by_bytes:
+        die(f"{SPECIAL_DB}: native BLOB order is not unsigned byte order")
+    for row, blob, uuid, json_text, length in results["functions"]["rows"]:
+        r = int(row)
+        if [blob, uuid, json_text] != [text("BLOB", special_blob(r)),
+                                       text("UUID", special_uuid(r)), special_json(r)]:
+            die(f"{SPECIAL_DB}: native casts to STRING disagree with the recipe at row {r}")
+        if length != (None if special_blob(r) is None else str(len(special_blob(r)))):
+            die(f"{SPECIAL_DB}: native octet_length disagrees at row {r}")
+
+
+def generate_special(binary: Path, history_dir: Path, tmp_root: Path) -> dict:
+    """Builds twice, verifies, and captures special-types-db; returns its manifest entry."""
+    tmp_dir = tmp_root / "special"
+    tmp_dir.mkdir()
+    builds = []
+    for attempt in ("build", "rebuild"):
+        build_dir = tmp_dir / f"special-{attempt}"
+        build_dir.mkdir()
+        db_path = build_dir / SPECIAL_DB
+        build_special_db(binary, db_path, history_dir, tmp_dir)
+        builds.append(db_path)
+    data = builds[0].read_bytes()
+    again = builds[1].read_bytes()
+    decoded = decode_database(data, SPECIAL_DB)
+    decoded["rels"] = read_rels(data, decoded)
+    excluded = struct_non_reproducible_ranges(decoded, data)
+    again_decoded = decode_database(again, SPECIAL_DB)
+    if struct_non_reproducible_ranges(again_decoded, again) != excluded:
+        die(f"{SPECIAL_DB}: rebuild has a different catalog, metadata, or free-page geometry")
+    differing = differing_outside(data, again, excluded)
+    if differing:
+        die(f"{SPECIAL_DB}: rebuild differs in {differing} bytes outside {excluded}")
+    chunk_facts = special_chunk_facts(decoded)
+    captures = special_api_captures(builds[0])
+    if builds[0].read_bytes() != data:
+        die(f"{SPECIAL_DB}: read-only captures changed the database")
+    special_cross_check(captures)
+    shutil.rmtree(FIXTURE_ROOT / SPECIAL_DB, ignore_errors=True)
+    (FIXTURE_ROOT / SPECIAL_DB).mkdir(parents=True)
+    (FIXTURE_ROOT / SPECIAL_DB / SPECIAL_DB).write_bytes(data)
+    (FIXTURE_ROOT / SPECIAL_VALUES_FILE).write_bytes(special_values_document())
+    (FIXTURE_ROOT / SPECIAL_CAPTURES_FILE).write_text(
+        json.dumps(captures, indent=1, ensure_ascii=False) + "\n")
+    return {
+        "description": f"{SPECIAL_TABLE} node table ({SPECIAL_ROWS} rows, one node group) with "
+                       "BLOB, UUID and JSON at the top level and in LIST and STRUCT columns; "
+                       f"{SPECIAL_REL_TABLE} is a relationship table with BLOB and UUID properties",
+        "generatedAt": date.today().isoformat(),
+        "recipe": {
+            "builder": "the released lbug_cli, one thread and one transaction",
+            "statements": special_ddl() + ["special_create(row) for each row",
+                                           "special_rel_create for special_rel_rows()",
+                                           "CHECKPOINT;"],
+            "rows": SPECIAL_ROWS,
+            "valueRule": "special_row and special_rel_rows in tools/generate-node-scan-fixtures.py",
+        },
+        "nativeFacts": [
+            "BLOB is physical STRING; Blob::toString prints bytes 32..126 except \\ ' \" as "
+            "themselves and others as \\xHH (src/common/types/blob.cpp:19-21, 63-80)",
+            "UUID is physical INT128 stored with the top bit flipped, text lower-case 8-4-4-4-12 "
+            "(src/common/types/uuid.cpp:64-65, 78-103)",
+            "JSON is logical 60, physical JSON stored as a string chunk "
+            "(src/common/types/types.cpp:896-897, src/storage/table/string_chunk_data.cpp:95-98)",
+        ],
+        "header": decoded["header"],
+        "dbFile": {"path": f"{SPECIAL_DB}/{SPECIAL_DB}", "size": len(data),
+                   "sha256": sha256_bytes(data)},
+        "walOrShadowFiles": [],
+        "reproducibility": {
+            "excludedByteRanges": excluded,
+            "verifiedAtGeneration": "a second build from the same recipe matched every byte "
+                                    "outside the excluded ranges",
+        },
+        "tables": {},
+        "chunkFacts": chunk_facts,
+        "valuesFile": SPECIAL_VALUES_FILE,
+        "capturesFile": SPECIAL_CAPTURES_FILE,
+    }
+
+
+def check_special(manifest: dict) -> None:
+    entry = manifest["databases"][SPECIAL_DB]
+    data = (FIXTURE_ROOT / entry["dbFile"]["path"]).read_bytes()
+    if entry["dbFile"]["sha256"] != sha256_bytes(data) or entry["dbFile"]["size"] != len(data):
+        die(f"{SPECIAL_DB}: shipped database bytes disagree with the manifest record")
+    leftovers = sorted(p.name for p in (FIXTURE_ROOT / SPECIAL_DB).glob(SPECIAL_DB + ".*"))
+    if leftovers or entry["walOrShadowFiles"]:
+        die(f"{SPECIAL_DB}: pending artifacts present: {leftovers}")
+    decoded = decode_database(data, SPECIAL_DB)
+    decoded["rels"] = read_rels(data, decoded)
+    if entry["reproducibility"]["excludedByteRanges"] != struct_non_reproducible_ranges(decoded,
+                                                                                        data):
+        die(f"{SPECIAL_DB}: reproducibility exclusions drifted from the shipped geometry")
+    if entry["chunkFacts"] != json.loads(json.dumps(special_chunk_facts(decoded))):
+        die(f"{SPECIAL_DB}: recorded chunk facts drifted from the shipped bytes")
+    if (FIXTURE_ROOT / entry["valuesFile"]).read_bytes() != special_values_document():
+        die(f"{SPECIAL_DB}: {entry['valuesFile']} disagrees with the recipe")
+    captures = json.loads((FIXTURE_ROOT / entry["capturesFile"]).read_text())
+    if captures["queries"] != SPECIAL_API_QUERIES:
+        die(f"{SPECIAL_DB}: captured queries drifted from the generator")
+    special_cross_check(captures)
+
+
+def generate_special_only() -> int:
+    """Regenerates only special-types-db and merges its entry and files into the manifest."""
+    binary = oracle_binary()
+    verify_oracle(binary)
+    target_commit()
+    manifest = json.loads(MANIFEST.read_text())
+    tmp_dir = Path(tempfile.mkdtemp(prefix="lbug-node-scan-special-"))
+    history_dir = tmp_dir / "cli-history"
+    history_dir.mkdir()
+    entry = generate_special(binary, history_dir, tmp_dir)
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    manifest["databases"][SPECIAL_DB] = entry
+    files = {rel: rec for rel, rec in manifest["files"].items()
+             if (FIXTURE_ROOT / rel).is_file()}
+    record_tree_files(files)
+    manifest["files"] = files
+    MANIFEST.write_text(json.dumps(manifest, indent=1) + "\n")
+    print(f"generated {SPECIAL_DB}: {entry['dbFile']['size']} bytes")
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------
 # interval-empty-db (change 144): nested INTERVAL children of a chunk that hold no value.
 
 INTERVAL_EMPTY_DB = "interval-empty-db"
@@ -7409,6 +7752,7 @@ def generate() -> int:
     temporal_entry = generate_temporal()
     interval_entry = generate_interval(binary, history_dir, tmp_dir)
     interval_empty_entry = generate_interval_empty(binary, history_dir, tmp_dir)
+    special_entry = generate_special(binary, history_dir, tmp_dir)
 
     multi_size = len(db_bytes_by_name["scan-multi-group-db"])
     if multi_size > MULTI_GROUP_SIZE_BUDGET_BYTES:
@@ -7484,6 +7828,7 @@ def generate() -> int:
     databases[TEMPORAL_DB] = temporal_entry
     databases[INTERVAL_DB] = interval_entry
     databases[INTERVAL_EMPTY_DB] = interval_empty_entry
+    databases[SPECIAL_DB] = special_entry
 
     manifest = {
         "schema": SCHEMA_ID,
@@ -7683,6 +8028,8 @@ def check() -> int:
     check_exact(manifest)
     check_temporal(manifest)
     check_interval(manifest)
+    if SPECIAL_DB in manifest["databases"]:
+        check_special(manifest)
     check_interval_empty(manifest)
 
     budget = manifest["databases"]["scan-multi-group-db"]["sizeBudget"]
@@ -7785,7 +8132,7 @@ def main() -> int:
                         help="stage: the stage fixtures; mid-scale: the shared mid-scale database")
     parser.add_argument("--database", choices=[MSS_DB, LIST_DB, STRUCT_DB, INT_DB, FLOATS_DB,
                                                   EXACT_DB, TEMPORAL_DB, INTERVAL_DB,
-                                                  INTERVAL_EMPTY_DB],
+                                                  INTERVAL_EMPTY_DB, SPECIAL_DB],
                         help="regenerate only this database and merge it into the manifest")
     args = parser.parse_args()
     if args.profile == "mid-scale":
@@ -7814,6 +8161,8 @@ def main() -> int:
         return generate_interval_only()
     if args.database == INTERVAL_EMPTY_DB:
         return generate_interval_empty_only()
+    if args.database == SPECIAL_DB:
+        return generate_special_only()
     return generate()
 
 

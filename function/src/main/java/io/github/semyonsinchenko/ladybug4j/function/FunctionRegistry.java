@@ -58,7 +58,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change145";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change156.1";
 
   /**
    * The internal {@code LABEL} rewrite overload over {@code (_ID, labels)}. It is not in the
@@ -335,6 +335,242 @@ public final class FunctionRegistry {
                     ErrorBehavior.NEVER,
                     ScalarImplementation.CONTAINS,
                     VectorCapability.BYTE_STRING_KERNEL))));
+    // Native string functions (change 156), each alias reusing its function set as native's
+    // SCALAR_FUNCTION_ALIAS does.
+    registerString(
+        descriptors,
+        List.of("STARTS_WITH", "PREFIX"),
+        List.of(LogicalTypeId.STRING, LogicalTypeId.STRING),
+        LogicalTypeId.BOOL,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.STARTS_WITH,
+        VectorCapability.BYTE_STRING_KERNEL);
+    registerString(
+        descriptors,
+        List.of("ENDS_WITH", "SUFFIX"),
+        List.of(LogicalTypeId.STRING, LogicalTypeId.STRING),
+        LogicalTypeId.BOOL,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.ENDS_WITH,
+        VectorCapability.BYTE_STRING_KERNEL);
+    registerString(
+        descriptors,
+        List.of("LOWER", "TOLOWER", "LCASE"),
+        List.of(LogicalTypeId.STRING),
+        LogicalTypeId.STRING,
+        ErrorBehavior.RUNTIME,
+        ScalarImplementation.LOWER,
+        VectorCapability.STRUCTURAL);
+    registerString(
+        descriptors,
+        List.of("UPPER", "TOUPPER", "UCASE"),
+        List.of(LogicalTypeId.STRING),
+        LogicalTypeId.STRING,
+        ErrorBehavior.RUNTIME,
+        ScalarImplementation.UPPER,
+        VectorCapability.STRUCTURAL);
+    registerString(
+        descriptors,
+        List.of("INITCAP"),
+        List.of(LogicalTypeId.STRING),
+        LogicalTypeId.STRING,
+        ErrorBehavior.RUNTIME,
+        ScalarImplementation.INITCAP,
+        VectorCapability.STRUCTURAL);
+    for (ScalarImplementation trim :
+        List.of(
+            ScalarImplementation.TRIM, ScalarImplementation.LTRIM, ScalarImplementation.RTRIM)) {
+      registerString(
+          descriptors,
+          List.of(trim.name()),
+          List.of(LogicalTypeId.STRING),
+          LogicalTypeId.STRING,
+          ErrorBehavior.NEVER,
+          trim,
+          VectorCapability.STRUCTURAL);
+    }
+    registerString(
+        descriptors,
+        List.of("REPEAT"),
+        List.of(LogicalTypeId.STRING, LogicalTypeId.INT64),
+        LogicalTypeId.STRING,
+        ErrorBehavior.RUNTIME,
+        ScalarImplementation.REPEAT,
+        VectorCapability.STRUCTURAL);
+    registerString(
+        descriptors,
+        List.of("REPLACE"),
+        List.of(LogicalTypeId.STRING, LogicalTypeId.STRING, LogicalTypeId.STRING),
+        LogicalTypeId.STRING,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.REPLACE,
+        VectorCapability.STRUCTURAL);
+    for (ScalarImplementation pad : List.of(ScalarImplementation.LPAD, ScalarImplementation.RPAD)) {
+      registerString(
+          descriptors,
+          List.of(pad.name()),
+          List.of(LogicalTypeId.STRING, LogicalTypeId.INT64, LogicalTypeId.STRING),
+          LogicalTypeId.STRING,
+          ErrorBehavior.RUNTIME,
+          pad,
+          VectorCapability.STRUCTURAL);
+    }
+    registerString(
+        descriptors,
+        List.of("SUBSTR", "SUBSTRING"),
+        List.of(LogicalTypeId.STRING, LogicalTypeId.INT64, LogicalTypeId.INT64),
+        LogicalTypeId.STRING,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.SUBSTRING,
+        VectorCapability.STRUCTURAL);
+    for (ScalarImplementation byCount :
+        List.of(
+            ScalarImplementation.LEFT,
+            ScalarImplementation.RIGHT,
+            ScalarImplementation.STRING_EXTRACT)) {
+      registerString(
+          descriptors,
+          List.of(
+              byCount == ScalarImplementation.STRING_EXTRACT ? "ARRAY_EXTRACT" : byCount.name()),
+          List.of(LogicalTypeId.STRING, LogicalTypeId.INT64),
+          LogicalTypeId.STRING,
+          ErrorBehavior.NEVER,
+          byCount,
+          VectorCapability.STRUCTURAL);
+    }
+    registerString(
+        descriptors,
+        List.of("SPLIT_PART"),
+        List.of(LogicalTypeId.STRING, LogicalTypeId.STRING, LogicalTypeId.INT64),
+        LogicalTypeId.STRING,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.SPLIT_PART,
+        VectorCapability.STRUCTURAL);
+    registerString(
+        descriptors,
+        List.of("REVERSE"),
+        List.of(LogicalTypeId.STRING),
+        LogicalTypeId.STRING,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.REVERSE,
+        VectorCapability.STRUCTURAL);
+    // BLOB, UUID and JSON (change 158): native's constructors and functions, and the internal
+    // kernels of their casts to and from STRING.
+    registerTyped(
+        descriptors,
+        List.of("TO_BLOB", "BLOB"),
+        LogicalTypeId.STRING,
+        LogicalTypeId.BLOB,
+        ErrorBehavior.RUNTIME,
+        ScalarImplementation.TEXT_TO_BLOB);
+    registerTyped(
+        descriptors,
+        List.of("TO_UUID", "UUID"),
+        LogicalTypeId.STRING,
+        LogicalTypeId.UUID,
+        ErrorBehavior.RUNTIME,
+        ScalarImplementation.TEXT_TO_UUID);
+    registerTyped(
+        descriptors,
+        List.of("OCTET_LENGTH"),
+        LogicalTypeId.BLOB,
+        LogicalTypeId.INT64,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.OCTET_LENGTH);
+    registerTyped(
+        descriptors,
+        List.of("ENCODE"),
+        LogicalTypeId.STRING,
+        LogicalTypeId.BLOB,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.COPY_TEXT);
+    registerTyped(
+        descriptors,
+        List.of("DECODE"),
+        LogicalTypeId.BLOB,
+        LogicalTypeId.STRING,
+        ErrorBehavior.RUNTIME,
+        ScalarImplementation.DECODE);
+    registerTyped(
+        descriptors,
+        List.of("_BLOB_TO_TEXT"),
+        LogicalTypeId.BLOB,
+        LogicalTypeId.STRING,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.BLOB_TO_TEXT);
+    registerTyped(
+        descriptors,
+        List.of("_UUID_TO_TEXT"),
+        LogicalTypeId.UUID,
+        LogicalTypeId.STRING,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.UUID_TO_TEXT);
+    registerTyped(
+        descriptors,
+        List.of("_TEXT_TO_JSON"),
+        LogicalTypeId.STRING,
+        LogicalTypeId.JSON,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.COPY_TEXT);
+    registerTyped(
+        descriptors,
+        List.of("_JSON_TO_TEXT"),
+        LogicalTypeId.JSON,
+        LogicalTypeId.STRING,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.COPY_TEXT);
+    // The regex functions (change 156.1); the internal _REGEXP_REPLACE_RAW is REGEXP_REPLACE with
+    // a pattern that is not a STRING literal, which native compiles without collapsing backslashes.
+    LogicalTypeId text = LogicalTypeId.STRING;
+    registerRegex(
+        descriptors,
+        "REGEXP_FULL_MATCH",
+        List.of(List.of(text, text)),
+        LogicalTypeId.BOOL,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.REGEXP_FULL_MATCH);
+    registerRegex(
+        descriptors,
+        "REGEXP_MATCHES",
+        List.of(List.of(text, text)),
+        LogicalTypeId.BOOL,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.REGEXP_MATCHES);
+    registerRegex(
+        descriptors,
+        "REGEXP_REPLACE",
+        List.of(List.of(text, text, text, text), List.of(text, text, text)),
+        text,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.REGEXP_REPLACE);
+    registerRegex(
+        descriptors,
+        "_REGEXP_REPLACE_RAW",
+        List.of(List.of(text, text, text, text), List.of(text, text, text)),
+        text,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.REGEXP_REPLACE_RAW);
+    registerRegex(
+        descriptors,
+        "REGEXP_EXTRACT",
+        List.of(List.of(text, text), List.of(text, text, LogicalTypeId.INT64)),
+        text,
+        ErrorBehavior.RUNTIME,
+        ScalarImplementation.REGEXP_EXTRACT);
+    registerRegex(
+        descriptors,
+        "REGEXP_EXTRACT_ALL",
+        List.of(List.of(text, text), List.of(text, text, LogicalTypeId.INT64)),
+        LogicalTypeId.LIST,
+        ErrorBehavior.RUNTIME,
+        ScalarImplementation.REGEXP_EXTRACT_ALL);
+    registerRegex(
+        descriptors,
+        "REGEXP_SPLIT_TO_ARRAY",
+        List.of(List.of(text, text)),
+        LogicalTypeId.LIST,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.REGEXP_SPLIT_TO_ARRAY);
     FunctionOverload toDate =
         scalar(
             "TO_DATE",
@@ -496,11 +732,6 @@ public final class FunctionRegistry {
    */
   public Optional<String> nativeEntryKind(String name) {
     return Optional.ofNullable(nativeEntryKinds.get(upper(name)));
-  }
-
-  /** Table functions are a placeholder: always fails with {@code LBJ-function-table-functions}. */
-  public FunctionDescriptor tableFunction(String name) {
-    throw TableFunctions.reject(upper(name));
   }
 
   /** Native {@code StringUtils::getUpper}: ASCII letters only. */
@@ -1064,6 +1295,8 @@ public final class FunctionRegistry {
           !implemented
               ? VectorCapability.SCALAR_ONLY
               : type == LogicalTypeId.STRING
+                      || type == LogicalTypeId.BLOB
+                      || type == LogicalTypeId.JSON
                   ? VectorCapability.BYTE_STRING_KERNEL
                   : LogicalTypeUtils.isNested(type)
                       ? VectorCapability.STRUCTURAL
@@ -1163,14 +1396,27 @@ public final class FunctionRegistry {
             listOverload("SIZE", List.of(array), int64, ScalarImplementation.LIST_SIZE),
             // A MAP is physically a LIST of entries, so its size is the list size kernel.
             listOverload("SIZE", List.of(LogicalTypeId.MAP), int64, ScalarImplementation.LIST_SIZE),
-            listOverload("SIZE", List.of(string), int64, ScalarImplementation.UNIMPLEMENTED));
+            scalar(
+                "SIZE",
+                List.of(string),
+                int64,
+                NullRule.PROPAGATE,
+                ErrorBehavior.NEVER,
+                ScalarImplementation.STRING_SIZE,
+                VectorCapability.STRUCTURAL));
     registerAll(descriptors, size, "SIZE", "CARDINALITY");
     List<FunctionOverload> extract =
         List.of(
             listOverload(
                 "LIST_EXTRACT", List.of(list, int64), any, ScalarImplementation.LIST_EXTRACT),
-            listOverload(
-                "LIST_EXTRACT", List.of(string, int64), string, ScalarImplementation.UNIMPLEMENTED),
+            scalar(
+                "LIST_EXTRACT",
+                List.of(string, int64),
+                string,
+                NullRule.PROPAGATE,
+                ErrorBehavior.NEVER,
+                ScalarImplementation.STRING_LIST_EXTRACT,
+                VectorCapability.STRUCTURAL),
             listOverload(
                 "LIST_EXTRACT", List.of(array, int64), any, ScalarImplementation.LIST_EXTRACT));
     registerAll(descriptors, extract, "LIST_EXTRACT", "LIST_ELEMENT");
@@ -1517,6 +1763,70 @@ public final class FunctionRegistry {
     for (String name : names) {
       register(descriptors, new FunctionDescriptor(name, FunctionKind.SCALAR, set));
     }
+  }
+
+  /** One string function under each of {@code names}, its native name first. */
+  /** One one-argument overload under each of {@code names}, as {@link #registerString}. */
+  private static void registerTyped(
+      Map<String, FunctionDescriptor> descriptors,
+      List<String> names,
+      LogicalTypeId parameter,
+      LogicalTypeId returnType,
+      ErrorBehavior errorBehavior,
+      ScalarImplementation implementation) {
+    registerString(
+        descriptors,
+        names,
+        List.of(parameter),
+        returnType,
+        errorBehavior,
+        implementation,
+        VectorCapability.STRUCTURAL);
+  }
+
+  private static void registerString(
+      Map<String, FunctionDescriptor> descriptors,
+      List<String> names,
+      List<LogicalTypeId> parameters,
+      LogicalTypeId returnType,
+      ErrorBehavior errorBehavior,
+      ScalarImplementation implementation,
+      VectorCapability capability) {
+    FunctionOverload overload =
+        scalar(
+            names.getFirst(),
+            parameters,
+            returnType,
+            NullRule.PROPAGATE,
+            errorBehavior,
+            implementation,
+            capability);
+    for (String name : names) {
+      register(descriptors, new FunctionDescriptor(name, FunctionKind.SCALAR, List.of(overload)));
+    }
+  }
+
+  /** A regex function: one overload per parameter list, in native's order. */
+  private static void registerRegex(
+      Map<String, FunctionDescriptor> descriptors,
+      String name,
+      List<List<LogicalTypeId>> parameterLists,
+      LogicalTypeId returnType,
+      ErrorBehavior errorBehavior,
+      ScalarImplementation implementation) {
+    List<FunctionOverload> overloads = new ArrayList<>();
+    for (List<LogicalTypeId> parameters : parameterLists) {
+      overloads.add(
+          scalar(
+              name,
+              parameters,
+              returnType,
+              NullRule.PROPAGATE,
+              errorBehavior,
+              implementation,
+              VectorCapability.STRUCTURAL));
+    }
+    register(descriptors, new FunctionDescriptor(name, FunctionKind.SCALAR, overloads));
   }
 
   private static FunctionOverload scalar(

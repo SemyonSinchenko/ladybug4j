@@ -16996,6 +16996,108 @@
    },
    "valuesFile": "interval-empty-db/expected-values.json",
    "capturesFile": "interval-empty-db/api-captures.json"
+  },
+  "special-types-db": {
+   "description": "N node table (300 rows, one node group) with BLOB, UUID and JSON at the top level and in LIST and STRUCT columns; R is a relationship table with BLOB and UUID properties",
+   "generatedAt": "2026-12-10",
+   "recipe": {
+    "builder": "the released lbug_cli, one thread and one transaction",
+    "statements": [
+     "CREATE NODE TABLE N(id INT64, b BLOB, u UUID, j JSON, lb BLOB[], lu UUID[], sj STRUCT(j JSON, u UUID), PRIMARY KEY(id));",
+     "CREATE REL TABLE R(FROM N TO N, b BLOB, u UUID);",
+     "special_create(row) for each row",
+     "special_rel_create for special_rel_rows()",
+     "CHECKPOINT;"
+    ],
+    "rows": 300,
+    "valueRule": "special_row and special_rel_rows in tools/generate-node-scan-fixtures.py"
+   },
+   "nativeFacts": [
+    "BLOB is physical STRING; Blob::toString prints bytes 32..126 except \\ ' \" as themselves and others as \\xHH (src/common/types/blob.cpp:19-21, 63-80)",
+    "UUID is physical INT128 stored with the top bit flipped, text lower-case 8-4-4-4-12 (src/common/types/uuid.cpp:64-65, 78-103)",
+    "JSON is logical 60, physical JSON stored as a string chunk (src/common/types/types.cpp:896-897, src/storage/table/string_chunk_data.cpp:95-98)"
+   ],
+   "header": {
+    "storageVersion": 49,
+    "catalogStart": 417,
+    "catalogNumPages": 1,
+    "metadataStart": 418,
+    "metadataNumPages": 3,
+    "databaseId": "bab3b656df14cd985e443c0b2f5e8728",
+    "headerFormatVersion": 2,
+    "dataFileNumPages": 421,
+    "fileSize": 1724416,
+    "filePages": 421,
+    "dataFileNumPagesField": "u32 at offset 45; page-zero bytes 49+ are stale uninitialized bytes and must not be decoded"
+   },
+   "dbFile": {
+    "path": "special-types-db/special-types-db",
+    "size": 1724416,
+    "sha256": "d0f26b1447c861c86954302eb11790a1585a4712fc4cd6c64db59080cf0b8643"
+   },
+   "walOrShadowFiles": [],
+   "reproducibility": {
+    "excludedByteRanges": [
+     {
+      "range": [
+       28,
+       44
+      ],
+      "reason": "header databaseID UUID"
+     },
+     {
+      "range": [
+       49,
+       4096
+      ],
+      "reason": "stale uninitialized bytes of header page zero"
+     },
+     {
+      "range": [
+       1708032,
+       1712128
+      ],
+      "reason": "catalog pages: uninitialized compression-metadata padding for 16-bit fields"
+     },
+     {
+      "range": [
+       1712128,
+       1724416
+      ],
+      "reason": "metadata pages: the same compression-metadata padding"
+     }
+    ],
+    "verifiedAtGeneration": "a second build from the same recipe matched every byte outside the excluded ranges"
+   },
+   "tables": {},
+   "chunkFacts": {
+    "b": [
+     {
+      "codec": "UNCOMPRESSED",
+      "numValues": 300,
+      "numPages": 0,
+      "hasNullChunk": true
+     }
+    ],
+    "u": [
+     {
+      "codec": "UNCOMPRESSED",
+      "numValues": 300,
+      "numPages": 2,
+      "hasNullChunk": true
+     }
+    ],
+    "j": [
+     {
+      "codec": "UNCOMPRESSED",
+      "numValues": 300,
+      "numPages": 0,
+      "hasNullChunk": true
+     }
+    ]
+   },
+   "valuesFile": "special-types-db/expected-values.json",
+   "capturesFile": "special-types-db/api-captures.json"
   }
  },
  "negatives": [
@@ -18097,6 +18199,18 @@
   "interval-empty-db/interval-empty-db": {
    "sha256": "6f671d731092773aaf5250d85f0969fb67e2df4c8ab85d92fd8c56444b26bd8a",
    "size": 90112
+  },
+  "special-types-db/api-captures.json": {
+   "sha256": "d5ec412bfef7b8e628b6708a24f5c26b56df16fb4122b4344cebba23fc337e02",
+   "size": 236021
+  },
+  "special-types-db/expected-values.json": {
+   "sha256": "252a4692ee460ed014fef3bd6ac52bc5c2bb4ba7f3444f7711895f123d80ad36",
+   "size": 96330
+  },
+  "special-types-db/special-types-db": {
+   "sha256": "d0f26b1447c861c86954302eb11790a1585a4712fc4cd6c64db59080cf0b8643",
+   "size": 1724416
   }
  },
  "notes": [

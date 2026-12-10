@@ -81,8 +81,10 @@ final class OrderKeys {
 
   /** {@link #formOf(LogicalType)} of a type without parameters; {@code null} for a decimal. */
   static ValueForm formOf(LogicalTypeId type) {
+    // A UUID orders as its stored signed INT128, whose flipped top bit gives text order.
     if (type == LogicalTypeId.INT128
         || type == LogicalTypeId.UINT128
+        || type == LogicalTypeId.UUID
         || type == LogicalTypeId.INTERVAL) {
       return ValueForm.FIXED_16;
     }
@@ -110,7 +112,8 @@ final class OrderKeys {
       // The five timestamp types are physical INT64 and order numerically over the stored value.
       return ValueForm.FIXED_8;
     }
-    if (type == LogicalTypeId.STRING) {
+    // BLOB and JSON order as unsigned bytes, as STRING does (change 158).
+    if (type == LogicalTypeId.STRING || type == LogicalTypeId.BLOB || type == LogicalTypeId.JSON) {
       return ValueForm.UTF8;
     }
     return null;

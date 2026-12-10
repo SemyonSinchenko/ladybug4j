@@ -74,16 +74,6 @@ class ProposalPlaceholderAuditTest {
         "LBJ-processor-semi-masker",
         () -> io.github.semyonsinchenko.ladybug4j.processor.SemiMasker.reject("audit")),
     new Row(
-        "worst-case-optimal intersect",
-        "processor",
-        "LBJ-processor-intersect",
-        () -> io.github.semyonsinchenko.ladybug4j.processor.Intersect.reject("audit")),
-    new Row(
-        "cross product",
-        "processor",
-        "LBJ-processor-cross-product",
-        () -> io.github.semyonsinchenko.ladybug4j.processor.CrossProduct.reject("audit")),
-    new Row(
         "relationship-table count (stage 22)",
         "processor",
         "LBJ-processor-count-rel-table",
@@ -145,10 +135,11 @@ class ProposalPlaceholderAuditTest {
         "LBJ-function-arbitrary-user-functions",
         () -> ArbitraryUserFunctions.reject("my_udf")),
     new Row(
-        "table functions",
+        "table functions other than the catalog ones of change 157",
         "function",
         "LBJ-function-table-functions",
-        () -> FunctionRegistry.builtIn().tableFunction("show_tables")),
+        () ->
+            io.github.semyonsinchenko.ladybug4j.function.TableFunctions.reject("CURRENT_SETTING")),
     new Row(
         "natively known built-ins outside the benchmark subset",
         "function",
@@ -165,17 +156,12 @@ class ProposalPlaceholderAuditTest {
         "LBJ-parser-unsupported-clauses",
         () -> Parser.parseQuery("MATCH (a:Person) SET a.x = 1 RETURN a")),
     new Row(
-        "unsupported patterns",
-        "parser",
-        "LBJ-parser-unsupported-patterns",
-        () -> Parser.parseQuery("MATCH (a)-[e* SHORTEST 1..2]->(b) RETURN b")),
-    new Row(
         "unsupported expressions",
         "parser",
         "LBJ-parser-unsupported-expressions",
         () -> Parser.parseQuery("MATCH (a) RETURN a.x!")),
     new Row(
-        "planner shortest paths",
+        "planner grouped reachable counts",
         "planner",
         "LBJ-planner-unsupported-plans",
         () -> Planner.requireSupported(LogicalOperatorType.GROUPED_REACHABLE_COUNT)),
@@ -184,21 +170,6 @@ class ProposalPlaceholderAuditTest {
         "planner",
         "LBJ-planner-unsupported-plans",
         ProposalPlaceholderAuditTest::planPrimaryKeyLookupLeg),
-    new Row(
-        "planner UNWIND",
-        "planner",
-        "LBJ-planner-unsupported-plans",
-        () -> Planner.requireSupported(LogicalOperatorType.UNWIND)),
-    new Row(
-        "planner UNION",
-        "planner",
-        "LBJ-planner-unsupported-plans",
-        () -> Planner.requireSupported(LogicalOperatorType.UNION_ALL)),
-    new Row(
-        "planner table functions",
-        "planner",
-        "LBJ-planner-unsupported-plans",
-        () -> Planner.requireSupported(LogicalOperatorType.TABLE_FUNCTION_CALL)),
     new Row(
         "planner DDL",
         "planner",

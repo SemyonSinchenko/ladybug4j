@@ -94,6 +94,7 @@ class BenchmarkOptimizationTest {
       case ScanNodeTable ignored -> 0;
       case CountRelTable ignored -> 0;
       case DummyScan ignored -> 0;
+      case LogicalOperator.TableFunctionCall ignored -> 0;
       case EmptyResult ignored -> 0;
       case Extend extend ->
           cost(plan, estimates, extend.child())

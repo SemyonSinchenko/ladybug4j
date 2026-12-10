@@ -221,7 +221,7 @@ Input the grammar accepts but whose construct is not yet transformed (a `PLACEHO
 - **THEN** parsing fails with a feature identifier for that expression kind and the expression's span
 
 #### Scenario: Unsupported query structure
-- **WHEN** a read query uses `UNION`, `UNWIND`, in-query `CALL`, or a `SHORTEST`, `ALL SHORTEST`, `WSHORTEST` or `ALL WSHORTEST` relationship, including inside a `WITH` query part, an `OPTIONAL MATCH` pattern or a subquery pattern
+- **WHEN** a read query uses `LOAD FROM`, including inside a `WITH` query part
 - **THEN** parsing fails with a feature identifier for that construct and its span
 
 #### Scenario: Join hint on an optional match
@@ -282,17 +282,6 @@ A `\u`/`\U` escape that is a surrogate, beyond U+10FFFF, or a `\U` with fewer th
 #### Scenario: CONTAINS raw name
 - **WHEN** `post.content CONTAINS "Zulu"` is parsed
 - **THEN** its raw name is `post.content  CONTAINS "Zulu"` with two spaces
-
-### Requirement: Unsupported syntax categories
-`UnsupportedSyntaxException` SHALL report the first unsupported construct in source order, with the diagnostic ID of its category: statements (every non-`QUERY` statement type, `EXPLAIN`, `PROFILE`) → `LBJ-parser-unsupported-statements`; clauses → `LBJ-parser-unsupported-clauses`; `RECURSIVE_RELATIONSHIP` (shortest-path kinds only) → `LBJ-parser-unsupported-patterns`; expression identifiers including `INVALID_UNICODE_ESCAPE` → `LBJ-parser-unsupported-expressions`.
-
-#### Scenario: Category diagnostic
-- **WHEN** `BEGIN TRANSACTION` is parsed
-- **THEN** it fails with identifier `TRANSACTION`, diagnostic `LBJ-parser-unsupported-statements`, and the statement's span
-
-#### Scenario: Shortest path stays a pattern placeholder
-- **WHEN** `MATCH (a)-[e* SHORTEST 1..3]->(b) RETURN b` is parsed
-- **THEN** it fails with identifier `RECURSIVE_RELATIONSHIP`, diagnostic `LBJ-parser-unsupported-patterns`, and the span of the relationship pattern
 
 ### Requirement: Recorded parser divergences
 The projection alias SHALL live on `ProjectionItem`, not on the expression. Non-`QUERY` statements SHALL be rejected as unsupported before native transformer checks. `CREATE USER`/`CREATE ROLE` SHALL fail with the native message `Failed parse the statement. Do you forget to load the extension?`. A number literal followed by a property lookup SHALL keep the lookup, which a minus sign negates; native `v0.22.1` drops it (a recorded divergence, corpus intent `beyond-native`).
@@ -568,3 +557,53 @@ The unsupported-syntax entry `CAST` (code 88) SHALL be removed and its code reti
 #### Scenario: Corpus pins accepted casts
 - **WHEN** the parser corpus runs
 - **THEN** its `CAST ... AS` and comma-form entries parse, and no entry expects a cast rejection
+
+### Requirement: Unsupported syntax category diagnostics
+`UnsupportedSyntaxException` SHALL report the first unsupported construct in source order, with the diagnostic ID of its category: statements (every non-`QUERY` statement type, `EXPLAIN`, `PROFILE`) → `LBJ-parser-unsupported-statements`; clauses → `LBJ-parser-unsupported-clauses`; expression identifiers including `INVALID_UNICODE_ESCAPE` → `LBJ-parser-unsupported-expressions`. Retired identifiers and their stable codes, including `RECURSIVE_RELATIONSHIP` (61), SHALL NOT be reused.
+
+#### Scenario: Category diagnostic
+- **WHEN** `BEGIN TRANSACTION` is parsed
+- **THEN** it fails with identifier `TRANSACTION`, diagnostic `LBJ-parser-unsupported-statements`, and the statement's span
+
+### Requirement: Shortest-path relationship transformation
+Every shortest-path kind native parses SHALL transform as a recursive relationship: `* SHORTEST`, `* ALL SHORTEST`, `* WSHORTEST(key)` and `* ALL WSHORTEST(key)`, with native's bound defaults and recursive comprehension. A weighted kind SHALL carry the property key inside the parentheses as its weight property, as native `weightPropertyName`.
+
+#### Scenario: Every shortest kind transforms
+- **WHEN** `MATCH (a)-[e* SHORTEST 1..3]->(b)`, `ALL SHORTEST`, `WSHORTEST(w)` and `ALL WSHORTEST(w)` forms are parsed
+- **THEN** each yields a relationship pattern of its native kind with bounds `1` and `3`, and the weighted ones carry the weight property `w`
+
+#### Scenario: Native parse outcomes
+- **WHEN** the parser compatibility corpus is checked against native `v0.22.1`
+- **THEN** a `SHORTEST` and an `ALL WSHORTEST` query both parse, as native's oracle records
+
+### Requirement: UNWIND transformation
+`UNWIND expression AS alias` SHALL transform into an unwind reading clause holding the expression and the alias, in source order among the query part's reading clauses, as native `transformUnwind` does. The unsupported-syntax identifier `UNWIND` (43) is retired and SHALL NOT be reused.
+
+#### Scenario: Unwind clause
+- **WHEN** `UNWIND [1, 2] AS x RETURN x` is parsed
+- **THEN** the query's reading clause is an unwind of the list `[1, 2]` with alias `x` and the span of `UNWIND [1, 2] AS x`, and the parser compatibility corpus records the native parse
+
+### Requirement: UNION transformation
+A regular query SHALL transform every single query joined by `UNION` or `UNION ALL`, in order, with each join's `ALL` flag, as native `transformQuery` does. The unsupported-syntax identifier `UNION` (40) is retired and SHALL NOT be reused.
+
+#### Scenario: Union arms
+- **WHEN** `MATCH (a:Person) RETURN a.ID UNION ALL MATCH (b:Person) RETURN b.ID` is parsed
+- **THEN** the regular query holds both single queries and one `ALL` flag, and the parser compatibility corpus records the native parse of a `UNION` and a `UNION ALL` query
+
+### Requirement: In-query CALL transforms
+An in-query `CALL` reading clause SHALL transform into a call clause holding the function invocation, the optional `WHERE` predicate, and the `YIELD` items in order, each a column name with an optional alias, with the clause's source span. The unsupported-syntax code 44 (`IN_QUERY_CALL`) SHALL be retired. A standalone `CALL` statement SHALL keep failing as unsupported syntax.
+
+#### Scenario: CALL with WHERE and YIELD
+- **WHEN** `CALL table_info('Person') WHERE name <> 'ID' YIELD name AS n, type RETURN n` is parsed
+- **THEN** the reading clause is a call of `table_info` with one argument, the predicate `name <> 'ID'`, and the yield items `name AS n` and `type`
+
+#### Scenario: Bare CALL
+- **WHEN** `CALL show_tables() RETURN name` is parsed
+- **THEN** the call clause has no predicate and no yield items
+
+### Requirement: Regular-expression match operator
+The parser SHALL transform `a =~ b` as the pinned native transformer does: a function call named `REGEXP_FULL_MATCH` whose children are `a` and `b`, with the raw name and source span built as for `STARTS WITH`. The unsupported-syntax code 83 (`REGEX_MATCH`) SHALL be retired.
+
+#### Scenario: Match operator
+- **WHEN** `MATCH (a:Person) WHERE a.firstName =~ 'A.*' RETURN a.ID` is parsed
+- **THEN** the `WHERE` expression is a `REGEXP_FULL_MATCH` call over `a.firstName` and `'A.*'`, and parsing reports no unsupported syntax

@@ -4,8 +4,10 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Native {@code BoundRegularQuery}: the bound single queries of one {@code QUERY} statement. The
- * supported subset has exactly one single query (no {@code UNION}).
+ * Native {@code BoundRegularQuery}: the bound single queries of one {@code QUERY} statement, joined
+ * by {@code UNION ALL} when {@code unionAll} holds and by {@code UNION} otherwise (change 154); the
+ * flag means nothing for one single query. The statement result is the first single query's
+ * columns, each nullable when it is nullable in any single query.
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */
@@ -14,7 +16,8 @@ public record BoundRegularQuery(
     BoundStatementResult statementResult,
     BindingDependencies dependencies,
     ParameterSignature parameterSignature,
-    boolean valueDependent)
+    boolean valueDependent,
+    boolean unionAll)
     implements BoundStatement {
 
   public BoundRegularQuery {
@@ -25,5 +28,15 @@ public record BoundRegularQuery(
     if (singleQueries.isEmpty()) {
       throw new IllegalArgumentException("a regular query needs a single query");
     }
+  }
+
+  /** A query of one single query, or of several joined by {@code UNION}. */
+  public BoundRegularQuery(
+      List<NormalizedSingleQuery> singleQueries,
+      BoundStatementResult statementResult,
+      BindingDependencies dependencies,
+      ParameterSignature parameterSignature,
+      boolean valueDependent) {
+    this(singleQueries, statementResult, dependencies, parameterSignature, valueDependent, false);
   }
 }

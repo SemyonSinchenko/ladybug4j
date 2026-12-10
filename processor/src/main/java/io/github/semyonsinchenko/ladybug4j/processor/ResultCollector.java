@@ -63,6 +63,13 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
   private final List<DataPos> payloads;
   private final int[] expandedChunks;
   private final ResultSetDescriptor descriptor;
+
+  /** An accumulate's table shape; every payload a flat column unless several groups are stored. */
+  private final FactorizedTable.Shape shape;
+
+  /** Whether this collects one arm of a union, whose rows it expands and counts (change 154). */
+  private final boolean unionArm;
+
   private final int hash;
 
   /**
@@ -89,7 +96,9 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
         payloads,
         expandedChunks,
         descriptor,
-        new boolean[types.size()]);
+        new boolean[types.size()],
+        FactorizedTable.Shape.flat(types.size()),
+        false);
   }
 
   /**
@@ -142,7 +151,64 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
         payloads,
         expandedChunks,
         descriptor,
-        nullableIds);
+        nullableIds,
+        FactorizedTable.Shape.flat(payloads.size()),
+        false);
+  }
+
+  /**
+   * The collector of one arm of a union (change 154): every row of the arm, its groups expanded
+   * into flat rows and counted as flattened rows, as the root collector does.
+   */
+  static ResultCollector unionArm(
+      int id,
+      PhysicalOperator child,
+      List<String> names,
+      List<LogicalType> types,
+      List<DataPos> payloads,
+      int[] expandedChunks,
+      ResultSetDescriptor descriptor,
+      boolean[] nullableIds) {
+    return new ResultCollector(
+        id,
+        child,
+        false,
+        names,
+        types.toArray(new LogicalType[0]),
+        payloads,
+        expandedChunks,
+        descriptor,
+        nullableIds,
+        FactorizedTable.Shape.flat(payloads.size()),
+        true);
+  }
+
+  /**
+   * An accumulate's collector, as {@link #withTypes}, storing its payloads in tables of {@code
+   * shape}: one tuple per input batch when the shape has list groups (change 142).
+   */
+  static ResultCollector accumulate(
+      int id,
+      PhysicalOperator child,
+      List<String> names,
+      List<LogicalType> types,
+      List<DataPos> payloads,
+      int[] expandedChunks,
+      ResultSetDescriptor descriptor,
+      boolean[] nullableIds,
+      FactorizedTable.Shape shape) {
+    return new ResultCollector(
+        id,
+        child,
+        false,
+        names,
+        types.toArray(new LogicalType[0]),
+        payloads,
+        expandedChunks,
+        descriptor,
+        nullableIds,
+        shape,
+        false);
   }
 
   private ResultCollector(
@@ -154,7 +220,12 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       List<DataPos> payloads,
       int[] expandedChunks,
       ResultSetDescriptor descriptor,
-      boolean[] nullableIds) {
+      boolean[] nullableIds,
+      FactorizedTable.Shape shape,
+      boolean unionArm) {
+    if (root && shape.listGroups() > 0) {
+      throw new IllegalArgumentException("the root collector expands every tuple");
+    }
     this.id = id;
     this.child = child;
     this.root = root;
@@ -175,6 +246,8 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
     this.payloads = List.copyOf(payloads);
     this.expandedChunks = expandedChunks.clone();
     this.descriptor = descriptor;
+    this.shape = shape;
+    this.unionArm = unionArm;
     this.hash = 31 * id + PhysicalOperatorType.RESULT_COLLECTOR.stableCode();
   }
 
@@ -259,6 +332,21 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
     return layouts;
   }
 
+  /** An accumulate's table shape. */
+  FactorizedTable.Shape shape() {
+    return shape;
+  }
+
+  @Override
+  public List<VectorLayout> tableLayouts() {
+    return shape.tupleLayouts(layouts);
+  }
+
+  @Override
+  public List<String> tableNames() {
+    return shape.tupleNames(names);
+  }
+
   @Override
   public OperatorSharedState createSharedState(ExecutionContext context) {
     return root ? new RootShared(context) : new Shared(context.workerSlots());
@@ -271,13 +359,14 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
 
   @Override
   public String describe() {
-    return (root ? "root" : "accumulate")
+    return (root ? "root" : unionArm ? "union arm" : "accumulate")
         + " columns="
         + names
         + " payloads="
         + PhysicalPlan.positions(payloads)
-        + " expand="
-        + java.util.Arrays.toString(expandedChunks);
+        + (shape.listGroups() > 0
+            ? " factorized " + shape
+            : " expand=" + java.util.Arrays.toString(expandedChunks));
   }
 
   @Override
@@ -305,15 +394,16 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
   /** An accumulate's worker tables of one execution, by worker index, and their finalized order. */
   final class Shared implements OperatorSharedState, RowBufferSource {
 
-    private final AtomicReferenceArray<RowBuffer> tables;
-    private List<RowBuffer> finalized = List.of();
+    private final AtomicReferenceArray<FactorizedTable> tables;
+    private List<FactorizedTable> finalized = List.of();
+    private List<RowBuffer> tuples = List.of();
     private boolean closed;
 
     Shared(int workers) {
       this.tables = new AtomicReferenceArray<>(workers);
     }
 
-    void publish(int worker, RowBuffer table) {
+    void publish(int worker, FactorizedTable table) {
       if (!tables.compareAndSet(worker, null, table)) {
         throw new IllegalStateException(
             "worker " + worker + " combined twice into collector " + id);
@@ -322,19 +412,28 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
 
     @Override
     public void finalizeState() {
-      List<RowBuffer> ordered = new ArrayList<>();
+      List<FactorizedTable> ordered = new ArrayList<>();
+      List<RowBuffer> tupleBuffers = new ArrayList<>();
       for (int i = 0; i < tables.length(); i++) {
-        RowBuffer table = tables.get(i);
+        FactorizedTable table = tables.get(i);
         if (table != null) {
           ordered.add(table);
+          tupleBuffers.add(table.tuples());
         }
       }
       finalized = List.copyOf(ordered);
+      tuples = List.copyOf(tupleBuffers);
+    }
+
+    /** The tuple buffers of the finalized worker tables, in worker order. */
+    @Override
+    public List<RowBuffer> finalized() {
+      return tuples;
     }
 
     /** The finalized worker tables in worker order. */
     @Override
-    public List<RowBuffer> finalized() {
+    public List<FactorizedTable> factorized() {
       return finalized;
     }
 
@@ -361,7 +460,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       closed = true;
       RuntimeException failure = null;
       for (int i = 0; i < tables.length(); i++) {
-        RowBuffer table = tables.get(i);
+        FactorizedTable table = tables.get(i);
         if (table != null) {
           failure = Cleanup.close(table, failure);
           failure = Cleanup.close(table.scope(), failure);
@@ -446,9 +545,37 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
 
     /**
      * Starts expanding the worker's current batch: its tuples, {@code multiplicity} times. Counts
-     * the batch's output and flattened rows.
+     * the batch's output rows, and its flattened rows when {@code flattening}: the root collector
+     * expands a cross product, an accumulate of one group only copies that group's rows.
      */
-    void start() {
+    void start(boolean flattening) {
+      long count = select();
+      long multiplicity = worker.resultSet().multiplicity();
+      if (count == 0 || multiplicity == 0) {
+        tuples = 0;
+        copiesLeft = 0;
+        remaining = 0;
+        return;
+      }
+      for (int c = 0; c < views.length; c++) {
+        views[c] = payloadChunks[c].vector(payloadVector[c]).view();
+      }
+      tuples = count;
+      copiesLeft = multiplicity - 1;
+      remaining = count;
+      java.util.Arrays.fill(odometer, 0);
+      long rows = MemorySizes.checkedMultiply(count, multiplicity);
+      profile.add(QueryProfile.Metric.OUTPUT_ROWS, id, rows);
+      if (flattening) {
+        profile.add(QueryProfile.Metric.FLATTENED_ROWS, id, rows);
+      }
+    }
+
+    /**
+     * Reads the selected positions of every expanded group of the worker's current batch into
+     * {@link #selected} and returns their product, the batch's tuple count without multiplicity.
+     */
+    long select() {
       long count = 1;
       for (int i = 0; i < expanded.length; i++) {
         DataChunkState state = expanded[i].state();
@@ -469,23 +596,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
         }
         count = MemorySizes.checkedMultiply(count, selectedCounts[i]);
       }
-      long multiplicity = worker.resultSet().multiplicity();
-      if (count == 0 || multiplicity == 0) {
-        tuples = 0;
-        copiesLeft = 0;
-        remaining = 0;
-        return;
-      }
-      for (int c = 0; c < views.length; c++) {
-        views[c] = payloadChunks[c].vector(payloadVector[c]).view();
-      }
-      tuples = count;
-      copiesLeft = multiplicity - 1;
-      remaining = count;
-      java.util.Arrays.fill(odometer, 0);
-      long rows = MemorySizes.checkedMultiply(count, multiplicity);
-      profile.add(QueryProfile.Metric.OUTPUT_ROWS, id, rows);
-      profile.add(QueryProfile.Metric.FLATTENED_ROWS, id, rows);
+      return count;
     }
 
     /**
@@ -529,7 +640,8 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
     private final Shared shared;
     private final Expansion expansion;
     private final MemoryScope sinkScope;
-    private RowBuffer table;
+    private final TupleAppend tupleAppend;
+    private FactorizedTable table;
 
     LocalState(WorkerContext worker, OperatorLocalState input) {
       this.worker = worker;
@@ -542,18 +654,23 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
               .execution()
               .queryScope()
               .createChild("collector-" + id + "-worker-" + worker.workerIndex(), ScopeRole.SINK);
-      RowBuffer buffer;
+      FactorizedTable created = null;
+      TupleAppend appender = null;
       try {
-        buffer = new RowBuffer(layouts, worker.governor(), sinkScope, worker.vectorCapacity());
+        created =
+            FactorizedTable.create(
+                shape, layouts, worker.governor(), sinkScope, worker.vectorCapacity());
+        appender = shape.listGroups() > 0 ? new TupleAppend(worker, expansion) : null;
       } catch (RuntimeException | Error failure) {
-        try {
-          sinkScope.close();
-        } catch (RuntimeException closeFailure) {
+        RuntimeException closeFailure = created == null ? null : Cleanup.close(created, null);
+        closeFailure = Cleanup.close(sinkScope, closeFailure);
+        if (closeFailure != null) {
           failure.addSuppressed(closeFailure);
         }
         throw failure;
       }
-      this.table = buffer;
+      this.table = created;
+      this.tupleAppend = appender;
     }
 
     @Override
@@ -562,9 +679,13 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       try {
         while (input.getNextTuple()) {
           worker.checkCancelled(id);
-          expansion.start();
-          while (expansion.pending()) {
-            expansion.appendBlock(table, expansion.blockRows);
+          if (tupleAppend != null) {
+            tupleAppend.append(table);
+          } else {
+            expansion.start(unionArm);
+            while (expansion.pending()) {
+              expansion.appendBlock(table.tuples(), expansion.blockRows);
+            }
           }
           profile.add(QueryProfile.Metric.BATCHES, id, 1);
         }
@@ -585,14 +706,199 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
 
     @Override
     public void close() {
+      RuntimeException failure = tupleAppend == null ? null : Cleanup.close(tupleAppend, null);
       if (table != null) {
-        RuntimeException failure = Cleanup.close(table, null);
+        failure = Cleanup.close(table, failure);
         table = null;
         failure = Cleanup.close(sinkScope, failure);
-        if (failure != null) {
-          throw failure;
+      }
+      if (failure != null) {
+        throw failure;
+      }
+    }
+  }
+
+  /**
+   * Appends each input batch of a factorized accumulate as one stored tuple (change 142): every
+   * list group's selected rows once into its list buffer, then the tuple row with the flat payloads
+   * and the list references, repeated for the batch's multiplicity and for the selected count of
+   * every expanded group that carries no payload. A batch with an empty group stores nothing. The
+   * list references go through a one-row scratch chunk, so the tuple row is an ordinary row append.
+   */
+  private final class TupleAppend implements AutoCloseable {
+
+    private final WorkerContext worker;
+    private final OperatorProfile profile;
+    private final Expansion selection;
+    private final int blockRows;
+
+    /** Per expanded group: its list group, or -1. */
+    private final int[] listGroupOf;
+
+    /** Per expanded group: whether flat payloads are read from it. */
+    private final boolean[] flatGroup;
+
+    /** Per list group: its expanded group, its payloads, and its append arguments. */
+    private final int[] listExpanded;
+
+    private final int[][] listPayloads;
+    private final VectorView[][] listViews;
+    private final int[][] listChunkOf;
+    private final int[][][] listPositions;
+
+    /** The tuple row's views and positions: one array per flat expanded group, then the zeros. */
+    private final VectorView[] tupleViews;
+
+    private final int[] tupleChunkOf;
+    private final int[][] tuplePositions;
+    private final DataChunk references;
+
+    TupleAppend(WorkerContext worker, Expansion selection) {
+      this.worker = worker;
+      this.profile = worker.profile();
+      this.selection = selection;
+      this.blockRows = worker.vectorCapacity();
+      int groups = shape.listGroups();
+      int expandedCount = expandedChunks.length;
+      this.listGroupOf = new int[expandedCount];
+      java.util.Arrays.fill(listGroupOf, -1);
+      this.flatGroup = new boolean[expandedCount];
+      this.listExpanded = new int[groups];
+      this.listPayloads = new int[groups][];
+      this.listViews = new VectorView[groups][];
+      this.listChunkOf = new int[groups][];
+      this.listPositions = new int[groups][1][];
+      for (int g = 0; g < groups; g++) {
+        listPayloads[g] = shape.listPayloads(g);
+        int group = selection.chunkOf[listPayloads[g][0]];
+        for (int payload : listPayloads[g]) {
+          if (selection.chunkOf[payload] != group || listGroupOf[group] >= 0) {
+            throw new IllegalStateException(
+                "collector " + id + " list group " + g + " is not one input group alone");
+          }
+        }
+        listGroupOf[group] = g;
+        listExpanded[g] = group;
+        listViews[g] = new VectorView[listPayloads[g].length];
+        listChunkOf[g] = new int[listPayloads[g].length];
+      }
+      int flats = shape.flatColumns();
+      this.tupleViews = new VectorView[flats + 2 * groups];
+      this.tupleChunkOf = new int[tupleViews.length];
+      this.tuplePositions = new int[expandedCount + 1][];
+      for (int c = 0; c < flats; c++) {
+        int group = selection.chunkOf[shape.flatPayload(c)];
+        if (listGroupOf[group] >= 0) {
+          throw new IllegalStateException(
+              "collector " + id + " flat payload " + c + " lies in a list group");
+        }
+        flatGroup[group] = true;
+        tupleChunkOf[c] = group;
+        if (tuplePositions[group] == null) {
+          tuplePositions[group] = new int[blockRows];
         }
       }
+      for (int k = flats; k < tupleViews.length; k++) {
+        tupleChunkOf[k] = expandedCount;
+      }
+      tuplePositions[expandedCount] = new int[blockRows];
+      this.references = referenceChunk(2 * groups, worker);
+    }
+
+    private static DataChunk referenceChunk(int vectors, WorkerContext worker) {
+      DataChunk chunk = DataChunk.create(1, worker.governor(), worker.scope());
+      try {
+        for (int k = 0; k < vectors; k++) {
+          chunk.setVector(
+              k,
+              io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector.allocate(
+                  FactorizedTable.LIST_REFERENCE,
+                  1,
+                  chunk.state(),
+                  worker.governor(),
+                  worker.scope()));
+        }
+        return chunk;
+      } catch (RuntimeException | Error failure) {
+        chunk.close();
+        throw failure;
+      }
+    }
+
+    /** Appends the worker's current batch as one stored tuple, repeated, or nothing if empty. */
+    void append(FactorizedTable table) {
+      long count = selection.select();
+      if (count == 0) {
+        return;
+      }
+      long multiplicity = worker.resultSet().multiplicity();
+      long repeats = multiplicity;
+      int[] counts = selection.selectedCounts;
+      for (int group = 0; group < counts.length; group++) {
+        if (listGroupOf[group] >= 0) {
+          continue;
+        }
+        if (flatGroup[group]) {
+          if (counts[group] != 1) {
+            throw new IllegalStateException(
+                "collector " + id + " reads flat payloads from a group of " + counts[group]);
+          }
+        } else {
+          repeats = MemorySizes.checkedMultiply(repeats, counts[group]);
+        }
+      }
+      profile.add(
+          QueryProfile.Metric.OUTPUT_ROWS, id, MemorySizes.checkedMultiply(count, multiplicity));
+      long before = table.copiedBytes();
+      appendLists(table);
+      appendTupleRows(table, repeats);
+      profile.add(QueryProfile.Metric.BYTES_COPIED, id, table.copiedBytes() - before);
+    }
+
+    private void appendLists(FactorizedTable table) {
+      references.reset(1);
+      for (int g = 0; g < listPayloads.length; g++) {
+        int group = listExpanded[g];
+        RowBuffer list = table.list(g);
+        long start = list.rows();
+        int rows = selection.selectedCounts[group];
+        for (int k = 0; k < listPayloads[g].length; k++) {
+          int payload = listPayloads[g][k];
+          listViews[g][k] =
+              selection.payloadChunks[payload].vector(selection.payloadVector[payload]).view();
+        }
+        listPositions[g][0] = selection.selected[group];
+        list.append(listViews[g], listChunkOf[g], listPositions[g], rows);
+        references.vector(2 * g).openWriteView(0, 1).setLong(0, start);
+        references.vector(2 * g + 1).openWriteView(0, 1).setLong(0, rows);
+      }
+    }
+
+    private void appendTupleRows(FactorizedTable table, long repeats) {
+      int flats = shape.flatColumns();
+      for (int c = 0; c < flats; c++) {
+        int payload = shape.flatPayload(c);
+        tupleViews[c] =
+            selection.payloadChunks[payload].vector(selection.payloadVector[payload]).view();
+      }
+      for (int k = flats; k < tupleViews.length; k++) {
+        tupleViews[k] = references.vector(k - flats).view();
+      }
+      while (repeats > 0) {
+        int block = (int) Math.min(repeats, blockRows);
+        for (int group = 0; group < flatGroup.length; group++) {
+          if (flatGroup[group]) {
+            java.util.Arrays.fill(tuplePositions[group], 0, block, selection.selected[group][0]);
+          }
+        }
+        table.tuples().append(tupleViews, tupleChunkOf, tuplePositions, block);
+        repeats -= block;
+      }
+    }
+
+    @Override
+    public void close() {
+      references.close();
     }
   }
 
@@ -685,7 +991,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
                 worker.pipeline().id());
           }
           profile.add(QueryProfile.Metric.BATCHES, id, 1);
-          expansion.start();
+          expansion.start(true);
         }
         exhausted = true;
         if (batch.rowCount() == 0) {

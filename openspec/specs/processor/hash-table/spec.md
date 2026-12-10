@@ -190,7 +190,7 @@ Nested key admission SHALL resolve complete ordered child schemas once at constr
 - **THEN** they cannot compare equal or be probed as interchangeable schemas
 
 #### Scenario: Unsupported key leaf
-- **WHEN** a nested key contains an unsupported hash leaf, such as UUID, an empty STRUCT, or a NODE, REL or path semantic type
+- **WHEN** a nested key contains an unsupported hash leaf, such as POINTER, an empty STRUCT, or a NODE, REL or path semantic type
 - **THEN** admission fails with the stable key diagnostic before allocation and all hash/equality entry points reject the same schema
 
 #### Scenario: Exact numeric key leaves

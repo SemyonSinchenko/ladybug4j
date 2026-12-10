@@ -40,7 +40,8 @@ final class TestExpressions {
     CatalogEntry.PropertyCollection properties =
         new CatalogEntry.PropertyCollection(0, 0, List.of(), Map.of());
     CatalogEntry.NodeTablePayload payload =
-        new CatalogEntry.NodeTablePayload(properties, "ID", List.of(), false, 0, "", 0, null, null);
+        new CatalogEntry.NodeTablePayload(
+            "", properties, "ID", List.of(), false, 0, "", 0, null, null);
     return new CatalogEntry(
         0, CatalogEntryKind.TABLE, name, new CatalogEntryId(tableId), false, 0, payload);
   }
@@ -96,6 +97,7 @@ final class TestExpressions {
     long dstTable = dst.entries().getFirst().oid().value();
     CatalogEntry.RelGroupPayload payload =
         new CatalogEntry.RelGroupPayload(
+            "",
             properties,
             0,
             0,

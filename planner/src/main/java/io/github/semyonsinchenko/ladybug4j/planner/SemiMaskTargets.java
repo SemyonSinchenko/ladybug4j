@@ -26,6 +26,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryK
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.TableFunctionCall;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -144,6 +145,7 @@ public final class SemiMaskTargets {
           RecursiveExtend _,
           PathPropertyProbe _,
           NodeLabelFilter _,
+          LogicalOperator.Unwind _,
           Flatten _,
           Filter _,
           Projection _,
@@ -152,6 +154,7 @@ public final class SemiMaskTargets {
           OrderBy _,
           MultiplicityReducer _,
           Limit _,
+          LogicalOperator.Union _,
           CrossProduct _,
           SemiMasker _,
           Accumulate _,
@@ -160,6 +163,7 @@ public final class SemiMaskTargets {
           CountAntiEdgeChain _,
           QueryPrimaryKeyLookup _,
           DummyScan _,
+          TableFunctionCall _,
           ExpressionsScan _,
           EmptyResult _ ->
           throw new PlannerInvariantException("SEMI_MASKER is not chained from a join root");

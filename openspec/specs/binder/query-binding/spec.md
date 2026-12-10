@@ -196,7 +196,7 @@ String literals SHALL bind to validated immutable UTF-8 constants interned by on
 - **THEN** both columns are typed `INTERVAL` constants holding (0, 1, 0) and (0, 0, 7200000000), and no row is evaluated to produce them
 
 ### Requirement: Function registry descriptors
-The function registry SHALL expose scalar, aggregate, table, and rewrite descriptor families by upper-cased native name. Each resolved scalar or aggregate overload SHALL declare parameter and return types, null rule, determinism, side effects, error behavior, a scalar implementation identity, vector capability, and a codegen ABI version. A rewrite function set SHALL declare its native overloads as parameter-type lists in native order and nothing else, because native rewrite functions have no return type and no kernel. Table functions SHALL be explicit placeholders until a change implements them; a placeholder table function fails with the stable unsupported-feature diagnostic. A native rewrite function without a registered rewrite set SHALL fail with `LBJ-function-unsupported-builtin` after its arguments are bound.
+The function registry SHALL expose scalar, aggregate, table, and rewrite descriptor families by upper-cased native name. Each resolved scalar or aggregate overload SHALL declare parameter and return types, null rule, determinism, side effects, error behavior, a scalar implementation identity, vector capability, and a codegen ABI version. A rewrite function set SHALL declare its native overloads as parameter-type lists in native order and nothing else, because native rewrite functions have no return type and no kernel. The table functions of the requirement "In-query CALL binding" SHALL be implemented; every other table function SHALL fail with the stable unsupported-feature diagnostic `LBJ-function-table-functions` naming it. A native rewrite function without a registered rewrite set SHALL fail with `LBJ-function-unsupported-builtin` after its arguments are bound.
 
 #### Scenario: Resolved overload metadata
 - **WHEN** `CONTAINS(STRING, STRING)` is resolved
@@ -234,7 +234,7 @@ Scalar overloads SHALL resolve by native cast-cost matching and tie-breaking; ag
 - **THEN** binding fails with the stable unsupported-feature diagnostic for casts
 
 ### Requirement: Benchmark functions and operators
-The registry SHALL implement `EQUALS`, `NOT_EQUALS`, `LESS_THAN`, `LESS_THAN_EQUALS`, `GREATER_THAN`, `GREATER_THAN_EQUALS` for the supported types (`INTERNAL_ID`, `BOOL`, every integer type from `INT8` to `UINT64` and `SERIAL`, `DOUBLE`, `FLOAT`, `STRING`, `DATE`), three-valued `AND`, three-valued `OR`, three-valued `NOT`, `CONTAINS`, `IS_NULL`, `IS_NOT_NULL`, the overloads of `+`, `-`, `*`, `/`, `%` and `NEGATE` over each of those integer and floating types, `^` over `DOUBLE`, the casts between integer and floating types, `DATE` string conversion, `COUNT`, `COUNT(DISTINCT)`, and `COUNT_STAR`, each with a scalar implementation matching native semantics. Other parsed operators MUST fail as explicit unsupported features.
+The registry SHALL implement `EQUALS`, `NOT_EQUALS`, `LESS_THAN`, `LESS_THAN_EQUALS`, `GREATER_THAN`, `GREATER_THAN_EQUALS` for the supported types (`INTERNAL_ID`, `BOOL`, every integer type from `INT8` to `UINT64` and `SERIAL`, `DOUBLE`, `FLOAT`, `STRING`, `DATE`), three-valued `AND`, three-valued `OR`, three-valued `NOT`, `CONTAINS`, the string functions of the requirement "String functions" in `function/byte-strings`, `IS_NULL`, `IS_NOT_NULL`, the overloads of `+`, `-`, `*`, `/`, `%` and `NEGATE` over each of those integer and floating types, `^` over `DOUBLE`, the casts between integer and floating types, `DATE` string conversion, `COUNT`, `COUNT(DISTINCT)`, and `COUNT_STAR`, each with a scalar implementation matching native semantics. Other parsed operators MUST fail as explicit unsupported features.
 
 #### Scenario: Three-valued AND
 - **WHEN** the `AND` implementation evaluates every combination of true, false, and null
@@ -249,8 +249,12 @@ The registry SHALL implement `EQUALS`, `NOT_EQUALS`, `LESS_THAN`, `LESS_THAN_EQU
 - **THEN** it binds to `GREATER_THAN` over an `INT64` aggregate result and an `INT64` constant, typed `BOOLEAN`
 
 #### Scenario: Unsupported operator
-- **WHEN** a parsed query uses `XOR`, `STARTS WITH`, or `ENDS WITH`
+- **WHEN** a parsed query uses `XOR`
 - **THEN** binding fails with the stable unsupported-feature diagnostic naming the operator
+
+#### Scenario: STARTS WITH and ENDS WITH bind to their functions
+- **WHEN** `MATCH (p:Person) WHERE p.firstName STARTS WITH "A" AND p.firstName ENDS WITH "n" RETURN p.ID` is bound
+- **THEN** the predicate's conjuncts are the `STARTS_WITH` and `ENDS_WITH` functions over `STRING`, typed `BOOL`, as native lowers the operators
 
 #### Scenario: NOT binds as native does
 - **WHEN** `MATCH (p:Person) WHERE NOT p.ID > 3 RETURN p.ID` is bound
@@ -472,7 +476,7 @@ Constant expressions SHALL fold at bind time through the scalar functions, givin
 Comparisons and `COUNT` SHALL register every native overload, with overloads over unsupported types marked `UNIMPLEMENTED`. A committed native function-name list SHALL separate natively known functions (`LBJ-function-unsupported-builtin`) from unknown ones (native catalog message). `FunctionRegistry.VERSION` SHALL be pinned together with a fingerprint of every descriptor, every rewrite function set, and the name list, so any registry change fails the build until the version changes. Verifying the name list MUST NOT need the `ladybug/` checkout.
 
 #### Scenario: Known but unsupported function
-- **WHEN** `MATCH (p:Person) RETURN lower(p.firstName)` is bound
+- **WHEN** `MATCH (p:Person) RETURN levenshtein(p.firstName, "A")` is bound
 - **THEN** it fails with `LBJ-function-unsupported-builtin`
 
 #### Scenario: Unbumped change
@@ -480,7 +484,7 @@ Comparisons and `COUNT` SHALL register every native overload, with overloads ove
 - **THEN** `./gradlew check` fails
 
 ### Requirement: Unsupported binder categories
-Unsupported constructs SHALL bind their children first, so that a native error inside them takes precedence, then fail with: `LBJ-binder-unsupported-expressions` (`XOR`, `STARTS WITH`, `ENDS WITH`, `NULL` row count, quantifier predicates that do not use their variable, the subquery positions of "Subquery exclusions", a simple `CASE` with a null-literal WHEN value); `LBJ-binder-unsupported-casts` (runtime casts other than casts among the integer, 128-bit, decimal and floating types and casts among `DATE` and the timestamp types, non-constant `DATE`, non-constant STRING to a timestamp type); `LBJ-binder-unsupported-types` (node and relationship values with a property that is not readable or needs a cast, values of undirected relationship patterns, path values over undirected patterns, path values whose segments declare one field name with different types, node and relationship values inside other values except graph lists and paths, comparisons, keys and list functions over path values, graph lists and graph values that are not pattern variables outside the functions this tranche admits); `LBJ-binder-unsupported-patterns` (several inline properties on one pattern, partitioned tables, attached-database relationship types, recursive relationships and named paths inside a subquery). A change that implements one of these constructs removes it from this list through its spec delta.
+Unsupported constructs SHALL bind their children first, so that a native error inside them takes precedence, then fail with: `LBJ-binder-unsupported-expressions` (`XOR`, `NULL` row count, quantifier predicates that do not use their variable, the subquery positions of "Subquery exclusions", a simple `CASE` with a null-literal WHEN value); `LBJ-binder-unsupported-casts` (runtime casts other than casts among the integer, 128-bit, decimal and floating types and casts among `DATE` and the timestamp types, non-constant `DATE`, non-constant STRING to a timestamp type); `LBJ-binder-unsupported-types` (node and relationship values with a property that is not readable or needs a cast, values of undirected relationship patterns, path values over undirected patterns, path values whose segments declare one field name with different types, node and relationship values inside other values except graph lists and paths, comparisons, keys and list functions over path values, graph lists and graph values that are not pattern variables outside the functions this tranche admits); `LBJ-binder-unsupported-patterns` (several inline properties on one pattern, partitioned tables, attached-database relationship types, recursive relationships and named paths inside a subquery). A change that implements one of these constructs removes it from this list through its spec delta.
 
 #### Scenario: Implicit cast
 - **WHEN** `MATCH (p:Person) WHERE p.ID = "1" RETURN p.ID` is bound
@@ -491,8 +495,8 @@ Unsupported constructs SHALL bind their children first, so that a native error i
 - **THEN** it fails with `LBJ-binder-unsupported-patterns`
 
 #### Scenario: Recursive path value
-- **WHEN** `MATCH (a:Person)-[e:knows*1..2]->(b:Person) RETURN e` is bound over an in-memory schema whose `Person` has a `UUID` property `token`
-- **THEN** it fails with `LBJ-binder-unsupported-types` naming `token` and UUID, because the path's node values include `Person`'s UUID property, and never with `LBJ-binder-recursive-path`
+- **WHEN** `MATCH (a:Person)-[e:knows*1..2]->(b:Person) RETURN e` is bound over an in-memory schema whose `Person` has a `POINTER` property `token`
+- **THEN** it fails with `LBJ-binder-unsupported-types` naming `token` and POINTER, because the path's node values include `Person`'s POINTER property, and never with `LBJ-binder-recursive-path`
 
 #### Scenario: Cast outside the integer types
 - **WHEN** `RETURN CAST('1' AS INT8)`, `RETURN CAST(1 AS STRING)`, `RETURN CAST('1.5' AS DOUBLE)`, `RETURN CAST(1.5 AS STRING)`, `RETURN to_double('1.5')`, `RETURN CAST('1.5' AS DECIMAL(4, 1))` or `RETURN to_int128('7')` is bound
@@ -537,29 +541,6 @@ The projection items, `DISTINCT`, grouping and aggregate analysis, `ORDER BY`, `
 #### Scenario: Return binding unchanged
 - **WHEN** the binder compatibility corpus and the binder examples are bound
 - **THEN** every result, column name, and error equals the committed expectation
-
-### Requirement: Unbound query shapes keep their stable codes
-A parsed statement with more than one single query SHALL fail in the binder with the same `LBJ-parser-unsupported-syntax` diagnostic and syntax code that the parser uses for `UNION`. This covers statements built directly rather than parsed. The binder MUST NOT throw an untyped argument error for it. A statement with `WITH` query parts, `OPTIONAL_MATCH` clauses or subquery expressions SHALL bind.
-
-#### Scenario: Hand-built WITH part
-- **WHEN** a parsed statement containing one query part is constructed directly and bound
-- **THEN** it binds to two parts exactly as the parsed text of the same query does
-
-#### Scenario: Hand-built optional clause
-- **WHEN** a parsed statement whose match clause has type `OPTIONAL_MATCH` is constructed directly and bound
-- **THEN** it binds exactly as the parsed text of the same query does
-
-#### Scenario: Hand-built subquery
-- **WHEN** a parsed statement whose WHERE holds a directly constructed `EXISTS` subquery expression is bound
-- **THEN** it binds exactly as the parsed text of the same query does
-
-#### Scenario: Parsed rejections unchanged
-- **WHEN** queries with `UNWIND` or `UNION` are parsed
-- **THEN** each fails in the parser with its stable unsupported-feature diagnostic and syntax code, which the parser tests pin
-
-#### Scenario: Hand-built union
-- **WHEN** a parsed statement with two single queries is constructed directly and bound
-- **THEN** binding fails with `LBJ-parser-unsupported-syntax` carrying the `UNION` syntax code, and no bound statement is observable
 
 ### Requirement: Implemented aggregate overloads
 The binder SHALL bind `SUM` over every integer type from `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DOUBLE` and `FLOAT`, `AVG` over the same types, and `MIN` and `MAX` over `BOOL`, every integer type from `INT8` to `UINT64`, `SERIAL`, `INT128`, `UINT128`, `DOUBLE`, `FLOAT`, `DATE`, each timestamp type, `INTERVAL`, and `STRING`, each with and without `DISTINCT`, to overloads with the native `v0.22.1` result types: `INT128` for `SUM` over signed integers and `INT128`, `UINT128` for `SUM` over unsigned integers and `UINT128`, `DOUBLE` for `SUM` over the floating types, `DOUBLE` for `AVG`, and the argument type for `MIN` and `MAX`. Their results SHALL be nullable. `COUNT` SHALL also bind over `DECIMAL` arguments, which native rejects, through two overloads registered after native's, so a `COUNT` argument-mismatch message lists `DISTINCT (DECIMAL) -> INT64` and `(DECIMAL) -> INT64` after native's overloads. `COUNT` and `COUNT_STAR` results SHALL stay non-nullable.
@@ -898,8 +879,8 @@ The `_LABEL` field SHALL bind as native's label rewrite: a STRING literal of the
 A node or relationship value SHALL fail binding with `LBJ-binder-unsupported-types`, naming the variable, property and type, when any of its properties has a type outside top-level graph value admission, has the unmappable combined type `ANY`, or is declared by some bound table with a type different from the combined type, because that table's values would need a runtime cast.
 
 #### Scenario: Unreadable property
-- **WHEN** `MATCH (p:Person) RETURN p` is prepared over an in-memory schema whose `Person` has a `token UUID` property
-- **THEN** it fails with `LBJ-binder-unsupported-types` naming `p`, `token` and UUID, while `MATCH (p:Person) RETURN p.firstName` still binds
+- **WHEN** `MATCH (p:Person) RETURN p` is prepared over an in-memory schema whose `Person` has a `token POINTER` property
+- **THEN** it fails with `LBJ-binder-unsupported-types` naming `p`, `token` and POINTER, while `MATCH (p:Person) RETURN p.firstName` still binds
 
 #### Scenario: Timestamp property is readable
 - **WHEN** `MATCH (p:Person) RETURN p` is prepared over the benchmark schema, whose `Person` has a `creationDate TIMESTAMP` property
@@ -1878,3 +1859,94 @@ The binder SHALL resolve the temporal functions of expression/scalar-engine with
 #### Scenario: Run-time string casts
 - **WHEN** `CAST(n.s AS INTERVAL)` and `CAST(n.i AS STRING)` are bound over non-constant values
 - **THEN** they bind to run-time casts, and malformed text fails on its row with native's message
+
+### Requirement: Shortest-path kinds bind
+A shortest-path relationship SHALL bind as a recursive relationship of its search kind, with the acyclic semantic native maps every shortest kind to, and native's bound defaults, maximum depth and relationship-table, comprehension and predicate rules. Its lower bound SHALL be 1: otherwise `SHORTEST` and `ALL SHORTEST` fail with native's `Binder exception: Lower bound of shortest/all_shortest path must be 1.`, and the weighted kinds, whose lower bound native ignores, fail with `Binder exception: Lower bound of weighted shortest path must be 1.` A weighted kind SHALL bind its weight as a property of the intermediate relationship, which SHALL have an integer, `FLOAT` or `DOUBLE` type, as native `checkWeightedShortestPathSupportedType`; any other type fails with `Binder exception: <type> weight type is not supported for weighted shortest path.` A weighted kind SHALL also bind a virtual `DOUBLE` cost, which `cost(e)` returns; `cost` over any other recursive relationship keeps failing with `Binder exception: Cost function is not defined for <e>`.
+
+#### Scenario: Lower bound
+- **WHEN** `-[e* SHORTEST 2..3]->`, `-[e* ALL SHORTEST 0..3]->` and `-[e* WSHORTEST(w) 2..3]->` are bound
+- **THEN** the first two fail with native's shortest lower-bound message and the third with the weighted one
+
+#### Scenario: Weight type
+- **WHEN** `-[e* WSHORTEST(name) 1..3]->` is bound over a `STRING` property `name`
+- **THEN** it fails with `Binder exception: STRING weight type is not supported for weighted shortest path.`
+
+#### Scenario: Cost
+- **WHEN** `RETURN cost(e)` is bound for `-[e* WSHORTEST(w)]->` and for `-[e* SHORTEST 1..3]->`
+- **THEN** the first returns the `DOUBLE` cost of the weighted path and the second fails with `Binder exception: Cost function is not defined for e`
+
+### Requirement: UNWIND binds
+An unwind clause SHALL bind as native `bindUnwindClause`: an `ARRAY` expression is cast to its list, a null literal unwinds as a `STRING` list, and any other expression that is not a list fails with `Binder exception: <expr> has data type <type> but LIST was expected.` A list whose element type holds `ANY` SHALL be cast as native's `purgeAny(type, STRING)`. The alias SHALL be a new variable of the element type, and an alias already in scope fails with `Binder exception: Variable <alias> already exists.` A query part with an unwind SHALL keep its match clauses unmerged, as native's match rewriter does. An untyped null parameter, which native unwinds as `ANY`, and a list of nodes or relationships, which native binds as query nodes, SHALL fail with the unsupported-types diagnostic. List parameter values are not supported yet (see the change 153 design).
+
+#### Scenario: Not a list
+- **WHEN** `UNWIND 1 AS a RETURN a` is bound
+- **THEN** it fails with `Binder exception: 1 has data type INT64 but LIST was expected.`
+
+#### Scenario: Alias in scope
+- **WHEN** `MATCH (a:N) UNWIND [1, 2] AS a RETURN a` is bound
+- **THEN** it fails with `Binder exception: Variable a already exists.`
+
+### Requirement: Hand-built statements bind like their text
+A statement built directly rather than parsed, with `WITH` query parts, `OPTIONAL_MATCH` clauses, subquery expressions or several single queries, SHALL bind exactly as the parsed text of the same query does. The binder MUST NOT throw an untyped argument error for it.
+
+#### Scenario: Hand-built WITH part
+- **WHEN** a parsed statement containing one query part is constructed directly and bound
+- **THEN** it binds to two parts exactly as the parsed text of the same query does
+
+#### Scenario: Hand-built optional clause
+- **WHEN** a parsed statement whose match clause has type `OPTIONAL_MATCH` is constructed directly and bound
+- **THEN** it binds exactly as the parsed text of the same query does
+
+#### Scenario: Hand-built subquery
+- **WHEN** a parsed statement whose WHERE holds a directly constructed `EXISTS` subquery expression is bound
+- **THEN** it binds exactly as the parsed text of the same query does
+
+#### Scenario: Hand-built union
+- **WHEN** a parsed statement with two single queries is constructed directly and bound
+- **THEN** it binds two single queries joined by `UNION`, with the first one's columns
+
+### Requirement: UNION binds
+The single queries of a `UNION` SHALL bind each with a cleared scope, as native `bindQuery` does, and SHALL then have the same number of columns, failing otherwise with `Binder exception: The number of columns to union/union all must be the same.`, and each column of the first single query's type, failing otherwise with `Binder exception: <column> has data type <type> but <expected> was expected.` A query SHALL join every single query by `UNION` or every one by `UNION ALL`, failing otherwise with `Binder exception: Union and union all can not be used together.` The statement's columns SHALL be the first single query's, each nullable when it is nullable in any single query.
+
+#### Scenario: Native union errors
+- **WHEN** unions with a different column count, a column of another type, and mixed `UNION` and `UNION ALL` are bound
+- **THEN** each fails with native's message
+
+### Requirement: In-query CALL binding
+An in-query `CALL` SHALL bind native `v0.22.1`'s `show_tables`, `table_info`, `show_connection`, `show_sequences`, `show_macros`, `show_indexes`, `db_version`, `storage_version`, `show_official_extensions`, `show_attached_databases`, `show_warnings`, `show_loaded_extensions` and `show_projected_graphs` with native's column names and types, computing their rows at binding from the catalog snapshot and constant arguments, in catalog ID order. The binding SHALL follow native's rules and messages:
+- an unknown name fails with `Catalog exception: function <name> does not exist.`; a scalar or aggregate name with `Binder exception: <name> is not a table or algorithm function.`; a standalone or unimplemented table function with `LBJ-function-table-functions`;
+- a wrong argument count fails with native's `Function <name> did not receive correct arguments:` message; an argument that is not a constant after folding fails with `Binder exception: <expression> has type <type> but LITERAL,PARAMETER,PATTERN was expected.`, and a parameter argument is unsupported;
+- a missing table fails with `Catalog exception: <name> does not exist in catalog.`, table names matching case-insensitively; `show_connection` over a node table fails with `Binder exception: Show connection can only be called on a rel table!`;
+- `YIELD` names every output column exactly once, optionally renamed, or binding fails with `Binder exception: Output variables must all appear in the yield clause.`; each output becomes a new variable, and a name already in scope fails;
+- the clause's `WHERE` filters its rows.
+
+#### Scenario: Native rows of the benchmark schema
+- **WHEN** `CALL table_info('Person') RETURN *` runs over the decoded benchmark catalog
+- **THEN** it returns native's rows: property IDs 0 to 7 with their names, type renderings, `NULL` default expressions, and `primary key` true only for `ID`
+
+#### Scenario: Rel table information
+- **WHEN** `CALL table_info('knows') RETURN *` and `CALL show_connection('knows') RETURN *` run
+- **THEN** they return `[1, creationDate, TIMESTAMP, NULL, both]` and `[Person, Person, ID, ID]`
+
+#### Scenario: Yield and where
+- **WHEN** `CALL show_tables() WHERE type = 'NODE' RETURN name` runs, and `CALL show_tables() YIELD name RETURN name` is bound
+- **THEN** the first returns the eight node table names, and the second fails with native's yield message
+
+#### Scenario: Unimplemented table function
+- **WHEN** `CALL current_setting('threads') RETURN *` is bound
+- **THEN** it fails with `LBJ-function-table-functions` naming `CURRENT_SETTING`
+
+### Requirement: BLOB, UUID and JSON binding
+`BLOB`, `UUID` and `JSON` SHALL be query types. Their constructors and functions SHALL bind with native `v0.22.1`'s names and messages: `TO_BLOB` (alias `BLOB`) and `TO_UUID` (alias `UUID`) over `STRING`, `OCTET_LENGTH(BLOB)`, `ENCODE(STRING)` to `BLOB`, and `DECODE(BLOB)` to `STRING`. `CAST` SHALL convert between `STRING` and each of the three types with native's parsers and text forms; a `UUID` SHALL cast implicitly to `STRING`. Constant calls SHALL fold to literals of the result type, and a `BLOB` or `UUID` parameter SHALL bind from a Java `byte[]` or `java.util.UUID` and a Python `bytes` or `uuid.UUID`. `GEN_RANDOM_UUID` and the JSON extension's functions SHALL keep failing as unsupported.
+
+#### Scenario: Native names and folded values
+- **WHEN** `RETURN BLOB('\\xAA\\xBB'), TO_UUID('{A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11}')` is bound
+- **THEN** the columns are `TO_BLOB(\xAA\xBB)` of type `BLOB` and `TO_UUID({A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11})` of type `UUID`, folded to `\xAA\xBB` and `a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11`
+
+#### Scenario: Conversion errors
+- **WHEN** `RETURN BLOB('\\xgg')`, `RETURN BLOB('é')` and `RETURN UUID('0')` are bound
+- **THEN** they fail with native's `Conversion exception: Invalid hex escape code encountered in string -> blob conversion: \xgg`, its non-ASCII byte message, and `Conversion exception: Invalid UUID: 0`
+
+#### Scenario: Parameters
+- **WHEN** `MATCH (n:N) WHERE n.u = $u AND n.b = $b RETURN n.id` runs over `special-types-db` with a `java.util.UUID` and a `byte[]` of row 10
+- **THEN** it returns row 10

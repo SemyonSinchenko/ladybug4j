@@ -32,10 +32,25 @@ final class BoundStatementRenderer {
     for (int index = 0; index < parts.size(); index++) {
       NormalizedQueryPart part = parts.get(index);
       for (BoundReadingClause reading : part.readingClauses()) {
-        BoundMatchClause match =
-            switch (reading) {
-              case BoundMatchClause clause -> clause;
-            };
+        if (reading
+            instanceof io.github.semyonsinchenko.ladybug4j.binder.BoundUnwindClause unwind) {
+          out.append("UNWIND ")
+              .append(unwind.inExpression().render())
+              .append(" AS ")
+              .append(unwind.outExpression().uniqueName())
+              .append('\n');
+          continue;
+        }
+        if (reading instanceof io.github.semyonsinchenko.ladybug4j.binder.BoundCallClause call) {
+          out.append("CALL ").append(call.functionName());
+          for (var column : call.columns()) {
+            out.append(' ').append(column.uniqueName()).append(" : ").append(column.type());
+          }
+          out.append(" rows=").append(call.rows().size()).append('\n');
+          call.predicate().ifPresent(p -> out.append("  where ").append(p.render()).append('\n'));
+          continue;
+        }
+        BoundMatchClause match = (BoundMatchClause) reading;
         out.append(match.matchClauseType()).append('\n');
         List<QueryGraph> graphs = match.collection().graphs();
         for (int i = 0; i < graphs.size(); i++) {

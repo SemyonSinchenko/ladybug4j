@@ -126,6 +126,7 @@ final class OperatorSchemas {
       case LogicalOperator.SemiMasker masker -> isUnique(masker.child(), nodeId);
       case LogicalOperator.ScanNodeTable scan -> scan.node().internalId().equals(nodeId);
       case LogicalOperator.Extend _,
+          LogicalOperator.Unwind _,
           LogicalOperator.NodeLabelFilter _,
           LogicalOperator.Aggregate _,
           LogicalOperator.Distinct _,
@@ -133,6 +134,7 @@ final class OperatorSchemas {
           LogicalOperator.MultiplicityReducer _,
           LogicalOperator.HashJoin _,
           LogicalOperator.Intersect _,
+          LogicalOperator.Union _,
           LogicalOperator.CrossProduct _,
           LogicalOperator.Accumulate _,
           LogicalOperator.CountRelTable _,
@@ -142,6 +144,7 @@ final class OperatorSchemas {
           LogicalOperator.RecursiveExtend _,
           LogicalOperator.PathPropertyProbe _,
           LogicalOperator.DummyScan _,
+          LogicalOperator.TableFunctionCall _,
           LogicalOperator.ExpressionsScan _,
           LogicalOperator.EmptyResult _ ->
           false;
@@ -175,9 +178,34 @@ final class OperatorSchemas {
     return schema.build();
   }
 
+  /** The union's columns, each once, in one new unflat group (change 154). */
+  static Schema union(List<BoundExpression> expressions) {
+    SchemaBuilder schema = new SchemaBuilder();
+    int pos = schema.createGroup();
+    java.util.Set<String> names = new java.util.HashSet<>();
+    for (BoundExpression expression : expressions) {
+      if (names.add(expression.uniqueName())) {
+        schema.insertToGroupAndScope(expression, pos);
+      }
+    }
+    return schema.build();
+  }
+
+  /**
+   * Native {@code LogicalUnwind::computeFactorizedSchema}: the child's schema with the unwound
+   * variable in a new unflat group.
+   */
+  static Schema unwind(Schema child, BoundExpression.VariableExpression out) {
+    SchemaBuilder schema = new SchemaBuilder(child);
+    int pos = schema.createGroup();
+    schema.insertToGroupAndScope(out, pos);
+    return schema.build();
+  }
+
   /**
    * Native {@code LogicalRecursiveExtend::computeFactorizedSchema}: one new group holding the bound
-   * node's internal ID, the neighbour's internal ID and the relationship's path length.
+   * node's internal ID, the neighbour's internal ID and the relationship's path length; a tracked
+   * path adds its element IDs, and a weighted shortest path its cost last (change 152).
    */
   static Schema recursiveExtend(
       NodeExpression boundNode, NodeExpression nbrNode, RelExpression rel, boolean trackPath) {
@@ -189,6 +217,9 @@ final class OperatorSchemas {
     if (trackPath) {
       schema.insertToGroupAndScope(PathTracking.nodeIds(rel), pos);
       schema.insertToGroupAndScope(PathTracking.relIds(rel), pos);
+    }
+    if (rel.recursive().orElseThrow().cost().isPresent()) {
+      schema.insertToGroupAndScope(rel.recursive().orElseThrow().cost().get(), pos);
     }
     return schema.build();
   }

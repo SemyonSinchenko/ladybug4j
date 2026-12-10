@@ -1,0 +1,228 @@
+package io.github.semyonsinchenko.ladybug4j.processor;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * One worker's accumulated tuples: native {@code FactorizedTable} ({@code
+ * src/processor/result/factorized_table.cpp}). The tuple buffer holds one row per stored tuple: the
+ * flat payload columns, then for each list group the first row and the row count of the tuple's
+ * list in that group's list buffer, both {@code INT64}. Each list buffer holds the payload columns
+ * of one unflat input group, every list appended once and referenced by the tuple rows that repeat
+ * it for multiplicity. A table without list groups is a plain table of flat rows.
+ *
+ * <p>Lifetime: worker-local while its accumulate's worker appends; handed to the collector's shared
+ * state at {@code combine} and closed with it. Every buffer lives in the worker's sink scope.
+ */
+final class FactorizedTable implements AutoCloseable {
+
+  /** The layout of a list reference column, a first row or a row count. */
+  static final VectorLayout LIST_REFERENCE = VectorLayout.fixedWidth(8, false);
+
+  /**
+   * Where an accumulate's payloads are stored: {@code flatPayloads} in the tuple buffer's leading
+   * columns, {@code listPayloads[g]} in list group {@code g}'s buffer, each in column order.
+   */
+  static final class Shape {
+
+    private final int[] flatPayloads;
+    private final int[][] listPayloads;
+
+    Shape(int[] flatPayloads, int[][] listPayloads) {
+      this.flatPayloads = flatPayloads.clone();
+      this.listPayloads = new int[listPayloads.length][];
+      for (int g = 0; g < listPayloads.length; g++) {
+        this.listPayloads[g] = listPayloads[g].clone();
+      }
+    }
+
+    /** Every payload a flat column of the tuple buffer, in payload order. */
+    static Shape flat(int payloads) {
+      int[] columns = new int[payloads];
+      for (int i = 0; i < payloads; i++) {
+        columns[i] = i;
+      }
+      return new Shape(columns, new int[0][]);
+    }
+
+    int listGroups() {
+      return listPayloads.length;
+    }
+
+    int flatColumns() {
+      return flatPayloads.length;
+    }
+
+    /** The payload stored in flat column {@code column} of the tuple buffer. */
+    int flatPayload(int column) {
+      return flatPayloads[column];
+    }
+
+    /** The payloads stored in list group {@code group}, in column order. */
+    int[] listPayloads(int group) {
+      return listPayloads[group].clone();
+    }
+
+    /** The tuple-buffer column of list group {@code group}'s first list row. */
+    int startColumn(int group) {
+      return flatPayloads.length + 2 * group;
+    }
+
+    /** The tuple-buffer column of list group {@code group}'s list row count. */
+    int countColumn(int group) {
+      return flatPayloads.length + 2 * group + 1;
+    }
+
+    /** The tuple-buffer column of {@code payload}, or -1 when a list group stores it. */
+    int tupleColumn(int payload) {
+      for (int c = 0; c < flatPayloads.length; c++) {
+        if (flatPayloads[c] == payload) {
+          return c;
+        }
+      }
+      return -1;
+    }
+
+    /**
+     * The tuple buffer's column layouts: the flat payloads', then two list references per group.
+     */
+    List<VectorLayout> tupleLayouts(List<VectorLayout> payloadLayouts) {
+      List<VectorLayout> layouts = new ArrayList<>();
+      for (int payload : flatPayloads) {
+        layouts.add(payloadLayouts.get(payload));
+      }
+      for (int g = 0; g < listPayloads.length; g++) {
+        layouts.add(LIST_REFERENCE);
+        layouts.add(LIST_REFERENCE);
+      }
+      return List.copyOf(layouts);
+    }
+
+    /** The tuple buffer's column names: the flat payloads', then each group's list references. */
+    List<String> tupleNames(List<String> payloadNames) {
+      List<String> names = new ArrayList<>();
+      for (int payload : flatPayloads) {
+        names.add(payloadNames.get(payload));
+      }
+      for (int g = 0; g < listPayloads.length; g++) {
+        names.add("list " + g + " start");
+        names.add("list " + g + " rows");
+      }
+      return List.copyOf(names);
+    }
+
+    /** The layouts of list group {@code group}'s columns. */
+    List<VectorLayout> listLayouts(List<VectorLayout> payloadLayouts, int group) {
+      List<VectorLayout> layouts = new ArrayList<>();
+      for (int payload : listPayloads[group]) {
+        layouts.add(payloadLayouts.get(payload));
+      }
+      return List.copyOf(layouts);
+    }
+
+    @Override
+    public String toString() {
+      return "flat="
+          + Arrays.toString(flatPayloads)
+          + " lists="
+          + Arrays.deepToString(listPayloads);
+    }
+  }
+
+  private final Shape shape;
+  private final RowBuffer tuples;
+  private final RowBuffer[] lists;
+
+  private FactorizedTable(Shape shape, RowBuffer tuples, RowBuffer[] lists) {
+    this.shape = shape;
+    this.tuples = tuples;
+    this.lists = lists;
+  }
+
+  /**
+   * An empty table of {@code shape} over payloads of {@code payloadLayouts}, every buffer's first
+   * allocation holding {@code initialRows} rows; a failure closes what was created.
+   */
+  static FactorizedTable create(
+      Shape shape,
+      List<VectorLayout> payloadLayouts,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      long initialRows) {
+    RowBuffer[] lists = new RowBuffer[shape.listGroups()];
+    RowBuffer tuples = null;
+    try {
+      tuples = new RowBuffer(shape.tupleLayouts(payloadLayouts), governor, scope, initialRows);
+      for (int g = 0; g < lists.length; g++) {
+        lists[g] =
+            new RowBuffer(shape.listLayouts(payloadLayouts, g), governor, scope, initialRows);
+      }
+      return new FactorizedTable(shape, tuples, lists);
+    } catch (RuntimeException | Error failure) {
+      RuntimeException closeFailure = tuples == null ? null : Cleanup.close(tuples, null);
+      for (RowBuffer list : lists) {
+        if (list != null) {
+          closeFailure = Cleanup.close(list, closeFailure);
+        }
+      }
+      if (closeFailure != null) {
+        failure.addSuppressed(closeFailure);
+      }
+      throw failure;
+    }
+  }
+
+  Shape shape() {
+    return shape;
+  }
+
+  /** The tuple buffer: one row per stored tuple. */
+  RowBuffer tuples() {
+    return tuples;
+  }
+
+  /** List group {@code group}'s buffer. */
+  RowBuffer list(int group) {
+    return lists[group];
+  }
+
+  /** The first row of tuple {@code tuple}'s list in group {@code group}. */
+  long listStart(long tuple, int group) {
+    return tuples.values(shape.startColumn(group)).get(NativeLayouts.LE_LONG, tuple * Long.BYTES);
+  }
+
+  /** The rows of tuple {@code tuple}'s list in group {@code group}. */
+  int listRows(long tuple, int group) {
+    return (int)
+        tuples.values(shape.countColumn(group)).get(NativeLayouts.LE_LONG, tuple * Long.BYTES);
+  }
+
+  /** Bytes appended or read back, over every buffer, since creation. */
+  long copiedBytes() {
+    long copied = tuples.copiedBytes();
+    for (RowBuffer list : lists) {
+      copied += list.copiedBytes();
+    }
+    return copied;
+  }
+
+  MemoryScope scope() {
+    return tuples.scope();
+  }
+
+  @Override
+  public void close() {
+    RuntimeException failure = Cleanup.close(tuples, null);
+    for (RowBuffer list : lists) {
+      failure = Cleanup.close(list, failure);
+    }
+    if (failure != null) {
+      throw failure;
+    }
+  }
+}

@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundCallClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
@@ -11,6 +12,8 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundReadingClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundUnwindClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
@@ -74,7 +77,10 @@ public final class Planner {
           LogicalOperatorType.RECURSIVE_EXTEND,
           LogicalOperatorType.PATH_PROPERTY_PROBE,
           LogicalOperatorType.ACCUMULATE,
-          LogicalOperatorType.EXPRESSIONS_SCAN);
+          LogicalOperatorType.EXPRESSIONS_SCAN,
+          LogicalOperatorType.UNWIND,
+          LogicalOperatorType.UNION_ALL,
+          LogicalOperatorType.TABLE_FUNCTION_CALL);
 
   /** The chosen plan of every query graph, consumed in planning order. */
   private final List<LogicalOperator> graphPlans;
@@ -251,6 +257,7 @@ public final class Planner {
               referencePlans.add(QueryGraphPlanner.plan(builder));
             }
           }
+          case BoundUnwindClause _, BoundCallClause _ -> {}
         }
       }
     }
@@ -277,7 +284,8 @@ public final class Planner {
     LogicalOperator plan = null;
     for (NormalizedQueryPart part : single.queryParts()) {
       for (BoundReadingClause clause : part.readingClauses()) {
-        if (nextClause == clauseIndex) {
+        // Only a match clause has a planning index; an unwind before it belongs to the prefix.
+        if (clause instanceof BoundMatchClause && nextClause == clauseIndex) {
           return plan;
         }
         plan = planReadingClause(clause, plan);
@@ -354,6 +362,7 @@ public final class Planner {
       for (BoundReadingClause reading : part.readingClauses()) {
         switch (reading) {
           case BoundMatchClause match -> clauses.add(match);
+          case BoundUnwindClause _, BoundCallClause _ -> {}
         }
       }
     }
@@ -362,19 +371,34 @@ public final class Planner {
 
   // Regular query, single query, and query part.
 
-  /** Native {@code planRegularQuery}: every single query plans; a union is not supported. */
+  /**
+   * Native {@code planRegularQuery} and {@code createUnionPlan}: every single query plans; several
+   * are joined by a union under the first one's columns, with a distinct over them for {@code
+   * UNION} (change 154).
+   */
   private LogicalPlan planRegularQuery(BoundRegularQuery query, BoundStatement statement) {
     List<LogicalOperator> roots = new ArrayList<>();
     for (NormalizedSingleQuery single : query.singleQueries()) {
       roots.add(planSingleQuery(single));
     }
+    LogicalOperator root = roots.getFirst();
     if (roots.size() > 1) {
-      throw UnsupportedPlans.reject("UNION");
+      root = union(roots, statement.statementResult(), query.unionAll());
     }
-    LogicalPlan plan = new LogicalPlan(roots.getFirst(), statement.statementResult());
-    PlanValidator.validate(
-        plan, query.singleQueries().getFirst(), PlanValidator.Checkpoint.PLANNER_OUTPUT);
+    LogicalPlan plan = new LogicalPlan(root, statement.statementResult());
+    PlanValidator.validate(plan, statement, PlanValidator.Checkpoint.PLANNER_OUTPUT);
     return plan;
+  }
+
+  /** The union of {@code roots}, distinct over its columns unless {@code unionAll}. */
+  static LogicalOperator union(
+      List<LogicalOperator> roots, BoundStatementResult result, boolean unionAll) {
+    List<BoundExpression> columns = new ArrayList<>();
+    for (BoundStatementResult.Column column : result.columns()) {
+      columns.add(column.expression());
+    }
+    LogicalOperator.Union union = new LogicalOperator.Union(columns, roots);
+    return unionAll ? union : distinct(union, union.schema().expressionsInScope(), List.of());
   }
 
   /**
@@ -457,7 +481,36 @@ public final class Planner {
   private LogicalOperator planReadingClause(BoundReadingClause clause, LogicalOperator previous) {
     return switch (clause) {
       case BoundMatchClause match -> planMatchClause(match, previous);
+      case BoundUnwindClause unwind -> planUnwindClause(unwind, previous);
+      case BoundCallClause call -> planCallClause(call, previous);
     };
+  }
+
+  /**
+   * Native {@code planInQueryCall} (change 157): the call's rows as a leaf, joined to the plan of
+   * the earlier clauses by a cross product, then the clause's predicate as filters.
+   */
+  private static LogicalOperator planCallClause(BoundCallClause clause, LogicalOperator previous) {
+    LogicalOperator call =
+        new LogicalOperator.TableFunctionCall(
+            clause.functionName(), clause.columns(), clause.rows());
+    LogicalOperator plan =
+        previous == null ? call : FlattenRules.flattenChildren(new CrossProduct(previous, call));
+    if (clause.predicate().isPresent()) {
+      plan = PlanBuilder.filters(plan, PropertyCollector.splitOnAnd(clause.predicate().get()));
+    }
+    return plan;
+  }
+
+  /**
+   * Native {@code planUnwindClause} and {@code appendUnwind} (change 153): over a dummy scan when
+   * the unwind opens the query; the groups the list depends on are flattened first.
+   */
+  private static LogicalOperator planUnwindClause(
+      BoundUnwindClause clause, LogicalOperator previous) {
+    LogicalOperator child = previous == null ? new LogicalOperator.DummyScan() : previous;
+    return FlattenRules.flattenChildren(
+        new LogicalOperator.Unwind(clause.inExpression(), clause.outExpression(), child));
   }
 
   // Reading clause.
@@ -505,11 +558,11 @@ public final class Planner {
       case CORRELATED -> {
         // Native appendAccumulate(correlatedExprs): their groups are flattened first.
         LogicalOperator outer =
-            FlattenRules.flattens(
-                previous,
-                GroupDependencyAnalyzer.flattenAll(previous.schema(), leg.correlatedExpressions()));
+            FlattenRules.flattenChildren(
+                new LogicalOperator.Accumulate(
+                    AccumulateType.REGULAR, leg.correlatedExpressions(), previous));
         yield PlanBuilder.leftJoin(
-            new LogicalOperator.Accumulate(AccumulateType.REGULAR, outer),
+            outer,
             planQueryGraphCollectionInNewContext(planning, leg.legPredicates()),
             leg.joinNodeIds(),
             leg.valueConditions());
@@ -684,7 +737,7 @@ public final class Planner {
 
   static String construct(LogicalOperatorType type) {
     return switch (type) {
-      case GROUPED_REACHABLE_COUNT -> "shortest paths";
+      case GROUPED_REACHABLE_COUNT -> "grouped reachable counts";
       case UNWIND, UNWIND_DEDUPLICATE -> "UNWIND";
       case UNION_ALL -> "UNION";
       case TABLE_FUNCTION_CALL -> "table functions";

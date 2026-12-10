@@ -133,9 +133,5 @@ class SubqueryTransformTest {
         UnsupportedSyntax.BITWISE_OPERATOR,
         reject("MATCH (a) WHERE EXISTS { MATCH (a)-[:knows]->(b) WHERE b.x & 1 = 0 } RETURN a")
             .feature());
-    assertEquals(
-        UnsupportedSyntax.RECURSIVE_RELATIONSHIP,
-        reject("MATCH (a) WHERE EXISTS { MATCH (a)-[:knows* SHORTEST 1..2]->(b) } RETURN a")
-            .feature());
   }
 }

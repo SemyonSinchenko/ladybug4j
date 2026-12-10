@@ -28,6 +28,7 @@ Native source directories are `ladybug/src/<layer>` (implementation) and
 | `:codegen` | runtime layer, JVM-specific | deliberate Java execution backend; no native counterpart |
 | `:main` | runtime layer | native `src/main`; native `c_api` maps to these API contracts |
 | `:tools` | runtime layer, JVM-specific | counterparts are the native repo-root tools, not `src/` layers |
+| `:re2j` | vendored third-party library | RE2/J 1.9 renamed and patched (`re2j/provenance.yaml`), standing for native's bundled `third_party/re2`; only `:function` depends on it |
 | `:benchmark` | build/support project | Python benchmark harness packaging; outside the runtime graph |
 | `:spike` | build/support project | stage-01 feasibility module; test-only since stage 05 relocated the sanctioned Arrow boundary into `:common` |
 | `build-logic` | build/support (included build) | convention plugins; not a runtime module |
@@ -46,6 +47,8 @@ Native source directories are `ladybug/src/<layer>` (implementation) and
   implementation directory.
 - `codegen`, `tools`, and `benchmark` are deliberate JVM/project additions with no
   native `src/` counterpart (tools counterpart: native repo-root `tools/`).
+- `re2j` is vendored RE2/J standing for native's `third_party/re2`, the engine of
+  native's regex functions; it is not a `src/` layer and has no runtime contracts.
 - `spike` is retained from stage 01 as a test-only acceptance harness; since
   stage 05 the sanctioned Arrow-address boundary lives in `common.memory.internal`
   (the audited `common.memory.internal.ArrowSegments` class is the only code allowed to
@@ -119,6 +122,8 @@ native counterpart to claim.
 | `LBJ-binder-binding-dependencies` | `binder.BindingDependencies` | JVM prepared-statement dependency check | catalog version plus registry version |
 | `LBJ-binder-bound-expression` | `binder.BoundExpression` | `src/include/binder/expression` | sealed bound expressions with native unique names |
 | `LBJ-binder-bound-reading-clause` | `binder.BoundReadingClause` | `src/include/binder/query/reading_clause/bound_reading_clause.h` | sealed reading-clause kinds with exhaustive dispatch |
+| `LBJ-binder-bound-unwind-clause` | `binder.BoundUnwindClause` | `src/binder/bind/read/bind_unwind.cpp` | list expression and element-typed alias |
+| `LBJ-binder-bound-call-clause` | `binder.BoundCallClause` | `src/binder/bind/read/bind_in_query_call.cpp`, `src/function/table` | table function rows computed at binding, output variables, predicate |
 | `LBJ-binder-bound-match-clause` | `binder.BoundMatchClause` | `src/include/binder/query/reading_clause/bound_match_clause.h` | query graph collection plus predicate |
 | `LBJ-binder-bound-projection-body` | `binder.BoundProjectionBody` | `src/include/binder/query/return_with_clause/bound_projection_body.h` | projection, grouping, aggregates, order, row counts |
 | `LBJ-binder-bound-regular-query` | `binder.BoundRegularQuery` | `src/include/binder/query/bound_regular_query.h` | bound QUERY statement |
@@ -133,6 +138,7 @@ native counterpart to claim.
 | `LBJ-binder-normalized-single-query` | `binder.NormalizedSingleQuery` | `src/include/binder/query/normalized_single_query.h` | query parts plus result |
 | `LBJ-binder-query-graph` | `binder.QueryGraph` | `src/include/binder/query/query_graph.h` | connected pattern graph |
 | `LBJ-binder-path-semantic` | `binder.PathSemantic` | `QueryRelTypeUtils::getPathSemantic` in `src/common/enums/query_rel_type.cpp` | walk, trail and acyclic as bound from the pattern keyword |
+| `LBJ-binder-recursive-search` | `binder.RecursiveSearch` | `QueryRelType` of `src/include/common/enums/query_rel_type.h` | variable-length or one of the four shortest-path kinds |
 | `LBJ-binder-recursive-info` | `binder.RecursiveInfo` | `RecursiveInfo` of `src/include/binder/expression/rel_expression.h` | bounds, semantic, comprehension node and relationship, split predicates, virtual length |
 | `LBJ-binder-time-respecting-condition` | `binder.TimeRespectingCondition` | — (no native counterpart; native enumerates paths and filters them) | recognized order, gap and window conjuncts of a path, or the decline reason |
 | `LBJ-binder-query-graph-collection` | `binder.QueryGraphCollection` | `src/include/binder/query/query_graph.h` (`QueryGraphCollection`) | connected components in native merge order |
@@ -329,9 +335,13 @@ native counterpart to claim.
 | `LBJ-function-dictionary-string-filter` | `function.string.DictionaryStringFilter` | `src/function/string` | one predicate evaluation per readable dictionary entry |
 | `LBJ-function-string-kernel-metrics` | `function.string.StringKernelMetrics` | JVM execution diagnostics | deterministic dictionary work counters |
 | `LBJ-function-string-kernels` | `function.string.StringKernels` | `src/include/function/hash/hash_functions.h`, `src/function/string` | v0.22.1 scalar byte equality, length, contains, and hash |
-| `LBJ-function-unsupported-string-operations` | `function.string.UnsupportedStringOperations` | deferred native string functions | case, collation, and code-point placeholder |
+| `LBJ-function-blob-uuid-text` | `function.string.BlobUuidText` | `src/common/types/blob.cpp`, `src/common/types/uuid.cpp` | BLOB and UUID text forms and parsers |
+| `LBJ-function-regex-functions` | `function.string.RegexFunctions` | `src/function/string/regex_full_match_function.cpp`, `src/function/string/regex_replace_function.cpp`, `src/include/function/string/functions/` | regex functions over the vendored RE2/J standing for `third_party/re2` |
+| `LBJ-function-text-functions` | `function.string.TextFunctions` | `src/function/vector_string_functions.cpp`, `src/function/string`, `src/include/function/string/functions` | v0.22.1 case, trim, pad, repeat, replace, split part, and grapheme functions over byte ranges |
+| `LBJ-function-unsupported-string-operations` | `function.string.UnsupportedStringOperations` | deferred native string functions | regex, variable-arity, list-output, and collation placeholder |
 | `LBJ-function-utf8-constant` | `function.string.Utf8Constant` | JVM parser/plan constant | immutable encoded literal with native hash |
 | `LBJ-function-utf8-constant-pool` | `function.string.Utf8ConstantPool` | JVM parser/plan constant pool | one encoding per distinct literal |
+| `LBJ-function-utf8proc-tables` | `function.string.Utf8procTables` | `third_party/utf8proc` (utf8proc 2.4.0) | generated case and grapheme boundary tables, Unicode 12.1.0 |
 | `LBJ-graph-graph-entry` | `graph.GraphEntry` | `src/include/graph/graph_entry.h` | graph entry |
 | `LBJ-graph-recursive-graph` | `graph.RecursiveGraph` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
 | `LBJ-graph-recursive-run` | `graph.RecursiveRun` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
@@ -347,6 +357,7 @@ native counterpart to claim.
 | `LBJ-graph-frontier-runtime` | `graph.FrontierRuntime` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
 | `LBJ-graph-time-respecting-search` | `graph.TimeRespectingSearch` | — (no native counterpart; native enumerates paths and filters them) | state-carrying walk search of time-respecting patterns |
 | `LBJ-graph-path-semantic` | `graph.PathSemantic` | `PathSemantic` in `src/include/common/enums/path_semantic.h` | walk, trail and acyclic kinds used by variable-length patterns |
+| `LBJ-graph-weighted-shortest-search` | `graph.WeightedShortestSearch` | `src/function/gds/wsp_paths.cpp`, `src/function/gds/awsp_paths.cpp` | exact lowest-cost search within the hop bound, per-level states with parent records |
 | `LBJ-graph-path-enumerator` | `graph.PathEnumerator` | `PathsOutputWriter::dfsSlow` in `src/function/gds/output_writer.cpp`, parent records of `src/function/gds/bfs_graph.cpp` | path enumeration with native output checks and deterministic ACYCLIC self-loop handling |
 | `LBJ-graph-edge-step-factory` | `graph.EdgeStepFactory` | edge-compute hook of `src/function/gds/rec_joins.cpp` | one predicate edge step per relationship step |
 | `LBJ-graph-multiplicity-overflow` | `graph.MultiplicityOverflow` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
@@ -379,7 +390,7 @@ native counterpart to claim.
 | `LBJ-optimizer-pass-remove-factorization-rewriter` | `optimizer.pass.RemoveFactorizationRewriter` | `src/optimizer/remove_factorization_rewriter.cpp` | implemented: flatten strip |
 | `LBJ-optimizer-pass-correlated-subquery-unnest-solver` | `optimizer.pass.CorrelatedSubqueryUnnestSolver` | `src/optimizer/correlated_subquery_unnest_solver.cpp` | build-depends-on-probe SIP for correlated optional legs and subqueries |
 | `LBJ-optimizer-pass-remove-unnecessary-join-optimizer` | `optimizer.pass.RemoveUnnecessaryJoinOptimizer` | `src/optimizer/remove_unnecessary_join_optimizer.cpp` | implemented: bare-scan join sides dropped |
-| `LBJ-optimizer-pass-unwind-dedup-optimizer` | `optimizer.pass.UnwindDedupOptimizer` | `src/optimizer/unwind_dedup_optimizer.cpp` | placeholder: no UNWIND or MERGE |
+| `LBJ-optimizer-pass-unwind-dedup-optimizer` | `optimizer.pass.UnwindDedupOptimizer` | `src/optimizer/unwind_dedup_optimizer.cpp` | placeholder: only MERGE plans need it, and MERGE is not supported |
 | `LBJ-optimizer-pass-count-rel-table-optimizer` | `optimizer.pass.CountRelTableOptimizer` | `src/optimizer/count_rel_table_optimizer.cpp` | partial: anti-edge chain, extend chain and basic COUNT_REL_TABLE; other count rewrites placeholders |
 | `LBJ-optimizer-pass-foreign-join-push-down-optimizer` | `optimizer.pass.ForeignJoinPushDownOptimizer` | `src/optimizer/foreign_join_push_down_optimizer.cpp` | placeholder: no foreign tables |
 | `LBJ-optimizer-pass-bool-folding-optimizer` | `optimizer.pass.BoolFoldingOptimizer` | `src/optimizer/bool_folding_optimizer.cpp` | implemented: three-valued literal folding |
@@ -413,6 +424,8 @@ native counterpart to claim.
 | `LBJ-parser-conversion-exception` | `parser.ConversionException` | `common::ConversionException` raised by `Transformer::transformIntegerLiteral` | integer literal beyond UINT128 |
 | `LBJ-parser-expression-type` | `parser.expression.ExpressionType` | `src/include/common/enums/expression_type.h` | native uint8 codes |
 | `LBJ-parser-literal-value` | `parser.expression.LiteralValue` | `common::Value` built in `src/parser/transform/transform_expression.cpp` | typed literal: NULL, BOOL, INT64, INT128, UINT128, DOUBLE, STRING, and the INT32 default slice endpoints |
+| `LBJ-parser-unwind-clause` | `parser.query.UnwindClause` | `src/include/parser/query/reading_clause/unwind_clause.h` | UNWIND expression AS alias |
+| `LBJ-parser-call-clause` | `parser.query.CallClause` | `src/include/parser/query/reading_clause/in_query_call_clause.h` | in-query CALL function, WHERE, YIELD items |
 | `LBJ-parser-match-clause` | `parser.query.MatchClause` | `src/include/parser/query/reading_clause/match_clause.h` | MATCH patterns and WHERE |
 | `LBJ-parser-match-clause-type` | `parser.query.MatchClauseType` | `MatchClauseType` in `src/include/common/enums/clause_type.h` | native codes |
 | `LBJ-parser-node-pattern` | `parser.query.NodePattern` | `src/include/parser/query/graph_pattern/node_pattern.h` | variable, labels, inline properties |
@@ -446,9 +459,8 @@ native counterpart to claim.
 | `LBJ-parser-statement` | `parser.Statement` | `src/include/parser/statement.h` | statement root |
 | `LBJ-parser-statement-type` | `parser.StatementType` | `src/include/common/enums/statement_type.h` | native uint8 codes |
 | `LBJ-parser-subquery-type` | `parser.expression.SubqueryType` | `src/include/common/enums/subquery_type.h` | native codes |
-| `LBJ-parser-unsupported-clauses` | `parser.UnsupportedSyntax (clause category)` | clause transforms of `src/parser/transform/` | deferred: UNION, WITH, OPTIONAL MATCH, UNWIND, CALL, LOAD FROM, updating clauses, hints, RETURN * |
+| `LBJ-parser-unsupported-clauses` | `parser.UnsupportedSyntax (clause category)` | clause transforms of `src/parser/transform/` | deferred: CALL, LOAD FROM, updating clauses, hints |
 | `LBJ-parser-unsupported-expressions` | `parser.UnsupportedSyntax (expression category)` | `src/parser/transform/transform_expression.cpp` | deferred: arithmetic, unary, bitwise, regex, list, struct, CASE, CAST, parameters, quantifiers, lambdas, named arguments, `.*` |
-| `LBJ-parser-unsupported-patterns` | `parser.UnsupportedSyntax (pattern category)` | `src/parser/transform/transform_graph_pattern.cpp` | deferred: named paths, recursive relationships |
 | `LBJ-parser-unsupported-statements` | `parser.UnsupportedSyntax (statement category)` | statement dispatch of `src/parser/transformer.cpp` | deferred: every non-QUERY statement and EXPLAIN/PROFILE |
 | `LBJ-parser-unsupported-syntax` | `parser.UnsupportedSyntax` | JVM-specific (no native counterpart) | stable feature identifiers |
 | `LBJ-parser-unsupported-syntax-exception` | `parser.UnsupportedSyntaxException` | JVM-specific (no native counterpart) | feature plus source span |
@@ -492,13 +504,14 @@ native counterpart to claim.
 | `LBJ-planner-sip-direction` | `planner.SipDirection` | `src/include/planner/operator/sip/side_way_info_passing.h` | native codes; forced direction unsupported |
 | `LBJ-planner-sip-info` | `planner.SipInfo` | `SIPInfo` in `src/include/planner/operator/sip/side_way_info_passing.h` | hash-join and intersect SIP |
 | `LBJ-planner-subgraph-plan-retention` | `planner.SubgraphPlanRetention` | `src/include/planner/subplans_table.h` | retention boundary |
-| `LBJ-planner-unsupported-plans` | `planner.UnsupportedPlans` | `src/planner/plan` clause planners | deferred: the optional-match primary-key lookup leg, shortest paths, UNWIND, UNION, table functions, DDL, writes, path masks, recursive and GDS mask targets, forced SIP, secondary index scans |
+| `LBJ-planner-unsupported-plans` | `planner.UnsupportedPlans` | `src/planner/plan` clause planners | deferred: the optional-match primary-key lookup leg, grouped reachable counts, table functions, DDL, writes, path masks, recursive and GDS mask targets, forced SIP, secondary index scans |
 | `LBJ-processor-accumulate-factorized` | `processor.FactorizedAccumulate` | `src/processor/map/map_accumulate.cpp` (unflat-column `FactorizedTable`) | deferred: accumulate with unflat payloads |
 | `LBJ-processor-aggregate` | `processor.Aggregate` | `src/processor/operator/aggregate`, `src/processor/map/map_aggregate.cpp` | hash and simple aggregate sinks with finalize folded into shared state, and their result scans; the scan merges one partition's runs per morsel |
 | `LBJ-processor-count-rel-table` | `processor.CountRelTable` | `src/processor/operator/scan/count_rel_table.cpp` | deferred to stage 22 |
-| `LBJ-processor-cross-product` | `processor.CrossProduct` | `src/processor/operator/cross_product.cpp` | deferred |
+| `LBJ-processor-cross-product` | `processor.CrossProduct` | `src/processor/operator/cross_product.cpp`, `src/processor/map/map_cross_product.cpp` | build collected once, read back whole per probe batch |
 | `LBJ-processor-distinct` | `processor.Distinct` | `src/processor/map/map_distinct.cpp`, `createDistinctHashAggregate` in `src/processor/map/map_aggregate.cpp` | a hash-aggregate sink over the distinct keys without aggregates and its result scan; a pushed-down limit caps each worker's directory entries and stops its pull early |
 | `LBJ-processor-dummy-scan` | `processor.DummyScan` | `src/processor/map/map_dummy_scan.cpp` | one-row source |
+| `LBJ-processor-table-function-call` | `processor.TableFunctionCall` | `src/processor/operator/table_function_call.cpp` | source of bound table function rows |
 | `LBJ-processor-empty-result` | `processor.EmptyResult` | `src/processor/operator/empty_result.cpp` | empty source |
 | `LBJ-processor-execution-context` | `processor.ExecutionContext` | `src/include/processor/execution_context.h` | one execution's snapshot, memory, shared states, first error, cancellation |
 | `LBJ-processor-execution-failed` | `processor.QueryExecutionException` | first exception of `src/include/common/task_system/task.h` | first worker failure, memory limit, or cancellation |
@@ -509,6 +522,7 @@ native counterpart to claim.
 | `LBJ-processor-expression-stage-region` | `processor.ExpressionStageRegion` | JVM-specific (no native counterpart) | generated-block region of adjacent filters and projections with its ordered steps |
 | `LBJ-processor-factorized-table-scan` | `processor.FactorizedTableScan` | `src/processor/operator/table_scan/ftable_scan_function.cpp` | accumulated-table scan source |
 | `LBJ-processor-filter` | `processor.Filter` | `src/processor/operator/filter.cpp` | in-place predicate filter |
+| `LBJ-processor-unwind` | `processor.Unwind` | `src/processor/operator/unwind.cpp` | one flat list per tuple into a new unflat chunk |
 | `LBJ-processor-flatten` | `processor.Flatten` | `src/processor/operator/flatten.cpp` | one position at a time, selection restored |
 | `LBJ-processor-hash-join` | `processor.HashJoin` | `src/processor/operator/hash_join` | inner, left, mark and count joins on node internal IDs: `HashJoinBuild` sink, `HashJoinProbe` over the shared `HashTable` (direct or chained); other keys deferred |
 | `LBJ-processor-hash-table` | `processor.HashTable` | `JoinHashTable` in `src/processor/operator/hash_join/join_hash_table.cpp`, `AggregateHashTable` in `src/processor/operator/aggregate/aggregate_hash_table.cpp`, `BaseHashTable` in `src/processor/result/base_hash_table.cpp` | one off-heap table partitioned by hash bits and merged per partition, Arrow-layout columns, 64-bit references, insert-or-find through a bounded worker directory whose resets keep appending into the same chunks, chain links only in join tables; native keeps one unpartitioned table per operator |

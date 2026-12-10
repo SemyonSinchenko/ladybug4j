@@ -65,11 +65,13 @@ final class SyntheticCsrTable {
   /** The INT64 type of the relationship {@code _ID} catalog property frame. */
   private static final LogicalTypeFrame ID_TYPE = SyntheticScanTable.INT64_TYPE;
 
-  /** The UUID type: decodes as a frame but has no supported value body. */
-  static final LogicalTypeFrame UUID_TYPE =
+  /**
+   * A catalog-only type with no decodable value body (BLOB, UUID and JSON decode since change 158).
+   */
+  static final LogicalTypeFrame UNSUPPORTED_TYPE =
       LogicalTypeFrame.scalar(
           new SerializedLogicalType(
-              LogicalTypeId.UUID.nativeCode(),
+              LogicalTypeId.POINTER.nativeCode(),
               PhysicalTypeId.INT128.nativeCode(),
               SerializedLogicalType.CATEGORY_INTERNAL));
 
@@ -413,6 +415,7 @@ final class SyntheticCsrTable {
 
       CatalogEntry.RelGroupPayload payload =
           new CatalogEntry.RelGroupPayload(
+              "",
               propertyCollection(),
               0,
               0,
@@ -485,6 +488,7 @@ final class SyntheticCsrTable {
               : null;
       CatalogEntry.NodeTablePayload payload =
           new CatalogEntry.NodeTablePayload(
+              "",
               new CatalogEntry.PropertyCollection(0, 0, List.of(), Map.of()),
               "id",
               List.of(),

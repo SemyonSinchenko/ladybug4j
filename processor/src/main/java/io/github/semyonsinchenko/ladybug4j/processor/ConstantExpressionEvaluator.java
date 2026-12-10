@@ -131,7 +131,18 @@ public final class ConstantExpressionEvaluator implements ConstantEvaluator, Aut
       return new BoundValue.IntervalValue(
           IntervalMath.months(word0), IntervalMath.days(word0), view.int128High(row));
     }
-    if (type == LogicalTypeId.STRING) {
+    if (type == LogicalTypeId.UUID) {
+      return new BoundValue.UuidValue(view.int128Low(row), view.int128High(row));
+    }
+    if (type == LogicalTypeId.BLOB) {
+      long start = view.utf8Start(row);
+      return new BoundValue.BlobValue(
+          constants.encodeBytes(
+              view.data()
+                  .asSlice(start, view.utf8End(row) - start)
+                  .toArray(ValueLayout.JAVA_BYTE)));
+    }
+    if (type == LogicalTypeId.STRING || type == LogicalTypeId.JSON) {
       long start = view.utf8Start(row);
       byte[] bytes =
           view.data().asSlice(start, view.utf8End(row) - start).toArray(ValueLayout.JAVA_BYTE);

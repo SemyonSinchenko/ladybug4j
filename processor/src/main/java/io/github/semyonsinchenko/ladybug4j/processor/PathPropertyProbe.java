@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.NestedKernels;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import java.lang.foreign.MemorySegment;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -125,6 +126,18 @@ public final class PathPropertyProbe implements PhysicalOperator {
     return PhysicalOperatorType.PATH_PROPERTY_PROBE;
   }
 
+  /** The node and relationship builds, those present. */
+  List<HashJoinBuild> builds() {
+    List<HashJoinBuild> builds = new ArrayList<>();
+    if (nodeBuild != null) {
+      builds.add(nodeBuild);
+    }
+    if (relBuild != null) {
+      builds.add(relBuild);
+    }
+    return builds;
+  }
+
   /** The input first, then each build sink, whose pipelines are dependencies. */
   @Override
   public List<PhysicalOperator> children() {
@@ -146,7 +159,8 @@ public final class PathPropertyProbe implements PhysicalOperator {
     if (build == null) {
       return null;
     }
-    HashTable table = (HashTable) worker.execution().sharedState(build.id());
+    // A spilled build is read back whole before this pipeline starts (change 141, design D5).
+    HashTable table = ((HashTable) worker.execution().sharedState(build.id())).probeTable();
     if (!table.isFinalized()) {
       throw new IllegalStateException(
           "path-property probe " + id + " started before build " + build.id() + " was finalized");

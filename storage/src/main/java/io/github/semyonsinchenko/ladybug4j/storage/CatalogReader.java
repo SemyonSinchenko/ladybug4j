@@ -220,9 +220,9 @@ public final class CatalogReader {
     CatalogEntry.PropertyCollection properties =
         readPropertyCollection(reader, entryName, tag == CatalogEntryTags.NODE_TABLE);
     if (tag == CatalogEntryTags.NODE_TABLE) {
-      return readNodeTablePayload(reader, entryName, properties);
+      return readNodeTablePayload(reader, entryName, comment, properties);
     }
-    return readRelGroupPayload(reader, properties);
+    return readRelGroupPayload(reader, comment, properties);
   }
 
   private static CatalogEntry.PropertyCollection readPropertyCollection(
@@ -420,7 +420,10 @@ public final class CatalogReader {
   }
 
   private static CatalogEntry.NodeTablePayload readNodeTablePayload(
-      PageRangeReader reader, String entryName, CatalogEntry.PropertyCollection properties) {
+      PageRangeReader reader,
+      String entryName,
+      String comment,
+      CatalogEntry.PropertyCollection properties) {
     String primaryKeyName = reader.readString(MAX_STRING_BYTES);
     long sortedByCount = reader.readVectorCount(MAX_PROPERTIES, 9);
     List<CatalogEntry.SortedByProperty> sortedBy = new ArrayList<>();
@@ -478,6 +481,7 @@ public final class CatalogReader {
       requireKnownProperty(reader, entryName, properties, sorted.propertyName(), "sorted-by");
     }
     return new CatalogEntry.NodeTablePayload(
+        comment,
         properties,
         primaryKeyName,
         sortedBy,
@@ -512,7 +516,7 @@ public final class CatalogReader {
   }
 
   private static CatalogEntry.RelGroupPayload readRelGroupPayload(
-      PageRangeReader reader, CatalogEntry.PropertyCollection properties) {
+      PageRangeReader reader, String comment, CatalogEntry.PropertyCollection properties) {
     int srcMultiplicity = reader.readU8();
     int dstMultiplicity = reader.readU8();
     long directionOffset = reader.position();
@@ -551,6 +555,7 @@ public final class CatalogReader {
               + ": rel-group entry declares no inner relationship infos");
     }
     return new CatalogEntry.RelGroupPayload(
+        comment,
         properties,
         srcMultiplicity,
         dstMultiplicity,

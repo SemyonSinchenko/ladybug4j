@@ -7,4 +7,5 @@ package io.github.semyonsinchenko.ladybug4j.binder;
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */
-public sealed interface BoundReadingClause permits BoundMatchClause {}
+public sealed interface BoundReadingClause
+    permits BoundMatchClause, BoundUnwindClause, BoundCallClause {}

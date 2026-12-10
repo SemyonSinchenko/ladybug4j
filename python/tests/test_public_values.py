@@ -60,8 +60,8 @@ def test_every_public_call_returns_python_or_arrow_values(jvm):
             returned["get_as_arrow(1000)"] = connection.execute(SMOKE_QUERY).get_as_arrow(1000)
             returned["get_as_df"] = connection.execute(SMOKE_QUERY).get_as_df()
             returned["get_as_pl"] = connection.execute(SMOKE_QUERY).get_as_pl()
-            unwind = "UNWIND [1, 2] AS x RETURN x"
-            for failing in ("MATCH (n RETURN n", unwind):
+            write = "MATCH (a) SET a.x = 1 RETURN a"
+            for failing in ("MATCH (n RETURN n", write):
                 with pytest.raises(ladybug4j.Ladybug4jError) as raised:
                     connection.execute(failing)
                 returned[failing] = raised.value

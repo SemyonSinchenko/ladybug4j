@@ -491,7 +491,7 @@ class NodeTableScanTest {
         SyntheticScanTable.named("unsupported")
             .column(
                 "t",
-                SyntheticScanTable.UUID_TYPE,
+                SyntheticScanTable.UNSUPPORTED_TYPE,
                 values,
                 null,
                 SyntheticScanTable.SegmentCodec.UNCOMPRESSED)
@@ -544,12 +544,12 @@ class NodeTableScanTest {
   @Test
   void unsupportedPhysicalPairingsFailAtScanOpen() {
     long[] values = {1, 2, 3};
-    // A UUID logical type is declared in the catalog only, so it has no decodable value body.
+    // A POINTER logical type is declared in the catalog only, so it has no decodable value body.
     LogicalTypeFrame uuid =
         new LogicalTypeFrame(
             new SerializedLogicalType(
-                LogicalTypeId.UUID.nativeCode(), PhysicalTypeId.INT128.nativeCode(), 0),
-            LogicalType.of(LogicalTypeId.UUID));
+                LogicalTypeId.POINTER.nativeCode(), PhysicalTypeId.INT128.nativeCode(), 0),
+            LogicalType.of(LogicalTypeId.POINTER));
     SyntheticScanTable.Opened opened =
         SyntheticScanTable.named("uuid")
             .column("v", uuid, values, null, SyntheticScanTable.SegmentCodec.UNCOMPRESSED)
@@ -746,6 +746,7 @@ class NodeTableScanTest {
       for (int format : new int[] {1, 2}) {
         CatalogEntry.NodeTablePayload external =
             new CatalogEntry.NodeTablePayload(
+                "",
                 nativePayload.properties(),
                 nativePayload.primaryKeyName(),
                 nativePayload.sortedByProperties(),

@@ -157,7 +157,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-binder-binder",
         "ownership": [],
-        "supportedScope": "v0.22.1 binding of MATCH and OPTIONAL MATCH ... [WHERE] queries (an optional clause binds like MATCH, blocks match merging in its part, skips label pruning and makes its new variables nullable) with WITH parts (native projection checks and messages, star expansion, the scope reset to the projected names, WITH ... WHERE, fresh names for colliding aggregates, each item's own alias where items project one expression (beyond native), and the WITH projection rewrite of carried nodes and relationships) closed by RETURN, over NODE, REL, INTERNAL_ID, BOOL, the integers INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL, INT128 and UINT128, DECIMAL(p, s) with native's decimal arithmetic, comparison and cast rules (comparisons of two exact types whose native common type is DOUBLE are exact, and decimal + and - add an integer digit, at most precision 18 over two INT64-backed operands, with an integer column typed DECIMAL(digits, 0), an integer constant by its value's digits, and products past precision 38 capped and checked, beyond native), the floating types DOUBLE and FLOAT, STRING, DATE, the timestamp types TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS and TIMESTAMP_TZ with native's temporal common types, casts among DATE and the timestamp types, and TIMESTAMP(), CAST and comparison STRING constants folded by native's timestamp parser (overflowing temporal casts fail beyond native), INTERVAL with interval() and duration(), CAST and comparison STRING constants folded by native's interval parser, native's operators over DATE, TIMESTAMP and INTERVAL, and INTERVAL * INT64 in both orders beyond native, and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, node and relationship values of directed patterns with the native field order and the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and grouping, RECURSIVE_REL values of named paths and recursive relationships over directed segments (comprehension projection lists, the native field union, intermediate nodes only for a recursive relationship), the path functions nodes, rels/relationships, is_trail, is_acyclic and two-argument properties, graph lists through size, extraction, slices, list_reverse, list_transform, list_filter and the quantifiers all, any, none and single, field access on node and relationship values that are not pattern variables, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, three-valued NOT and OR, IS NULL, native simplification of NOT, AND, OR, CASE and the arithmetic identities before folding (a simplification that would drop an aggregate keeps the expression, beyond native; folding errors fail binding with native's message), + - * / % ^ and NEGATE over every native overload with the INT64 overloads bound and the rest failing with stable diagnostics, simple and searched CASE with native result types and unique names (a null WHEN value of a simple CASE matches no row, where native matches every row), EXISTS and COUNT subqueries and pattern expressions (native binding order, saved scope, unique names, the COUNT_STAR projection; excluded in an OPTIONAL MATCH WHERE, a lambda or quantifier body, an unprojected ORDER BY key, and with recursive relationships or named paths inside), constant folding (nested constants through the caller's constant evaluator), query parameters ($name and $<n>) typed by their BOOL, integer of any width from INT8 to UINT64, DATE, timestamp, STRING or untyped-null value with native names, an untyped null retyped by its context, never folded or simplified, native's missing parameter error, and parameter SKIP/LIMIT read at binding, variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite with its + chain, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; node and relationship values of undirected patterns, inside other values or list functions, or with a property that is unreadable, has no common type, or is declared with a different type by one bound table fail with the unsupported-types diagnostic; COLLECT and the user functions label() and labels(), the one-argument properties() and the named-path cost() stay unsupported built-ins; path values over undirected segments or with conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates over paths, graph lists and graph values that are not pattern variables fail with the unsupported-types diagnostic; quantifier predicates that do not use their variable fail with the unsupported-expressions diagnostic; recursive relationships and named paths carried through WITH fail with the unsupported-expressions diagnostic and undirected carried relationships with the unsupported-types diagnostic; other valid constructs fail with stable diagnostics"
+        "supportedScope": "v0.22.1 binding of MATCH and OPTIONAL MATCH ... [WHERE] queries (an optional clause binds like MATCH, blocks match merging in its part, skips label pruning and makes its new variables nullable) with WITH parts (native projection checks and messages, star expansion, the scope reset to the projected names, WITH ... WHERE, fresh names for colliding aggregates, each item's own alias where items project one expression (beyond native), and the WITH projection rewrite of carried nodes and relationships) closed by RETURN, over NODE, REL, INTERNAL_ID, BOOL, the integers INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL, INT128 and UINT128, DECIMAL(p, s) with native's decimal arithmetic, comparison and cast rules (comparisons of two exact types whose native common type is DOUBLE are exact, and decimal + and - add an integer digit, at most precision 18 over two INT64-backed operands, with an integer column typed DECIMAL(digits, 0), an integer constant by its value's digits, and products past precision 38 capped and checked, beyond native), the floating types DOUBLE and FLOAT, STRING, DATE, the timestamp types TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS and TIMESTAMP_TZ with native's temporal common types, casts among DATE and the timestamp types, and TIMESTAMP(), CAST and comparison STRING constants folded by native's timestamp parser (overflowing temporal casts fail beyond native), INTERVAL with interval() and duration(), CAST and comparison STRING constants folded by native's interval parser, native's operators over DATE, TIMESTAMP and INTERVAL, and INTERVAL * INT64 in both orders beyond native, BLOB, UUID and JSON with native's casts to and from STRING, BLOB(), UUID(), OCTET_LENGTH, ENCODE and DECODE (change 158), and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, node and relationship values of directed patterns with the native field order and the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and grouping, RECURSIVE_REL values of named paths and recursive relationships over directed segments (comprehension projection lists, the native field union, intermediate nodes only for a recursive relationship), the path functions nodes, rels/relationships, is_trail, is_acyclic and two-argument properties, graph lists through size, extraction, slices, list_reverse, list_transform, list_filter and the quantifiers all, any, none and single, field access on node and relationship values that are not pattern variables, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, three-valued NOT and OR, IS NULL, native simplification of NOT, AND, OR, CASE and the arithmetic identities before folding (a simplification that would drop an aggregate keeps the expression, beyond native; folding errors fail binding with native's message), + - * / % ^ and NEGATE over every native overload with the INT64 overloads bound and the rest failing with stable diagnostics, simple and searched CASE with native result types and unique names (a null WHEN value of a simple CASE matches no row, where native matches every row), EXISTS and COUNT subqueries and pattern expressions (native binding order, saved scope, unique names, the COUNT_STAR projection; excluded in an OPTIONAL MATCH WHERE, a lambda or quantifier body, an unprojected ORDER BY key, and with recursive relationships or named paths inside), constant folding (nested constants through the caller's constant evaluator), query parameters ($name and $<n>) typed by their BOOL, integer of any width from INT8 to UINT64, DATE, timestamp, STRING or untyped-null value with native names, an untyped null retyped by its context, never folded or simplified, native's missing parameter error, and parameter SKIP/LIMIT read at binding, variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite with its + chain, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; node and relationship values of undirected patterns, inside other values or list functions, or with a property that is unreadable, has no common type, or is declared with a different type by one bound table fail with the unsupported-types diagnostic; COLLECT and the user functions label() and labels(), the one-argument properties() and the named-path cost() stay unsupported built-ins; path values over undirected segments or with conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates over paths, graph lists and graph values that are not pattern variables fail with the unsupported-types diagnostic; quantifier predicates that do not use their variable fail with the unsupported-expressions diagnostic; recursive relationships and named paths carried through WITH fail with the unsupported-expressions diagnostic and undirected carried relationships with the unsupported-types diagnostic; other valid constructs fail with stable diagnostics"
       },
       {
         "area": "binder",
@@ -168,6 +168,16 @@
           "IMMUTABLE_PLAN"
         ],
         "supportedScope": "catalog database ID and section SHA-256 plus registry version, checked by requireCompatible"
+      },
+      {
+        "area": "binder",
+        "contract": "BoundCallClause",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-binder-bound-call-clause",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "in-query CALL of the catalog table functions, rows computed at binding; standalone CALL and the session, storage and projected-graph table functions are not implemented"
       },
       {
         "area": "binder",
@@ -207,7 +217,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "sealed over BoundMatchClause, dispatched exhaustively by every consumer"
+        "supportedScope": "sealed over BoundMatchClause, BoundUnwindClause and BoundCallClause, dispatched exhaustively by every consumer"
       },
       {
         "area": "binder",
@@ -217,7 +227,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "one normalized single query (UNION is rejected by the parser)"
+        "supportedScope": "normalized single queries, several joined by UNION or UNION ALL with native's column count, column type and mixing checks; the first single query's columns, each nullable when nullable in any single query"
       },
       {
         "area": "binder",
@@ -238,6 +248,16 @@
           "IMMUTABLE_PLAN"
         ],
         "supportedScope": "native column names, logical types, and nullability"
+      },
+      {
+        "area": "binder",
+        "contract": "BoundUnwindClause",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-binder-bound-unwind-clause",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "the list expression, an ARRAY cast to its list and a null literal unwinding as a STRING list, and the alias variable of the element type; an untyped null parameter and node or relationship lists fail as unsupported types"
       },
       {
         "area": "binder",
@@ -313,7 +333,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "native walk, trail and ACYCLIC kinds as bound from the pattern keyword"
+        "supportedScope": "native walk, trail and ACYCLIC kinds as bound from the pattern keyword; every shortest-path kind is ACYCLIC"
       },
       {
         "area": "binder",
@@ -343,7 +363,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "bounds, semantic, the comprehension's intermediate node and relationship, the split predicates, and the virtual INT64 path length"
+        "supportedScope": "bounds, semantic, the comprehension's intermediate node and relationship, the split predicates, and the virtual INT64 path length; a shortest-path kind's search, and a weighted one's weight property and virtual DOUBLE cost"
       },
       {
         "area": "binder",
@@ -354,6 +374,16 @@
           "IMMUTABLE_PLAN"
         ],
         "supportedScope": "named path and recursive relationship values over directed segments as complete RECURSIVE_REL types: intermediate nodes only for a recursive relationship, the native field union for a named path, comprehension projection lists, NODES, RELS, IS_TRAIL, IS_ACYCLIC, two-argument PROPERTIES and the quantifiers over their lists; undirected segments and conflicting field types are unsupported types; paths and graph values are never compared, ordered, grouped or deduplicated; one-argument PROPERTIES, START_NODE and END_NODE are unsupported builtins; COST of an unweighted recursive relationship fails with native's binder error; a quantifier predicate that does not use its variable is rejected"
+      },
+      {
+        "area": "binder",
+        "contract": "RecursiveSearch",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-binder-recursive-search",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "every path within the bounds, or native's SHORTEST, ALL SHORTEST, WSHORTEST and ALL WSHORTEST kinds"
       },
       {
         "area": "binder",
@@ -866,7 +896,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "v0.22.1 logical types with native extra type info: decimal precision and scale, list and map children, array child and size, and struct, union, node, and rel fields, with maps and unions in native layout; structural identity with cached hashes, native type names, and physical types from the contract, decimals by precision; expression types NODE, REL, RECURSIVE_REL, INTERNAL_ID, the integers INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL, INT128 and UINT128, DECIMAL, DOUBLE, FLOAT, STRING, DATE, TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ, INTERVAL and BOOL, and LIST, ARRAY, STRUCT, MAP and UNION types whose every descendant is one of them, where a NODE or REL must be a complete top-level value, the element of a top-level graph list, or the element of a path's list, and a RECURSIVE_REL a complete top-level path; other parameterized types are declarations only"
+        "supportedScope": "v0.22.1 logical types with native extra type info: decimal precision and scale, list and map children, array child and size, and struct, union, node, and rel fields, with maps and unions in native layout; structural identity with cached hashes, native type names, and physical types from the contract, decimals by precision; expression types NODE, REL, RECURSIVE_REL, INTERNAL_ID, the integers INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL, INT128 and UINT128, DECIMAL, DOUBLE, FLOAT, STRING, DATE, TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ, INTERVAL, BOOL, BLOB, UUID and JSON, and LIST, ARRAY, STRUCT, MAP and UNION types whose every descendant is one of them, where a NODE or REL must be a complete top-level value, the element of a top-level graph list, or the element of a path's list, and a RECURSIVE_REL a complete top-level path; other parameterized types are declarations only"
       },
       {
         "area": "common",
@@ -1697,6 +1727,14 @@
       },
       {
         "area": "function",
+        "contract": "BlobUuidText",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-blob-uuid-text",
+        "ownership": [],
+        "supportedScope": "v0.22.1 Blob::toString and fromString with native's conversion messages, and UUID::toString and fromString over the stored INT128 with its top bit flipped"
+      },
+      {
+        "area": "function",
         "contract": "ByteStore",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-byte-store",
@@ -1961,6 +1999,14 @@
       },
       {
         "area": "function",
+        "contract": "RegexFunctions",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-regex-functions",
+        "ownership": [],
+        "supportedScope": "v0.22.1 REGEXP_FULL_MATCH (and =~), REGEXP_MATCHES, REGEXP_REPLACE, REGEXP_EXTRACT, REGEXP_EXTRACT_ALL and REGEXP_SPLIT_TO_ARRAY with native's escape, rewrite, empty-match and invalid-pattern rules; patterns compile with RE2/J 1.9, whose corner cases may differ from native RE2, once per evaluator and pattern text"
+      },
+      {
+        "area": "function",
         "contract": "FunctionRegistry",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-registry",
@@ -2031,6 +2077,14 @@
       },
       {
         "area": "function",
+        "contract": "TextFunctions",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-text-functions",
+        "ownership": [],
+        "supportedScope": "v0.22.1 STARTS_WITH, ENDS_WITH, LOWER, UPPER, INITCAP, TRIM, LTRIM, RTRIM, REPEAT, REPLACE, LPAD, RPAD, SPLIT_PART, SUBSTR, LEFT, RIGHT, REVERSE, ARRAY_EXTRACT, and SIZE and LIST_EXTRACT over STRING; invalid UTF-8 fails case mapping for every invalid sequence and segments as one cluster per byte; CONCAT, CONCAT_WS, STRING_SPLIT and LEVENSHTEIN are not implemented"
+      },
+      {
+        "area": "function",
         "contract": "TimestampScalars",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-timestamp-scalars",
@@ -2080,6 +2134,16 @@
           "IMMUTABLE_PLAN"
         ],
         "supportedScope": "plan-owned immutable encoding per distinct literal"
+      },
+      {
+        "area": "function",
+        "contract": "Utf8procTables",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-utf8proc-tables",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "case mappings and grapheme boundary classes of Unicode 12.1.0 generated from the pinned third_party/utf8proc, with utf8proc's grapheme break rules"
       },
       {
         "area": "function",
@@ -2241,7 +2305,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "used by variable-length patterns"
+        "supportedScope": "used by variable-length patterns, and by SHORTEST and ALL SHORTEST over first-visit parent records, one path per destination for SHORTEST"
       },
       {
         "area": "graph",
@@ -2302,6 +2366,16 @@
           "EXECUTION_GLOBAL"
         ],
         "supportedScope": "used by the time-respecting variable-length patterns of MATCH: walks whose consecutive relationship values keep an order, a gap or a window, searched over batches of sources, once per distinct endpoint or source with dominated states dropped where the consumers allow it, and, when the opt-in optimizer rule TimeRespectingOrderedSteps marks the extend, through the temporal adjacency where it narrows the steps"
+      },
+      {
+        "area": "graph",
+        "contract": "WeightedShortestSearch",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-graph-weighted-shortest-search",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "the lowest total weight over every path of at most the upper bound's hops, one source at a time, by per-level relaxation with dominated states dropped; integer and floating weights read as DOUBLE, a negative or null weight failing with native's runtime text; one path per destination, or every tied simple path"
       },
       {
         "area": "main",
@@ -2788,6 +2862,14 @@
       },
       {
         "area": "parser",
+        "contract": "CallClause",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-call-clause",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
         "contract": "Completions",
         "status": "PARTIAL",
         "diagnosticId": "LBJ-parser-completions",
@@ -3104,14 +3186,6 @@
       },
       {
         "area": "parser",
-        "contract": "UnsupportedPatterns",
-        "status": "PLACEHOLDER",
-        "diagnosticId": "LBJ-parser-unsupported-patterns",
-        "ownership": [],
-        "supportedScope": ""
-      },
-      {
-        "area": "parser",
         "contract": "UnsupportedStatements",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-parser-unsupported-statements",
@@ -3133,6 +3207,14 @@
         "diagnosticId": "LBJ-parser-unsupported-syntax-exception",
         "ownership": [],
         "supportedScope": "JVM-specific source-located unsupported-syntax diagnostic"
+      },
+      {
+        "area": "parser",
+        "contract": "UnwindClause",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-unwind-clause",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
       },
       {
         "area": "planner",
@@ -3490,7 +3572,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-processor-accumulate-factorized",
         "ownership": [],
-        "supportedScope": "regular and unmarked optional accumulates with payloads in flat, single-state or unflat groups, every tuple expanded by the collector, an optional one yielding one null row over empty input; marked accumulates are not mapped"
+        "supportedScope": "regular and unmarked optional accumulates with payloads in flat, single-state or unflat groups: one group stored as its selected rows, several groups as one factorized tuple per input batch with each unflat group's rows as one list, repeated per multiplicity; an optional one yields one null row over empty input; marked accumulates are not mapped"
       },
       {
         "area": "processor",
@@ -3566,10 +3648,14 @@
       {
         "area": "processor",
         "contract": "CrossProduct",
-        "status": "PLACEHOLDER",
+        "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-processor-cross-product",
-        "ownership": [],
-        "supportedScope": ""
+        "ownership": [
+          "EXECUTION_GLOBAL",
+          "IMMUTABLE_PLAN",
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "regular and optional cross products: the build side collected once into the execution's tables, as factorized tuples when its columns lie in several groups, and read back whole for every probe batch through a worker-local cursor; an optional one yields a row of nulls over an empty build"
       },
       {
         "area": "processor",
@@ -3665,7 +3751,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "row ranges of up to the execution vector capacity from a finalized accumulated table, written densely when every column goes to one chunk and one row per batch across the chunks of an accumulate with several payload groups; an expressions scan reads some columns of a correlated optional leg's outer accumulate, and an optional accumulate's scan yields one null row when nothing was accumulated"
+        "supportedScope": "row ranges of up to the execution vector capacity from a finalized accumulated table, written densely when every column goes to one chunk, and one stored tuple per batch across the chunks of an accumulate with several payload groups, each list whole or in pieces of its chunk's capacity; an expressions scan reads some flat columns of a correlated optional leg's outer accumulate, and an optional accumulate's scan yields one null row when nothing was accumulated; as UNION_ALL_SCAN it reads every UNION arm's table in arm order, and a cross product reads its build tables through it for every probe batch"
       },
       {
         "area": "processor",
@@ -3723,10 +3809,14 @@
       {
         "area": "processor",
         "contract": "Intersect",
-        "status": "PLACEHOLDER",
+        "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-processor-intersect",
-        "ownership": [],
-        "supportedScope": ""
+        "ownership": [
+          "EXECUTION_GLOBAL",
+          "IMMUTABLE_PLAN",
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "one intersect build per key on the hash-join build, each build tuple's intersect-node IDs sorted by table ID and offset; a probe over flat keys that intersects every combination of build tuples smallest list first by galloping search, emitting every pair of equal IDs (parallel edges give n x m rows, where native v0.22.1 pairs them one to one), at most one vector per batch, resumable; builds spill as join builds and are read back whole, never in probe passes"
       },
       {
         "area": "processor",
@@ -3992,7 +4082,7 @@
           "EXECUTION_GLOBAL",
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "variable-length walk, TRAIL and ACYCLIC patterns, with path tracking for directed patterns whose path value is used: each row also carries the path's intermediate node IDs and relationship IDs, enumerated through parent recording; shortest paths unsupported until change 152"
+        "supportedScope": "variable-length walk, TRAIL and ACYCLIC patterns, with path tracking for directed patterns whose path value is used: each row also carries the path's intermediate node IDs and relationship IDs, enumerated through parent recording; SHORTEST and ALL SHORTEST over first-visit parent records, a node predicate tested on the intermediate nodes during the search; WSHORTEST and ALL WSHORTEST through the weighted shortest search, with the cost column"
       },
       {
         "area": "processor",
@@ -4201,6 +4291,16 @@
       },
       {
         "area": "processor",
+        "contract": "TableFunctionCall",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-processor-table-function-call",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "one worker emitting the rows the binder computed for a catalog table function, at most a chunk's capacity per batch, into worker-owned vectors"
+      },
+      {
+        "area": "processor",
         "contract": "Task",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-processor-task",
@@ -4228,6 +4328,17 @@
           "WORKER_LOCAL"
         ],
         "supportedScope": "the generated leading-key pre-filter and order-key encoding of one top-k sink, built only when the opt-in optimizer rule GeneratedTopK marks it"
+      },
+      {
+        "area": "processor",
+        "contract": "Unwind",
+        "status": "PARTIAL",
+        "diagnosticId": "LBJ-processor-unwind",
+        "ownership": [
+          "IMMUTABLE_PLAN",
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "the elements of one flat list per input tuple into a new unflat chunk, at most the chunk capacity per batch, a null or empty list emitting nothing; element types without a vector layout are not mapped"
       },
       {
         "area": "processor",
@@ -5550,11 +5661,15 @@
         "width": "variable",
         "alignment": 1,
         "arrowFormat": "BINARY",
-        "arrowExport": null,
-        "support": "CATALOG",
-        "status": "PARTIAL",
-        "since": "06",
-        "scope": "declared in catalog metadata; values are not read"
+        "arrowExport": {
+          "level": "A0",
+          "format": "Z",
+          "copy": "ZERO_COPY"
+        },
+        "support": "QUERY",
+        "status": "IMPLEMENTED",
+        "since": "158",
+        "scope": "bound, evaluated, and returned within the Q1 subset"
       },
       {
         "name": "LIST",
@@ -5666,11 +5781,15 @@
         "width": 16,
         "alignment": 1,
         "arrowFormat": "UUID",
-        "arrowExport": null,
-        "support": "CATALOG",
-        "status": "PARTIAL",
-        "since": "06",
-        "scope": "declared in catalog metadata; values are not read"
+        "arrowExport": {
+          "level": "A0",
+          "format": "w:16",
+          "copy": "UUID_BYTES"
+        },
+        "support": "QUERY",
+        "status": "IMPLEMENTED",
+        "since": "158",
+        "scope": "bound, evaluated, and returned within the Q1 subset"
       },
       {
         "name": "JSON",
@@ -5679,11 +5798,15 @@
         "width": 16,
         "alignment": 1,
         "arrowFormat": "NOT_EXPORTABLE",
-        "arrowExport": null,
-        "support": "CATALOG",
-        "status": "PARTIAL",
-        "since": "06",
-        "scope": "declared in catalog metadata; values are not read"
+        "arrowExport": {
+          "level": "A0",
+          "format": "U",
+          "copy": "ZERO_COPY"
+        },
+        "support": "QUERY",
+        "status": "IMPLEMENTED",
+        "since": "158",
+        "scope": "bound, evaluated, and returned within the Q1 subset"
       }
     ],
     "codecs": [

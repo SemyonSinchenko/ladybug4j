@@ -190,7 +190,7 @@ public final class TestCatalog {
             false,
             0,
             new CatalogEntry.NodeTablePayload(
-                collection, primaryKey, List.of(), false, 0, "", 0, null, null)));
+                "", collection, primaryKey, List.of(), false, 0, "", 0, null, null)));
     nodeIds.put(CatalogNames.fold(name), oid);
     tableNames.add(CatalogNames.fold(name));
     return this;
@@ -250,6 +250,7 @@ public final class TestCatalog {
             false,
             0,
             new CatalogEntry.RelGroupPayload(
+                "",
                 collection,
                 srcMultiplicity.code(),
                 dstMultiplicity.code(),

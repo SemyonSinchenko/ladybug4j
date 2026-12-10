@@ -7,7 +7,7 @@ Defines the native-shaped Java architecture Ladybug4j commits to before any laye
 ## Requirements
 
 ### Requirement: Native-shaped module structure
-Every top-level native layer of Ladybug `v0.22.1` SHALL have a corresponding Gradle subproject and root Java package: `common`, `parser`, `binder`, `catalog`, `function`, `planner`, `optimizer`, `storage`, `transaction`, `expression`, `processor`, `graph`, `main`, and `tools`. The JVM-specific `codegen` execution backend SHALL exist as an additional subproject. Build/support projects SHALL be identified separately and MUST NOT be presented as native runtime layers.
+Every top-level native layer of Ladybug `v0.22.1` SHALL have a corresponding Gradle subproject and root Java package: `common`, `parser`, `binder`, `catalog`, `function`, `planner`, `optimizer`, `storage`, `transaction`, `expression`, `processor`, `graph`, `main`, and `tools`. The JVM-specific `codegen` execution backend SHALL exist as an additional subproject. The vendored third-party regex engine SHALL exist as the additional subproject `re2j` with the root package `io.github.semyonsinchenko.ladybug4j.re2j`; it SHALL be classified as vendored third-party code, carry its upstream license and a provenance record naming the upstream release, the checksum of its source archive and every local change, and stay outside the formatting gate and the architecture scans of hand-written sources. Build/support projects SHALL be identified separately and MUST NOT be presented as native runtime layers.
 
 #### Scenario: Every named layer has a Java counterpart
 - **WHEN** the set of Gradle subprojects and root packages is listed
@@ -18,6 +18,10 @@ Every top-level native layer of Ladybug `v0.22.1` SHALL have a corresponding Gra
 - **WHEN** Gradle project dependencies and compiled cross-module references are checked against the complete allowed-edge table
 - **THEN** every observed edge is explicitly allowed, every omitted edge is rejected, and no package cycle crosses runtime modules
 - **AND** injected violations such as storage-format code depending on Arrow, parser depending on processor or codegen, or generated-code packages depending on storage internals fail the build
+
+#### Scenario: Vendored module is classified
+- **WHEN** the architecture map and the dependency-edge table are checked
+- **THEN** `re2j` is classified once as vendored third-party code, and its provenance record names upstream RE2/J 1.9
 
 ### Requirement: Architecture map
 The repository SHALL contain an architecture map, committed at `docs/not-for-humans/architecture-map.md` and checked by an architecture test, that links every Java module and public contract to corresponding Ladybug `v0.22.1` implementation and `src/include` paths and documents every intentional Java difference. It is data verified against the support registry, not human documentation. The map SHALL include the `expression_evaluator` to `expression` mapping, the handling of native `c_api`, `extension`, `antlr4`, and `include`, and the JVM/project-specific `codegen`, `tools`, `benchmark`, and `spike` areas.
@@ -134,7 +138,7 @@ Every project included by `settings.gradle.kts` SHALL be classified exactly once
 - **THEN** the architecture check fails naming the project
 
 ### Requirement: Module dependency invariants
-The default-deny dependency-edge table SHALL preserve these invariants: `common` depends on no module; `codegen` depends only on `common`, `function`, `expression`, and `processor`, and `processor` MUST NOT depend on `codegen`; `expression` depends only on `common` and `function`; `main` is the only module that may depend on `tools` and `codegen`; `tools` MUST NOT depend on `main`; `planner` MUST NOT depend on `storage`; runtime modules MUST NOT depend on `benchmark` or `spike`.
+The default-deny dependency-edge table SHALL preserve these invariants: `common` depends on no module; `re2j` depends on no module, and `function` is the only module that depends on `re2j`; `codegen` depends only on `common`, `function`, `expression`, and `processor`, and `processor` MUST NOT depend on `codegen`; `expression` depends only on `common` and `function`; `main` is the only module that may depend on `tools` and `codegen`; `tools` MUST NOT depend on `main`; `planner` MUST NOT depend on `storage`; runtime modules MUST NOT depend on `benchmark` or `spike`.
 
 #### Scenario: Forbidden edge
 - **WHEN** a compiled reference from `processor` to `codegen`, from `tools` to `main`, or from `planner` to `storage` is injected
@@ -144,7 +148,7 @@ The default-deny dependency-edge table SHALL preserve these invariants: `common`
 Every decision whether Ladybug4j supports a logical type SHALL read the support class of that type's row in the contract logical type table. No module SHALL keep its own set, switch, or range of supported or known type codes. The binder SHALL accept an operation over a type only when the class is `QUERY`, and the column decoder SHALL decode a column only when the class is `SCAN` or `QUERY`.
 
 #### Scenario: Binder rejects a type the table does not mark QUERY
-- **WHEN** a query compares, projects, or calls a function over a `UUID` property, whose class is `CATALOG`
+- **WHEN** a query compares, projects, or calls a function over a `POINTER` property, whose class is `CATALOG`
 - **THEN** binding fails with the stable `LBJ-binder-unsupported-types` diagnostic
 
 #### Scenario: Column decoder agrees with the table

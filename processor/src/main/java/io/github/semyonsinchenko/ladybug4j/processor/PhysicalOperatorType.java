@@ -22,6 +22,7 @@ public enum PhysicalOperatorType implements StableCode {
   SKIP(23),
   LIMIT(24),
   MULTIPLICITY_REDUCER(25),
+  UNWIND(26),
   RESULT_COLLECTOR(30),
   INDEX_LOOKUP(40),
   HASH_JOIN_BUILD(41),
@@ -41,7 +42,8 @@ public enum PhysicalOperatorType implements StableCode {
   RECURSIVE_EXTEND(55),
   PATH_PROPERTY_PROBE(56),
   COUNT_EXTEND_CHAIN(57),
-  COUNT_ANTI_EDGE_CHAIN(58);
+  COUNT_ANTI_EDGE_CHAIN(58),
+  UNION_ALL_SCAN(59);
 
   private final int stableCode;
 

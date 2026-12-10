@@ -93,6 +93,7 @@ class InMemoryTablesTest {
                 entry.hasParent(),
                 entry.sourceOffset(),
                 new CatalogEntry.NodeTablePayload(
+                    "",
                     properties,
                     node.primaryKeyName(),
                     node.sortedByProperties(),

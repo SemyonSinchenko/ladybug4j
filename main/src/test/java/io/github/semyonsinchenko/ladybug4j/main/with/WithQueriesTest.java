@@ -16,7 +16,6 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
-import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryQueries;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryStatistics;
@@ -334,13 +333,13 @@ class WithQueriesTest {
 
   /**
    * "Several unflat groups": the probe-side accumulate of a single-part join holds a single-state
-   * group and an unflat group, and is scanned one row per batch.
+   * group and an unflat group, stored as one tuple per input batch and scanned one tuple per batch.
    */
   @Test
   void anAccumulateOverSeveralGroups() {
     String query = "MATCH (a:P)-[:K]->(b:P) WHERE b.id > 1 RETURN a.id, b.id";
     PhysicalPlan plan = map(query);
-    assertTrue(plan.explain().contains("one row per batch"), plan.explain());
+    assertTrue(plan.explain().contains("one tuple per batch"), plan.explain());
     List<String> expected = new ArrayList<>();
     for (int i = 0; i < N; i++) {
       for (int d = 1; d <= 3; d++) {
@@ -374,16 +373,12 @@ class WithQueriesTest {
 
   @Test
   void matchAfterAKeylessAggregate() {
-    MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
-    UnsupportedFeatureException failure =
-        assertThrows(
-            UnsupportedFeatureException.class,
-            () -> map("MATCH (a:P) WITH COUNT(*) AS n MATCH (b:P) RETURN b.id, n"));
-    assertEquals("LBJ-processor-cross-product", failure.diagnosticId());
-    // Mapping fails before any execution state exists.
-    assertEquals(0, governor.outstandingBytes());
-    assertEquals(0, governor.metrics().snapshot().ownersOutstanding());
-    governor.close();
+    // Change 154: the parts share no node, so they join by a cross product.
+    List<String> expected = new ArrayList<>();
+    for (long i = 0; i < N; i++) {
+      expected.add(row(i, (long) N));
+    }
+    assertRows("MATCH (a:P) WITH COUNT(*) AS n MATCH (b:P) RETURN b.id, n", expected);
   }
 
   /** The aggregate-then-probe query whose second part this test cancels or fails. */

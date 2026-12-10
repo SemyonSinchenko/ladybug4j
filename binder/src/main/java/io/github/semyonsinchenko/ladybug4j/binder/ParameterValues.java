@@ -74,6 +74,8 @@ public final class ParameterValues {
       case BoundValue.TimestampValue timestamp -> LogicalType.of(timestamp.type());
       case BoundValue.IntervalValue _ -> LogicalType.of(LogicalTypeId.INTERVAL);
       case BoundValue.StringValue _ -> LogicalType.STRING;
+      case BoundValue.BlobValue _ -> LogicalType.of(LogicalTypeId.BLOB);
+      case BoundValue.UuidValue _ -> LogicalType.of(LogicalTypeId.UUID);
       case BoundValue.Int128Value _ -> LogicalType.of(LogicalTypeId.INT128);
       // The decimal's precision and scale are part of the signature, so another decimal type
       // binds again.

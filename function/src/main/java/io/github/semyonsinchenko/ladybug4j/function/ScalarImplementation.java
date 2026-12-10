@@ -256,7 +256,77 @@ public enum ScalarImplementation implements StableCode {
   /** Spark's cast of text to an instant in a bound zone. */
   PARSE_INSTANT_DEFAULT(189),
   /** A run-time cast of text to {@code TIMESTAMP}, by the parser constants fold with. */
-  PARSE_TIMESTAMP_TEXT(190);
+  PARSE_TIMESTAMP_TEXT(190),
+  /** {@code STARTS_WITH} and {@code PREFIX}: a byte prefix (change 156). */
+  STARTS_WITH(191),
+  /** {@code ENDS_WITH} and {@code SUFFIX}: a byte suffix. */
+  ENDS_WITH(192),
+  /** {@code LOWER}, {@code TOLOWER} and {@code LCASE}: simple case mapping per code point. */
+  LOWER(193),
+  /** {@code UPPER}, {@code TOUPPER} and {@code UCASE}. */
+  UPPER(194),
+  /** {@code INITCAP}: lower-cased, the first code point upper-cased. */
+  INITCAP(195),
+  /** {@code TRIM}: ASCII whitespace removed on both sides. */
+  TRIM(196),
+  /** {@code LTRIM}. */
+  LTRIM(197),
+  /** {@code RTRIM}. */
+  RTRIM(198),
+  /** {@code REPEAT}: the string a number of times. */
+  REPEAT(199),
+  /** {@code REPLACE}: every occurrence of a non-empty search string. */
+  REPLACE(200),
+  /** {@code LPAD}: cut or padded on the left to a width in code points. */
+  LPAD(201),
+  /** {@code RPAD}. */
+  RPAD(202),
+  /** {@code SUBSTRING} and {@code SUBSTR}: by grapheme cluster (change 156). */
+  SUBSTRING(203),
+  /** {@code LEFT}. */
+  LEFT(204),
+  /** {@code RIGHT}. */
+  RIGHT(205),
+  /** {@code REVERSE} over {@code STRING}. */
+  REVERSE(206),
+  /** {@code ARRAY_EXTRACT} over {@code STRING}: one grapheme cluster. */
+  STRING_EXTRACT(207),
+  /** {@code LIST_EXTRACT} and {@code LIST_ELEMENT} over {@code STRING}. */
+  STRING_LIST_EXTRACT(208),
+  /** {@code SIZE} over {@code STRING}: the grapheme cluster count. */
+  STRING_SIZE(209),
+  /** {@code SPLIT_PART}. */
+  SPLIT_PART(210),
+  /** {@code CAST(BLOB AS STRING)}: native's {@code Blob::toString} (change 158). */
+  BLOB_TO_TEXT(211),
+  /** {@code BLOB}, {@code TO_BLOB} and {@code CAST(STRING AS BLOB)}. */
+  TEXT_TO_BLOB(212),
+  /** {@code CAST(UUID AS STRING)}. */
+  UUID_TO_TEXT(213),
+  /** {@code UUID}, {@code TO_UUID} and {@code CAST(STRING AS UUID)}. */
+  TEXT_TO_UUID(214),
+  /** The bytes unchanged: casts between {@code STRING} and {@code JSON}, and {@code ENCODE}. */
+  COPY_TEXT(215),
+  /** {@code OCTET_LENGTH}. */
+  OCTET_LENGTH(216),
+  /** {@code DECODE}. */
+  DECODE(217),
+  /** {@code REGEXP_FULL_MATCH} and the {@code =~} operator (change 156.1). */
+  REGEXP_FULL_MATCH(218),
+  /** {@code REGEXP_MATCHES}. */
+  REGEXP_MATCHES(219),
+  /**
+   * {@code REGEXP_REPLACE} with a {@code STRING} literal pattern, whose backslash pairs collapse.
+   */
+  REGEXP_REPLACE(220),
+  /** {@code REGEXP_REPLACE} with any other pattern, compiled as given. */
+  REGEXP_REPLACE_RAW(221),
+  /** {@code REGEXP_EXTRACT}. */
+  REGEXP_EXTRACT(222),
+  /** {@code REGEXP_EXTRACT_ALL}. */
+  REGEXP_EXTRACT_ALL(223),
+  /** {@code REGEXP_SPLIT_TO_ARRAY}. */
+  REGEXP_SPLIT_TO_ARRAY(224);
 
   /** The six comparisons, in the order of {@link #SCALED_COMPARISONS}. */
   private static final ScalarImplementation[] COMPARISONS = {
@@ -367,6 +437,40 @@ public enum ScalarImplementation implements StableCode {
           CAST_TO_TIMESTAMP_NS,
           CAST_TO_TIMESTAMP_TZ,
           CONTAINS,
+          STARTS_WITH,
+          ENDS_WITH,
+          LOWER,
+          UPPER,
+          INITCAP,
+          TRIM,
+          LTRIM,
+          RTRIM,
+          REPEAT,
+          REPLACE,
+          LPAD,
+          RPAD,
+          SUBSTRING,
+          LEFT,
+          RIGHT,
+          REVERSE,
+          STRING_EXTRACT,
+          STRING_LIST_EXTRACT,
+          STRING_SIZE,
+          SPLIT_PART,
+          BLOB_TO_TEXT,
+          TEXT_TO_BLOB,
+          UUID_TO_TEXT,
+          TEXT_TO_UUID,
+          COPY_TEXT,
+          OCTET_LENGTH,
+          DECODE,
+          REGEXP_FULL_MATCH,
+          REGEXP_MATCHES,
+          REGEXP_REPLACE,
+          REGEXP_REPLACE_RAW,
+          REGEXP_EXTRACT,
+          REGEXP_EXTRACT_ALL,
+          REGEXP_SPLIT_TO_ARRAY,
           TO_DATE,
           LIST_CREATION,
           ARRAY_VALUE,
@@ -514,6 +618,40 @@ public enum ScalarImplementation implements StableCode {
           CAST_TO_TIMESTAMP_NS,
           CAST_TO_TIMESTAMP_TZ,
           CONTAINS,
+          STARTS_WITH,
+          ENDS_WITH,
+          LOWER,
+          UPPER,
+          INITCAP,
+          TRIM,
+          LTRIM,
+          RTRIM,
+          REPEAT,
+          REPLACE,
+          LPAD,
+          RPAD,
+          SUBSTRING,
+          LEFT,
+          RIGHT,
+          REVERSE,
+          STRING_EXTRACT,
+          STRING_LIST_EXTRACT,
+          STRING_SIZE,
+          SPLIT_PART,
+          BLOB_TO_TEXT,
+          TEXT_TO_BLOB,
+          UUID_TO_TEXT,
+          TEXT_TO_UUID,
+          COPY_TEXT,
+          OCTET_LENGTH,
+          DECODE,
+          REGEXP_FULL_MATCH,
+          REGEXP_MATCHES,
+          REGEXP_REPLACE,
+          REGEXP_REPLACE_RAW,
+          REGEXP_EXTRACT,
+          REGEXP_EXTRACT_ALL,
+          REGEXP_SPLIT_TO_ARRAY,
           TO_DATE,
           COUNT,
           SUM,
@@ -647,6 +785,40 @@ public enum ScalarImplementation implements StableCode {
           CAST_TO_TIMESTAMP_NS,
           CAST_TO_TIMESTAMP_TZ,
           CONTAINS,
+          STARTS_WITH,
+          ENDS_WITH,
+          LOWER,
+          UPPER,
+          INITCAP,
+          TRIM,
+          LTRIM,
+          RTRIM,
+          REPEAT,
+          REPLACE,
+          LPAD,
+          RPAD,
+          SUBSTRING,
+          LEFT,
+          RIGHT,
+          REVERSE,
+          STRING_EXTRACT,
+          STRING_LIST_EXTRACT,
+          STRING_SIZE,
+          SPLIT_PART,
+          BLOB_TO_TEXT,
+          TEXT_TO_BLOB,
+          UUID_TO_TEXT,
+          TEXT_TO_UUID,
+          COPY_TEXT,
+          OCTET_LENGTH,
+          DECODE,
+          REGEXP_FULL_MATCH,
+          REGEXP_MATCHES,
+          REGEXP_REPLACE,
+          REGEXP_REPLACE_RAW,
+          REGEXP_EXTRACT,
+          REGEXP_EXTRACT_ALL,
+          REGEXP_SPLIT_TO_ARRAY,
           TO_DATE,
           COUNT,
           SUM,
@@ -673,6 +845,64 @@ public enum ScalarImplementation implements StableCode {
           QUANTIFIER_SINGLE ->
           false;
     };
+  }
+
+  /**
+   * Whether this is a string function of change 156 or a text function of change 158. Its constants
+   * evaluate through the execution engine, the one definition of each function, instead of a binder
+   * folding rule.
+   */
+  public boolean isText() {
+    return this == STARTS_WITH
+        || this == ENDS_WITH
+        || this == STRING_SIZE
+        || this == TEXT_TO_UUID
+        || this == OCTET_LENGTH
+        || this == REGEXP_FULL_MATCH
+        || this == REGEXP_MATCHES
+        || this == REGEXP_EXTRACT_ALL
+        || this == REGEXP_SPLIT_TO_ARRAY
+        || computesText();
+  }
+
+  /** Whether this is a string function of change 156 that computes a string. */
+  public boolean computesText() {
+    return this == LOWER
+        || this == UPPER
+        || this == INITCAP
+        || this == TRIM
+        || this == LTRIM
+        || this == RTRIM
+        || this == REPEAT
+        || this == REPLACE
+        || this == LPAD
+        || this == RPAD
+        || this == SUBSTRING
+        || this == LEFT
+        || this == RIGHT
+        || this == REVERSE
+        || this == STRING_EXTRACT
+        || this == STRING_LIST_EXTRACT
+        || this == SPLIT_PART
+        || this == BLOB_TO_TEXT
+        || this == TEXT_TO_BLOB
+        || this == UUID_TO_TEXT
+        || this == COPY_TEXT
+        || this == DECODE
+        || this == REGEXP_REPLACE
+        || this == REGEXP_REPLACE_RAW
+        || this == REGEXP_EXTRACT;
+  }
+
+  /** Whether this is a regex function of change 156.1. */
+  public boolean isRegex() {
+    return this == REGEXP_FULL_MATCH
+        || this == REGEXP_MATCHES
+        || this == REGEXP_REPLACE
+        || this == REGEXP_REPLACE_RAW
+        || this == REGEXP_EXTRACT
+        || this == REGEXP_EXTRACT_ALL
+        || this == REGEXP_SPLIT_TO_ARRAY;
   }
 
   /** Whether the function takes any number of arguments, as native {@code isVarLength}. */

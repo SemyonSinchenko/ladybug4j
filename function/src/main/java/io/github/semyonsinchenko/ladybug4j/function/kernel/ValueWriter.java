@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
@@ -34,6 +35,7 @@ public final class ValueWriter implements AutoCloseable {
   private long accountedBytes;
   private byte[] computed = new byte[0];
   private int computedLength;
+  private int textStart;
   private final MemorySegment[] strings;
   private ValueVector target;
   private VectorView out;
@@ -200,14 +202,7 @@ public final class ValueWriter implements AutoCloseable {
    */
   public void writeText(byte[] text, int length, int position) {
     int end = computedLength + length;
-    if (end > computed.length) {
-      int grown = Math.max(end, Math.max(256, computed.length * 2));
-      long added = (long) grown - computed.length;
-      governor.reserve(added);
-      governor.commitReservation(added);
-      accountedBytes += added;
-      computed = java.util.Arrays.copyOf(computed, grown);
-    }
+    ensureComputed(length);
     System.arraycopy(text, 0, computed, computedLength, length);
     clearRangesTo(position);
     next = position + 1;
@@ -216,6 +211,104 @@ public final class ValueWriter implements AutoCloseable {
     computedLength = end;
     pendingBytes += length;
     out.setValid(position);
+  }
+
+  /**
+   * Grows the computed-string buffer under the governor to hold {@code additional} more bytes.
+   *
+   * @throws IllegalStateException when the batch's computed strings would pass two gibibytes
+   */
+  private void ensureComputed(int additional) {
+    long end = (long) computedLength + additional;
+    if (end > Integer.MAX_VALUE - 16) {
+      // Native allows a string up to 4 GiB; one batch's computed strings share a Java array.
+      throw FunctionValueException.runtime(
+          "the computed strings of one batch would exceed 2147483631 bytes.");
+    }
+    if (end > computed.length) {
+      int grown =
+          (int)
+              Math.min(Integer.MAX_VALUE - 16, Math.max(end, Math.max(256L, computed.length * 2L)));
+      long added = (long) grown - computed.length;
+      governor.reserve(added);
+      governor.commitReservation(added);
+      accountedBytes += added;
+      computed = java.util.Arrays.copyOf(computed, grown);
+    }
+  }
+
+  // Incremental computed strings (change 156): a definition appends a value's bytes between
+  // beginText and endText, into the same accounted buffer writeText copies into.
+
+  /** Starts the computed string of the next {@link #endText} at the buffer's end. */
+  public void beginText() {
+    textStart = computedLength;
+  }
+
+  /** Appends one byte to the string begun by {@link #beginText}. */
+  public void appendByte(byte value) {
+    ensureComputed(1);
+    computed[computedLength++] = value;
+  }
+
+  /** Appends bytes {@code [start, start + length)} of {@code source}. */
+  public void appendBytes(MemorySegment source, long start, int length) {
+    ensureComputed(length);
+    MemorySegment.copy(source, ValueLayout.JAVA_BYTE, start, computed, computedLength, length);
+    computedLength += length;
+  }
+
+  /** Appends the UTF-8 encoding of the Unicode code point {@code codePoint}. */
+  public void appendCodePoint(int codePoint) {
+    ensureComputed(4);
+    if (codePoint < 0x80) {
+      computed[computedLength++] = (byte) codePoint;
+    } else if (codePoint < 0x800) {
+      computed[computedLength++] = (byte) (0xC0 | (codePoint >>> 6));
+      computed[computedLength++] = (byte) (0x80 | (codePoint & 0x3F));
+    } else if (codePoint < 0x10000) {
+      computed[computedLength++] = (byte) (0xE0 | (codePoint >>> 12));
+      computed[computedLength++] = (byte) (0x80 | ((codePoint >>> 6) & 0x3F));
+      computed[computedLength++] = (byte) (0x80 | (codePoint & 0x3F));
+    } else {
+      computed[computedLength++] = (byte) (0xF0 | (codePoint >>> 18));
+      computed[computedLength++] = (byte) (0x80 | ((codePoint >>> 12) & 0x3F));
+      computed[computedLength++] = (byte) (0x80 | ((codePoint >>> 6) & 0x3F));
+      computed[computedLength++] = (byte) (0x80 | (codePoint & 0x3F));
+    }
+  }
+
+  /**
+   * Appends {@code length} bytes to the string begun by {@link #beginText}, to be filled by {@link
+   * #putText}.
+   */
+  public void extendText(int length) {
+    ensureComputed(length);
+    computedLength += length;
+  }
+
+  /**
+   * Writes bytes {@code [start, start + length)} of {@code source} at {@code offset} of the string
+   * begun by {@link #beginText}, inside bytes already appended.
+   */
+  public void putText(int offset, MemorySegment source, long start, int length) {
+    MemorySegment.copy(source, ValueLayout.JAVA_BYTE, start, computed, textStart + offset, length);
+  }
+
+  /** Ends the string begun by {@link #beginText} as the valid value at {@code position}. */
+  public void endText(int position) {
+    int length = computedLength - textStart;
+    clearRangesTo(position);
+    next = position + 1;
+    starts[position] = textStart;
+    lengths[position] = length;
+    pendingBytes += length;
+    out.setValid(position);
+  }
+
+  /** Drops the bytes appended since {@link #beginText}, for a value that fails. */
+  public void discardText() {
+    computedLength = textStart;
   }
 
   /** Writes a valid two-byte fixed-width value, such as a union tag, at {@code position}. */

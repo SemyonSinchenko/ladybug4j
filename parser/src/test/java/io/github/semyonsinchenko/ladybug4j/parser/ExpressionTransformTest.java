@@ -137,6 +137,18 @@ class ExpressionTransformTest {
   }
 
   @Test
+  void regexMatchUsesTheNativeFunctionName() {
+    ParsedExpression where =
+        Parsed.where("MATCH (a:Person) WHERE a.firstName =~ 'A.*' RETURN a.ID");
+    ParsedFunctionExpression match = (ParsedFunctionExpression) where;
+    assertEquals("REGEXP_FULL_MATCH", match.functionName());
+    assertEquals("a.firstName", child(match, 0).rawName());
+    assertEquals(
+        new LiteralValue.StringValue("A.*"), ((ParsedLiteralExpression) child(match, 1)).value());
+    assertEquals("a.firstName  =~ 'A.*'", match.rawName());
+  }
+
+  @Test
   void nullTestsAndInequality() {
     ParsedExpression where = Parsed.match(Parsed.benchmark(12)).where().orElseThrow();
     ParsedExpression isNotNull = child(where, 0);

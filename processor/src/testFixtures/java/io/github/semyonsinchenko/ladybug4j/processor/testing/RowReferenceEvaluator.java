@@ -143,6 +143,16 @@ public final class RowReferenceEvaluator {
       case BoundValue.TimestampValue t -> new Timestamp(t.type(), t.value());
       case BoundValue.IntervalValue i -> new Interval(i.months(), i.days(), i.micros());
       case BoundValue.StringValue s -> new Str(s.value().copyBytes());
+      // A BLOB is its bytes and a UUID its stored INT128, as the kernels compare them (change 158).
+      case BoundValue.BlobValue b -> new Str(b.value().copyBytes());
+      case BoundValue.UuidValue u ->
+          new Int(
+              LogicalTypeId.INT128,
+              BigInteger.valueOf(u.high())
+                  .shiftLeft(64)
+                  .or(
+                      BigInteger.valueOf(u.low())
+                          .and(BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE))));
       case BoundValue.StringListValue s -> {
         List<Object> values = new ArrayList<>(s.values().size());
         for (var text : s.values()) {

@@ -415,6 +415,31 @@ public final class ClientSession implements AutoCloseable {
   }
 
   /**
+   * Sets {@code name} to the {@code UUID} whose canonical 128-bit value is {@code high·2^64 +
+   * unsigned(low)} in {@code parameters}, replacing any value (change 158).
+   */
+  public void setUuidParameter(long parameters, String name, long low, long high) {
+    resolveParameters(parameters)
+        .set(name, values -> values.withUuid(name, new java.util.UUID(high, low)));
+  }
+
+  /**
+   * Sets {@code name} to a {@code BLOB} of {@code value}'s bytes in {@code parameters}, replacing
+   * any value (change 158).
+   *
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a null value; the set is
+   *     unchanged
+   */
+  public void setBlobParameter(long parameters, String name, byte[] value) {
+    ParameterSet set = resolveParameters(parameters);
+    if (value == null) {
+      throw new ClientException(
+          ClientErrorCodes.INVALID_ARGUMENT, "the value of parameter " + name + " is null");
+    }
+    set.set(name, values -> values.withBlob(name, value));
+  }
+
+  /**
    * Sets {@code name} to the {@code INT128} {@code high·2^64 + unsigned(low)} in {@code
    * parameters}, replacing any value.
    */

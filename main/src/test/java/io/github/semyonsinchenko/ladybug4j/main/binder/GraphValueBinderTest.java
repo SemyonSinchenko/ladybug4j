@@ -32,7 +32,7 @@ class GraphValueBinderTest {
 
   private static final FunctionRegistry REGISTRY = FunctionRegistry.builtIn();
 
-  private static final LogicalType UUID = LogicalType.of(LogicalTypeId.UUID);
+  private static final LogicalType UUID = LogicalType.of(LogicalTypeId.POINTER);
 
   private static CatalogSnapshot catalog() {
     CatalogSnapshot base =
@@ -72,7 +72,7 @@ class GraphValueBinderTest {
     return InMemoryTables.withPropertyType(base, "T", "token", UUID);
   }
 
-  /** A benchmark-like {@code Person} whose {@code token} property is the catalog-only UUID. */
+  /** A benchmark-like {@code Person} whose {@code token} property is the catalog-only POINTER. */
   private static CatalogSnapshot personCatalog() {
     CatalogSnapshot base =
         new TestCatalog()
@@ -295,7 +295,7 @@ class GraphValueBinderTest {
     UnsupportedFeatureException failure =
         assertThrows(UnsupportedFeatureException.class, () -> bind("MATCH (t:T) RETURN t"));
     assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId());
-    assertDetail("t value used as projection: property token has unreadable type UUID", failure);
+    assertDetail("t value used as projection: property token has unreadable type POINTER", failure);
     // The property is still readable on its own.
     bind("MATCH (t:T) RETURN t.id");
   }
@@ -313,7 +313,7 @@ class GraphValueBinderTest {
                     REGISTRY,
                     TestConstants.evaluator()));
     assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId());
-    assertDetail("p value used as projection: property token has unreadable type UUID", failure);
+    assertDetail("p value used as projection: property token has unreadable type POINTER", failure);
     Binder.bind(
         BinderFixtures.parse("MATCH (p:Person) RETURN p.firstName"),
         people,
@@ -357,10 +357,10 @@ class GraphValueBinderTest {
     bind("MATCH (n:P) WHERE n IS NOT NULL RETURN count(*)");
     bind("MATCH (a:P)-[r:KNOWS]->(b:P) WHERE r IS NOT NULL RETURN count(*)");
     assertDetail(
-        "t value used as IS_NOT_NULL operand: property token has unreadable type UUID",
+        "t value used as IS_NOT_NULL operand: property token has unreadable type POINTER",
         unsupportedType("MATCH (t:T) WHERE t IS NOT NULL RETURN t.id", catalog()));
     assertDetail(
-        "p value used as IS_NOT_NULL operand: property token has unreadable type UUID",
+        "p value used as IS_NOT_NULL operand: property token has unreadable type POINTER",
         unsupportedType(
             "MATCH (p:Person) WHERE p IS NOT NULL RETURN p.firstName", personCatalog()));
     assertDetail(

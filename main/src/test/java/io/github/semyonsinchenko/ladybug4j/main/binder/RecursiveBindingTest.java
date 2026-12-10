@@ -56,7 +56,7 @@ class RecursiveBindingTest {
 
   /**
    * A benchmark-like {@code Person} and {@code knows} whose {@code Person} declares the
-   * catalog-only {@code token UUID}, which no node value, and so no path, may carry.
+   * catalog-only {@code token POINTER}, which no node value, and so no path, may carry.
    */
   private static CatalogSnapshot tokenSnapshot() {
     CatalogSnapshot base =
@@ -70,7 +70,7 @@ class RecursiveBindingTest {
             .rel("knows", "Person", "Person")
             .build();
     return InMemoryTables.withPropertyType(
-        base, "Person", "token", LogicalType.of(LogicalTypeId.UUID));
+        base, "Person", "token", LogicalType.of(LogicalTypeId.POINTER));
   }
 
   private static UnsupportedFeatureException bindUnsupportedOnTokens(String query) {
@@ -300,7 +300,7 @@ class RecursiveBindingTest {
       UnsupportedFeatureException failure = bindUnsupportedOnTokens(query);
       assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId(), query);
       assertTrue(failure.getMessage().contains("token"), failure.getMessage());
-      assertTrue(failure.getMessage().contains("UUID"), failure.getMessage());
+      assertTrue(failure.getMessage().contains("POINTER"), failure.getMessage());
     }
   }
 

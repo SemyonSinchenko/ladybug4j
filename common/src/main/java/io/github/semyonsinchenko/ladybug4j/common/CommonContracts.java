@@ -165,13 +165,12 @@ public final class CommonContracts {
               + " type names, and physical types from the contract, decimals by precision;"
               + " expression types NODE, REL, RECURSIVE_REL, INTERNAL_ID, the integers INT64,"
               + " INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL, INT128 and UINT128,"
-              + " DECIMAL, DOUBLE, FLOAT,"
-              + " STRING, DATE, TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ,"
-              + " INTERVAL and BOOL, and LIST, ARRAY, STRUCT, MAP and UNION types whose every"
-              + " descendant is one"
-              + " of them, where a NODE or REL must be a complete top-level value, the element of a"
-              + " top-level graph list, or the element of a path's list, and a RECURSIVE_REL a"
-              + " complete top-level path; other parameterized types are declarations only");
+              + " DECIMAL, DOUBLE, FLOAT, STRING, DATE, TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS,"
+              + " TIMESTAMP_NS, TIMESTAMP_TZ, INTERVAL, BOOL, BLOB, UUID and JSON, and LIST, ARRAY,"
+              + " STRUCT, MAP and UNION types whose every descendant is one of them, where a NODE"
+              + " or REL must be a complete top-level value, the element of a top-level graph list,"
+              + " or the element of a path's list, and a RECURSIVE_REL a complete top-level path;"
+              + " other parameterized types are declarations only");
 
   /** The one 128-bit integer word library. */
   public static final SupportEntry INT128_MATH =

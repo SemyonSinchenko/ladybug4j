@@ -37,6 +37,13 @@ public final class PathEnumerator {
   private int lowerBound;
   private PathSemantic semantic;
   private SemiMask[] pathNodeMask;
+
+  /** Whether a destination reports only its first path (change 152, {@code SHORTEST}). */
+  private boolean onePathPerDestination;
+
+  /** Set when the last returned path ended a one-path destination. */
+  private boolean destinationDone;
+
   private SemiMask[] outputNodeMask;
   private boolean[] outputTables;
   private long limit;
@@ -88,6 +95,22 @@ public final class PathEnumerator {
       SemiMask[] outputNodeMask,
       boolean[] outputTables,
       long limit) {
+    reset(lowerBound, semantic, pathNodeMask, outputNodeMask, outputTables, limit, false);
+  }
+
+  /**
+   * {@link #reset(int, PathSemantic, SemiMask[], SemiMask[], boolean[], long)} that, with {@code
+   * onePathPerDestination}, reports only the first path the traversal finds to each destination:
+   * one shortest path when the run activated first visits (change 152).
+   */
+  public void reset(
+      int lowerBound,
+      PathSemantic semantic,
+      SemiMask[] pathNodeMask,
+      SemiMask[] outputNodeMask,
+      boolean[] outputTables,
+      long limit,
+      boolean onePathPerDestination) {
     if (!runtime.recordsParents())
       throw new IllegalStateException("runtime does not record parents");
     if (lowerBound < 0) throw new IllegalArgumentException("lowerBound");
@@ -103,6 +126,8 @@ public final class PathEnumerator {
     this.outputNodeMask = outputNodeMask;
     this.outputTables = outputTables;
     this.limit = limit;
+    this.onePathPerDestination = onePathPerDestination;
+    destinationDone = false;
     emitted = 0;
     rejected = 0;
     endedAtLimit = limit == 0;
@@ -314,6 +339,11 @@ public final class PathEnumerator {
       if (lowerBound == 0 && source >= 0 && destinationAllowed(source, runtime.sourceOffset()))
         return true;
     }
+    if (destinationDone) {
+      destinationDone = false;
+      depth = 0;
+      backtracking = false;
+    }
     while (true) {
       if (depth == 0) {
         if (!startDestination()) return false;
@@ -322,6 +352,7 @@ public final class PathEnumerator {
       if (!backtracking) {
         if (stackLevel[depth - 1] == 1) {
           backtracking = true;
+          destinationDone = onePathPerDestination;
           return true;
         }
         long parent =

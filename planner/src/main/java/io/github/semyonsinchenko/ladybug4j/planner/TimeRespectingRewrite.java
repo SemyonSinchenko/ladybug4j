@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundCallClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LambdaExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
@@ -11,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.VariableExpres
 import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundReadingClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundUnwindClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
@@ -79,7 +81,8 @@ final class TimeRespectingRewrite {
         query.statementResult(),
         query.dependencies(),
         query.parameterSignature(),
-        query.valueDependent());
+        query.valueDependent(),
+        query.unionAll());
   }
 
   private static NormalizedSingleQuery apply(NormalizedSingleQuery single) {
@@ -89,11 +92,11 @@ final class TimeRespectingRewrite {
     for (NormalizedQueryPart part : single.queryParts()) {
       List<Map<String, TimeRespectingCondition>> perClause = new ArrayList<>();
       for (BoundReadingClause reading : part.readingClauses()) {
-        BoundMatchClause clause =
+        Map<String, TimeRespectingCondition> found =
             switch (reading) {
-              case BoundMatchClause match -> match;
+              case BoundMatchClause clause -> recognize(clause);
+              case BoundUnwindClause _, BoundCallClause _ -> Map.of();
             };
-        Map<String, TimeRespectingCondition> found = recognize(clause);
         any |= !found.isEmpty();
         perClause.add(found);
       }
@@ -131,13 +134,10 @@ final class TimeRespectingRewrite {
       NormalizedQueryPart part = single.queryParts().get(p);
       List<BoundReadingClause> clauses = new ArrayList<>();
       for (int c = 0; c < part.readingClauses().size(); c++) {
-        BoundMatchClause clause =
-            switch (part.readingClauses().get(c)) {
-              case BoundMatchClause match -> match;
-            };
+        BoundReadingClause reading = part.readingClauses().get(c);
         Map<String, TimeRespectingCondition> found = candidates.get(p).get(c);
-        if (found.isEmpty()) {
-          clauses.add(clause);
+        if (found.isEmpty() || !(reading instanceof BoundMatchClause clause)) {
+          clauses.add(reading);
           continue;
         }
         Set<BoundExpression> removed = new HashSet<>();

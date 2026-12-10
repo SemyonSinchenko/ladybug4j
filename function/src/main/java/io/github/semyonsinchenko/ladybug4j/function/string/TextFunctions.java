@@ -1,0 +1,639 @@
+package io.github.semyonsinchenko.ladybug4j.function.string;
+
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ValueWriter;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+
+/**
+ * Native {@code v0.22.1} string functions over UTF-8 byte ranges (change 156): no {@code String} is
+ * created; a computed result is appended to the batch's {@link ValueWriter}. Code points are
+ * decoded from the bytes; case mapping is Unicode simple case mapping per code point, as native's
+ * {@code utf8proc_tolower} and {@code utf8proc_toupper} are.
+ *
+ * <p>Lifetime: stateless.
+ */
+public final class TextFunctions {
+
+  /** Native {@code string_t::MAX_LENGTH}: the largest string a function may produce. */
+  public static final long MAX_LENGTH = 4_294_967_295L;
+
+  private TextFunctions() {}
+
+  private static byte at(MemorySegment data, long position) {
+    return data.get(ValueLayout.JAVA_BYTE, position);
+  }
+
+  /** Native {@code STARTS_WITH} and {@code PREFIX}: a byte prefix. */
+  public static boolean startsWith(
+      MemorySegment data,
+      long start,
+      int length,
+      MemorySegment prefix,
+      long prefixStart,
+      int prefixLength) {
+    if (prefixLength > length) {
+      return false;
+    }
+    return MemorySegment.mismatch(
+            data, start, start + prefixLength, prefix, prefixStart, prefixStart + prefixLength)
+        == -1;
+  }
+
+  /** Native {@code ENDS_WITH} and {@code SUFFIX}: a byte suffix. */
+  public static boolean endsWith(
+      MemorySegment data,
+      long start,
+      int length,
+      MemorySegment suffix,
+      long suffixStart,
+      int suffixLength) {
+    if (suffixLength > length) {
+      return false;
+    }
+    long from = start + length - suffixLength;
+    return MemorySegment.mismatch(
+            data, from, from + suffixLength, suffix, suffixStart, suffixStart + suffixLength)
+        == -1;
+  }
+
+  /**
+   * The code point at {@code position}, or -1 for an invalid sequence; its byte length is the value
+   * of {@link #sequenceLength} for the lead byte.
+   */
+  static int codePoint(MemorySegment data, long position, long end) {
+    int lead = at(data, position) & 0xFF;
+    int length = sequenceLength(lead);
+    if (length <= 0 || position + length > end) {
+      return -1;
+    }
+    int value =
+        switch (length) {
+          case 1 -> lead;
+          case 2 -> lead & 0x1F;
+          case 3 -> lead & 0x0F;
+          default -> lead & 0x07;
+        };
+    for (int i = 1; i < length; i++) {
+      int next = at(data, position + i) & 0xFF;
+      if ((next & 0xC0) != 0x80) {
+        return -1;
+      }
+      value = (value << 6) | (next & 0x3F);
+    }
+    // Overlong forms, surrogates and values past U+10FFFF are invalid, as in utf8proc.
+    if ((length == 2 && value < 0x80)
+        || (length == 3 && (value < 0x800 || (value >= 0xD800 && value <= 0xDFFF)))
+        || (length == 4 && (value < 0x10000 || value > 0x10FFFF))) {
+      return -1;
+    }
+    return value;
+  }
+
+  /** The byte length of the sequence a lead byte starts, or 0 for a byte that cannot lead. */
+  static int sequenceLength(int lead) {
+    if (lead < 0x80) return 1;
+    if (lead < 0xC2) return 0;
+    if (lead < 0xE0) return 2;
+    if (lead < 0xF0) return 3;
+    if (lead < 0xF5) return 4;
+    return 0;
+  }
+
+  /**
+   * Native {@code LOWER} or {@code UPPER}: every code point case-mapped, ASCII through the C
+   * locale. Fails on invalid UTF-8.
+   */
+  public static boolean changeCase(
+      MemorySegment data,
+      long start,
+      int length,
+      boolean upper,
+      ValueWriter out,
+      int position,
+      ErrorSink errors) {
+    out.beginText();
+    long end = start + length;
+    for (long i = start; i < end; ) {
+      int lead = at(data, i) & 0xFF;
+      if (lead < 0x80) {
+        out.appendByte((byte) asciiCase(lead, upper));
+        i++;
+        continue;
+      }
+      int codePoint = codePoint(data, i, end);
+      if (codePoint < 0) {
+        out.discardText();
+        errors.fail();
+        return false;
+      }
+      out.appendCodePoint(
+          upper ? Utf8procTables.upper(codePoint) : Utf8procTables.lower(codePoint));
+      i += sequenceLength(lead);
+    }
+    out.endText(position);
+    return true;
+  }
+
+  private static int asciiCase(int value, boolean upper) {
+    if (upper) {
+      return value >= 'a' && value <= 'z' ? value - 32 : value;
+    }
+    return value >= 'A' && value <= 'Z' ? value + 32 : value;
+  }
+
+  /**
+   * Native {@code INITCAP}: the string lower-cased, then its first code point upper-cased. Native
+   * writes the upper-case code point over the lower-case one in place, which corrupts the result
+   * when their encodings differ in length; this writes the upper-case encoding whole.
+   */
+  public static boolean initCap(
+      MemorySegment data, long start, int length, ValueWriter out, int position, ErrorSink errors) {
+    out.beginText();
+    long end = start + length;
+    boolean first = true;
+    for (long i = start; i < end; ) {
+      int lead = at(data, i) & 0xFF;
+      if (lead < 0x80) {
+        out.appendByte((byte) asciiCase(lead, first));
+        i++;
+        first = false;
+        continue;
+      }
+      int codePoint = codePoint(data, i, end);
+      if (codePoint < 0) {
+        out.discardText();
+        errors.fail();
+        return false;
+      }
+      int lower = Utf8procTables.lower(codePoint);
+      out.appendCodePoint(first ? Utf8procTables.upper(lower) : lower);
+      i += sequenceLength(lead);
+      first = false;
+    }
+    out.endText(position);
+    return true;
+  }
+
+  private static boolean space(byte value) {
+    return value == ' ' || (value >= '\t' && value <= '\r');
+  }
+
+  /** Native {@code TRIM}, {@code LTRIM} and {@code RTRIM}: ASCII whitespace on either side. */
+  public static boolean trim(
+      MemorySegment data,
+      long start,
+      int length,
+      boolean left,
+      boolean right,
+      ValueWriter out,
+      int position) {
+    long from = start;
+    long to = start + length;
+    if (left) {
+      while (from < to && space(at(data, from))) from++;
+    }
+    if (right) {
+      while (to > from && space(at(data, to - 1))) to--;
+    }
+    out.beginText();
+    out.appendBytes(data, from, (int) (to - from));
+    out.endText(position);
+    return true;
+  }
+
+  /**
+   * Native {@code REPEAT}: the string {@code count} times, empty for a count below one. Fails when
+   * the result would pass native's maximum string size.
+   */
+  public static boolean repeat(
+      MemorySegment data,
+      long start,
+      int length,
+      long count,
+      ValueWriter out,
+      int position,
+      ErrorSink errors) {
+    out.beginText();
+    if (count <= 0 || length == 0) {
+      out.endText(position);
+      return true;
+    }
+    if (count > MAX_LENGTH || length * count > MAX_LENGTH) {
+      errors.fail();
+      return false;
+    }
+    for (long i = 0; i < count; i++) {
+      out.appendBytes(data, start, length);
+    }
+    out.endText(position);
+    return true;
+  }
+
+  /** Native {@code REPLACE}: every occurrence of a non-empty search string replaced, left first. */
+  public static boolean replace(
+      MemorySegment data,
+      long start,
+      int length,
+      MemorySegment search,
+      long searchStart,
+      int searchLength,
+      MemorySegment replacement,
+      long replacementStart,
+      int replacementLength,
+      ValueWriter out,
+      int position) {
+    out.beginText();
+    if (searchLength == 0) {
+      out.appendBytes(data, start, length);
+      out.endText(position);
+      return true;
+    }
+    long end = start + length;
+    long copied = start;
+    long i = start;
+    while (i + searchLength <= end) {
+      if (MemorySegment.mismatch(
+              data, i, i + searchLength, search, searchStart, searchStart + searchLength)
+          == -1) {
+        out.appendBytes(data, copied, (int) (i - copied));
+        out.appendBytes(replacement, replacementStart, replacementLength);
+        i += searchLength;
+        copied = i;
+      } else {
+        i++;
+      }
+    }
+    out.appendBytes(data, copied, (int) (end - copied));
+    out.endText(position);
+    return true;
+  }
+
+  /**
+   * Native {@code LPAD} ({@code left}) and {@code RPAD}: the string cut or padded to {@code width}
+   * code points, the pad repeated by code point; a negative width is zero. An empty pad never pads,
+   * so the result is the source cut to the width, whatever the width. Fails when a padded result
+   * would pass native's maximum string size.
+   */
+  public static boolean pad(
+      MemorySegment data,
+      long start,
+      int length,
+      long width,
+      MemorySegment padData,
+      long padStart,
+      int padLength,
+      boolean left,
+      ValueWriter out,
+      int position,
+      ErrorSink errors) {
+    long count = Math.max(0, width);
+    // An empty pad only cuts, so any width fits; otherwise the width bounds the product below.
+    if (padLength > 0
+        && (count > MAX_LENGTH
+            || padSize(data, start, length, count, padData, padStart, padLength) > MAX_LENGTH)) {
+      errors.fail();
+      return false;
+    }
+    long sourceEnd = start;
+    long sourceChars = 0;
+    long end = start + length;
+    while (sourceChars < count && sourceEnd < end) {
+      sourceEnd += Math.max(1, sequenceLength(at(data, sourceEnd) & 0xFF));
+      sourceChars++;
+    }
+    sourceEnd = Math.min(sourceEnd, end);
+    long padChars = padLength == 0 ? 0 : count - sourceChars;
+    out.beginText();
+    if (!left) {
+      out.appendBytes(data, start, (int) (sourceEnd - start));
+    }
+    appendPadding(padData, padStart, padLength, padChars, out);
+    if (left) {
+      out.appendBytes(data, start, (int) (sourceEnd - start));
+    }
+    out.endText(position);
+    return true;
+  }
+
+  private static void appendPadding(
+      MemorySegment padData, long padStart, int padLength, long chars, ValueWriter out) {
+    long padEnd = padStart + padLength;
+    long i = padStart;
+    for (long c = 0; c < chars; c++) {
+      if (i >= padEnd) {
+        i = padStart;
+      }
+      int step = Math.max(1, sequenceLength(at(padData, i) & 0xFF));
+      int bytes = (int) Math.min(step, padEnd - i);
+      out.appendBytes(padData, i, bytes);
+      i += bytes;
+    }
+  }
+
+  /** The result size of a pad to {@code count} code points, as native's {@code paddedSize}. */
+  private static long padSize(
+      MemorySegment data,
+      long start,
+      int length,
+      long count,
+      MemorySegment padData,
+      long padStart,
+      int padLength) {
+    long sourceBytes = 0;
+    long sourceChars = 0;
+    while (sourceChars < count && sourceBytes < length) {
+      sourceBytes += Math.max(1, sequenceLength(at(data, start + sourceBytes) & 0xFF));
+      sourceChars++;
+    }
+    sourceBytes = Math.min(sourceBytes, length);
+    if (padLength == 0) {
+      return sourceBytes;
+    }
+    long padCodePoints = 0;
+    for (long i = 0; i < padLength; padCodePoints++) {
+      i += Math.max(1, sequenceLength(at(padData, padStart + i) & 0xFF));
+    }
+    long padChars = count - sourceChars;
+    long rest = padChars % padCodePoints;
+    long restBytes = 0;
+    for (long c = 0; c < rest; c++) {
+      restBytes += Math.max(1, sequenceLength(at(padData, padStart + restBytes) & 0xFF));
+    }
+    return sourceBytes + (padChars / padCodePoints) * padLength + restBytes;
+  }
+
+  // Grapheme functions (change 156). Native segments with utf8proc_grapheme_callback, and takes
+  // an ASCII fast path, by byte, when a scanned prefix holds no byte above 0x7F; both are
+  // mirrored, quirks included (a CR LF pair is one grapheme on the grapheme path and two bytes on
+  // the fast path). An invalid UTF-8 byte segments as one code point of boundary class Other;
+  // native reads past such a sequence.
+
+  /** Whether bytes {@code [start, start + length)} are all ASCII. */
+  private static boolean ascii(MemorySegment data, long start, long length) {
+    for (long i = start; i < start + length; i++) {
+      if (at(data, i) < 0) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** The byte length of the code point at {@code position}; an invalid byte is one. */
+  private static int step(MemorySegment data, long position, long end) {
+    int lead = at(data, position) & 0xFF;
+    return codePoint(data, position, end) < 0 ? 1 : sequenceLength(lead);
+  }
+
+  /** The boundary class of the code point at {@code position}; an invalid byte is Other. */
+  private static int boundClass(MemorySegment data, long position, long end) {
+    int codePoint = codePoint(data, position, end);
+    return codePoint < 0 ? Utf8procTables.OTHER : Utf8procTables.boundClass(codePoint);
+  }
+
+  /**
+   * The end of the grapheme cluster that starts at {@code from}, a boundary. At a boundary
+   * utf8proc's state is the class of the cluster's first code point, so the walk restarts there.
+   */
+  static long graphemeEnd(MemorySegment data, long from, long end) {
+    int state = boundClass(data, from, end);
+    long position = from + step(data, from, end);
+    while (position < end) {
+      long next = Utf8procTables.breakExtended(state, boundClass(data, position, end));
+      if ((next >>> 32) != 0) {
+        return position;
+      }
+      state = (int) next;
+      position += step(data, position, end);
+    }
+    return end;
+  }
+
+  /** Native {@code ListLen} over a string: the byte length when ASCII, else the cluster count. */
+  public static long size(MemorySegment data, long start, int length) {
+    if (ascii(data, start, length)) {
+      return length;
+    }
+    long end = start + length;
+    long count = 0;
+    for (long position = start; position < end; position = graphemeEnd(data, position, end)) {
+      count++;
+    }
+    return count;
+  }
+
+  /**
+   * The byte offset of grapheme cluster {@code index} (0-based) from {@code start}, or -1 when the
+   * string has fewer clusters; {@code end} itself for {@code index} equal to the count.
+   */
+  private static long graphemeOffset(MemorySegment data, long start, long end, long index) {
+    long position = start;
+    for (long i = 0; i < index; i++) {
+      if (position >= end) {
+        return -1;
+      }
+      position = graphemeEnd(data, position, end);
+    }
+    return position;
+  }
+
+  /**
+   * Native {@code SUBSTRING(s, start, length)}: 1-based, by grapheme cluster. A start below one or
+   * past the byte length, or a length below one, gives the empty string.
+   */
+  public static boolean substring(
+      MemorySegment data,
+      long start,
+      int length,
+      long from,
+      long count,
+      ValueWriter out,
+      int position) {
+    out.beginText();
+    if (from < 1 || from > length || count < 1) {
+      out.endText(position);
+      return true;
+    }
+    long startIndex = from - 1;
+    long endIndex = count >= length - startIndex ? length : startIndex + count;
+    // One byte past the end is scanned for a combining mark, as native does.
+    if (ascii(data, start, Math.min(length, endIndex + 1))) {
+      long copied = Math.min(count, length - from + 1);
+      out.appendBytes(data, start + from - 1, (int) copied);
+      out.endText(position);
+      return true;
+    }
+    long end = start + length;
+    long first = graphemeOffset(data, start, end, startIndex);
+    if (first < 0 || first >= end) {
+      out.endText(position);
+      return true;
+    }
+    long last = first;
+    for (long i = startIndex; i < endIndex && last < end; i++) {
+      last = graphemeEnd(data, last, end);
+    }
+    out.appendBytes(data, first, (int) (last - first));
+    out.endText(position);
+    return true;
+  }
+
+  /** Native {@code LEFT} and {@code RIGHT}: the first or last {@code count} clusters. */
+  public static boolean leftOrRight(
+      MemorySegment data,
+      long start,
+      int length,
+      long count,
+      boolean left,
+      ValueWriter out,
+      int position) {
+    long size = size(data, start, length);
+    long taken = count > -1 ? Math.min(size, count) : Math.max(size + count, 0);
+    return substring(data, start, length, left ? 1 : size - taken + 1, taken, out, position);
+  }
+
+  /** Native {@code REVERSE}: bytes reversed when ASCII, else grapheme clusters reversed. */
+  public static boolean reverse(
+      MemorySegment data, long start, int length, ValueWriter out, int position) {
+    out.beginText();
+    long end = start + length;
+    if (ascii(data, start, length)) {
+      for (long i = end - 1; i >= start; i--) {
+        out.appendByte(at(data, i));
+      }
+      out.endText(position);
+      return true;
+    }
+    // Each cluster goes to its mirrored offset, as native writes it.
+    out.extendText(length);
+    for (long from = start; from < end; ) {
+      long to = graphemeEnd(data, from, end);
+      out.putText((int) (end - to), data, from, (int) (to - from));
+      from = to;
+    }
+    out.endText(position);
+    return true;
+  }
+
+  /**
+   * Native {@code ARRAY_EXTRACT} over a string: the cluster at the 1-based {@code index}, the last
+   * one past the end, the first one before the start, and empty for index 0 or an empty string.
+   */
+  public static boolean extract(
+      MemorySegment data, long start, int length, long index, ValueWriter out, int position) {
+    out.beginText();
+    long size = size(data, start, length);
+    if (index == 0 || size == 0) {
+      out.endText(position);
+      return true;
+    }
+    long at = index > 0 ? Math.min(index, size) : Math.max(size + index, 0) + 1;
+    if (ascii(data, start, Math.min(at + 1, length))) {
+      out.appendBytes(data, start + at - 1, (int) Math.min(1, length - at + 1));
+      out.endText(position);
+      return true;
+    }
+    long end = start + length;
+    long first = graphemeOffset(data, start, end, at - 1);
+    out.appendBytes(data, first, (int) (graphemeEnd(data, first, end) - first));
+    out.endText(position);
+    return true;
+  }
+
+  /**
+   * Native {@code LIST_EXTRACT} over a string: empty past the byte length, else {@link #extract}.
+   */
+  public static boolean listExtract(
+      MemorySegment data, long start, int length, long index, ValueWriter out, int position) {
+    if (length < index) {
+      out.beginText();
+      out.endText(position);
+      return true;
+    }
+    return extract(data, start, length, index, out, position);
+  }
+
+  /**
+   * The next separator position at or after {@code from}, or -1; native {@code findDelim}. An empty
+   * separator splits after every byte but the last.
+   */
+  private static long findSeparator(
+      MemorySegment data,
+      long from,
+      long end,
+      MemorySegment separator,
+      long separatorStart,
+      int separatorLength) {
+    if (separatorLength == 0) {
+      return from < end - 1 ? from + 1 : -1;
+    }
+    for (long i = from; i + separatorLength <= end; i++) {
+      if (MemorySegment.mismatch(
+              data,
+              i,
+              i + separatorLength,
+              separator,
+              separatorStart,
+              separatorStart + separatorLength)
+          == -1) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  /**
+   * Native {@code SPLIT_PART}: part {@code index} (1-based) of native's {@code StringUtils::split},
+   * which drops empty parts except the last; empty for an index out of range. An empty separator
+   * splits by byte, as native does.
+   */
+  public static boolean splitPart(
+      MemorySegment data,
+      long start,
+      int length,
+      MemorySegment separator,
+      long separatorStart,
+      int separatorLength,
+      long index,
+      ValueWriter out,
+      int position) {
+    out.beginText();
+    long end = start + length;
+    long from = start;
+    long kept = 0;
+    while (index > kept) {
+      long found = findSeparator(data, from, end, separator, separatorStart, separatorLength);
+      long partEnd = found < 0 ? end : found;
+      if (found < 0 || partEnd > from) {
+        kept++;
+        if (kept == index) {
+          out.appendBytes(data, from, (int) (partEnd - from));
+          break;
+        }
+      }
+      if (found < 0) {
+        break;
+      }
+      from = found + separatorLength;
+    }
+    out.endText(position);
+    return true;
+  }
+
+  /** Whether bytes {@code [start, start + length)} are valid UTF-8 (change 158, {@code DECODE}). */
+  public static boolean validUtf8(MemorySegment data, long start, int length) {
+    long end = start + length;
+    for (long i = start; i < end; ) {
+      int lead = at(data, i) & 0xFF;
+      if (lead < 0x80) {
+        i++;
+        continue;
+      }
+      if (codePoint(data, i, end) < 0) {
+        return false;
+      }
+      i += sequenceLength(lead);
+    }
+    return true;
+  }
+}

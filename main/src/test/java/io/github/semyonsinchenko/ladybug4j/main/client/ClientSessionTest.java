@@ -243,7 +243,7 @@ class ClientSessionTest {
       fails(ClientErrorCodes.BINDER, () -> session.prepare("MATCH (x:Nope) RETURN x", 0));
       fails(
           "LBJ-parser-unsupported-clauses",
-          () -> session.prepare("UNWIND [1, 2] AS x RETURN x", 0));
+          () -> session.prepare("MATCH (p:Person) SET p.ID = 1 RETURN p.ID", 0));
 
       assertEquals(1, session.openHandleCount(), "failed prepares leave no table entry");
       long second = session.prepare(FILTER_QUERY, 0);

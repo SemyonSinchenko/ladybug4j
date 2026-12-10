@@ -1758,17 +1758,31 @@
       }
     },
     {
-      "id": "unsupported-union",
-      "intent": "unsupported",
+      "id": "parsed-union",
+      "intent": "parsed",
       "query": "MATCH (a:Person) RETURN a.ID UNION MATCH (b:Person) RETURN b.ID",
-      "feature": "UNION",
-      "span": "UNION MATCH (b:Person) RETURN b.ID",
       "oracle": {
         "outcome": "parsed",
         "message": null,
         "line": 0,
         "offset": 0,
-        "columns": null
+        "columns": [
+          "a.ID"
+        ]
+      }
+    },
+    {
+      "id": "parsed-union-all",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) RETURN a.ID UNION ALL MATCH (b:Person) RETURN b.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "a.ID"
+        ]
       }
     },
     {
@@ -1944,28 +1958,40 @@
       }
     },
     {
-      "id": "unsupported-unwind",
-      "intent": "unsupported",
+      "id": "parsed-unwind",
+      "intent": "parsed",
       "query": "UNWIND [1, 2] AS x RETURN x",
-      "feature": "UNWIND",
-      "span": "UNWIND [1, 2] AS x",
       "oracle": {
         "outcome": "parsed",
         "message": null,
         "line": 0,
         "offset": 0,
-        "columns": null
+        "columns": [
+          "x"
+        ]
       }
     },
     {
-      "id": "unsupported-in-query-call",
-      "intent": "unsupported",
+      "id": "parsed-in-query-call",
+      "intent": "parsed",
       "query": "CALL show_tables() RETURN name",
-      "feature": "IN_QUERY_CALL",
-      "span": "CALL show_tables()",
       "oracle": {
         "outcome": "parsed",
         "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "name"
+        ]
+      }
+    },
+    {
+      "id": "parsed-in-query-call-where-yield",
+      "intent": "parsed",
+      "query": "CALL table_info('Person') WHERE name <> 'ID' YIELD name AS n, type RETURN n",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Output variables must all appear in the yield clause.",
         "line": 0,
         "offset": 0,
         "columns": null
@@ -2056,14 +2082,26 @@
       }
     },
     {
-      "id": "unsupported-recursive-relationship",
-      "intent": "unsupported",
+      "id": "parsed-recursive-shortest",
+      "intent": "parsed",
       "query": "MATCH (a:Person)-[e:knows* SHORTEST 1..3]->(b:Person) RETURN b.ID",
-      "feature": "RECURSIVE_RELATIONSHIP",
-      "span": "-[e:knows* SHORTEST 1..3]->",
       "oracle": {
         "outcome": "parsed",
         "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "b.ID"
+        ]
+      }
+    },
+    {
+      "id": "parsed-recursive-weighted-shortest",
+      "intent": "parsed",
+      "query": "MATCH (a:Person)-[e:knows* ALL WSHORTEST(creationDate) 1..3]->(b:Person) RETURN b.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: TIMESTAMP weight type is not supported for weighted shortest path.",
         "line": 0,
         "offset": 0,
         "columns": null
@@ -2326,17 +2364,17 @@
       }
     },
     {
-      "id": "unsupported-regex-match",
-      "intent": "unsupported",
+      "id": "parsed-regex-match",
+      "intent": "parsed",
       "query": "MATCH (a:Person) WHERE a.firstName =~ 'A.*' RETURN a.ID",
-      "feature": "REGEX_MATCH",
-      "span": "a.firstName =~ 'A.*'",
       "oracle": {
         "outcome": "parsed",
         "message": null,
         "line": 0,
         "offset": 0,
-        "columns": null
+        "columns": [
+          "a.ID"
+        ]
       }
     },
     {

@@ -43,6 +43,10 @@ The planner SHALL provide a strip operation and a reconstruction operation. Stri
 - **WHEN** a benchmark plan is stripped, rewritten by a test rewrite that swaps the probe and build children of an inner hash join, and reconstructed
 - **THEN** the reconstructed plan passes the after-factorization checkpoint, and the interpreter returns the same statement result as the reference plan on every seeded graph
 
+#### Scenario: Correlated accumulate keeps its flattens
+- **WHEN** a plan whose outer accumulate of a correlated optional leg or subquery flattens the groups of the correlated expressions is stripped and reconstructed
+- **THEN** the reconstruction flattens those groups below the accumulate again, as native `FactorizationRewriter::visitAccumulate` does over the accumulate's flat expressions, so the accumulate stores every correlated expression as a flat payload
+
 ### Requirement: Copy-on-write rewrites
 Plans SHALL stay immutable. Rewrite helpers SHALL replace one child of an operator, or the subtree at one operator ID of a plan, and return a new root. Only the operators on the path from the replaced position to the root are rebuilt, and their schemas are re-derived. Every other subtree MUST be reused as the same object.
 

@@ -230,10 +230,9 @@ public final class PlannerStatisticsCollector {
     for (NormalizedSingleQuery single : query.singleQueries()) {
       for (NormalizedQueryPart part : single.queryParts()) {
         for (BoundReadingClause reading : part.readingClauses()) {
-          BoundMatchClause clause =
-              switch (reading) {
-                case BoundMatchClause match -> match;
-              };
+          if (!(reading instanceof BoundMatchClause clause)) {
+            continue;
+          }
           for (QueryGraph graph : clause.collection().graphs()) {
             for (NodeExpression node : graph.nodes()) {
               for (PropertyInfo info : node.internalId().infos()) {

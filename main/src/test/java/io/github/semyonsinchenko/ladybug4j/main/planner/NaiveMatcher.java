@@ -42,6 +42,10 @@ final class NaiveMatcher {
       BoundMatchClause clause =
           switch (reading) {
             case BoundMatchClause match -> match;
+            case io.github.semyonsinchenko.ladybug4j.binder.BoundUnwindClause unwind ->
+                throw new UnsupportedOperationException("no unwind in the naive matcher");
+            case io.github.semyonsinchenko.ladybug4j.binder.BoundCallClause call ->
+                throw new UnsupportedOperationException("no CALL in the naive matcher");
           };
       rows = matches(clause, graph);
     }

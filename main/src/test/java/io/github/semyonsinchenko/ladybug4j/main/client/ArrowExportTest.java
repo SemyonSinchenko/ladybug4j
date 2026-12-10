@@ -496,8 +496,9 @@ class ArrowExportTest {
       }
     }
     // Change 121 adds SERIAL, exported as int64; change 123 adds DECIMAL as decimal128(p, s);
-    // change 124 adds the five timestamp types; change 144 adds INTERVAL as month_day_nano.
-    assertEquals(23, exportable.size(), exportable.toString());
+    // change 124 adds the five timestamp types; change 144 adds INTERVAL as month_day_nano;
+    // change 158 adds BLOB, UUID and JSON.
+    assertEquals(26, exportable.size(), exportable.toString());
     assertNull(ArrowExport.mapping(LogicalTypeId.UINT128));
   }
 

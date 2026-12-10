@@ -30,8 +30,14 @@ public record RelPattern(
     boolean variableLength =
         switch (relType) {
           case NON_RECURSIVE -> false;
-          case VARIABLE_LENGTH_WALK, VARIABLE_LENGTH_TRAIL, VARIABLE_LENGTH_ACYCLIC -> true;
-          case SHORTEST, ALL_SHORTEST, WEIGHTED_SHORTEST, ALL_WEIGHTED_SHORTEST -> false;
+          case VARIABLE_LENGTH_WALK,
+              VARIABLE_LENGTH_TRAIL,
+              VARIABLE_LENGTH_ACYCLIC,
+              SHORTEST,
+              ALL_SHORTEST,
+              WEIGHTED_SHORTEST,
+              ALL_WEIGHTED_SHORTEST ->
+              true;
         };
     if (variableLength != recursive.isPresent()) {
       throw new IllegalArgumentException("only variable-length patterns carry recursive info");

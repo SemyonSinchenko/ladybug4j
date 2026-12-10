@@ -42,7 +42,7 @@ class BenchmarkWorkerTest {
           + " AND p.birthday > DATE(\"2001-01-01\") RETURN p.ID";
 
   /** A query that fails at prepare with an unsupported-feature diagnostic. */
-  static final String UNSUPPORTED = "UNWIND [1, 2] AS x RETURN x";
+  static final String UNSUPPORTED = "MATCH (a) SET a.x = 1 RETURN a";
 
   static Path database() {
     return Path.of(System.getProperty("ladybug4j.rootDir"))

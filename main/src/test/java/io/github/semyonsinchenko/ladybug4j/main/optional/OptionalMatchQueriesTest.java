@@ -726,11 +726,20 @@ class OptionalMatchQueriesTest {
     return failure;
   }
 
+  /**
+   * Change 154: an uncorrelated optional leg is an optional cross product; over an empty build
+   * every outer row keeps a row of nulls.
+   */
   @Test
-  void uncorrelatedOptionalLegRejected() {
-    assertRejectedBeforeSideEffects(
-        "MATCH (a:P) OPTIONAL MATCH (b:O) WHERE b.id = 1 RETURN a.id, b.id",
-        "LBJ-processor-cross-product");
+  void uncorrelatedOptionalLeg() {
+    List<String> matched = new ArrayList<>();
+    List<String> unmatched = new ArrayList<>();
+    for (long i = 0; i < N; i++) {
+      matched.add(row(i, 1L));
+      unmatched.add(row(i, null));
+    }
+    assertRows("MATCH (a:P) OPTIONAL MATCH (b:O) WHERE b.id = 1 RETURN a.id, b.id", matched);
+    assertRows("MATCH (a:P) OPTIONAL MATCH (b:O) WHERE b.id = 7 RETURN a.id, b.id", unmatched);
   }
 
   @Test

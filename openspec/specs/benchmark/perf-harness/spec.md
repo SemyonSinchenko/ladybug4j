@@ -439,7 +439,7 @@ Every execution of a query in a fork SHALL produce the same row count and order-
 A query whose preparation or execution fails with an unsupported-feature diagnostic SHALL be reported as `unsupported` with that diagnostic ID and no timing. A parameter value of a type the query file cannot map SHALL be reported as `unsupported` with the parameter-type diagnostic, without forking. Any other failure SHALL be reported as `failed` with its message. Neither SHALL stop the remaining queries.
 
 #### Scenario: Unsupported query
-- **WHEN** a query file holds a query that fails with an unsupported-feature diagnostic, such as an `UNWIND` query failing with `LBJ-parser-unsupported-clauses`, followed by a supported query
+- **WHEN** a query file holds a query that fails with an unsupported-feature diagnostic, such as a write query failing with `LBJ-parser-unsupported-clauses`, followed by a supported query
 - **THEN** the first is reported as `unsupported` with that diagnostic and no timing, the second is measured, and the runner exits with code 0
 
 #### Scenario: Parameterized query

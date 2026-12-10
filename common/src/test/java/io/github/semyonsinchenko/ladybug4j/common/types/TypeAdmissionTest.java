@@ -31,7 +31,8 @@ class TypeAdmissionTest {
           id == LogicalTypeId.FLOAT || id == LogicalTypeId.DOUBLE ? TypeSupport.SCAN : id.support();
 
   /** A catalog-only type, the stable example of a type no query may read. */
-  private static final LogicalType UUID = LogicalType.of(LogicalTypeId.UUID);
+  // A catalog-only leaf; BLOB, UUID and JSON became QUERY in change 158.
+  private static final LogicalType UUID = LogicalType.of(LogicalTypeId.POINTER);
 
   private static final LogicalType STRUCT_A_INT64 =
       LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.INT64)));
@@ -163,7 +164,7 @@ class TypeAdmissionTest {
                 LogicalType.decimal(18, 2),
                 LogicalType.of(LogicalTypeId.INT128),
                 LogicalType.of(LogicalTypeId.UINT128))));
-    for (LogicalTypeId unreadable : List.of(LogicalTypeId.JSON, LogicalTypeId.UUID)) {
+    for (LogicalTypeId unreadable : List.of(LogicalTypeId.POINTER, LogicalTypeId.ANY)) {
       LogicalType property = LogicalType.of(unreadable);
       LogicalType type = node(property);
       assertFalse(TypeAdmission.isQueryAdmitted(type), unreadable.name());
@@ -174,10 +175,10 @@ class TypeAdmissionTest {
       assertTrue(path.contains(unreadable.name()), path);
     }
     assertEquals(
-        "field p3: UUID is not a value property type in NODE",
+        "field p3: POINTER is not a value property type in NODE",
         TypeAdmission.firstRejectionPath(node(LogicalType.INT64, UUID)));
     assertEquals(
-        "field p4: UUID is not a value property type in REL",
+        "field p4: POINTER is not a value property type in REL",
         TypeAdmission.firstRejectionPath(rel(UUID)));
     assertEquals(
         "field p2: FLOAT is not a query type in NODE",
@@ -294,7 +295,7 @@ class TypeAdmissionTest {
     LogicalType uuidNodes = LogicalType.list(node(UUID));
     assertFalse(TypeAdmission.isQueryAdmitted(uuidNodes));
     assertEquals(
-        "list element: field p2: UUID is not a value property type in NODE[]",
+        "list element: field p2: POINTER is not a value property type in NODE[]",
         TypeAdmission.firstRejectionPath(uuidNodes));
   }
 
@@ -327,7 +328,7 @@ class TypeAdmissionTest {
         TypeAdmission.firstRejectionPath(reversed));
     LogicalType uuidNodes = LogicalType.recursiveRel(node(UUID), rel());
     assertEquals(
-        "field _NODES: list element: field p2: UUID is not a value property type in"
+        "field _NODES: list element: field p2: POINTER is not a value property type in"
             + " RECURSIVE_REL",
         TypeAdmission.firstRejectionPath(uuidNodes));
     assertEquals(UUID, TypeAdmission.firstNonQuery(uuidNodes));

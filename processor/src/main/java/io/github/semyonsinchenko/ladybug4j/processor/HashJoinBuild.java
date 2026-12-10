@@ -48,6 +48,10 @@ final class HashJoinBuild implements PhysicalOperator {
   private final ResultSetDescriptor descriptor;
   private final boolean uniqueKeys;
   private final long rowLimit;
+  // Change 141: an intersect build; its first list group's column sortColumn, the intersect
+  // node's ID, is sorted per batch (-1 when that ID is flat, a list of one).
+  private final boolean intersect;
+  private final int sortColumn;
   private final int hash;
 
   /**
@@ -72,6 +76,48 @@ final class HashJoinBuild implements PhysicalOperator {
       ResultSetDescriptor descriptor,
       boolean uniqueKeys,
       long rowLimit) {
+    this(
+        id,
+        probeId,
+        child,
+        keyNames,
+        keys,
+        payloadNames,
+        payloads,
+        payloadLayouts,
+        lists,
+        listLayouts,
+        descriptor,
+        uniqueKeys,
+        rowLimit,
+        false,
+        -1);
+  }
+
+  /**
+   * An intersect build (native {@code IntersectBuild}) when {@code intersect}: each batch's
+   * selected positions of the first list group are sorted by the internal IDs of that group's
+   * column {@code sortColumn}, or {@code -1} when the intersect node's ID is a flat payload.
+   */
+  HashJoinBuild(
+      int id,
+      int probeId,
+      PhysicalOperator child,
+      List<String> keyNames,
+      List<DataPos> keys,
+      List<String> payloadNames,
+      List<DataPos> payloads,
+      List<VectorLayout> payloadLayouts,
+      List<List<DataPos>> lists,
+      List<List<VectorLayout>> listLayouts,
+      ResultSetDescriptor descriptor,
+      boolean uniqueKeys,
+      long rowLimit,
+      boolean intersect,
+      int sortColumn) {
+    if (sortColumn >= 0 && (!intersect || lists.isEmpty())) {
+      throw new IllegalArgumentException("only an intersect build sorts its first list group");
+    }
     this.id = id;
     this.probeId = probeId;
     this.child = child;
@@ -93,7 +139,9 @@ final class HashJoinBuild implements PhysicalOperator {
     this.descriptor = descriptor;
     this.uniqueKeys = uniqueKeys;
     this.rowLimit = rowLimit;
-    this.hash = 31 * id + PhysicalOperatorType.HASH_JOIN_BUILD.stableCode();
+    this.intersect = intersect;
+    this.sortColumn = sortColumn;
+    this.hash = 31 * id + type().stableCode();
   }
 
   /** The number of join keys, every one a node internal ID; for a generated key hash stage. */
@@ -108,7 +156,7 @@ final class HashJoinBuild implements PhysicalOperator {
 
   @Override
   public PhysicalOperatorType type() {
-    return PhysicalOperatorType.HASH_JOIN_BUILD;
+    return intersect ? PhysicalOperatorType.INTERSECT_BUILD : PhysicalOperatorType.HASH_JOIN_BUILD;
   }
 
   @Override
@@ -186,7 +234,8 @@ final class HashJoinBuild implements PhysicalOperator {
         + " lists="
         + listNames
         + (uniqueKeys ? " uniqueKeys" : "")
-        + " probe=#"
+        + (sortColumn >= 0 ? " sorted=" + sortColumn : "")
+        + (intersect ? " intersect=#" : " probe=#")
         + probeId;
   }
 
@@ -220,6 +269,9 @@ final class HashJoinBuild implements PhysicalOperator {
     private int[] tuples = HeapScratch.emptyInts();
     private final int[][] listPositions;
     private final int[] listCounts;
+    // Sort keys of an intersect build's list, grown once per batch like the list positions.
+    private long[] sortTables = HeapScratch.emptyLongs();
+    private long[] sortOffsets = HeapScratch.emptyLongs();
     private final SelectionCursor cursor = new SelectionCursor();
     private final DataChunk hashScratch;
     private final ValueVector hashes;
@@ -389,6 +441,9 @@ final class HashJoinBuild implements PhysicalOperator {
               listChunks[g].vector(lists.get(g).get(column).vectorPosition()).view();
         }
       }
+      if (sortColumn >= 0) {
+        sortList();
+      }
       for (int c = 0; c < payloadViews.length; c++) {
         payloadViews[c] = payloadChunks[c].vector(payloads.get(c).vectorPosition()).view();
         payloadFlat[c] = payloadChunks[c] == unflatKeyChunk ? -1 : flatPosition(payloadChunks[c]);
@@ -415,6 +470,15 @@ final class HashJoinBuild implements PhysicalOperator {
               listCounts,
               multiplicity);
       profile.add(QueryProfile.Metric.BUILD_ROWS, id, stored * multiplicity);
+    }
+
+    /** Native {@code sortSelectedPos}: the intersect list's positions in ascending ID order. */
+    private void sortList() {
+      int count = listCounts[0];
+      int capacity = listChunks[0].capacity();
+      sortTables = HeapScratch.ensure(sortTables, count, capacity);
+      sortOffsets = HeapScratch.ensure(sortOffsets, count, capacity);
+      IdListSort.sort(listPositions[0], count, listViews[0][sortColumn], sortTables, sortOffsets);
     }
 
     /**

@@ -93,8 +93,6 @@ public final class ParserContracts {
       placeholder(AREA, "UnsupportedStatements", "LBJ-parser-unsupported-statements");
   public static final SupportEntry UNSUPPORTED_CLAUSES =
       placeholder(AREA, "UnsupportedClauses", "LBJ-parser-unsupported-clauses");
-  public static final SupportEntry UNSUPPORTED_PATTERNS =
-      placeholder(AREA, "UnsupportedPatterns", "LBJ-parser-unsupported-patterns");
   public static final SupportEntry UNSUPPORTED_EXPRESSIONS =
       placeholder(AREA, "UnsupportedExpressions", "LBJ-parser-unsupported-expressions");
 
@@ -111,6 +109,8 @@ public final class ParserContracts {
                   + " and its optional WHERE"),
           ast("ReadingClause", "LBJ-parser-reading-clause"),
           ast("MatchClause", "LBJ-parser-match-clause"),
+          ast("UnwindClause", "LBJ-parser-unwind-clause"),
+          ast("CallClause", "LBJ-parser-call-clause"),
           ast("PatternElement", "LBJ-parser-pattern-element"),
           ast("PatternElementChain", "LBJ-parser-pattern-element-chain"),
           ast("NodePattern", "LBJ-parser-node-pattern"),
@@ -176,7 +176,6 @@ public final class ParserContracts {
     return switch (category) {
       case STATEMENT -> UNSUPPORTED_STATEMENTS;
       case CLAUSE -> UNSUPPORTED_CLAUSES;
-      case PATTERN -> UNSUPPORTED_PATTERNS;
       case EXPRESSION -> UNSUPPORTED_EXPRESSIONS;
     };
   }
@@ -203,12 +202,7 @@ public final class ParserContracts {
   /** Every {@code parser} support entry: the contracts, then the unsupported-syntax categories. */
   public static List<SupportEntry> all() {
     List<SupportEntry> entries = new ArrayList<>(contracts());
-    entries.addAll(
-        List.of(
-            UNSUPPORTED_STATEMENTS,
-            UNSUPPORTED_CLAUSES,
-            UNSUPPORTED_PATTERNS,
-            UNSUPPORTED_EXPRESSIONS));
+    entries.addAll(List.of(UNSUPPORTED_STATEMENTS, UNSUPPORTED_CLAUSES, UNSUPPORTED_EXPRESSIONS));
     return List.copyOf(entries);
   }
 }

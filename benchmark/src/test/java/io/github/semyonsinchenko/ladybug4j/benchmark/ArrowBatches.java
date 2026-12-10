@@ -12,10 +12,12 @@ import org.apache.arrow.vector.BitVectorHelper;
 import org.apache.arrow.vector.DateDayVector;
 import org.apache.arrow.vector.DecimalVector;
 import org.apache.arrow.vector.FieldVector;
+import org.apache.arrow.vector.FixedSizeBinaryVector;
 import org.apache.arrow.vector.Float4Vector;
 import org.apache.arrow.vector.Float8Vector;
 import org.apache.arrow.vector.IntVector;
 import org.apache.arrow.vector.IntervalMonthDayNanoVector;
+import org.apache.arrow.vector.LargeVarBinaryVector;
 import org.apache.arrow.vector.LargeVarCharVector;
 import org.apache.arrow.vector.SmallIntVector;
 import org.apache.arrow.vector.TimeStampVector;
@@ -105,6 +107,12 @@ final class ArrowBatches {
         case BitVector v -> v.setSafe(i, (Boolean) value ? 1 : 0);
         case LargeVarCharVector v ->
             v.setSafe(i, ((String) value).getBytes(StandardCharsets.UTF_8));
+        // A BLOB vector value is the lower-case hex of its bytes (change 158).
+        case LargeVarBinaryVector v ->
+            v.setSafe(i, java.util.HexFormat.of().parseHex((String) value));
+        // A UUID vector value is its text; Arrow holds the 16 big-endian bytes.
+        case FixedSizeBinaryVector v ->
+            v.setSafe(i, java.util.HexFormat.of().parseHex(((String) value).replace("-", "")));
         case StructVector v -> {
           Map<?, ?> id = (Map<?, ?>) value;
           ((BigIntVector) v.getChild("offset")).setSafe(i, ((Number) id.get("offset")).longValue());
@@ -155,7 +163,9 @@ final class ArrowBatches {
           case "TIMESTAMP_TZ" -> new ArrowType.Timestamp(TimeUnit.MICROSECOND, "UTC");
           case "INTERVAL" -> new ArrowType.Interval(IntervalUnit.MONTH_DAY_NANO);
           case "BOOL" -> ArrowType.Bool.INSTANCE;
-          case "STRING" -> ArrowType.LargeUtf8.INSTANCE;
+          case "STRING", "JSON" -> ArrowType.LargeUtf8.INSTANCE;
+          case "BLOB" -> ArrowType.LargeBinary.INSTANCE;
+          case "UUID" -> new ArrowType.FixedSizeBinary(16);
           case "INTERNAL_ID" -> ArrowType.Struct.INSTANCE;
           default -> throw new IllegalArgumentException("unknown type " + type);
         };

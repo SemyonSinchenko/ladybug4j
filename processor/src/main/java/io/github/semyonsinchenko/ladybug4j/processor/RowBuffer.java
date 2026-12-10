@@ -594,8 +594,22 @@ final class RowBuffer implements AutoCloseable {
    * protocol requires.
    */
   long copyRows(long[] rows, int from, int count, ValueVector[] vectors, int outRow) {
+    return copyRows(rows, from, count, vectors, outRow, null);
+  }
+
+  /**
+   * {@link #copyRows(long[], int, int, ValueVector[], int)} with nested columns gathered through
+   * the calling worker's {@code readers} from {@link #readers}, or the buffer's own when {@code
+   * null}; a column whose vector is {@code null} is skipped (an intersect build's ID column, which
+   * another build writes).
+   */
+  long copyRows(
+      long[] rows, int from, int count, ValueVector[] vectors, int outRow, NestedValues[] readers) {
     long copied = 0;
     for (int c = 0; c < columns.length; c++) {
+      if (vectors[c] == null) {
+        continue;
+      }
       Column column = columns[c];
       switch (column.form) {
         case FIXED_1, FIXED_2, FIXED_4, FIXED_8, FIXED_16 -> {
@@ -648,7 +662,9 @@ final class RowBuffer implements AutoCloseable {
           copied += 4L * count;
         }
         case LIST, FIXED_LIST, STRUCT, DENSE_UNION ->
-            copied += column.nested.gather(column.store, rows, from, count, vectors[c], outRow);
+            copied +=
+                (readers == null ? column.nested : readers[c])
+                    .gather(column.store, rows, from, count, vectors[c], outRow);
       }
     }
     copiedBytes += copied;

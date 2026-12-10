@@ -25,6 +25,10 @@ import java.util.Optional;
  * property, or exactly the comprehension's projection lists when it has them, in list order, as
  * native {@code createRecursiveQueryRel} binds them. {@code valueType} is that type, built once.
  *
+ * <p>A shortest-path kind (change 152) records its {@link RecursiveSearch}; a weighted one also the
+ * {@code WSHORTEST} weight, a property of the intermediate relationship, and the virtual {@code
+ * _COST} property, native's hidden {@code <name>_cost} column, that {@code cost} returns.
+ *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */
 public record RecursiveInfo(
@@ -38,7 +42,10 @@ public record RecursiveInfo(
     PropertyExpression length,
     List<PropertyExpression> nodeProperties,
     List<PropertyExpression> relProperties,
-    LogicalType valueType) {
+    LogicalType valueType,
+    RecursiveSearch search,
+    Optional<PropertyExpression> weight,
+    Optional<PropertyExpression> cost) {
 
   public RecursiveInfo {
     if (lowerBound < 0) throw new IllegalArgumentException("lowerBound");
@@ -55,6 +62,15 @@ public record RecursiveInfo(
     nodeProperties = List.copyOf(nodeProperties);
     relProperties = List.copyOf(relProperties);
     Objects.requireNonNull(valueType, "valueType");
+    Objects.requireNonNull(search, "search");
+    Objects.requireNonNull(weight, "weight");
+    Objects.requireNonNull(cost, "cost");
+    if (search.weighted() != weight.isPresent() || weight.isPresent() != cost.isPresent()) {
+      throw new IllegalArgumentException("a weighted search carries its weight and cost");
+    }
+    if (cost.isPresent() && !cost.get().propertyName().equals(COST)) {
+      throw new IllegalArgumentException("the cost property is " + COST);
+    }
   }
 
   /** The recursive details with the value type built from the projected properties. */
@@ -80,9 +96,43 @@ public record RecursiveInfo(
         length,
         nodeProperties,
         relProperties,
+        RecursiveSearch.VARIABLE_LENGTH,
+        Optional.empty(),
+        Optional.empty());
+  }
+
+  /** The recursive details of a search kind, with the value type built from the properties. */
+  public RecursiveInfo(
+      int lowerBound,
+      int upperBound,
+      PathSemantic semantic,
+      NodeExpression node,
+      RelExpression rel,
+      Optional<BoundExpression> relPredicate,
+      Optional<BoundExpression> nodePredicate,
+      PropertyExpression length,
+      List<PropertyExpression> nodeProperties,
+      List<PropertyExpression> relProperties,
+      RecursiveSearch search,
+      Optional<PropertyExpression> weight,
+      Optional<PropertyExpression> cost) {
+    this(
+        lowerBound,
+        upperBound,
+        semantic,
+        node,
+        rel,
+        relPredicate,
+        nodePredicate,
+        length,
+        nodeProperties,
+        relProperties,
         LogicalType.recursiveRel(
             BoundExpression.nodeValueType(nodeProperties),
-            BoundExpression.relValueType(relProperties, rel.internalId())));
+            BoundExpression.relValueType(relProperties, rel.internalId())),
+        search,
+        weight,
+        cost);
   }
 
   /** The {@code _NODES} element type: the intermediate node value. */
@@ -97,6 +147,9 @@ public record RecursiveInfo(
 
   /** Native {@code InternalKeyword::LENGTH}. */
   public static final String LENGTH = "_LENGTH";
+
+  /** The virtual property of a weighted shortest path's total weight. */
+  public static final String COST = "_COST";
 
   /** The catalog IDs of the recursive relationship's inner tables, in entry order. */
   public List<Long> relTableIds() {

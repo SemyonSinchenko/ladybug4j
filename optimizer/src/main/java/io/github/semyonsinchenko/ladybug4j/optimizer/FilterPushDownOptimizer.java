@@ -31,6 +31,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryK
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.TableFunctionCall;
 import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative;
 import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.PrimaryKeyLookupCandidate;
 import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
@@ -152,9 +153,11 @@ final class FilterPushDownOptimizer extends NativePass {
           OrderBy _,
           MultiplicityReducer _,
           Limit _,
+          LogicalOperator.Unwind _,
           RecursiveExtend _,
           PathPropertyProbe _,
           HashJoin _,
+          LogicalOperator.Union _,
           Intersect _,
           SemiMasker _,
           Accumulate _,
@@ -163,6 +166,7 @@ final class FilterPushDownOptimizer extends NativePass {
           CountAntiEdgeChain _,
           QueryPrimaryKeyLookup _,
           DummyScan _,
+          TableFunctionCall _,
           ExpressionsScan _,
           EmptyResult _ -> {
         List<LogicalOperator> children = new ArrayList<>();

@@ -1797,6 +1797,213 @@
       }
     },
     {
+      "id": "string-ends-with-function",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE ends_with(p.firstName, \"n\") RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "string-starts-with-function",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE starts_with(p.firstName, \"A\") RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "string-case-trim",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN upper(p.firstName), initcap(p.lastName), trim(p.firstName), ltrim(p.firstName), rtrim(p.lastName)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "UPPER(p.firstName)",
+            "typeId": 50
+          },
+          {
+            "name": "INITCAP(p.lastName)",
+            "typeId": 50
+          },
+          {
+            "name": "TRIM(p.firstName)",
+            "typeId": 50
+          },
+          {
+            "name": "LTRIM(p.firstName)",
+            "typeId": 50
+          },
+          {
+            "name": "RTRIM(p.lastName)",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "string-repeat-replace-pad",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN repeat(p.firstName, 2), replace(p.firstName, \"a\", \"b\"), lpad(p.firstName, 8, \"*\"), rpad(p.lastName, 8, \"*\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "REPEAT(p.firstName,2)",
+            "typeId": 50
+          },
+          {
+            "name": "REPLACE(p.firstName,a,b)",
+            "typeId": 50
+          },
+          {
+            "name": "LPAD(p.firstName,8,*)",
+            "typeId": 50
+          },
+          {
+            "name": "RPAD(p.lastName,8,*)",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "string-graphemes",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN substring(p.firstName, 2, 3), left(p.firstName, 2), right(p.lastName, 2), reverse(p.firstName), array_extract(p.firstName, 1), size(p.lastName), list_extract(p.lastName, 2)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "SUBSTR(p.firstName,2,3)",
+            "typeId": 50
+          },
+          {
+            "name": "LEFT(p.firstName,2)",
+            "typeId": 50
+          },
+          {
+            "name": "RIGHT(p.lastName,2)",
+            "typeId": 50
+          },
+          {
+            "name": "REVERSE(p.firstName)",
+            "typeId": 50
+          },
+          {
+            "name": "ARRAY_EXTRACT(p.firstName,1)",
+            "typeId": 50
+          },
+          {
+            "name": "SIZE(p.lastName)",
+            "typeId": 23
+          },
+          {
+            "name": "LIST_EXTRACT(p.lastName,2)",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "string-split-part",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN split_part(p.firstName, \"a\", 1), split_part(\"a,b\", \",\", 2) AS b",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "SPLIT_PART(p.firstName,a,1)",
+            "typeId": 50
+          },
+          {
+            "name": "b",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "string-functions-folded",
+      "intent": "bound",
+      "query": "RETURN lower(\"ABC\") AS l, substr(\"hello\", 2, 3), lpad(\"x\", 3, \"-\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "l",
+            "typeId": 50
+          },
+          {
+            "name": "SUBSTR(hello,2,3)",
+            "typeId": 50
+          },
+          {
+            "name": "LPAD(x,3,-)",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "abc",
+            "ell",
+            "--x"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "string-function-implicit-cast",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN lower(p.ID)",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LOWER(CAST(p.ID, STRING))",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
       "id": "date-valid-00",
       "intent": "bound",
       "query": "RETURN DATE(\"1990-01-01\")",
@@ -5154,9 +5361,8 @@
     },
     {
       "id": "unsupported-starts-with",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) WHERE p.firstName STARTS WITH \"A\" RETURN p.ID",
-      "feature": "LBJ-binder-unsupported-expressions",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -5172,9 +5378,8 @@
     },
     {
       "id": "unsupported-ends-with",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) WHERE p.firstName ENDS WITH \"A\" RETURN p.ID",
-      "feature": "LBJ-binder-unsupported-expressions",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -5587,9 +5792,8 @@
     },
     {
       "id": "unsupported-builtin-lower",
-      "intent": "unsupported",
+      "intent": "bound",
       "query": "MATCH (p:Person) RETURN lower(p.firstName)",
-      "feature": "LBJ-function-unsupported-builtin",
       "oracle": {
         "outcome": "bound",
         "phase": null,
@@ -11156,6 +11360,1292 @@
           }
         ],
         "rows": []
+      }
+    },
+    {
+      "id": "call-show-tables",
+      "intent": "bound",
+      "query": "CALL show_tables() RETURN *",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "id",
+            "typeId": 27
+          },
+          {
+            "name": "name",
+            "typeId": 50
+          },
+          {
+            "name": "type",
+            "typeId": 50
+          },
+          {
+            "name": "database name",
+            "typeId": 50
+          },
+          {
+            "name": "comment",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "49",
+            "replyOfPost",
+            "REL",
+            "main(graph)",
+            ""
+          ],
+          [
+            "45",
+            "likePost",
+            "REL",
+            "main(graph)",
+            ""
+          ],
+          [
+            "3",
+            "Person",
+            "NODE",
+            "main(graph)",
+            ""
+          ]
+        ]
+      }
+    },
+    {
+      "id": "call-table-info-node",
+      "intent": "bound",
+      "query": "CALL table_info(\"Person\") RETURN *",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "property id",
+            "typeId": 24
+          },
+          {
+            "name": "name",
+            "typeId": 50
+          },
+          {
+            "name": "type",
+            "typeId": 50
+          },
+          {
+            "name": "default expression",
+            "typeId": 50
+          },
+          {
+            "name": "primary key",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "0",
+            "ID",
+            "INT64",
+            "NULL",
+            "True"
+          ],
+          [
+            "1",
+            "firstName",
+            "STRING",
+            "NULL",
+            "False"
+          ],
+          [
+            "2",
+            "lastName",
+            "STRING",
+            "NULL",
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "call-table-info-rel",
+      "intent": "bound",
+      "query": "CALL table_info(\"knows\") RETURN *",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "property id",
+            "typeId": 24
+          },
+          {
+            "name": "name",
+            "typeId": 50
+          },
+          {
+            "name": "type",
+            "typeId": 50
+          },
+          {
+            "name": "default expression",
+            "typeId": 50
+          },
+          {
+            "name": "storage_direction",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "1",
+            "creationDate",
+            "TIMESTAMP",
+            "NULL",
+            "both"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "call-show-connection",
+      "intent": "bound",
+      "query": "CALL show_connection(\"knows\") RETURN *",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "source table name",
+            "typeId": 50
+          },
+          {
+            "name": "destination table name",
+            "typeId": 50
+          },
+          {
+            "name": "source table primary key",
+            "typeId": 50
+          },
+          {
+            "name": "destination table primary key",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "Person",
+            "Person",
+            "ID",
+            "ID"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "call-yield-renamed",
+      "intent": "bound",
+      "query": "CALL show_tables() YIELD id AS i, name AS n, type AS t, `database name` AS d, comment AS c RETURN n, t",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n",
+            "typeId": 50
+          },
+          {
+            "name": "t",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "replyOfPost",
+            "REL"
+          ],
+          [
+            "likePost",
+            "REL"
+          ],
+          [
+            "Person",
+            "NODE"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "call-where",
+      "intent": "bound",
+      "query": "CALL show_tables() WHERE type = \"NODE\" RETURN name",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "name",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "Person"
+          ],
+          [
+            "Place"
+          ],
+          [
+            "Tag"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "call-after-match",
+      "intent": "bound",
+      "query": "MATCH (p:Person) CALL show_tables() RETURN count(*)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "call-folded-function-argument",
+      "intent": "bound",
+      "query": "CALL table_info(lower(\"PERSON\")) RETURN name",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "name",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "ID"
+          ],
+          [
+            "firstName"
+          ],
+          [
+            "lastName"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "call-db-version",
+      "intent": "bound",
+      "query": "CALL db_version() RETURN *",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "version",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "0.22.1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "call-storage-version",
+      "intent": "bound",
+      "query": "CALL storage_version() RETURN *",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "version",
+            "typeId": 27
+          }
+        ],
+        "rows": [
+          [
+            "49"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "call-show-sequences",
+      "intent": "bound",
+      "query": "CALL show_sequences() RETURN *",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "name",
+            "typeId": 50
+          },
+          {
+            "name": "database name",
+            "typeId": 50
+          },
+          {
+            "name": "start value",
+            "typeId": 23
+          },
+          {
+            "name": "increment",
+            "typeId": 23
+          },
+          {
+            "name": "min value",
+            "typeId": 23
+          },
+          {
+            "name": "max value",
+            "typeId": 23
+          },
+          {
+            "name": "cycle",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "call-show-macros",
+      "intent": "bound",
+      "query": "CALL show_macros() RETURN *",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "name",
+            "typeId": 50
+          },
+          {
+            "name": "definition",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "call-show-indexes",
+      "intent": "bound",
+      "query": "CALL show_indexes() RETURN *",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "table_name",
+            "typeId": 50
+          },
+          {
+            "name": "index_name",
+            "typeId": 50
+          },
+          {
+            "name": "index_type",
+            "typeId": 50
+          },
+          {
+            "name": "property_names",
+            "typeId": 52
+          },
+          {
+            "name": "extension_loaded",
+            "typeId": 22
+          },
+          {
+            "name": "index_definition",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "Person",
+            "_PK",
+            "HASH",
+            "[ID]",
+            "True",
+            ""
+          ],
+          [
+            "Place",
+            "_PK",
+            "HASH",
+            "[ID]",
+            "True",
+            ""
+          ],
+          [
+            "Tag",
+            "_PK",
+            "HASH",
+            "[ID]",
+            "True",
+            ""
+          ]
+        ]
+      }
+    },
+    {
+      "id": "call-show-attached-databases",
+      "intent": "bound",
+      "query": "CALL show_attached_databases() RETURN *",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "name",
+            "typeId": 50
+          },
+          {
+            "name": "database type",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "call-show-warnings",
+      "intent": "bound",
+      "query": "CALL show_warnings() RETURN *",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "query_id",
+            "typeId": 27
+          },
+          {
+            "name": "message",
+            "typeId": 50
+          },
+          {
+            "name": "file_path",
+            "typeId": 50
+          },
+          {
+            "name": "line_number",
+            "typeId": 27
+          },
+          {
+            "name": "skipped_line_or_record",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "call-show-loaded-extensions",
+      "intent": "bound",
+      "query": "CALL show_loaded_extensions() RETURN *",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "extension name",
+            "typeId": 50
+          },
+          {
+            "name": "extension source",
+            "typeId": 50
+          },
+          {
+            "name": "extension path",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "call-show-official-extensions",
+      "intent": "bound",
+      "query": "CALL show_official_extensions() RETURN *",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "name",
+            "typeId": 50
+          },
+          {
+            "name": "description",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "ADBC",
+            "Adds support for reading from ADBC data sources"
+          ],
+          [
+            "ALGO",
+            "Adds support for graph algorithms"
+          ],
+          [
+            "AZURE",
+            "Adds support for reading from azure blob storage"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "call-show-projected-graphs",
+      "intent": "bound",
+      "query": "CALL show_projected_graphs() RETURN *",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "name",
+            "typeId": 50
+          },
+          {
+            "name": "type",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "call-yield-missing-column",
+      "intent": "binder-error",
+      "query": "CALL show_tables() YIELD name RETURN name",
+      "span": {
+        "text": "show_tables()",
+        "startOffset": 5
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Output variables must all appear in the yield clause.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "call-missing-table",
+      "intent": "catalog-error",
+      "query": "CALL table_info(\"Nope\") RETURN *",
+      "span": {
+        "text": "table_info(\"Nope\")",
+        "startOffset": 5
+      },
+      "oracle": {
+        "outcome": "catalog-error",
+        "phase": "prepare",
+        "message": "Catalog exception: Nope does not exist in catalog.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "call-connection-of-node",
+      "intent": "binder-error",
+      "query": "CALL show_connection(\"Person\") RETURN *",
+      "span": {
+        "text": "show_connection(\"Person\")",
+        "startOffset": 5
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Show connection can only be called on a rel table!",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "call-unknown-function",
+      "intent": "catalog-error",
+      "query": "CALL nope() RETURN *",
+      "span": {
+        "text": "nope()",
+        "startOffset": 5
+      },
+      "oracle": {
+        "outcome": "catalog-error",
+        "phase": "prepare",
+        "message": "Catalog exception: function nope does not exist.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "call-scalar-function",
+      "intent": "binder-error",
+      "query": "CALL lower(\"a\") RETURN *",
+      "span": {
+        "text": "lower(\"a\")",
+        "startOffset": 5
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: lower is not a table or algorithm function.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "call-wrong-arity",
+      "intent": "binder-error",
+      "query": "CALL table_info() RETURN *",
+      "span": {
+        "text": "table_info()",
+        "startOffset": 5
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function table_info did not receive correct arguments:\nActual:   ()\nExpected: (STRING)\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "call-non-boolean-where",
+      "intent": "binder-error",
+      "query": "CALL table_info(\"Person\") WHERE name RETURN *",
+      "span": {
+        "text": "table_info(\"Person\")",
+        "startOffset": 5
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Expression name has data type STRING but expected BOOL. Implicit cast is not supported.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "call-current-setting",
+      "intent": "unsupported",
+      "query": "CALL current_setting(\"threads\") RETURN *",
+      "feature": "LBJ-function-table-functions",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "threads",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "call-show-functions",
+      "intent": "unsupported",
+      "query": "CALL show_functions() RETURN *",
+      "feature": "LBJ-function-table-functions",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "name",
+            "typeId": 50
+          },
+          {
+            "name": "type",
+            "typeId": 50
+          },
+          {
+            "name": "signature",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "SHOW_ATTACHED_DATABASES",
+            "TABLE FUNCTION",
+            "()"
+          ],
+          [
+            "STATS_INFO",
+            "TABLE FUNCTION",
+            "(STRING)"
+          ],
+          [
+            "SHOW_CONNECTION",
+            "TABLE FUNCTION",
+            "(STRING)"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "call-with-projected-literal-argument",
+      "intent": "bound",
+      "query": "WITH \"Person\" AS t CALL table_info(t) RETURN *",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "t",
+            "typeId": 50
+          },
+          {
+            "name": "property id",
+            "typeId": 24
+          },
+          {
+            "name": "name",
+            "typeId": 50
+          },
+          {
+            "name": "type",
+            "typeId": 50
+          },
+          {
+            "name": "default expression",
+            "typeId": 50
+          },
+          {
+            "name": "primary key",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "Person",
+            "0",
+            "ID",
+            "INT64",
+            "NULL",
+            "True"
+          ],
+          [
+            "Person",
+            "1",
+            "firstName",
+            "STRING",
+            "NULL",
+            "False"
+          ],
+          [
+            "Person",
+            "2",
+            "lastName",
+            "STRING",
+            "NULL",
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "call-with-property-argument",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) CALL table_info(p.firstName) RETURN *",
+      "span": {
+        "text": "p.firstName",
+        "startOffset": 33
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: p.firstName has type PROPERTY but LITERAL,PARAMETER,PATTERN was expected.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "type-blob-literal",
+      "intent": "bound",
+      "query": "RETURN BLOB('\\\\xAA\\\\xBB'), TO_BLOB('ab')",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_BLOB(\\xAA\\xBB)",
+            "typeId": 51
+          },
+          {
+            "name": "TO_BLOB(ab)",
+            "typeId": 51
+          }
+        ],
+        "rows": [
+          [
+            "\\xAA\\xBB",
+            "ab"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "type-blob-functions",
+      "intent": "bound",
+      "query": "RETURN octet_length(BLOB('\\\\xAA b')), encode('café'), decode(BLOB('ok'))",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "OCTET_LENGTH(TO_BLOB(\\xAA b))",
+            "typeId": 23
+          },
+          {
+            "name": "ENCODE(café)",
+            "typeId": 51
+          },
+          {
+            "name": "DECODE(TO_BLOB(ok))",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "3",
+            "caf\\xC3\\xA9",
+            "ok"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "type-blob-cast-string",
+      "intent": "bound",
+      "query": "RETURN CAST(BLOB('\\\\x00a') AS STRING)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(TO_BLOB(\\x00a), STRING)",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "\\x00a"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "type-uuid-literal",
+      "intent": "bound",
+      "query": "RETURN UUID('{A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11}'), TO_UUID('a0eebc999c0b4ef8bb6d6bb9bd380a11')",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_UUID({A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11})",
+            "typeId": 59
+          },
+          {
+            "name": "TO_UUID(a0eebc999c0b4ef8bb6d6bb9bd380a11)",
+            "typeId": 59
+          }
+        ],
+        "rows": [
+          [
+            "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+            "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "type-uuid-cast",
+      "intent": "bound",
+      "query": "RETURN CAST('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11' AS UUID), CAST(UUID('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11') AS STRING)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST(a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11, UUID)",
+            "typeId": 59
+          },
+          {
+            "name": "CAST(TO_UUID(a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11), STRING)",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+            "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "type-json-cast",
+      "intent": "bound",
+      "query": "RETURN CAST('{\"a\": 1}' AS JSON), CAST(CAST('[1]' AS JSON) AS STRING)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CAST({\"a\": 1}, JSON)",
+            "typeId": 60
+          },
+          {
+            "name": "CAST(CAST([1], JSON), STRING)",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "{\"a\": 1}",
+            "[1]"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "type-blob-bad-escape",
+      "intent": "conversion-error",
+      "query": "RETURN BLOB('\\\\xgg')",
+      "span": {
+        "text": "BLOB('\\\\xgg')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Invalid hex escape code encountered in string -> blob conversion: \\xgg",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "type-blob-unterminated",
+      "intent": "conversion-error",
+      "query": "RETURN BLOB('\\\\xa')",
+      "span": {
+        "text": "BLOB('\\\\xa')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Invalid hex escape code encountered in string -> blob conversion: unterminated escape code at end of string",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "type-blob-non-ascii",
+      "intent": "conversion-error",
+      "query": "RETURN BLOB('é')",
+      "span": {
+        "text": "BLOB('é')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Invalid byte encountered in STRING -> BLOB conversion. All non-ascii characters must be escaped with hex codes (e.g. \\xAA)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "type-uuid-invalid",
+      "intent": "conversion-error",
+      "query": "RETURN UUID('0')",
+      "span": {
+        "text": "UUID('0')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Invalid UUID: 0",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "type-decode-invalid",
+      "intent": "runtime-error",
+      "query": "RETURN decode(BLOB('\\\\xFF'))",
+      "span": {
+        "text": "decode(BLOB('\\\\xFF'))",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "prepare",
+        "message": "Runtime exception: Failure in decode: could not convert blob to UTF8 string, the blob contained invalid UTF8 characters",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "regex-folded",
+      "intent": "bound",
+      "query": "RETURN regexp_matches('anabanana', '(an)*') AS m, regexp_full_match('abc', 'a.c') AS f, regexp_replace('banana', 'a*', '-', 'g') AS r, regexp_extract('hello_world', '([a-z ]+)_?', 1) AS e",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "m",
+            "typeId": 22
+          },
+          {
+            "name": "f",
+            "typeId": 22
+          },
+          {
+            "name": "r",
+            "typeId": 50
+          },
+          {
+            "name": "e",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "True",
+            "True",
+            "-b-n-n-",
+            "hello"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "regex-list-folded",
+      "intent": "bound",
+      "query": "RETURN regexp_extract_all('hello_world', '([a-z ]+)_?') AS a, regexp_split_to_array('hello world', ' ') AS s",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a",
+            "typeId": 52
+          },
+          {
+            "name": "s",
+            "typeId": 52
+          }
+        ],
+        "rows": [
+          [
+            "[hello_,world]",
+            "[hello,world]"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "regex-match-operator",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.firstName =~ 'A.*' RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "regex-columns",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN regexp_full_match(p.firstName, 'A.*'), regexp_matches(p.firstName, p.lastName), regexp_replace(p.firstName, p.lastName, 'x'), regexp_replace(p.firstName, 'a', 'x', 'g'), regexp_extract(p.firstName, 'A(.)', 1), regexp_extract_all(p.firstName, p.lastName, 0), regexp_split_to_array(p.firstName, 'a')",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "REGEXP_FULL_MATCH(p.firstName,A.*)",
+            "typeId": 22
+          },
+          {
+            "name": "REGEXP_MATCHES(p.firstName,p.lastName)",
+            "typeId": 22
+          },
+          {
+            "name": "REGEXP_REPLACE(p.firstName,p.lastName,x)",
+            "typeId": 50
+          },
+          {
+            "name": "REGEXP_REPLACE(p.firstName,a,x,g)",
+            "typeId": 50
+          },
+          {
+            "name": "REGEXP_EXTRACT(p.firstName,A(.),1)",
+            "typeId": 50
+          },
+          {
+            "name": "REGEXP_EXTRACT_ALL(p.firstName,p.lastName,0)",
+            "typeId": 52
+          },
+          {
+            "name": "REGEXP_SPLIT_TO_ARRAY(p.firstName,a)",
+            "typeId": 52
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "regex-group-out-of-range",
+      "intent": "runtime-error",
+      "query": "RETURN regexp_extract('abc', 'b', -1)",
+      "span": {
+        "text": "regexp_extract('abc', 'b', -1)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "prepare",
+        "message": "Runtime exception: Regex match group index is out of range",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "regex-invalid-pattern-group",
+      "intent": "runtime-error",
+      "query": "RETURN regexp_extract_all('abc', '(')",
+      "span": {
+        "text": "regexp_extract_all('abc', '(')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "prepare",
+        "message": "Runtime exception: Regex match group index is out of range",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "regex-replace-option-value",
+      "intent": "binder-error",
+      "query": "RETURN regexp_replace('abc', 'b', 'x', 'l')",
+      "span": {
+        "text": "'l'",
+        "startOffset": 39
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: regex_replace can only support global replace option: g.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "regex-replace-option-type",
+      "intent": "binder-error",
+      "query": "RETURN regexp_replace('abc', 'b', 'x', 5)",
+      "span": {
+        "text": "5",
+        "startOffset": 39
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: 5 has data type INT64 but STRING was expected.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "regex-replace-option-property",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN regexp_replace(p.firstName, 'b', 'x', p.lastName)",
+      "span": {
+        "text": "p.lastName",
+        "startOffset": 62
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: p.lastName has type PROPERTY but LITERAL was expected.",
+        "columns": null,
+        "rows": null
       }
     },
     {

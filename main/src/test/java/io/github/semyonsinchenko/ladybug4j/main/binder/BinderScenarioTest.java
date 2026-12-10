@@ -40,8 +40,6 @@ import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.SideEffect;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
-import io.github.semyonsinchenko.ladybug4j.parser.UnsupportedSyntax;
-import io.github.semyonsinchenko.ladybug4j.parser.UnsupportedSyntaxException;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.query.QueryPart;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
@@ -92,25 +90,18 @@ class BinderScenarioTest {
   }
 
   @Test
-  void aHandBuiltUnionRejectsWithTheParserCode() {
+  void aHandBuiltUnionBindsLikeItsParsedText() {
     RegularQuery parsed = (RegularQuery) BinderFixtures.parse("MATCH (a:Person) RETURN a.ID");
     SingleQuery single = parsed.singleQueries().getFirst();
     RegularQuery union =
         new RegularQuery(
             List.of(single, single), List.of(false), parsed.parameters(), parsed.span());
-    UnsupportedSyntaxException unionFailure =
-        assertThrows(
-            UnsupportedSyntaxException.class,
-            () -> Binder.bind(union, TestSchemas.benchmark(), REGISTRY, TestConstants.evaluator()));
-    assertEquals(UnsupportedSyntax.UNION, unionFailure.feature());
-    assertEquals(40, unionFailure.feature().stableCode());
-
-    for (String query : List.of("MATCH (a) RETURN a UNION MATCH (b) RETURN b")) {
-      UnsupportedSyntaxException parserFailure =
-          assertThrows(UnsupportedSyntaxException.class, () -> BinderFixtures.parse(query));
-      assertEquals(parserFailure.diagnosticId(), unionFailure.diagnosticId(), query);
-      assertEquals(parserFailure.feature(), unionFailure.feature(), query);
-    }
+    BoundRegularQuery bound =
+        (BoundRegularQuery)
+            Binder.bind(union, TestSchemas.benchmark(), REGISTRY, TestConstants.evaluator());
+    assertEquals(2, bound.singleQueries().size());
+    assertFalse(bound.unionAll());
+    assertEquals(1, bound.statementResult().columns().size());
   }
 
   @Test
@@ -309,8 +300,6 @@ class BinderScenarioTest {
   void unsupportedOperatorsNameTheOperator() {
     String[][] cases = {
       {"XOR", "p.ID = 1 XOR p.ID = 2"},
-      {"STARTS_WITH", "p.firstName STARTS WITH \"A\""},
-      {"ENDS_WITH", "p.firstName ENDS WITH \"A\""},
     };
     for (String[] operatorCase : cases) {
       UnsupportedFeatureException e =
@@ -322,6 +311,30 @@ class BinderScenarioTest {
           e.getMessage().contains(": " + operatorCase[0] + " operator: "),
           operatorCase[0] + " not named in: " + e.getMessage());
     }
+  }
+
+  /** Change 156: native lowers the operators to the string functions. */
+  @Test
+  void startsWithAndEndsWithBindToTheirFunctions() {
+    BoundExpression predicate =
+        match(
+                bind(
+                    "MATCH (p:Person) WHERE p.firstName STARTS WITH \"A\" AND p.firstName ENDS"
+                        + " WITH \"n\" RETURN p.ID"))
+            .predicate()
+            .orElseThrow();
+    List<BoundExpression> conjuncts = predicate.children();
+    assertEquals(
+        ScalarImplementation.STARTS_WITH,
+        assertInstanceOf(ScalarFunctionExpression.class, conjuncts.get(0))
+            .overload()
+            .scalarImplementation());
+    assertEquals(
+        ScalarImplementation.ENDS_WITH,
+        assertInstanceOf(ScalarFunctionExpression.class, conjuncts.get(1))
+            .overload()
+            .scalarImplementation());
+    assertEquals(LogicalType.BOOL, conjuncts.get(0).type());
   }
 
   @Test
@@ -691,7 +704,8 @@ class BinderScenarioTest {
    */
   @Test
   void sumAndMinOverATypeThatIsNotQueryFailWithUnsupportedTypes() {
-    // UUID is a comparable native type whose MIN and MAX overloads stay unimplemented.
+    // POINTER is a catalog-only type: its MIN and MAX overloads stay unimplemented (UUID became
+    // QUERY in change 158).
     CatalogSnapshot base =
         new TestCatalog()
             .node(
@@ -703,7 +717,7 @@ class BinderScenarioTest {
             .build();
     CatalogSnapshot catalog =
         InMemoryTables.withPropertyType(
-            base, "Person", "token", LogicalType.of(LogicalTypeId.UUID));
+            base, "Person", "token", LogicalType.of(LogicalTypeId.POINTER));
     for (String query :
         List.of(
             "MATCH (p:Person) RETURN MIN(p.token)",

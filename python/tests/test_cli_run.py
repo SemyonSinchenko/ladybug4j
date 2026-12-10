@@ -97,8 +97,8 @@ def test_a_syntax_error(tmp_path):
 
 
 def test_an_unsupported_feature(tmp_path):
-    unwind = "UNWIND [1, 2] AS x RETURN x"
-    line = single_error_line(ladybug4j_command(tmp_path, "-c", unwind), 1)
+    write = "MATCH (a) SET a.x = 1 RETURN a"
+    line = single_error_line(ladybug4j_command(tmp_path, "-c", write), 1)
     assert line.startswith("LBJ-parser-unsupported-clauses: ")
 
 

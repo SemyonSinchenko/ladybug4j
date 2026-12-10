@@ -32,6 +32,7 @@ Mapping and execution SHALL be implemented for:
 - dummy scan, empty result, and expressions scan over an outer accumulate;
 - regular accumulate with flat or unflat columns, and optional accumulate without a mark;
 - inner and left hash join on node internal-ID keys, as a build sink and a probe operator;
+- worst-case optimal intersect, as one intersect build sink per key and an intersect probe operator;
 - primary-key lookup join, resolving the outer row's node internal ID directly to its offset, without an index probe, once per flat outer row;
 - semi masker;
 - hash aggregate and simple aggregate, each as a sink and a result scan source;
@@ -67,6 +68,10 @@ Mapping and execution SHALL be implemented for:
 - **WHEN** a plan whose chosen join is a primary-key lookup join is executed against the benchmark fixture database, including outer rows whose internal-ID key is null, names another table, lies past the committed row count, or names a deleted row
 - **THEN** it returns the reference result, those outer rows produce no output, no primary-key index is probed whatever the index mode, and its work counters show one lookup per flat outer row
 
+#### Scenario: Intersect executes
+- **WHEN** a plan whose cycle closes through an intersection is executed against the benchmark fixture database
+- **THEN** it returns the reference result, and each intersect build finishes in its own pipeline before the intersect reads its first probe row
+
 #### Scenario: Recursive extend executes
 - **WHEN** a variable-length plan with build-to-probe SIP is executed against the benchmark fixture database
 - **THEN** it returns the reference result, the recursive extend runs in its own pipeline, and a factorized-table scan feeds the hash-join probe
@@ -82,29 +87,6 @@ Mapping and execution SHALL be implemented for:
 #### Scenario: Count chains execute
 - **WHEN** a plan whose keyless `COUNT(*)` the optimizer rewrote to `COUNT_EXTEND_CHAIN` or `COUNT_ANTI_EDGE_CHAIN` is executed over an in-memory graph with one and with three workers
 - **THEN** it returns the count of the same query planned without the rewrite, and the execution leaves no outstanding lease
-
-### Requirement: Mapped but deferred operators fail at mapping
-Hash join on non-ID keys or with a `MARK` or `COUNT` join type, intersect, cross product, rel-table count, and secondary-index scan SHALL each have a located physical contract. Until their implementing stage, mapping a plan that contains one SHALL fail with that contract's stable unsupported-feature diagnostic. The failure SHALL happen before a snapshot is acquired, a buffer is allocated, or a task is scheduled.
-
-#### Scenario: Hash join plan rejected
-- **WHEN** a plan containing a hash join on a non-ID key is mapped
-- **THEN** mapping fails with the stable hash-join diagnostic, and the memory governor and snapshot registry are unchanged
-
-#### Scenario: Intersect plan rejected
-- **WHEN** a plan containing an intersect is mapped
-- **THEN** mapping fails with the stable intersect diagnostic, and the memory governor and snapshot registry are unchanged
-
-#### Scenario: Aggregate plan rejected
-- **WHEN** a plan containing an ordered aggregate above an intersect, `MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person), (a)-[:knows]->(c) RETURN a.ID, COUNT(*) AS n ORDER BY n DESC LIMIT 3`, is mapped
-- **THEN** mapping fails with the stable intersect diagnostic, and no aggregate, distinct, or order-by diagnostic is reported
-
-#### Scenario: Unknown planned access mode
-- **WHEN** a primary-key scan is planned with an index access mode that the opened storage cannot provide
-- **THEN** mapping fails with a stable diagnostic naming the table, the index, and the requested mode
-
-#### Scenario: Uncorrelated optional leg rejected
-- **WHEN** `MATCH (a:Person) OPTIONAL MATCH (b:Organisation) WHERE b.ID = 1 RETURN a.ID, b.ID` is executed
-- **THEN** mapping fails with `LBJ-processor-cross-product`, and the memory governor and snapshot registry are unchanged
 
 ### Requirement: Sink-separated pipelines
 A pipeline SHALL consist of one source, zero or more streaming operators, and one sink. Pipelines SHALL be cut exactly at sinks. A sink's materialized output SHALL become a source of a dependent pipeline, and that dependency SHALL be explicit in the physical plan.
@@ -185,7 +167,7 @@ Immutable operator configuration SHALL be shared by all workers. Mutable state S
 - **THEN** every reused execution returns the same results, errors and error order as a fresh execution with the same values
 
 ### Requirement: Factorization preserved across streaming operators
-Streaming operators SHALL preserve selections, multiplicity, factorization domains, and packed child slices of their input. Flatten SHALL expose one selected row of its group per output without copying vector data. Only the result collector and accumulate SHALL materialize rows, and each materialized expansion SHALL be counted.
+Streaming operators SHALL preserve selections, multiplicity, factorization domains, and packed child slices of their input. Flatten SHALL expose one selected row of its group per output without copying vector data. Only the result collector and accumulate SHALL materialize rows. The root result collector and the collectors of a union's arms SHALL be the only operators that expand a cross product of groups into rows, and each SHALL count every expanded row. An accumulate SHALL store factorized tuples without expanding them and SHALL count no flattened row.
 
 #### Scenario: Unflat neighbours stay factorized
 - **WHEN** an extend output passes through a filter on the bound node's flat columns
@@ -194,6 +176,10 @@ Streaming operators SHALL preserve selections, multiplicity, factorization domai
 #### Scenario: Multiplicity in results
 - **WHEN** a result collector receives a batch with multiplicity greater than one
 - **THEN** the result contains each tuple that many times, and the expansion is counted
+
+#### Scenario: Accumulate counts no flattened rows
+- **WHEN** a plan whose accumulate holds payloads of a flat group and an unflat group is executed with profiling
+- **THEN** the accumulate's profile counts its output rows and zero flattened rows
 
 ### Requirement: Bounded result-set reuse
 Each worker SHALL create one bounded set of result sets and vectors for its pipeline, when the worker starts, and SHALL reuse that set for every batch of the pipeline. Its storage SHALL be admitted by the memory governor and released when the worker ends. In steady state, operators SHALL allocate no Java object per row and no native buffer or heap array per batch, except the root result collector's buffers of a new result batch, as specified for root sink allocation. A pipeline whose operators need result states of several shapes MAY draw them from a bounded pool (the `common/vector-memory` reusable bounded buffer pools); taking a pooled set MUST NOT add a lock or other synchronization per batch on the worker's path.
@@ -876,7 +862,7 @@ A committed compatibility subset SHALL compare path-value queries against native
 - **THEN** every rendered result equals the committed native capture, as a multiset where the capture's order is not total, except `path-likes-acyclic`, which returns exactly the captured rows whose `is_acyclic(p)` is true, because the acyclic rule is GQL's
 
 ### Requirement: Accumulate with unflat payloads
-A regular accumulate SHALL map and execute when its payloads lie in unflat groups, as native `mapAccumulate` does. Its scan SHALL return every accumulated tuple, multiplicity included, exactly once: payloads in one group as dense batches into that group, payloads in several groups one tuple per batch with each payload in its own group. An optional accumulate SHALL map the same way. A logical accumulate carries no mark, so no marked accumulate reaches mapping. A payload whose type has no supported vector layout SHALL fail at mapping with the stable `LBJ-processor-accumulate-factorized` diagnostic.
+A regular accumulate SHALL map and execute when its payloads lie in unflat groups, as native `mapAccumulate` does. Payloads in one group, flat or unflat, SHALL be stored as that group's selected rows and scanned as dense batches into that group. Payloads in several groups SHALL be stored as factorized tuples, as native `FactorizedTable` stores them: one tuple per input batch, repeated per multiplicity, holding each flat payload's value and each unflat group's selected rows as one list. An input batch in which any group has no selected row SHALL store no tuple. The scan SHALL emit each stored tuple as one batch: the flat payloads in their single-state group, and each list whole in its own group. A list longer than its group's output chunk SHALL be emitted in pieces of that chunk's capacity, every combination of the pieces of a tuple's lists once. The scan SHALL return every tuple of the accumulate's input, multiplicity included, exactly once. An expressions scan SHALL read only flat payloads of a factorized table, one row per stored tuple; reading a list column SHALL fail at mapping as a planner invariant violation. An optional accumulate SHALL map the same way. A logical accumulate carries no mark, so no marked accumulate reaches mapping. A payload whose type has no supported vector layout SHALL fail at mapping with the stable `LBJ-processor-accumulate-factorized` diagnostic.
 
 #### Scenario: Probe-to-build semi mask over a carried part
 - **WHEN** a WITH query whose carried part feeds the probe side of a hash join is optimized with statistics that choose a probe-to-build semi mask, and is executed with 1 and 3 workers
@@ -886,13 +872,33 @@ A regular accumulate SHALL map and execute when its payloads lie in unflat group
 - **WHEN** an accumulate whose payloads lie in a flat group and an unflat group, or in two unflat groups, is executed
 - **THEN** its scan returns every tuple of the input once, and the plan returns the result of the same plan without the accumulate
 
+#### Scenario: One batch per stored tuple
+- **WHEN** an accumulate over a flat group and an unflat group receives batches whose unflat group selects several rows
+- **THEN** its table holds one tuple per non-empty input batch, and its scan emits one batch per tuple whose unflat chunk selects that batch's rows
+
+#### Scenario: Multiplicity repeats the tuple
+- **WHEN** an accumulate over two unflat groups receives batches with multiplicity 2
+- **THEN** its scan emits every stored tuple twice, each batch with multiplicity one, and the plan's result counts every row twice
+
+#### Scenario: Lists longer than the scan's chunk
+- **WHEN** a factorized table's lists are longer than the output chunks of its scan's pipeline
+- **THEN** the scan emits every combination of list pieces once, and the result equals the result with chunks large enough for every list
+
+#### Scenario: Empty groups store nothing
+- **WHEN** an input batch's unflat group selects no row
+- **THEN** the accumulate stores no tuple for that batch, and the result is unchanged
+
+#### Scenario: Expressions scan over a factorized table
+- **WHEN** a correlated optional leg's outer accumulate holds the flattened correlated node and an unflat group, and its expressions scan reads the correlated node's internal ID
+- **THEN** the expressions scan emits one row per stored tuple, and the query returns the hand-derived rows with 1 and 3 workers
+
 #### Scenario: Optional accumulate maps
 - **WHEN** an unmarked optional accumulate over a node-table scan is mapped
 - **THEN** mapping succeeds, as for a regular accumulate
 
 #### Scenario: Optional accumulate stays deferred
 - **WHEN** a logical accumulate is built
-- **THEN** it holds only its accumulate type, child and schema, so a marked optional accumulate cannot reach mapping
+- **THEN** it holds only its accumulate type, its flat expressions, child and schema, so a marked optional accumulate cannot reach mapping
 
 ### Requirement: Multi-part plans execute on the existing operators
 A plan of several query parts SHALL map onto the existing physical operators only. A WITH boundary SHALL add a pipeline cut only where its part's plan has a sink (aggregate, distinct, order-by or top-k, or the build side of the join the next part adds). A plain carried projection, filter, multiplicity reducer and limit SHALL stream in the pipeline of the operators below them.
@@ -919,13 +925,6 @@ A limit in a non-final part SHALL bound the rows that reach the next part to exa
 #### Scenario: Top-k feeds the next part
 - **WHEN** `MATCH (a:Person) WITH a ORDER BY a.ID DESC LIMIT 2 MATCH (a)-[:knows]->(b:Person) RETURN DISTINCT a.ID` runs with 3 workers over an in-memory graph where every person knows someone
 - **THEN** the result is the two largest person IDs
-
-### Requirement: Uncorrelated parts keep the cross-product placeholder
-A later part whose graph shares no node with the previous plan, and an uncorrelated optional leg, SHALL plan a native cross product, regular or optional, and SHALL then fail at mapping with the cross-product contract's stable unsupported-feature diagnostic, before a snapshot is acquired, a buffer is allocated, or a task is scheduled.
-
-#### Scenario: Match after a keyless aggregate
-- **WHEN** `MATCH (a:Person) WITH COUNT(*) AS n MATCH (b:Person) RETURN b.ID, n` is executed
-- **THEN** it fails with `LBJ-processor-cross-product`, and the memory governor and snapshot registry are unchanged
 
 ### Requirement: Cancellation and failure across parts
 Cancellation, a memory denial, or an evaluation error in any part of a multi-part plan or any optional leg SHALL cancel and join every pipeline, close every untransferred lease, and return no partial result, as for a single-part plan.
@@ -996,17 +995,6 @@ Plans with `EXISTS` and `COUNT` subqueries and pattern expressions SHALL execute
 #### Scenario: Correlated leg pipeline order
 - **WHEN** a correlated expressions-scan subquery runs
 - **THEN** the outer accumulate finishes before the build side's expressions scan starts, and the probe pipeline starts after the build finishes
-
-### Requirement: Subquery exclusions fail before side effects
-A subquery correlated through a property SHALL fail at mapping with the hash-join diagnostic, and an uncorrelated subquery with the cross-product diagnostic, before a snapshot is acquired, a buffer is allocated, or a task is scheduled.
-
-#### Scenario: Property-correlated subquery
-- **WHEN** `MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE b.ID > a.ID } RETURN a.ID` runs through `Connection`
-- **THEN** it fails with `LBJ-processor-hash-join`, and memory and snapshot counters are at baseline
-
-#### Scenario: Uncorrelated subquery
-- **WHEN** `MATCH (a:Person) WHERE EXISTS { MATCH (b:Person) WHERE b.ID = 3 } RETURN a.ID` runs through `Connection`
-- **THEN** it fails with `LBJ-processor-cross-product`, and memory and snapshot counters are at baseline
 
 ### Requirement: Cancellation and failure in subquery plans
 Cancelling a subquery plan, or failing it with a memory denial or an evaluation error, in the outer accumulate, the expressions-scan build, the count aggregate or the probe, SHALL release every lease and pin and return no partial result.
@@ -1283,3 +1271,92 @@ A task whose join probe drives passes SHALL run its workers once per pass, with 
 #### Scenario: Sink sees every pass
 - **WHEN** a pipeline runs three passes with two workers
 - **THEN** its sink's shared state receives six worker publications and is finalized once
+
+### Requirement: Shortest-path results
+A recursive extend of a shortest-path kind SHALL return, for each source and each destination other than the source that a path of at most the upper bound's hops reaches, the shortest such paths: by hop count for `SHORTEST` and `ALL SHORTEST`, by the sum of the relationships' weights for `WSHORTEST` and `ALL WSHORTEST`. `ALL` kinds SHALL return every such path, a weighted one every such path that visits no node twice; the other kinds exactly one per source and destination, which one is not specified. A destination no such path reaches SHALL return no row. A relationship predicate SHALL hold for every relationship and a node predicate for every intermediate node, as for every recursive relationship: a node failing the node predicate is reached as a destination but no path continues through it, where native also drops it as a destination. A weighted row SHALL carry the path's cost. A negative weight SHALL fail with native's runtime message `Found negative weight <w>. This is not a supported weight for <function>`, naming `WEIGHTED_SP_DESTINATIONS` when the path value is not used, `WEIGHTED_SP_PATHS` when it is, and `ALL_WEIGHTED_SP_PATHS` for `ALL WSHORTEST`; a null weight SHALL fail the same way with `Found null weight.`, where native reads an undefined value.
+
+#### Scenario: Unweighted kinds
+- **WHEN** `SHORTEST` and `ALL SHORTEST` patterns with upper bounds 1, 2, 3 and 5 run over a cyclic graph with parallel edges, a self-loop and an unreachable node, with 1 and 3 workers
+- **THEN** `ALL SHORTEST` returns exactly the reference's fewest-hop simple paths and `SHORTEST` one of them per source and destination
+
+#### Scenario: Weighted kinds
+- **WHEN** `WSHORTEST` and `ALL WSHORTEST` patterns over a `DOUBLE` and an `INT64` weight with zero-weight edges and ties run with the same bounds
+- **THEN** `ALL WSHORTEST` returns exactly the reference's lowest-cost simple paths with their costs and `WSHORTEST` one of them per source and destination
+
+#### Scenario: Predicates
+- **WHEN** a shortest pattern has a node predicate that one intermediate node fails, or a relationship predicate that drops one edge
+- **THEN** the results equal the reference that tests the node predicate on intermediate nodes and the relationship predicate on every edge
+
+#### Scenario: Out of bounds
+- **WHEN** a destination's shortest path has more hops than the upper bound, or no path reaches it
+- **THEN** the destination returns no row
+
+#### Scenario: Negative weight
+- **WHEN** a `WSHORTEST` pattern returning only the destination, one returning the path, and an `ALL WSHORTEST` pattern reach a relationship of weight -1
+- **THEN** they fail with native's message naming `WEIGHTED_SP_DESTINATIONS`, `WEIGHTED_SP_PATHS` and `ALL_WEIGHTED_SP_PATHS`
+
+### Requirement: UNWIND results
+An unwind SHALL emit, for each input tuple, one tuple per element of the tuple's list, the input's other groups repeating, as native `Unwind` does; a null or empty list emits nothing, and `[NULL]` one null element. A list that is not an input column SHALL be computed by a projection first. Elements SHALL be copied into the alias's chunk, at most its capacity per batch.
+
+#### Scenario: Native unwind cases
+- **WHEN** native's `unwind.test` cases run: literal, string and nested lists, expressions over the alias, a WITH filter, two nested unwinds, lists over node properties, a carried list, `WITH DISTINCT` after an unwind, and `range(1, 5000)`, with 1 and 3 workers
+- **THEN** each returns native's rows
+
+#### Scenario: Null and empty lists
+- **WHEN** `UNWIND NULL`, `UNWIND []` and `UNWIND [NULL]` run
+- **THEN** they return no row, no row, and one null row
+
+### Requirement: Deferred physical operators keep their contracts
+Hash join on non-ID keys or with a `MARK` or `COUNT` join type, rel-table count, and secondary-index scan SHALL each have a located physical contract. Until their implementing stage, mapping a plan that contains one SHALL fail with that contract's stable unsupported-feature diagnostic. The failure SHALL happen before a snapshot is acquired, a buffer is allocated, or a task is scheduled.
+
+#### Scenario: Hash join plan rejected
+- **WHEN** a plan containing a hash join on a non-ID key is mapped
+- **THEN** mapping fails with the stable hash-join diagnostic, and the memory governor and snapshot registry are unchanged
+
+#### Scenario: Unknown planned access mode
+- **WHEN** a primary-key scan is planned with an index access mode that the opened storage cannot provide
+- **THEN** mapping fails with a stable diagnostic naming the table, the index, and the requested mode
+
+### Requirement: Property-correlated subqueries fail before side effects
+A subquery correlated through a property SHALL fail at mapping with the hash-join diagnostic before a snapshot is acquired, a buffer is allocated, or a task is scheduled.
+
+#### Scenario: Property-correlated subquery
+- **WHEN** `MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE b.ID > a.ID } RETURN a.ID` runs through `Connection`
+- **THEN** it fails with `LBJ-processor-hash-join`, and memory and snapshot counters are at baseline
+
+### Requirement: Cross product results
+A cross product SHALL return every combination of a probe tuple and a build tuple, as native `CrossProduct` does: its build side is collected once into the execution's tables, as factorized tuples when its columns lie in several groups, and read back whole for every probe batch by each worker. A regular cross product over an empty build SHALL return no row; an optional one SHALL return each probe tuple once with its build columns null. An uncorrelated later part, an uncorrelated optional leg, an uncorrelated subquery and a disconnected pattern SHALL run through it.
+
+#### Scenario: Disconnected pattern
+- **WHEN** `MATCH (a:P), (o:O) RETURN a.id, o.id` and a filtered variant with an extension run with 1 and 3 workers
+- **THEN** every pair is returned once, and an empty side returns no row
+
+#### Scenario: Uncorrelated optional leg
+- **WHEN** `MATCH (a:P) OPTIONAL MATCH (b:O) WHERE b.id = 1 RETURN a.id, b.id` runs, and the same query whose filter matches no `O`
+- **THEN** every `a` is returned with `1`, and with null in the second
+
+#### Scenario: Match after a keyless aggregate
+- **WHEN** `MATCH (a:P) WITH COUNT(*) AS n MATCH (b:P) RETURN b.id, n` runs
+- **THEN** every `b` is returned with the count of `a`
+
+#### Scenario: Uncorrelated subquery
+- **WHEN** `MATCH (a:P) WHERE EXISTS { MATCH (b:P) WHERE b.id = 3 } RETURN a.id` runs, and the same query whose subquery matches nothing
+- **THEN** every `a` is returned, and no row
+
+### Requirement: UNION results
+A union SHALL return every row of each single query in order, as native `UnionAllScan` does: each arm's rows are collected, its groups expanded, and a scan reads every arm's table; `UNION` SHALL return each distinct row once through a distinct over the columns. An arm SHALL supply each column at its position, whatever it repeats, and an internal ID column is nullable when it is in any arm.
+
+#### Scenario: Union and union all
+- **WHEN** `MATCH (a:P) RETURN a.g UNION ALL MATCH (b:P) RETURN b.g` and its `UNION` form run with 1 and 3 workers
+- **THEN** the first returns every row of both arms and the second each group once
+
+#### Scenario: Arms of different shapes
+- **WHEN** a union of an extension, a scan returning one column twice, an empty arm, and an arm with its own order and limit runs
+- **THEN** it returns every row of every arm
+
+### Requirement: Table function call source
+The `TABLE_FUNCTION_CALL` source SHALL emit the bound rows of a table function call with one worker, writing at most a chunk's capacity of rows per batch into worker-owned vectors, one output variable per vector slot. It SHALL write `BOOL`, `INT32`, `INT64`, `UINT64`, `STRING` and `STRING` list values.
+
+#### Scenario: Rows over several batches
+- **WHEN** `CALL table_info('Wide') RETURN count(*)` runs with three workers over a node table of 5000 properties
+- **THEN** every property is returned once, across several batches

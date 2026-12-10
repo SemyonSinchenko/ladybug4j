@@ -154,6 +154,9 @@ public final class KeyShape {
         || FunctionRegistry.isFloating(id)
         || FunctionRegistry.isTemporal(id)
         || id == LogicalTypeId.STRING
+        || id == LogicalTypeId.BLOB
+        || id == LogicalTypeId.JSON
+        || id == LogicalTypeId.UUID
         || id == LogicalTypeId.INTERNAL_ID
         || id == LogicalTypeId.INT128
         || id == LogicalTypeId.UINT128

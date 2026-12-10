@@ -139,15 +139,7 @@ class WithTransformTest {
   @Test
   void unsupportedStructureInsideAWithPart() {
     String[][] cases = {
-      {"MATCH (a) WITH a UNWIND [1] AS x RETURN x", "UNWIND", "UNWIND [1] AS x"},
-      {"UNWIND [1] AS x WITH x AS y RETURN y", "UNWIND", "UNWIND [1] AS x"},
-      {"MATCH (a) WITH a CALL show_tables() RETURN name", "IN_QUERY_CALL", "CALL show_tables()"},
-      {
-        "MATCH (a)-[e* SHORTEST 1..2]->(b) WITH b RETURN b",
-        "RECURSIVE_RELATIONSHIP",
-        "-[e* SHORTEST 1..2]->"
-      },
-      {"MATCH (a) WITH a RETURN a UNION MATCH (b) RETURN b", "UNION", "UNION MATCH (b) RETURN b"},
+      {"MATCH (a) WITH a LOAD FROM 'f.csv' RETURN a", "LOAD_FROM", "LOAD FROM 'f.csv'"},
       {"MATCH (a) SET a.x = 1 WITH a RETURN a", "SET_CLAUSE", "SET a.x = 1"},
     };
     for (String[] c : cases) {

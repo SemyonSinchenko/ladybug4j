@@ -85,11 +85,13 @@ final class SyntheticScanTable {
     DICTIONARY,
   }
 
-  /** The UUID logical type frame: decodes as a frame but has no supported value body. */
-  static final LogicalTypeFrame UUID_TYPE =
+  /**
+   * A catalog-only type with no decodable value body (BLOB, UUID and JSON decode since change 158).
+   */
+  static final LogicalTypeFrame UNSUPPORTED_TYPE =
       LogicalTypeFrame.scalar(
           new SerializedLogicalType(
-              LogicalTypeId.UUID.nativeCode(),
+              LogicalTypeId.POINTER.nativeCode(),
               PhysicalTypeId.INT128.nativeCode(),
               SerializedLogicalType.CATEGORY_INTERNAL));
 
@@ -235,7 +237,16 @@ final class SyntheticScanTable {
 
     CatalogEntry.Payload payload =
         new CatalogEntry.NodeTablePayload(
-            propertyCollection(), columns.get(0).name(), List.of(), false, 0, "", 0, null, null);
+            "",
+            propertyCollection(),
+            columns.get(0).name(),
+            List.of(),
+            false,
+            0,
+            "",
+            0,
+            null,
+            null);
     CatalogEntry entry =
         new CatalogEntry(
             CatalogEntryTags.NODE_TABLE,

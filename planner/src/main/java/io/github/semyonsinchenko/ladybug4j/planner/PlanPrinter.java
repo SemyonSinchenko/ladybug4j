@@ -26,6 +26,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryK
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.TableFunctionCall;
 import java.util.List;
 
 /**
@@ -123,6 +124,7 @@ final class PlanPrinter {
               RecursiveExtend _,
               PathPropertyProbe _,
               NodeLabelFilter _,
+              LogicalOperator.Unwind _,
               Flatten _,
               Filter _,
               Projection _,
@@ -131,6 +133,7 @@ final class PlanPrinter {
               OrderBy _,
               MultiplicityReducer _,
               Limit _,
+              LogicalOperator.Union _,
               CrossProduct _,
               SemiMasker _,
               Accumulate _,
@@ -139,6 +142,7 @@ final class PlanPrinter {
               CountAntiEdgeChain _,
               QueryPrimaryKeyLookup _,
               DummyScan _,
+              TableFunctionCall _,
               ExpressionsScan _,
               EmptyResult _ ->
               SipInfo.NONE;
@@ -162,6 +166,7 @@ final class PlanPrinter {
           }
           case Extend extend -> extend.pushedPredicates();
           case NodeLabelFilter _,
+              LogicalOperator.Unwind _,
               Flatten _,
               Filter _,
               Projection _,
@@ -174,6 +179,7 @@ final class PlanPrinter {
               PathPropertyProbe _,
               HashJoin _,
               Intersect _,
+              LogicalOperator.Union _,
               CrossProduct _,
               SemiMasker _,
               Accumulate _,
@@ -182,6 +188,7 @@ final class PlanPrinter {
               CountAntiEdgeChain _,
               QueryPrimaryKeyLookup _,
               DummyScan _,
+              TableFunctionCall _,
               ExpressionsScan _,
               EmptyResult _ ->
               List.of();
@@ -267,7 +274,12 @@ final class PlanPrinter {
         out.append("LKP(").append(lookup.printExpressions()).append(')');
         encode(lookup.child(), out);
       }
+      case LogicalOperator.Union union -> {
+        out.append("U()");
+        encodeChildren(union.children(), out);
+      }
       case NodeLabelFilter _,
+          LogicalOperator.Unwind _,
           Flatten _,
           Projection _,
           Aggregate _,
@@ -283,6 +295,7 @@ final class PlanPrinter {
           CountExtendChain _,
           CountAntiEdgeChain _,
           DummyScan _,
+          TableFunctionCall _,
           ExpressionsScan _,
           EmptyResult _ -> {
         for (LogicalOperator child : operator.children()) {

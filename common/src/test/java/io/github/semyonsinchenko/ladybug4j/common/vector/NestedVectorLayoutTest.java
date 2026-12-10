@@ -226,7 +226,7 @@ class NestedVectorLayoutTest {
         () -> NestedVectors.layoutOf(LogicalType.list(LogicalType.REL)));
     assertThrows(
         UnsupportedFeatureException.class,
-        () -> NestedVectors.layoutOf(LogicalType.list(LogicalType.of(LogicalTypeId.JSON))));
+        () -> NestedVectors.layoutOf(LogicalType.list(LogicalType.of(LogicalTypeId.POINTER))));
     assertEquals(
         VectorLayout.fixedList(INT64, 2, true),
         NestedVectors.layoutOf(LogicalType.array(LogicalType.INT64, 2)));

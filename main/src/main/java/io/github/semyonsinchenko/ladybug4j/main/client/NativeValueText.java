@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingText;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.IntervalText;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
+import io.github.semyonsinchenko.ladybug4j.function.string.BlobUuidText;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -65,7 +66,8 @@ final class NativeValueText {
       // Never fails: an extreme SEC or MS value prints native's wrapped text (change 124, I3).
       case TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ ->
           out.append(TimestampText.format(type.id(), view.getLong(row)));
-      case STRING -> {
+      // JSON renders as its bytes (change 158).
+      case STRING, JSON -> {
         long start = view.utf8Start(row);
         byte[] bytes =
             view.data().asSlice(start, view.utf8End(row) - start).toArray(ValueLayout.JAVA_BYTE);
@@ -143,8 +145,12 @@ final class NativeValueText {
         out.append(')');
       }
       case INTERVAL -> out.append(IntervalText.format(view.int128Low(row), view.int128High(row)));
-      case ANY, BLOB, POINTER, UUID, JSON ->
-          throw new IllegalStateException("no native value text for " + type);
+      case BLOB -> {
+        long start = view.utf8Start(row);
+        out.append(BlobUuidText.blobText(view.data(), start, (int) (view.utf8End(row) - start)));
+      }
+      case UUID -> out.append(BlobUuidText.uuidText(view.int128Low(row), view.int128High(row)));
+      case ANY, POINTER -> throw new IllegalStateException("no native value text for " + type);
     }
   }
 

@@ -124,25 +124,6 @@ class PhysicalMappingSideEffectsTest {
         assertRejectedWithoutSideEffects(
             subtree(1, LogicalOperatorType.SEMI_MASKER), "LBJ-processor-semi-masker");
     assertTrue(masker.getMessage().contains("SEMI_MASKER on"), masker.getMessage());
-    LogicalOperator intersection =
-        find(
-            fixture.optimizeWithIntersection(PipelineFixture.benchmarkQuery(30)).root(),
-            operator -> operator.type() == LogicalOperatorType.INTERSECT);
-    assertNotNull(intersection);
-    assertRejectedWithoutSideEffects(intersection, "LBJ-processor-intersect");
-    // "Aggregate plan rejected": an ordered aggregate above an intersect fails with the intersect's
-    // diagnostic, never an aggregate, distinct, or order-by one.
-    LogicalOperator orderedAggregate =
-        fixture
-            .optimizeWithIntersection(
-                "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person), (a)-[:knows]->(c)"
-                    + " RETURN a.ID, COUNT(*) AS n ORDER BY n DESC LIMIT 3")
-            .root();
-    assertNotNull(
-        find(orderedAggregate, operator -> operator.type() == LogicalOperatorType.ORDER_BY));
-    assertNotNull(
-        find(orderedAggregate, operator -> operator.type() == LogicalOperatorType.AGGREGATE));
-    assertRejectedWithoutSideEffects(orderedAggregate, "LBJ-processor-intersect");
     LogicalOperator scan = subtree(1, LogicalOperatorType.SCAN_NODE_TABLE);
     // Change 116: an unmarked optional accumulate maps like a regular one; a marked accumulate is
     // not representable in the logical plan.
@@ -158,8 +139,8 @@ class PhysicalMappingSideEffectsTest {
                         .uniqueName()
                         .equals(((LogicalOperator.ScanNodeTable) scan).node().uniqueName()));
     assertNotNull(other);
-    assertRejectedWithoutSideEffects(
-        new LogicalOperator.CrossProduct(scan, other), "LBJ-processor-cross-product");
+    // Change 154: a cross product maps.
+    assertNotNull(fixture.mapFragment(new LogicalOperator.CrossProduct(scan, other)));
     LogicalPlan count = fixture.optimize("MATCH (a:Person)-[:knows]->(b:Person) RETURN count(*)");
     LogicalOperator countRel =
         find(count.root(), operator -> operator.type() == LogicalOperatorType.COUNT_REL_TABLE);

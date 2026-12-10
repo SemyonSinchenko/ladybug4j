@@ -59,7 +59,7 @@ class UnsupportedPlansTest {
   }
 
   @Test
-  void aUnionIsRejectedAfterEverySingleQueryPlanned() {
+  void aUnionPlansEverySingleQueryUnderAUnionAndADistinct() {
     BoundRegularQuery one =
         (BoundRegularQuery) PlannerFixtures.bind("MATCH (a:Person) RETURN a.ID");
     NormalizedSingleQuery single = one.singleQueries().getFirst();
@@ -71,7 +71,21 @@ class UnsupportedPlansTest {
             one.parameterSignature(),
             one.valueDependent());
     assertEquals(2, Planner.referenceGraphPlans(union).size(), "both single queries plan");
-    assertUnsupported("UNION", () -> Planner.plan(union));
+    // Change 154: UNION is a distinct over a union of the planned single queries.
+    var plan = Planner.plan(union);
+    assertEquals(
+        io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType.DISTINCT,
+        plan.root().type(),
+        plan.explain());
+    var below = plan.root().children().getFirst();
+    while (below.type()
+        == io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType.FLATTEN) {
+      below = below.children().getFirst();
+    }
+    assertEquals(
+        io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType.UNION_ALL,
+        below.type(),
+        plan.explain());
   }
 
   @Test

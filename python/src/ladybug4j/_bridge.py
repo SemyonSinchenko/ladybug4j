@@ -252,6 +252,12 @@ def _set_parameter(session: Session, handle: int, kind: str, name: str, value: o
         call(lambda: java.setIntervalParameter(handle, name, months, days, micros))
     elif kind == "string":
         call(lambda: java.setStringParameter(handle, name, value))
+    elif kind == "uuid":
+        # The canonical 128-bit value as two signed 64-bit words.
+        low, high = _words(value - (1 << 128) if value >= 1 << 127 else value)
+        call(lambda: java.setUuidParameter(handle, name, low, high))
+    elif kind == "blob":
+        call(lambda: java.setBlobParameter(handle, name, value))
     else:
         raise ValueError(f"unknown parameter kind {kind!r}")
 

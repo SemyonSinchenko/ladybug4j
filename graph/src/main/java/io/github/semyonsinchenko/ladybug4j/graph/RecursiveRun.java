@@ -6,8 +6,9 @@ import java.util.Objects;
 /**
  * Immutable per-execution policy ({@code IMMUTABLE_PLAN}); owns no buffers. State slots are fixed
  * for a runtime's lifetime. {@code recordParents} asks the runtime to keep one parent record per
- * passing edge so a later path enumeration can follow them back; it is only defined for a {@link
- * Activation#WALK} run, because a first-visit run discards the edges a walk needs.
+ * passing edge so a later path enumeration can follow them back. Under {@link
+ * Activation#FIRST_VISIT} a node records only the edges of the level that first reaches it, every
+ * one of them: the parents of its shortest paths (change 152).
  */
 public record RecursiveRun(
     Activation activation,
@@ -23,8 +24,6 @@ public record RecursiveRun(
     if (maxLevel < 0 || maxLevel == Integer.MAX_VALUE)
       throw new IllegalArgumentException("maxLevel");
     if (sparseThreshold < 0) throw new IllegalArgumentException("sparseThreshold");
-    if (recordParents && activation != Activation.WALK)
-      throw new IllegalArgumentException("recordParents: requires WALK activation");
   }
 
   /** Uses the native sparse-frontier threshold and records no parents. */

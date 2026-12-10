@@ -26,6 +26,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryK
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.TableFunctionCall;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.SortedSet;
@@ -81,19 +82,26 @@ final class FlattenRules {
                   : List.of(intersect.keyNodeIds().get(childIndex - 1)));
       case QueryPrimaryKeyLookup lookup ->
           OperatorSchemas.queryPrimaryKeyLookupFlattens(childSchema, lookup.key());
+      // Native LogicalUnwind::getGroupsPosToFlatten: FlattenAll over the list expression.
+      case LogicalOperator.Unwind unwind ->
+          GroupDependencyAnalyzer.flattenAll(childSchema, List.of(unwind.in()));
+      // Native LogicalAccumulate::getGroupPositionsToFlatten: FlattenAll over its flat expressions.
+      case Accumulate accumulate ->
+          GroupDependencyAnalyzer.flattenAll(childSchema, accumulate.flatExpressions());
       case ScanNodeTable _,
           NodeLabelFilter _,
           Flatten _,
           MultiplicityReducer _,
+          LogicalOperator.Union _,
           CrossProduct _,
           RecursiveExtend _,
           PathPropertyProbe _,
           SemiMasker _,
-          Accumulate _,
           CountRelTable _,
           CountExtendChain _,
           CountAntiEdgeChain _,
           DummyScan _,
+          TableFunctionCall _,
           ExpressionsScan _,
           EmptyResult _ ->
           new TreeSet<>();

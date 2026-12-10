@@ -119,12 +119,12 @@ class KeyShapeTest {
     assertNull(KeyShape.ofOrNull(completeNode), "a node value is keyed by its internal ID");
     assertNull(KeyShape.ofOrNull(completeRel), "a rel value is keyed by its internal ID");
     assertTrue(TypeAdmission.isQueryAdmitted(completeNode));
-    assertNull(KeyShape.ofOrNull(LogicalType.list(LogicalType.of(LogicalTypeId.JSON))));
+    assertNull(KeyShape.ofOrNull(LogicalType.list(LogicalType.of(LogicalTypeId.POINTER))));
     IllegalArgumentException failure =
         assertThrows(
             IllegalArgumentException.class,
-            () -> KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.JSON))));
-    assertTrue(failure.getMessage().contains("JSON"), failure.getMessage());
+            () -> KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.POINTER))));
+    assertTrue(failure.getMessage().contains("POINTER"), failure.getMessage());
   }
 
   /** Change 144: an interval is a key leaf at every depth, as its own key type. */

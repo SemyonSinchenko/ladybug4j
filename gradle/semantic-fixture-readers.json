@@ -590,6 +590,11 @@
       "reason": "QueryResult Arrow export"
     },
     {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.client.SpecialTypesCompatibilityTest",
+      "area": "node columns",
+      "reason": "BLOB, UUID and JSON values, casts, parameters and Arrow export over special-types-db against native-captured text (change 158)"
+    },
+    {
       "class": "io.github.semyonsinchenko.ladybug4j.main.client.StructMapUnionExportTest",
       "storage": "api-over-file",
       "reason": "STRUCT, MAP and UNION export and native nested column decode against stored values"
@@ -668,6 +673,11 @@
       "class": "io.github.semyonsinchenko.ladybug4j.main.planner.OptimizerPassOrderTest",
       "area": "semantic oracle",
       "reason": "native-default: the native optimizer pass order of the manifest"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.planner.TableFunctionQueriesTest",
+      "area": "catalog",
+      "reason": "rows of the catalog table functions over the native-decoded benchmark catalog against native-captured rows (change 157)"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.main.scan.ExtendPredicateOrderTest",

@@ -99,7 +99,13 @@ public final class ArrowExport {
      * an export-owned buffer, one copy per exported batch, counted as {@code
      * CopyReason.INTERVAL_NANOS}; the validity stays the batch's own.
      */
-    INTERVAL_NANOS
+    INTERVAL_NANOS,
+    /**
+     * {@code UUID} values converted from the stored little-endian {@code INT128}, top bit flipped,
+     * to the 16 big-endian bytes of {@code arrow.uuid} in an export-owned buffer, one copy per
+     * exported batch, counted as {@code CopyReason.UUID_BYTES} (change 158).
+     */
+    UUID_BYTES
   }
 
   /**
@@ -160,6 +166,12 @@ public final class ArrowExport {
               "tin", new ArrowType.Interval(IntervalUnit.MONTH_DAY_NANO), Copy.INTERVAL_NANOS);
       case BOOL -> new Mapping("b", ArrowType.Bool.INSTANCE, Copy.INTEROP);
       case STRING -> new Mapping("U", ArrowType.LargeUtf8.INSTANCE, Copy.ZERO_COPY);
+      // Native exports BLOB as binary over the string buffers (change 158), and refuses JSON,
+      // whose values are UTF-8 text by construction, exported here as a string beyond native.
+      case BLOB -> new Mapping("Z", ArrowType.LargeBinary.INSTANCE, Copy.ZERO_COPY);
+      case JSON -> new Mapping("U", ArrowType.LargeUtf8.INSTANCE, Copy.ZERO_COPY);
+      // Native exports UUID as fixed-size binary 16 with the arrow.uuid extension, big-endian.
+      case UUID -> new Mapping("w:16", new ArrowType.FixedSizeBinary(16), Copy.UUID_BYTES);
       case INTERNAL_ID -> new Mapping("+s", ArrowType.Struct.INSTANCE, Copy.ZERO_COPY);
       case ANY,
           NODE,
@@ -167,15 +179,12 @@ public final class ArrowExport {
           RECURSIVE_REL,
           // Native ArrowConverter has no UINT128 export either.
           UINT128,
-          BLOB,
           LIST,
           ARRAY,
           STRUCT,
           MAP,
           UNION,
-          POINTER,
-          UUID,
-          JSON ->
+          POINTER ->
           null;
     };
   }
@@ -439,10 +448,22 @@ public final class ArrowExport {
           FieldType.nullable(mapping.arrowType()),
           List.of(idChild("offset"), idChild("table")));
     }
+    // Nested strings carry 32-bit offsets.
     ArrowType arrowType =
-        inside && type == LogicalTypeId.STRING ? ArrowType.Utf8.INSTANCE : mapping.arrowType();
+        !inside
+            ? mapping.arrowType()
+            : type == LogicalTypeId.STRING || type == LogicalTypeId.JSON
+                ? ArrowType.Utf8.INSTANCE
+                : type == LogicalTypeId.BLOB ? ArrowType.Binary.INSTANCE : mapping.arrowType();
+    if (type == LogicalTypeId.UUID) {
+      return new Field(name, new FieldType(true, arrowType, null, UUID_METADATA), null);
+    }
     return new Field(name, FieldType.nullable(arrowType), null);
   }
+
+  /** The canonical {@code arrow.uuid} extension of a {@code UUID} field, as native writes it. */
+  private static final Map<String, String> UUID_METADATA =
+      Map.of("ARROW:extension:name", "arrow.uuid", "ARROW:extension:metadata", "");
 
   private static RuntimeException unmapped(String column, LogicalType type) {
     return Placeholder.fail(
@@ -560,6 +581,9 @@ public final class ArrowExport {
     private final List<List<int[]>> mapKeyPaths;
     // Per column, the same form of path for its INTERVAL leaves; empty for a scalar column.
     private final List<List<int[]>> intervalPaths;
+    // Per column, the same form of path for its UUID leaves (change 158).
+    private final List<List<int[]>> uuidPaths;
+    // Whether any column has an INTERVAL or UUID leaf to convert.
     private final boolean hasIntervalLeaves;
 
     LiveSource(Supplier<ResultBatch> next, Runnable release, List<LogicalType> types) {
@@ -568,18 +592,23 @@ public final class ArrowExport {
       this.types = List.copyOf(types);
       List<List<int[]>> paths = new ArrayList<>(types.size());
       List<List<int[]>> intervals = new ArrayList<>(types.size());
+      List<List<int[]>> uuids = new ArrayList<>(types.size());
       boolean anyInterval = false;
       for (LogicalType type : this.types) {
         List<int[]> column = new ArrayList<>();
         List<int[]> leaves = new ArrayList<>();
-        collectLeafPaths(type, new ArrayList<>(), new int[] {0}, column, leaves);
+        List<int[]> uuidLeaves = new ArrayList<>();
+        collectLeafPaths(type, new ArrayList<>(), new int[] {0}, column, leaves, uuidLeaves);
         paths.add(List.copyOf(column));
         List<int[]> nestedLeaves = isNested(type) ? List.copyOf(leaves) : List.of();
+        List<int[]> nestedUuids = isNested(type) ? List.copyOf(uuidLeaves) : List.of();
         intervals.add(nestedLeaves);
-        anyInterval |= !nestedLeaves.isEmpty();
+        uuids.add(nestedUuids);
+        anyInterval |= !nestedLeaves.isEmpty() || !nestedUuids.isEmpty();
       }
       this.mapKeyPaths = List.copyOf(paths);
       this.intervalPaths = List.copyOf(intervals);
+      this.uuidPaths = List.copyOf(uuids);
       this.hasIntervalLeaves = anyInterval;
     }
 
@@ -629,7 +658,8 @@ public final class ArrowExport {
       List<ResultBatch.PublishedColumn> columns = new ArrayList<>(published.columns());
       for (int c = 0; c < columns.size(); c++) {
         List<int[]> leaves = intervalPaths.get(c);
-        if (leaves.isEmpty()) {
+        List<int[]> uuidLeaves = uuidPaths.get(c);
+        if (leaves.isEmpty() && uuidLeaves.isEmpty()) {
           continue;
         }
         VectorView root = batch.nestedView(c);
@@ -637,12 +667,37 @@ public final class ArrowExport {
         for (int[] path : leaves) {
           nodes.set(path[0], convertedLeaf(root, path, nodes.get(path[0]), into));
         }
+        for (int[] path : uuidLeaves) {
+          nodes.set(path[0], convertedUuidLeaf(root, path, nodes.get(path[0]), into));
+        }
         columns.set(
             c,
             new ResultBatch.PublishedColumn(
                 ResultBatch.ColumnForm.NESTED, 0, 0, null, null, null, null, List.copyOf(nodes)));
       }
       return new ResultBatch.Published(published.rows(), List.copyOf(columns));
+    }
+
+    /**
+     * A nested {@code UUID} leaf's values as {@code arrow.uuid} bytes in an export-owned buffer.
+     */
+    private static NestedPublication.Node convertedUuidLeaf(
+        VectorView root, int[] path, NestedPublication.Node node, ExportedResult.Batch into) {
+      VectorView leaf = root;
+      for (int i = 1; i < path.length; i++) {
+        leaf = leaf.child(path[i]);
+      }
+      long bytes = MemorySizes.checkedMultiply(node.length(), UUID_BYTES);
+      PublishedBuffer converted = into.allocate(Math.max(1, bytes));
+      convertUuids(leaf.data(), (long) leaf.base() << 4, converted.segment(), node.length());
+      into.addUuidCopy(bytes);
+      return new NestedPublication.Node(
+          node.layout(),
+          node.length(),
+          node.nullCount(),
+          List.of(
+              node.buffers().get(0),
+              new NestedPublication.Buffer(converted.retain(), converted.offset(), bytes)));
     }
 
     private static NestedPublication.Node convertedLeaf(
@@ -733,7 +788,8 @@ public final class ArrowExport {
       List<Integer> path,
       int[] next,
       List<int[]> mapKeys,
-      List<int[]> intervals) {
+      List<int[]> intervals,
+      List<int[]> uuids) {
     int index = next[0]++;
     switch (type.extraTypeInfo()) {
       case LogicalType.ListTypeInfo list -> {
@@ -748,32 +804,32 @@ public final class ArrowExport {
           mapKeys.add(keyPath);
         }
         path.add(0);
-        collectLeafPaths(list.child(), path, next, mapKeys, intervals);
+        collectLeafPaths(list.child(), path, next, mapKeys, intervals, uuids);
         path.removeLast();
       }
       case LogicalType.ArrayTypeInfo array -> {
         path.add(0);
-        collectLeafPaths(array.child(), path, next, mapKeys, intervals);
+        collectLeafPaths(array.child(), path, next, mapKeys, intervals, uuids);
         path.removeLast();
       }
       case LogicalType.StructTypeInfo struct -> {
         int first = type.id() == LogicalTypeId.UNION ? 1 : 0;
         for (int i = first; i < struct.fields().size(); i++) {
           path.add(i - first);
-          collectLeafPaths(struct.fields().get(i).type(), path, next, mapKeys, intervals);
+          collectLeafPaths(struct.fields().get(i).type(), path, next, mapKeys, intervals, uuids);
           path.removeLast();
         }
       }
       case LogicalType.DecimalTypeInfo decimal -> {}
       case LogicalType.None none -> {
         // An internal-ID leaf publishes one node; its exported children are synthesized.
-        if (type.id() == LogicalTypeId.INTERVAL) {
+        if (type.id() == LogicalTypeId.INTERVAL || type.id() == LogicalTypeId.UUID) {
           int[] leafPath = new int[path.size() + 1];
           leafPath[0] = index;
           for (int i = 0; i < path.size(); i++) {
             leafPath[i + 1] = path.get(i);
           }
-          intervals.add(leafPath);
+          (type.id() == LogicalTypeId.UUID ? uuids : intervals).add(leafPath);
         }
       }
     }
@@ -803,16 +859,19 @@ public final class ArrowExport {
             case FIXED ->
                 types.get(c).id() == LogicalTypeId.INTERVAL
                     ? intervalNanos(column, rows, into)
-                    : column.width() < DECIMAL_BYTES && types.get(c).id() == LogicalTypeId.DECIMAL
-                        ? widenedDecimals(column, rows, into)
-                        : new ResultStreamReader.Column(
-                            fixedLayout(column.width(), types.get(c).id()),
-                            column.validity(),
-                            column.values(),
-                            null,
-                            null,
-                            null,
-                            0);
+                    : types.get(c).id() == LogicalTypeId.UUID
+                        ? uuidBytes(column, rows, into)
+                        : column.width() < DECIMAL_BYTES
+                                && types.get(c).id() == LogicalTypeId.DECIMAL
+                            ? widenedDecimals(column, rows, into)
+                            : new ResultStreamReader.Column(
+                                fixedLayout(column.width(), types.get(c).id()),
+                                column.validity(),
+                                column.values(),
+                                null,
+                                null,
+                                null,
+                                0);
             case BOOLEAN -> {
               PublishedBuffer bits = into.allocate(bitmapBytes(rows));
               packBits(column.values().segment(), bits.segment(), rows);
@@ -860,6 +919,40 @@ public final class ArrowExport {
    * arbitrary bytes, so only a valid row out of range fails the batch; the buffer then closes with
    * the failed array.
    */
+  /**
+   * The {@code arrow.uuid} bytes of a top-level {@code UUID} column in an export-owned buffer,
+   * noted for the UUID copy count; the validity stays the batch's own.
+   */
+  private static ResultStreamReader.Column uuidBytes(
+      ResultBatch.PublishedColumn column, long rows, ExportedResult.Batch into) {
+    long bytes = MemorySizes.checkedMultiply(rows, UUID_BYTES);
+    PublishedBuffer converted = into.allocate(Math.max(1, bytes));
+    convertUuids(column.values().segment(), 0, converted.segment(), rows);
+    into.addUuidCopy(bytes);
+    return new ResultStreamReader.Column(
+        ResultStreamReader.Layout.FIXED_16, column.validity(), converted, null, null, null, 0);
+  }
+
+  private static final int UUID_BYTES = 16;
+
+  private static final ValueLayout.OfLong BE_LONG =
+      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(java.nio.ByteOrder.BIG_ENDIAN);
+
+  /**
+   * Copies {@code count} stored UUIDs from {@code sourceOffset} of {@code from} to the start of
+   * {@code to} as native's {@code arrow.uuid} bytes: the top bit unflipped, then big-endian.
+   */
+  private static void convertUuids(
+      MemorySegment from, long sourceOffset, MemorySegment to, long count) {
+    for (long i = 0; i < count; i++) {
+      long at = i << 4;
+      long low = from.get(NativeLayouts.LE_LONG, sourceOffset + at);
+      long high = from.get(NativeLayouts.LE_LONG, sourceOffset + at + 8);
+      to.set(BE_LONG, at, high ^ Long.MIN_VALUE);
+      to.set(BE_LONG, at + 8, low);
+    }
+  }
+
   private static ResultStreamReader.Column intervalNanos(
       ResultBatch.PublishedColumn column, long rows, ExportedResult.Batch into) {
     long bytes = MemorySizes.checkedMultiply(rows, INTERVAL_BYTES);

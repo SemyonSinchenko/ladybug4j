@@ -78,7 +78,7 @@ class InMemoryNestedPropertyBinderTest {
                 .build(),
             "T",
             "s",
-            LogicalType.list(LogicalType.of(LogicalTypeId.UUID)));
+            LogicalType.list(LogicalType.of(LogicalTypeId.POINTER)));
     UnsupportedFeatureException failure =
         assertThrows(
             UnsupportedFeatureException.class,
@@ -96,10 +96,10 @@ class InMemoryNestedPropertyBinderTest {
   void structAndMapProjectionsFollowTheCompleteSchema() {
     LogicalType structInt64 =
         LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.INT64)));
-    // UUID is a catalog type that queries do not take.
+    // POINTER is a catalog type that queries do not take.
     LogicalType structWide =
         LogicalType.struct(
-            List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.UUID))));
+            List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.POINTER))));
     CatalogSnapshot catalog =
         new TestCatalog()
             .node("T", "id", property("id", LogicalTypeId.INT64), property("s", structInt64))
@@ -150,7 +150,7 @@ class InMemoryNestedPropertyBinderTest {
                 .build(),
             "T",
             "s",
-            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.UUID)));
+            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.POINTER)));
     assertEquals(
         "LBJ-binder-unsupported-types",
         assertThrows(
@@ -204,7 +204,7 @@ class InMemoryNestedPropertyBinderTest {
         LogicalType.union(
             List.of(
                 new LogicalType.StructField("a", LogicalType.INT64),
-                new LogicalType.StructField("b", LogicalType.of(LogicalTypeId.UUID))));
+                new LogicalType.StructField("b", LogicalType.of(LogicalTypeId.POINTER))));
     CatalogSnapshot catalog =
         InMemoryTables.withPropertyType(
             new TestCatalog()

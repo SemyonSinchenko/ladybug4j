@@ -5,6 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.parser.query.QueryRelType;
+import io.github.semyonsinchenko.ladybug4j.parser.query.RecursiveRelPatternInfo;
+import io.github.semyonsinchenko.ladybug4j.parser.query.RelPattern;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** Accepted syntax outside the subset fails at its first construct, with no partial result. */
@@ -55,22 +59,74 @@ class UnsupportedSyntaxTest {
     assertEquals(
         UnsupportedSyntax.UNARY_OPERATOR,
         reject("MATCH (a) WITH a.x! AS x UNWIND [1] AS y RETURN x").feature());
-    assertEquals(UnsupportedSyntax.UNWIND, reject("UNWIND [1] AS x RETURN [x]").feature());
   }
 
+  /** Change 153: {@code UNWIND} transforms into its expression and alias. */
   @Test
-  void everyShortestKindStaysAPatternPlaceholder() {
-    String[][] cases = {
-      {"MATCH (a)-[e* SHORTEST 1..3]->(b) RETURN b.ID", "-[e* SHORTEST 1..3]->"},
-      {"MATCH (a)-[e* ALL SHORTEST 1..3]->(b) RETURN b.ID", "-[e* ALL SHORTEST 1..3]->"},
-      {"MATCH (a)-[e* WSHORTEST(w) 1..3]->(b) RETURN b.ID", "-[e* WSHORTEST(w) 1..3]->"},
-      {"MATCH (a)-[e* ALL WSHORTEST(w) 1..3]->(b) RETURN b.ID", "-[e* ALL WSHORTEST(w) 1..3]->"},
+  void unwindTransforms() {
+    var unwind =
+        (io.github.semyonsinchenko.ladybug4j.parser.query.UnwindClause)
+            Parsed.single("UNWIND [1, 2] AS x RETURN x").readingClauses().getFirst();
+    assertEquals("x", unwind.alias());
+    assertEquals("UNWIND [1, 2] AS x", unwind.span().textOf("UNWIND [1, 2] AS x RETURN x"));
+  }
+
+  /** Change 157: an in-query CALL keeps its function, WHERE and YIELD items. */
+  @Test
+  void inQueryCallTransforms() {
+    String query = "CALL table_info('Person') WHERE name <> 'ID' YIELD name AS n, type RETURN n";
+    var call =
+        (io.github.semyonsinchenko.ladybug4j.parser.query.CallClause)
+            Parsed.single(query).readingClauses().getFirst();
+    var function =
+        (io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedFunctionExpression)
+            call.function();
+    assertEquals("table_info", function.functionName());
+    assertEquals(1, function.children().size());
+    assertEquals("name <> 'ID'", call.where().orElseThrow().span().textOf(query));
+    assertEquals(
+        List.of(
+            new io.github.semyonsinchenko.ladybug4j.parser.query.CallClause.YieldItem(
+                "name", java.util.Optional.of("n")),
+            new io.github.semyonsinchenko.ladybug4j.parser.query.CallClause.YieldItem(
+                "type", java.util.Optional.empty())),
+        call.yieldItems());
+    var bare =
+        (io.github.semyonsinchenko.ladybug4j.parser.query.CallClause)
+            Parsed.single("CALL show_tables() RETURN name").readingClauses().getFirst();
+    assertTrue(bare.where().isEmpty());
+    assertTrue(bare.yieldItems().isEmpty());
+  }
+
+  /**
+   * Change 152: every shortest kind transforms, with its bounds, and a weighted kind with the
+   * property key of {@code WSHORTEST(...)}.
+   */
+  @Test
+  void everyShortestKindTransforms() {
+    Object[][] cases = {
+      {"MATCH (a)-[e* SHORTEST 1..3]->(b) RETURN b.ID", QueryRelType.SHORTEST, null},
+      {"MATCH (a)-[e* ALL SHORTEST 1..3]->(b) RETURN b.ID", QueryRelType.ALL_SHORTEST, null},
+      {"MATCH (a)-[e* WSHORTEST(w) 1..3]->(b) RETURN b.ID", QueryRelType.WEIGHTED_SHORTEST, "w"},
+      {
+        "MATCH (a)-[e* ALL WSHORTEST(w) 1..3]->(b) RETURN b.ID",
+        QueryRelType.ALL_WEIGHTED_SHORTEST,
+        "w"
+      },
     };
-    for (String[] c : cases) {
-      UnsupportedSyntaxException failure = reject(c[0]);
-      assertEquals(UnsupportedSyntax.RECURSIVE_RELATIONSHIP, failure.feature());
-      assertEquals(c[1], failure.span().textOf(c[0]));
-      assertEquals("LBJ-parser-unsupported-patterns", failure.diagnosticId());
+    for (Object[] c : cases) {
+      RelPattern rel =
+          Parsed.match(Parsed.single((String) c[0]))
+              .patternElements()
+              .getFirst()
+              .chains()
+              .getFirst()
+              .relationship();
+      assertEquals(c[1], rel.relType(), (String) c[0]);
+      RecursiveRelPatternInfo info = rel.recursive().orElseThrow();
+      assertEquals("1", info.lowerBound());
+      assertEquals("3", info.upperBound());
+      assertEquals(java.util.Optional.ofNullable((String) c[2]), info.weightProperty());
     }
   }
 

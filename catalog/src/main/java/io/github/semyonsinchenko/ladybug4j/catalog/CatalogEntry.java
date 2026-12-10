@@ -186,8 +186,9 @@ public record CatalogEntry(
     };
   }
 
-  /** Node-table payload. */
+  /** Node-table payload; {@code comment} is native's {@code COMMENT ON TABLE} text, or empty. */
   public record NodeTablePayload(
+      String comment,
       PropertyCollection properties,
       String primaryKeyName,
       List<SortedByProperty> sortedByProperties,
@@ -234,8 +235,9 @@ public record CatalogEntry(
     }
   }
 
-  /** Relationship-group payload. */
+  /** Relationship-group payload; {@code comment} is as for {@link NodeTablePayload}. */
   public record RelGroupPayload(
+      String comment,
       PropertyCollection properties,
       int srcMultiplicityCode,
       int dstMultiplicityCode,

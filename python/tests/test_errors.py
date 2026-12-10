@@ -15,7 +15,7 @@ from ladybug4j import errors
     [
         ("LBJ-client-parser", errors.QueryError),
         ("LBJ-client-binder", errors.QueryError),
-        ("LBJ-processor-intersect", errors.UnsupportedFeatureError),
+        ("LBJ-planner-unsupported-plans", errors.UnsupportedFeatureError),
         ("LBJ-optimizer-pass-unwind-dedup-optimizer", errors.UnsupportedFeatureError),
         ("LBJ-main-client-parameter-types", errors.UnsupportedFeatureError),
         ("LBJ-python-parameter-range", errors.QueryError),

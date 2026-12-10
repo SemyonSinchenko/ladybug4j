@@ -29,6 +29,19 @@ interface RowBufferSource {
   List<String> names();
 
   /**
+   * The layouts of the finalized row buffers' columns: the output layouts, unless the producer
+   * stores factorized tuples (an accumulate's tuple buffer, change 142).
+   */
+  default List<VectorLayout> tableLayouts() {
+    return layouts();
+  }
+
+  /** The names of the finalized row buffers' columns, in the order of {@link #tableLayouts()}. */
+  default List<String> tableNames() {
+    return names();
+  }
+
+  /**
    * The finalized row buffers, one per producing worker, published before the dependent pipeline
    * starts. Only a shared state implements this; a plan-time producer reports that it has no rows
    * yet.
@@ -36,5 +49,13 @@ interface RowBufferSource {
   default List<RowBuffer> finalized() {
     throw new IllegalStateException(
         "operator " + producer().id() + " has no finalized rows outside an execution");
+  }
+
+  /**
+   * The finalized factorized tables of an accumulate, in the order of {@link #finalized()}, whose
+   * tuple buffers they are.
+   */
+  default List<FactorizedTable> factorized() {
+    throw new IllegalStateException("operator " + producer().id() + " stores no factorized tables");
   }
 }

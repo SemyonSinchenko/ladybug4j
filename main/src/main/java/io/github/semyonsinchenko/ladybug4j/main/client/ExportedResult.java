@@ -249,6 +249,7 @@ final class ExportedResult {
     private final List<BufferLease> batchLeases = new ArrayList<>(2);
     private final Runnable releaseView = this::releaseView;
     private long intervalNanosBytes;
+    private long uuidBytes;
 
     /** The export's shared all-valid internal-ID child bitmap of at least {@code bits} bits. */
     PublishedBuffer childValidity(long bits) {
@@ -312,6 +313,16 @@ final class ExportedResult {
         memory.recordExportCopies(0, intervalNanosBytes);
         intervalNanosBytes = 0;
       }
+      if (uuidBytes > 0) {
+        holder.governor().metrics().recordCopy(CopyReason.UUID_BYTES, uuidBytes);
+        memory.recordExportCopies(0, uuidBytes);
+        uuidBytes = 0;
+      }
+    }
+
+    /** Notes {@code bytes} of {@code arrow.uuid} values converted for this array (change 158). */
+    void addUuidCopy(long bytes) {
+      uuidBytes += bytes;
     }
 
     /**

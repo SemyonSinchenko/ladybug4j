@@ -485,11 +485,15 @@ class SubqueryQueriesTest {
     assertTrue(failure.getMessage().contains("a.grp"), failure.getMessage());
   }
 
+  /** Change 154: an uncorrelated subquery joins its keyless aggregate by a cross product. */
   @Test
   void uncorrelatedSubquery() {
-    assertRejectedBeforeSideEffects(
-        "MATCH (a:P) WHERE EXISTS { MATCH (b:P) WHERE b.id = 3 } RETURN a.id",
-        "LBJ-processor-cross-product");
+    List<String> all = new ArrayList<>();
+    for (long i = 0; i < N; i++) {
+      all.add(row(i));
+    }
+    assertRows("MATCH (a:P) WHERE EXISTS { MATCH (b:P) WHERE b.id = 3 } RETURN a.id", all);
+    assertRows("MATCH (a:P) WHERE EXISTS { MATCH (b:P) WHERE b.id = -3 } RETURN a.id", List.of());
   }
 
   /** The pipelines of a correlated expressions-scan subquery, found by structure. */

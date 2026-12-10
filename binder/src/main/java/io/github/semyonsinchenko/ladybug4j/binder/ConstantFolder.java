@@ -216,8 +216,42 @@ final class ConstantFolder {
           PATH_RELS,
           IS_TRAIL,
           IS_ACYCLIC,
-          PROPERTIES ->
-          throw new IllegalStateException("list functions are evaluated, never folded");
+          PROPERTIES,
+          STARTS_WITH,
+          ENDS_WITH,
+          LOWER,
+          UPPER,
+          INITCAP,
+          TRIM,
+          LTRIM,
+          RTRIM,
+          REPEAT,
+          REPLACE,
+          LPAD,
+          RPAD,
+          SUBSTRING,
+          LEFT,
+          RIGHT,
+          REVERSE,
+          STRING_EXTRACT,
+          STRING_LIST_EXTRACT,
+          STRING_SIZE,
+          SPLIT_PART,
+          BLOB_TO_TEXT,
+          TEXT_TO_BLOB,
+          UUID_TO_TEXT,
+          TEXT_TO_UUID,
+          COPY_TEXT,
+          OCTET_LENGTH,
+          DECODE,
+          REGEXP_FULL_MATCH,
+          REGEXP_MATCHES,
+          REGEXP_REPLACE,
+          REGEXP_REPLACE_RAW,
+          REGEXP_EXTRACT,
+          REGEXP_EXTRACT_ALL,
+          REGEXP_SPLIT_TO_ARRAY ->
+          throw new IllegalStateException("list and string functions are evaluated, never folded");
     };
   }
 
@@ -328,6 +362,8 @@ final class ConstantFolder {
                 BoundValue.DoubleValue _,
                 BoundValue.FloatValue _,
                 BoundValue.StringValue _,
+                BoundValue.BlobValue _,
+                BoundValue.UuidValue _,
                 BoundValue.StringListValue _ ->
                 throw new IllegalStateException("not an interval operand: " + right);
           };
@@ -380,6 +416,8 @@ final class ConstantFolder {
           BoundValue.DoubleValue _,
           BoundValue.FloatValue _,
           BoundValue.StringValue _,
+          BoundValue.BlobValue _,
+          BoundValue.UuidValue _,
           BoundValue.StringListValue _ ->
           throw new IllegalStateException("not an interval operand: " + left);
     };
@@ -523,6 +561,8 @@ final class ConstantFolder {
             BoundValue.TimestampValue _,
             BoundValue.IntervalValue _,
             BoundValue.StringValue _,
+            BoundValue.BlobValue _,
+            BoundValue.UuidValue _,
             BoundValue.StringListValue _ ->
             throw new IllegalStateException("not a numeric cast operand: " + operand);
       };
@@ -559,6 +599,8 @@ final class ConstantFolder {
           BoundValue.FloatValue _,
           BoundValue.IntervalValue _,
           BoundValue.StringValue _,
+          BoundValue.BlobValue _,
+          BoundValue.UuidValue _,
           BoundValue.StringListValue _ ->
           throw new IllegalStateException("not a temporal cast operand: " + operand);
     }
@@ -618,6 +660,8 @@ final class ConstantFolder {
           BoundValue.TimestampValue _,
           BoundValue.IntervalValue _,
           BoundValue.StringValue _,
+          BoundValue.BlobValue _,
+          BoundValue.UuidValue _,
           BoundValue.StringListValue _ ->
           throw new IllegalStateException("not an exact operand: " + value);
     };
@@ -679,6 +723,18 @@ final class ConstantFolder {
       case BoundValue.NullValue ignored -> throw new IllegalStateException("null operand");
       case BoundValue.Int128Value _, BoundValue.Uint128Value _, BoundValue.DecimalValue _ ->
           throw new IllegalStateException("exact operand outside the exact comparison");
+      // BLOB compares as unsigned bytes and UUID as its stored signed INT128 (change 158).
+      case BoundValue.BlobValue l ->
+          ScalarFunctions.compareStrings(
+              operator, l.value(), ((BoundValue.BlobValue) right).value());
+      case BoundValue.UuidValue l -> {
+        BoundValue.UuidValue r = (BoundValue.UuidValue) right;
+        int order =
+            l.high() != r.high()
+                ? Long.compare(l.high(), r.high())
+                : Long.compareUnsigned(l.low(), r.low());
+        yield IntegerScalars.compare(operator, LogicalTypeId.INT64, order, 0);
+      }
       case BoundValue.StringListValue ignored -> throw new IllegalStateException("list operand");
     };
   }

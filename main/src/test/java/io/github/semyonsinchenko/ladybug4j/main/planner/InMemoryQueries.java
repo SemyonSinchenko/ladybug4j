@@ -22,11 +22,16 @@ import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
+import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PassContext;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
+import io.github.semyonsinchenko.ladybug4j.planner.CanonicalRetention;
+import io.github.semyonsinchenko.ladybug4j.planner.JoinOrderEnumerator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
@@ -44,6 +49,7 @@ import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /**
  * One Cypher read over {@link InMemoryStorage}, through the stages {@code Connection.prepare}
@@ -118,6 +124,138 @@ public final class InMemoryQueries {
                 bound, reference, Optional.of(statistics), statistics.snapshotId(), sequence)
             .plan();
     return PhysicalMapper.map(plan, storage.view());
+  }
+
+  /** The planner's reference plan of {@code cypher}, before optimization. */
+  public static LogicalPlan plan(InMemoryStorage storage, String cypher) {
+    List<Statement> statements = Parser.parseQuery(cypher);
+    BoundStatement bound =
+        Binder.bind(
+            statements.getFirst(),
+            storage.catalog(),
+            FunctionRegistry.builtIn(),
+            TestConstants.evaluator(),
+            ParameterValues.empty(),
+            "UTC");
+    return Planner.plan(bound);
+  }
+
+  /**
+   * The physical plan of {@code cypher} optimized with the first statistics-free join order of its
+   * only query graph that {@code choose} accepts, such as one holding an intersection or none: a
+   * test then runs a plan shape whatever the cost model prefers.
+   */
+  public static PhysicalPlan mapJoinOrder(
+      InMemoryStorage storage,
+      PlannerStatistics statistics,
+      String cypher,
+      Predicate<LogicalOperator> choose) {
+    return mapJoinOrder(storage, statistics, cypher, choose, true);
+  }
+
+  /**
+   * {@link #mapJoinOrder(InMemoryStorage, PlannerStatistics, String, Predicate)}, without semi-mask
+   * SIP unless {@code sip}: a test of a join's own memory then sees no accumulate below it.
+   */
+  public static PhysicalPlan mapJoinOrder(
+      InMemoryStorage storage,
+      PlannerStatistics statistics,
+      String cypher,
+      Predicate<LogicalOperator> choose,
+      boolean sip) {
+    BoundStatement bound =
+        Binder.bind(
+            Parser.parseQuery(cypher).getFirst(),
+            storage.catalog(),
+            FunctionRegistry.builtIn(),
+            TestConstants.evaluator(),
+            ParameterValues.empty(),
+            "UTC");
+    LogicalOperator chosen = null;
+    for (LogicalOperator plan :
+        JoinOrderEnumerator.enumerate(bound, new CanonicalRetention()).getFirst().plans()) {
+      if (choose.test(plan)) {
+        chosen = plan;
+        break;
+      }
+    }
+    if (chosen == null) {
+      throw new AssertionError("no enumerated join order of " + cypher + " is accepted");
+    }
+    List<LogicalOperator> forced = List.of(chosen);
+    OptimizerPass joinOrder =
+        new OptimizerPass() {
+          @Override
+          public String nativeName() {
+            return "JoinOrder";
+          }
+
+          @Override
+          public boolean isNative() {
+            return false;
+          }
+
+          @Override
+          public Status status() {
+            return Status.IMPLEMENTED;
+          }
+
+          @Override
+          public LogicalOperator apply(LogicalOperator root, PassContext context) {
+            return Planner.assemble(context.statement(), forced).root();
+          }
+        };
+    LogicalPlan plan =
+        Optimizer.optimize(
+                bound,
+                Optional.of(statistics),
+                statistics.snapshotId(),
+                sip
+                    ? PassSequence.nativeOrder().replace("JoinOrder", joinOrder)
+                    : PassSequence.nativeOrder()
+                        .replace("JoinOrder", joinOrder)
+                        .replace("HashJoinSIPOptimizer", unchanged("HashJoinSIPOptimizer")))
+            .plan();
+    return PhysicalMapper.map(plan, storage.view());
+  }
+
+  /** A pass named {@code name} that returns its input unchanged. */
+  private static OptimizerPass unchanged(String name) {
+    return new OptimizerPass() {
+      @Override
+      public String nativeName() {
+        return name;
+      }
+
+      @Override
+      public boolean isNative() {
+        return true;
+      }
+
+      @Override
+      public Status status() {
+        return Status.PLACEHOLDER;
+      }
+
+      @Override
+      public LogicalOperator apply(LogicalOperator root, PassContext context) {
+        return root;
+      }
+    };
+  }
+
+  /**
+   * Executes {@code plan} under {@code spilling}, handing over the profile; every spill byte and
+   * file of the query has returned afterwards.
+   */
+  public static List<List<Object>> executeSpilling(
+      InMemoryStorage storage,
+      PhysicalPlan plan,
+      ExecutionOptions options,
+      Spilling spilling,
+      java.util.function.Consumer<QueryProfile> profile) {
+    return executeSpilling(
+        storage, plan, options, null, ExecutionParameters.NONE, profile, spilling);
   }
 
   /**

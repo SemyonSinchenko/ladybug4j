@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.CorrelatedScans;
+import io.github.semyonsinchenko.ladybug4j.planner.Factorization;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinCondition;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
@@ -423,5 +424,35 @@ class OptionalMatchPlanningTest {
     assertTrue(
         failure.getMessage().contains("ACCUMULATE: rewrite-only shape in planner output"),
         failure.getMessage());
+  }
+
+  /**
+   * Change 142, planner scenario "Correlated accumulate keeps its flattens": the second leg of a
+   * chain is correlated on {@code b}, which the first leg's left join leaves unflat. The leg's
+   * outer accumulate carries {@code b}'s internal ID as a flat expression, so the planner flattens
+   * its group below the accumulate, and stripping and reconstructing the plan flattens it again, as
+   * native {@code FactorizationRewriter::visitAccumulate} does.
+   */
+  @Test
+  void aCorrelatedLegsAccumulateKeepsItsFlattensThroughStripAndReconstruct() {
+    LogicalPlan plan =
+        PlannerFixtures.plan(
+            "MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) "
+                + "OPTIONAL MATCH (b)-[:knows]->(c:Person) RETURN a.ID, b.ID, c.ID");
+    Accumulate correlated = null;
+    for (LogicalOperator operator : all(plan, Accumulate.class)) {
+      if (!((Accumulate) operator).flatExpressions().isEmpty()) {
+        correlated = (Accumulate) operator;
+      }
+    }
+    assertTrue(correlated != null, plan.explain());
+    for (BoundExpression expression : correlated.flatExpressions()) {
+      LogicalOperator child = correlated.child();
+      assertTrue(
+          child.schema().group(child.schema().groupPos(expression)).flat(),
+          expression.render() + " is flat below the accumulate\n" + plan.explain());
+    }
+    LogicalOperator roundTrip = Factorization.reconstruct(Factorization.strip(plan.root()));
+    assertEquals(plan.root(), roundTrip, plan.explain());
   }
 }

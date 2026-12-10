@@ -9,10 +9,12 @@ import org.apache.arrow.vector.BitVectorHelper;
 import org.apache.arrow.vector.DateDayVector;
 import org.apache.arrow.vector.DecimalVector;
 import org.apache.arrow.vector.FieldVector;
+import org.apache.arrow.vector.FixedSizeBinaryVector;
 import org.apache.arrow.vector.Float4Vector;
 import org.apache.arrow.vector.Float8Vector;
 import org.apache.arrow.vector.IntVector;
 import org.apache.arrow.vector.IntervalMonthDayNanoVector;
+import org.apache.arrow.vector.LargeVarBinaryVector;
 import org.apache.arrow.vector.LargeVarCharVector;
 import org.apache.arrow.vector.SmallIntVector;
 import org.apache.arrow.vector.TimeStampVector;
@@ -236,6 +238,37 @@ final class ResultChecksum {
               fnv = (fnv ^ (data.getByte(at) & 0xFF)) * FNV_PRIME;
             }
             word = mix(fnv ^ (end - start));
+          }
+          fold(hashes, i, word);
+        }
+      }
+      // BLOB: its bytes, as a STRING's (change 158).
+      case LargeVarBinaryVector v -> {
+        ArrowBuf offsets = v.getOffsetBuffer();
+        ArrowBuf data = v.getDataBuffer();
+        for (int i = 0; i < count; i++) {
+          long word = NULL_WORD;
+          if (!v.isNull(i)) {
+            long start = offsets.getLong((long) i * 8);
+            long end = offsets.getLong((long) i * 8 + 8);
+            long fnv = FNV_OFFSET_BASIS;
+            for (long at = start; at < end; at++) {
+              fnv = (fnv ^ (data.getByte(at) & 0xFF)) * FNV_PRIME;
+            }
+            word = mix(fnv ^ (end - start));
+          }
+          fold(hashes, i, word);
+        }
+      }
+      // UUID: arrow.uuid's 16 big-endian bytes as one unsigned 128-bit value, as an INT128's word.
+      case FixedSizeBinaryVector v -> {
+        ArrowBuf data = v.getDataBuffer();
+        for (int i = 0; i < count; i++) {
+          long word = NULL_WORD;
+          if (!v.isNull(i)) {
+            long high = Long.reverseBytes(data.getLong((long) i * 16));
+            long low = Long.reverseBytes(data.getLong((long) i * 16 + 8));
+            word = mix(low ^ mix(high));
           }
           fold(hashes, i, word);
         }

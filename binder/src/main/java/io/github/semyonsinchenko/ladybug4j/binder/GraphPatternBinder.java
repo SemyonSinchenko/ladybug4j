@@ -294,6 +294,27 @@ final class GraphPatternBinder {
     return rel;
   }
 
+  /** Native {@code checkWeightedShortestPathSupportedType}: the weight types it accepts. */
+  private static final java.util.Set<LogicalTypeId> WEIGHT_TYPES =
+      java.util.EnumSet.of(
+          LogicalTypeId.INT8,
+          LogicalTypeId.UINT8,
+          LogicalTypeId.INT16,
+          LogicalTypeId.UINT16,
+          LogicalTypeId.INT32,
+          LogicalTypeId.UINT32,
+          LogicalTypeId.INT64,
+          LogicalTypeId.UINT64,
+          LogicalTypeId.DOUBLE,
+          LogicalTypeId.FLOAT);
+
+  private static void requireWeightType(LogicalType type, SourceSpan span) {
+    if (!WEIGHT_TYPES.contains(type.id())) {
+      throw new BinderException(
+          BINDER + type + " weight type is not supported for weighted shortest path.", span);
+    }
+  }
+
   /**
    * Native {@code createRecursiveQueryRel}: bind the intermediate node and relationship in a
    * cleared scope, split the comprehension predicate, then build the outer recursive relationship
@@ -433,6 +454,17 @@ final class GraphPatternBinder {
               + ".",
           details.span());
     }
+    RecursiveSearch search = RecursiveSearch.of(pattern.relType());
+    // Native bindVariableLengthRelBound; Ladybug4j also requires it of the weighted kinds, whose
+    // lower bound native ignores (change 152, design D2).
+    if (search.shortest() && lowerBound != 1) {
+      throw new BinderException(
+          BINDER
+              + (search.weighted()
+                  ? "Lower bound of weighted shortest path must be 1."
+                  : "Lower bound of shortest/all_shortest path must be 1."),
+          details.span());
+    }
     PropertyExpression length =
         new PropertyExpression(
             RecursiveInfo.LENGTH,
@@ -442,6 +474,25 @@ final class GraphPatternBinder {
             List.of(),
             null,
             pattern.span());
+    Optional<PropertyExpression> weight = Optional.empty();
+    Optional<PropertyExpression> cost = Optional.empty();
+    if (search.weighted()) {
+      PropertyExpression property =
+          expressions.nodeOrRelProperty(
+              comprehensionRel.snapshot(), details.weightProperty().orElseThrow(), pattern.span());
+      requireWeightType(property.type(), pattern.span());
+      weight = Optional.of(property);
+      cost =
+          Optional.of(
+              new PropertyExpression(
+                  RecursiveInfo.COST,
+                  uniqueName,
+                  parsedName,
+                  LogicalType.of(LogicalTypeId.DOUBLE),
+                  List.of(),
+                  null,
+                  pattern.span()));
+    }
     rel.recursive =
         new RecursiveInfo(
             lowerBound,
@@ -453,7 +504,10 @@ final class GraphPatternBinder {
             Optional.ofNullable(nodePredicate),
             length,
             nodeProperties,
-            relProperties);
+            relProperties,
+            search,
+            weight,
+            cost);
     state.rels.put(uniqueName, rel);
     if (!parsedName.isEmpty()) {
       state.scope.add(parsedName, rel.snapshot());

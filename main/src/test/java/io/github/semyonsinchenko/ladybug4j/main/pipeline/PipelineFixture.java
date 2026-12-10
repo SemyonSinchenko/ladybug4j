@@ -214,8 +214,8 @@ public final class PipelineFixture implements AutoCloseable {
 
   /**
    * {@code query} optimized with the first statistics-free join order of its only query graph that
-   * holds a worst-case optimal intersection. Cost-based enumeration offers none until the processor
-   * executes one (change 141), so tests of the intersection's diagnostic force it.
+   * holds a worst-case optimal intersection, so a test runs an intersection whatever the cost model
+   * chooses.
    */
   public LogicalPlan optimizeWithIntersection(String query) {
     BoundStatement statement = bind(query);

@@ -359,9 +359,10 @@ class KernelCoverageTest {
    * The fusable scalar descriptors outside the decimal kernels: change 122's 246, change 123's 68
    * INT128 and UINT128 comparison, arithmetic, negation and cast kernels, change 124's 26 casts
    * among {@code DATE} and the timestamp types, and change 135.17's 12 exact comparisons between
-   * {@code INT128} and {@code UINT128} (D5), and change 144's 19 interval kernels.
+   * {@code INT128} and {@code UINT128} (D5), change 144's 19 interval kernels, and change 156's
+   * {@code STARTS_WITH} and {@code ENDS_WITH}.
    */
-  static final int NON_DECIMAL_FUSABLE = 401;
+  static final int NON_DECIMAL_FUSABLE = 403;
 
   /** {@code DATE} and the timestamp types, the sources and targets of the temporal casts. */
   private static final List<LogicalTypeId> TEMPORAL =
@@ -1173,7 +1174,9 @@ class KernelCoverageTest {
           IS_NOT_NULL,
           IS_NULL,
           NEGATE,
-          CONTAINS ->
+          CONTAINS,
+          STARTS_WITH,
+          ENDS_WITH ->
           implementation.name();
       case UNIMPLEMENTED,
           COUNT,
@@ -1215,7 +1218,39 @@ class KernelCoverageTest {
           PATH_RELS,
           IS_TRAIL,
           IS_ACYCLIC,
-          PROPERTIES ->
+          PROPERTIES,
+          LOWER,
+          UPPER,
+          INITCAP,
+          TRIM,
+          LTRIM,
+          RTRIM,
+          REPEAT,
+          REPLACE,
+          LPAD,
+          RPAD,
+          SUBSTRING,
+          LEFT,
+          RIGHT,
+          REVERSE,
+          STRING_EXTRACT,
+          STRING_LIST_EXTRACT,
+          STRING_SIZE,
+          SPLIT_PART,
+          BLOB_TO_TEXT,
+          TEXT_TO_BLOB,
+          UUID_TO_TEXT,
+          TEXT_TO_UUID,
+          COPY_TEXT,
+          OCTET_LENGTH,
+          DECODE,
+          REGEXP_FULL_MATCH,
+          REGEXP_MATCHES,
+          REGEXP_REPLACE,
+          REGEXP_REPLACE_RAW,
+          REGEXP_EXTRACT,
+          REGEXP_EXTRACT_ALL,
+          REGEXP_SPLIT_TO_ARRAY ->
           throw new IllegalArgumentException(implementation + " is not fusable");
     };
   }

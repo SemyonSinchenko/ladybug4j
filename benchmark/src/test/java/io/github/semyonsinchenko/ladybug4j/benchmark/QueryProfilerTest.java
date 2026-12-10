@@ -203,14 +203,14 @@ class QueryProfilerTest {
 
   @Test
   void unsupportedQueryFailsWithItsDiagnosticAndWritesNoSummary() throws IOException {
-    String unwind = "UNWIND [1, 2] AS x RETURN x";
+    String write = "MATCH (a) SET a.x = 1 RETURN a";
     UnsupportedFeatureException failure =
         assertThrows(
             UnsupportedFeatureException.class,
             () ->
                 QueryProfiler.run(
                     QueryProfiler.parse(
-                        args("--db", database().toString(), "--query", unwind, "--warmups", "0"))));
+                        args("--db", database().toString(), "--query", write, "--warmups", "0"))));
     assertEquals("LBJ-parser-unsupported-clauses", failure.diagnosticId());
     assertEquals(List.of(), runDirectories());
   }

@@ -194,7 +194,8 @@ class NativeOracleTest {
 
   /**
    * An {@code hj-} query maps at least one hash join and one semi masker, and a {@code two-key} or
-   * {@code multi-key} query a join on two keys, so a planner change cannot make it joinless.
+   * {@code multi-key} query a join on two keys or an intersection, which closes the same cycle (as
+   * native v0.22.1 plans {@code hj-two-key-cycle}), so a planner change cannot make it joinless.
    */
   private static void assertJoinShape(String name, PhysicalPlan plan) {
     int probes = 0;
@@ -208,12 +209,14 @@ class NativeOracleTest {
         twoKeys |= keys.substring(0, keys.indexOf(']')).contains(", ");
       } else if (operator.type() == PhysicalOperatorType.SEMI_MASKER) {
         maskers++;
+      } else if (operator.type() == PhysicalOperatorType.INTERSECT) {
+        twoKeys = true;
       }
     }
     assertTrue(probes > 0, name + " maps no hash join\n" + plan.explain());
     assertTrue(maskers > 0, name + " maps no semi masker\n" + plan.explain());
     if (name.contains("two-key") || name.contains("multi-key")) {
-      assertTrue(twoKeys, name + " maps no two-key join\n" + plan.explain());
+      assertTrue(twoKeys, name + " maps no two-key join or intersection\n" + plan.explain());
     }
     if (name.contains("two-maskers")) {
       assertTrue(maskers >= 2, name + " maps " + maskers + " semi maskers\n" + plan.explain());

@@ -76,7 +76,7 @@ class ListBindingTest {
         .diagnosticId();
   }
 
-  /** {@code Person} with the catalog-only {@code token UUID}, a leaf no list key may hold. */
+  /** {@code Person} with the catalog-only {@code token POINTER}, a leaf no list key may hold. */
   private static CatalogSnapshot tokenCatalog() {
     CatalogSnapshot base =
         new TestCatalog()
@@ -87,7 +87,7 @@ class ListBindingTest {
                 TestCatalog.property("token", LogicalTypeId.INT64))
             .build();
     return InMemoryTables.withPropertyType(
-        base, "Person", "token", LogicalType.of(LogicalTypeId.UUID));
+        base, "Person", "token", LogicalType.of(LogicalTypeId.POINTER));
   }
 
   @Test

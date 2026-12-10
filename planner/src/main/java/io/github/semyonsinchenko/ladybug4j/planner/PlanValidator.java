@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundCallClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
@@ -7,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpres
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundReadingClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
@@ -39,6 +41,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryK
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.TableFunctionCall;
 import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.PrimaryKeyLookupCandidate;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -128,7 +131,10 @@ public final class PlanValidator {
           LogicalOperatorType.COUNT_ANTI_EDGE_CHAIN,
           LogicalOperatorType.QUERY_PRIMARY_KEY_LOOKUP,
           LogicalOperatorType.RECURSIVE_EXTEND,
-          LogicalOperatorType.PATH_PROPERTY_PROBE);
+          LogicalOperatorType.PATH_PROPERTY_PROBE,
+          LogicalOperatorType.UNWIND,
+          LogicalOperatorType.UNION_ALL,
+          LogicalOperatorType.TABLE_FUNCTION_CALL);
 
   private static final BoundStatementResult NO_RESULT = new BoundStatementResult(List.of());
 
@@ -143,10 +149,36 @@ public final class PlanValidator {
    */
   public static void validate(LogicalPlan plan, BoundStatement statement, Checkpoint checkpoint) {
     List<NormalizedSingleQuery> singles = Planner.supportedQuery(statement).singleQueries();
-    if (singles.size() != 1) {
-      throw UnsupportedPlans.reject("UNION");
+    if (singles.size() == 1) {
+      validate(plan, singles.getFirst(), checkpoint);
+      return;
     }
-    validate(plan, singles.getFirst(), checkpoint);
+    // A union (change 154): the operators of the whole plan, then each arm against its single
+    // query.
+    validateOperators(plan, checkpoint);
+    LogicalOperator.Union union = findUnion(plan.root());
+    if (union == null || union.children().size() != singles.size()) {
+      throw new PlannerInvariantException(
+          checkpoint + ": a plan of " + singles.size() + " single queries has no matching union");
+    }
+    for (int i = 0; i < singles.size(); i++) {
+      validate(
+          new LogicalPlan(union.children().get(i), singles.get(i).statementResult()),
+          singles.get(i),
+          checkpoint);
+    }
+  }
+
+  /** The union under the operators a union plan puts above it: a distinct and its flattens. */
+  private static LogicalOperator.Union findUnion(LogicalOperator operator) {
+    LogicalOperator current = operator;
+    while (current != null) {
+      if (current instanceof LogicalOperator.Union union) {
+        return union;
+      }
+      current = current.children().size() == 1 ? current.children().getFirst() : null;
+    }
+    return null;
   }
 
   /** Validates the plan of one single query, over every part. */
@@ -187,6 +219,14 @@ public final class PlanValidator {
           }
         }
         expectedConjuncts.addAll(clauseConjuncts);
+      }
+      // A CALL clause's predicate is applied as its conjuncts (change 157).
+      for (NormalizedQueryPart part : single.queryParts()) {
+        for (BoundReadingClause reading : part.readingClauses()) {
+          if (reading instanceof BoundCallClause call && call.predicate().isPresent()) {
+            expectedConjuncts.addAll(PropertyCollector.splitOnAnd(call.predicate().get()));
+          }
+        }
       }
       // The planner applies a WITH predicate whole; a rewrite may split it into its conjuncts
       // (group-key predicate pushdown), so rewrite checkpoints expect the conjuncts and read a
@@ -394,6 +434,7 @@ public final class PlanValidator {
           RecursiveExtend _,
           PathPropertyProbe _,
           NodeLabelFilter _,
+          LogicalOperator.Unwind _,
           Flatten _,
           Filter _,
           Projection _,
@@ -402,12 +443,14 @@ public final class PlanValidator {
           OrderBy _,
           MultiplicityReducer _,
           Limit _,
+          LogicalOperator.Union _,
           CrossProduct _,
           CountRelTable _,
           CountExtendChain _,
           CountAntiEdgeChain _,
           QueryPrimaryKeyLookup _,
           DummyScan _,
+          TableFunctionCall _,
           ExpressionsScan _,
           EmptyResult _ -> {}
     }
@@ -474,6 +517,7 @@ public final class PlanValidator {
         }
       }
       case Filter filter -> requireEvaluable(filter.child().schema(), filter.predicate());
+      case LogicalOperator.Unwind unwind -> requireEvaluable(unwind.child().schema(), unwind.in());
       case Projection projection -> {
         for (BoundExpression expression : projection.expressions()) {
           requireEvaluable(projection.child().schema(), expression);
@@ -543,12 +587,14 @@ public final class PlanValidator {
       }
       case QueryPrimaryKeyLookup lookup -> checkQueryPrimaryKeyLookup(lookup);
       case MultiplicityReducer _,
+          LogicalOperator.Union _,
           CrossProduct _,
           Accumulate _,
           CountRelTable _,
           CountExtendChain _,
           CountAntiEdgeChain _,
           DummyScan _,
+          TableFunctionCall _,
           ExpressionsScan _,
           EmptyResult _ -> {}
     }
@@ -587,15 +633,18 @@ public final class PlanValidator {
           extend.limit().isPresent() || extend.inputNodeMasked() || extend.outputNodeMasked();
       case PathPropertyProbe _ -> false;
       case NodeLabelFilter _,
+          LogicalOperator.Unwind _,
           Flatten _,
           Filter _,
           Projection _,
           Aggregate _,
           MultiplicityReducer _,
           Limit _,
+          LogicalOperator.Union _,
           CrossProduct _,
           QueryPrimaryKeyLookup _,
           DummyScan _,
+          TableFunctionCall _,
           ExpressionsScan _,
           EmptyResult _ ->
           false;
@@ -798,6 +847,7 @@ public final class PlanValidator {
             case RecursiveExtend extend -> recursiveExtendTables(extend, masker.targetType());
             case PathPropertyProbe _,
                 NodeLabelFilter _,
+                LogicalOperator.Unwind _,
                 Flatten _,
                 Filter _,
                 Projection _,
@@ -808,6 +858,7 @@ public final class PlanValidator {
                 Limit _,
                 HashJoin _,
                 Intersect _,
+                LogicalOperator.Union _,
                 CrossProduct _,
                 SemiMasker _,
                 Accumulate _,
@@ -816,6 +867,7 @@ public final class PlanValidator {
                 CountAntiEdgeChain _,
                 QueryPrimaryKeyLookup _,
                 DummyScan _,
+                TableFunctionCall _,
                 ExpressionsScan _,
                 EmptyResult _ ->
                 throw new PlannerInvariantException("unexpected mask target");
@@ -1064,6 +1116,7 @@ public final class PlanValidator {
         yield result;
       }
       case NodeLabelFilter _,
+          LogicalOperator.Unwind _,
           Flatten _,
           Filter _,
           Projection _,
@@ -1072,10 +1125,12 @@ public final class PlanValidator {
           OrderBy _,
           MultiplicityReducer _,
           Limit _,
+          LogicalOperator.Union _,
           CrossProduct _,
           SemiMasker _,
           Accumulate _,
-          DummyScan _ -> {
+          DummyScan _,
+          TableFunctionCall _ -> {
         Set<String> result = new LinkedHashSet<>();
         for (LogicalOperator child : Subqueries.statementChildren(operator)) {
           addOnce(result, boundNodes(child));
@@ -1214,6 +1269,7 @@ public final class PlanValidator {
               RecursiveExtend _,
               PathPropertyProbe _,
               NodeLabelFilter _,
+              LogicalOperator.Unwind _,
               Flatten _,
               Filter _,
               Aggregate _,
@@ -1222,6 +1278,7 @@ public final class PlanValidator {
               Limit _,
               HashJoin _,
               Intersect _,
+              LogicalOperator.Union _,
               CrossProduct _,
               SemiMasker _,
               Accumulate _,
@@ -1230,6 +1287,7 @@ public final class PlanValidator {
               CountAntiEdgeChain _,
               QueryPrimaryKeyLookup _,
               DummyScan _,
+              TableFunctionCall _,
               ExpressionsScan _,
               EmptyResult _ ->
               throw new PlannerInvariantException(
@@ -1276,6 +1334,7 @@ public final class PlanValidator {
       case Filter filter -> filters.add(filter.predicate());
       case ScanNodeTable _,
           NodeLabelFilter _,
+          LogicalOperator.Unwind _,
           Flatten _,
           Projection _,
           Aggregate _,
@@ -1285,11 +1344,13 @@ public final class PlanValidator {
           Limit _,
           HashJoin _,
           Intersect _,
+          LogicalOperator.Union _,
           CrossProduct _,
           SemiMasker _,
           Accumulate _,
           QueryPrimaryKeyLookup _,
           DummyScan _,
+          TableFunctionCall _,
           ExpressionsScan _,
           EmptyResult _ -> {}
     }

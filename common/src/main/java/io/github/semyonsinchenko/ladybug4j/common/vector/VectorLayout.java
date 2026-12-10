@@ -181,9 +181,10 @@ public final class VectorLayout {
           DOUBLE,
           FLOAT ->
           fixedWidth(type.width(), true);
-      case STRING -> utf8(true);
+      // Native stores JSON as a string chunk (change 158).
+      case STRING, JSON -> utf8(true);
       case INTERNAL_ID -> internalId();
-      case ANY, ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, JSON, LIST, ARRAY, STRUCT, POINTER ->
+      case ANY, ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, LIST, ARRAY, STRUCT, POINTER ->
           unsupported(type.name());
     };
   }

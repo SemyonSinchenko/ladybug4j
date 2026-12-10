@@ -86,7 +86,10 @@ class ColumnTypeSupportTest {
             LogicalTypeId.ARRAY,
             LogicalTypeId.STRUCT,
             LogicalTypeId.MAP,
-            LogicalTypeId.UNION),
+            LogicalTypeId.UNION,
+            LogicalTypeId.BLOB,
+            LogicalTypeId.UUID,
+            LogicalTypeId.JSON),
         decoded);
   }
 
@@ -122,15 +125,15 @@ class ColumnTypeSupportTest {
     }
     for (LogicalType refused :
         List.of(
-            LogicalType.list(LogicalType.of(LogicalTypeId.UUID)),
-            LogicalType.list(LogicalType.of(LogicalTypeId.JSON)),
+            LogicalType.list(LogicalType.of(LogicalTypeId.POINTER)),
+            LogicalType.list(LogicalType.of(LogicalTypeId.ANY)),
             LogicalType.struct(
-                List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.UUID)))),
-            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.UUID)),
+                List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.POINTER)))),
+            LogicalType.map(LogicalType.STRING, LogicalType.of(LogicalTypeId.POINTER)),
             LogicalType.union(
                 List.of(
                     new LogicalType.StructField("a", LogicalType.INT64),
-                    new LogicalType.StructField("b", LogicalType.of(LogicalTypeId.UUID)))))) {
+                    new LogicalType.StructField("b", LogicalType.of(LogicalTypeId.POINTER)))))) {
       UnsupportedFeatureException e =
           assertThrows(
               UnsupportedFeatureException.class,

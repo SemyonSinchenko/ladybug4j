@@ -36,6 +36,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryK
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.TableFunctionCall;
 import io.github.semyonsinchenko.ladybug4j.planner.PushedPredicate;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -139,6 +140,7 @@ final class ProjectionPushDownOptimizer extends NativePass {
       case Accumulate accumulate when accumulate.accumulateType() != AccumulateType.REGULAR ->
           operator;
       case NodeLabelFilter _,
+          LogicalOperator.Unwind _,
           Flatten _,
           Filter _,
           Aggregate _,
@@ -149,6 +151,7 @@ final class ProjectionPushDownOptimizer extends NativePass {
           RecursiveExtend _,
           PathPropertyProbe _,
           Intersect _,
+          LogicalOperator.Union _,
           CrossProduct _,
           SemiMasker _,
           Accumulate _,
@@ -157,6 +160,7 @@ final class ProjectionPushDownOptimizer extends NativePass {
           CountAntiEdgeChain _,
           QueryPrimaryKeyLookup _,
           DummyScan _,
+          TableFunctionCall _,
           ExpressionsScan _,
           EmptyResult _ -> {
         Set<String> inUse = new HashSet<>(used);
@@ -216,6 +220,8 @@ final class ProjectionPushDownOptimizer extends NativePass {
       }
       // Native keeps the lookup's properties and collects its key and node ID.
       case QueryPrimaryKeyLookup lookup -> result.add(lookup.key());
+      // Native collects the unwound list expression.
+      case LogicalOperator.Unwind unwind -> result.add(unwind.in());
       // The probe reads every property of its elements' values from its build sides, and their
       // element-ID columns from the tracking extend (change 114).
       case PathPropertyProbe probe -> {
@@ -234,6 +240,7 @@ final class ProjectionPushDownOptimizer extends NativePass {
           MultiplicityReducer _,
           Limit _,
           HashJoin _,
+          LogicalOperator.Union _,
           CrossProduct _,
           SemiMasker _,
           Accumulate _,
@@ -241,6 +248,7 @@ final class ProjectionPushDownOptimizer extends NativePass {
           CountExtendChain _,
           CountAntiEdgeChain _,
           DummyScan _,
+          TableFunctionCall _,
           ExpressionsScan _,
           EmptyResult _ -> {}
     }

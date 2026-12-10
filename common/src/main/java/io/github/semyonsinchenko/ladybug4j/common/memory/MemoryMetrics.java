@@ -60,6 +60,7 @@ public final class MemoryMetrics {
       long resultCopyBytes,
       long decimalWideningCopyBytes,
       long intervalNanosCopyBytes,
+      long uuidBytesCopyBytes,
       long totalCopiedBytes) {}
 
   private final AtomicLong currentBytes = new AtomicLong();
@@ -412,6 +413,7 @@ public final class MemoryMetrics {
     long result = copiedBytes[CopyReason.RESULT.ordinal()].sum();
     long widening = copiedBytes[CopyReason.DECIMAL_WIDENING.ordinal()].sum();
     long intervalNanos = copiedBytes[CopyReason.INTERVAL_NANOS.ordinal()].sum();
+    long uuidBytes = copiedBytes[CopyReason.UUID_BYTES.ordinal()].sum();
     return new Snapshot(
         current,
         reserved,
@@ -446,6 +448,15 @@ public final class MemoryMetrics {
         result,
         widening,
         intervalNanos,
-        decoded + compactCopied + interop + spill + grow + result + widening + intervalNanos);
+        uuidBytes,
+        decoded
+            + compactCopied
+            + interop
+            + spill
+            + grow
+            + result
+            + widening
+            + intervalNanos
+            + uuidBytes);
   }
 }

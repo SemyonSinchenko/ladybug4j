@@ -134,10 +134,8 @@ final class Subqueries {
         conditions.add(new JoinCondition(expression, expression));
       }
       // Native appendAccumulate(correlatedExprs): their groups are flattened first.
-      LogicalOperator flattened =
-          FlattenRules.flattens(
-              outer, GroupDependencyAnalyzer.flattenAll(outer.schema(), correlated));
-      probe = new Accumulate(AccumulateType.REGULAR, flattened);
+      probe =
+          FlattenRules.flattenChildren(new Accumulate(AccumulateType.REGULAR, correlated, outer));
     }
     List<PropertyExpression> nodeIds = new ArrayList<>();
     List<JoinCondition> valueConditions = new ArrayList<>();

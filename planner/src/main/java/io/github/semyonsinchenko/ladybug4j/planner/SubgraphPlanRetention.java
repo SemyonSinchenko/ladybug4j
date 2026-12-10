@@ -47,13 +47,4 @@ public interface SubgraphPlanRetention {
   default boolean seedsReferencePlan() {
     return true;
   }
-
-  /**
-   * Whether the enumerator offers worst-case optimal intersections. Cost-based enumeration does not
-   * until the processor executes an intersection (change 141): native would choose them, but a
-   * chosen intersection would leave the query unsupported where its hash-join closure runs.
-   */
-  default boolean offersIntersections() {
-    return true;
-  }
 }

@@ -41,10 +41,4 @@ public final class CostBasedRetention implements SubgraphPlanRetention {
   public boolean seedsReferencePlan() {
     return false;
   }
-
-  /** No intersections until the processor executes them (change 141). */
-  @Override
-  public boolean offersIntersections() {
-    return false;
-  }
 }

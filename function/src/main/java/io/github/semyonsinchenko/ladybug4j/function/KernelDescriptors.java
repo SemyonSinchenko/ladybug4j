@@ -92,7 +92,8 @@ public final class KernelDescriptors {
    * descriptor of the same arity whose inputs are all {@link PhysicalTypeId#ANY}.
    */
   public static Optional<KernelDescriptor> lookup(
-      ScalarImplementation implementation, List<PhysicalTypeId> inputTypes) {
+      ScalarImplementation implementation, List<PhysicalTypeId> types) {
+    List<PhysicalTypeId> inputTypes = asKernelTypes(types);
     KernelDescriptor wildcard = null;
     for (KernelDescriptor descriptor : ALL) {
       if (descriptor.implementation() != implementation
@@ -133,9 +134,24 @@ public final class KernelDescriptors {
       boolean countedById =
           overload.scalarImplementation() == ScalarImplementation.COUNT
               && (parameter == LogicalTypeId.NODE || parameter == LogicalTypeId.REL);
-      types.add(countedById ? PhysicalTypeId.INTERNAL_ID : parameter.physicalType());
+      types.add(countedById ? PhysicalTypeId.INTERNAL_ID : kernelPhysical(parameter));
     }
     return lookup(overload.scalarImplementation(), types);
+  }
+
+  /** The physical type a kernel reads: native stores and compares {@code JSON} as a string. */
+  private static PhysicalTypeId kernelPhysical(LogicalTypeId type) {
+    return type.physicalType() == PhysicalTypeId.JSON ? PhysicalTypeId.STRING : type.physicalType();
+  }
+
+  /** {@code types} with physical {@code JSON} read as {@code STRING} (change 158). */
+  private static List<PhysicalTypeId> asKernelTypes(List<PhysicalTypeId> types) {
+    if (!types.contains(PhysicalTypeId.JSON)) {
+      return types;
+    }
+    List<PhysicalTypeId> out = new ArrayList<>(types);
+    out.replaceAll(type -> type == PhysicalTypeId.JSON ? PhysicalTypeId.STRING : type);
+    return out;
   }
 
   private static List<KernelDescriptor> build() {
@@ -333,6 +349,9 @@ public final class KernelDescriptors {
     temporalBuilderDescriptors(table);
     temporalTextDescriptors(table);
     table.add(parseTimestampText());
+    stringDescriptors(table);
+    blobUuidDescriptors(table);
+    regexDescriptors(table);
     return List.copyOf(table);
   }
 
@@ -765,6 +784,390 @@ public final class KernelDescriptors {
             List.of(text, i64),
             i64,
             runtime));
+  }
+
+  /** The string functions of change 156: computed strings, never fused. */
+  private static void stringDescriptors(List<KernelDescriptor> table) {
+    PhysicalTypeId text = PhysicalTypeId.STRING;
+    PhysicalTypeId i64 = PhysicalTypeId.INT64;
+    String computed = "computes a string, and the fused stage ABI has no string output";
+    table.add(
+        descriptor(
+            ScalarImplementation.STARTS_WITH,
+            new KernelMethod("StringDefinitions", "startsWith"),
+            List.of(text, text),
+            PhysicalTypeId.BOOL,
+            NullRule.PROPAGATE,
+            ErrorBehavior.NEVER,
+            VectorCapability.BYTE_STRING_KERNEL,
+            4,
+            "src/function/vector_string_functions.cpp"));
+    table.add(
+        descriptor(
+            ScalarImplementation.ENDS_WITH,
+            new KernelMethod("StringDefinitions", "endsWith"),
+            List.of(text, text),
+            PhysicalTypeId.BOOL,
+            NullRule.PROPAGATE,
+            ErrorBehavior.NEVER,
+            VectorCapability.BYTE_STRING_KERNEL,
+            4,
+            "src/include/function/string/functions/ends_with_function.h"));
+    table.add(
+        stringText(
+            ScalarImplementation.LOWER, "lower", List.of(text), ErrorBehavior.RUNTIME, computed));
+    table.add(
+        stringText(
+            ScalarImplementation.UPPER, "upper", List.of(text), ErrorBehavior.RUNTIME, computed));
+    table.add(
+        stringText(
+            ScalarImplementation.INITCAP,
+            "initCap",
+            List.of(text),
+            ErrorBehavior.RUNTIME,
+            computed));
+    table.add(
+        stringText(
+            ScalarImplementation.TRIM, "trim", List.of(text), ErrorBehavior.NEVER, computed));
+    table.add(
+        stringText(
+            ScalarImplementation.LTRIM, "ltrim", List.of(text), ErrorBehavior.NEVER, computed));
+    table.add(
+        stringText(
+            ScalarImplementation.RTRIM, "rtrim", List.of(text), ErrorBehavior.NEVER, computed));
+    table.add(
+        stringText(
+            ScalarImplementation.REPEAT,
+            "repeat",
+            List.of(text, i64),
+            ErrorBehavior.RUNTIME,
+            computed));
+    table.add(
+        stringText(
+            ScalarImplementation.REPLACE,
+            "replace",
+            List.of(text, text, text),
+            ErrorBehavior.NEVER,
+            computed));
+    table.add(
+        stringText(
+            ScalarImplementation.LPAD,
+            "lpad",
+            List.of(text, i64, text),
+            ErrorBehavior.RUNTIME,
+            computed));
+    table.add(
+        stringText(
+            ScalarImplementation.RPAD,
+            "rpad",
+            List.of(text, i64, text),
+            ErrorBehavior.RUNTIME,
+            computed));
+    table.add(
+        stringText(
+            ScalarImplementation.SUBSTRING,
+            "substring",
+            List.of(text, i64, i64),
+            ErrorBehavior.NEVER,
+            computed));
+    table.add(
+        stringText(
+            ScalarImplementation.LEFT, "left", List.of(text, i64), ErrorBehavior.NEVER, computed));
+    table.add(
+        stringText(
+            ScalarImplementation.RIGHT,
+            "right",
+            List.of(text, i64),
+            ErrorBehavior.NEVER,
+            computed));
+    table.add(
+        stringText(
+            ScalarImplementation.REVERSE, "reverse", List.of(text), ErrorBehavior.NEVER, computed));
+    table.add(
+        stringText(
+            ScalarImplementation.STRING_EXTRACT,
+            "extract",
+            List.of(text, i64),
+            ErrorBehavior.NEVER,
+            computed));
+    table.add(
+        stringText(
+            ScalarImplementation.STRING_LIST_EXTRACT,
+            "listExtract",
+            List.of(text, i64),
+            ErrorBehavior.NEVER,
+            computed));
+    table.add(
+        new KernelDescriptor(
+            ScalarImplementation.STRING_SIZE,
+            new KernelMethod("StringDefinitions", "size"),
+            List.of(text),
+            i64,
+            NullRule.PROPAGATE,
+            ErrorBehavior.NEVER,
+            SideEffect.NONE,
+            VectorCapability.STRUCTURAL,
+            16,
+            1,
+            FunctionOverload.CODEGEN_ABI_VERSION,
+            "segments grapheme clusters through the utf8proc tables; no fused-stage measurement",
+            "src/include/function/list/functions/list_len_function.h",
+            List.of()));
+    table.add(
+        stringText(
+            ScalarImplementation.SPLIT_PART,
+            "splitPart",
+            List.of(text, text, i64),
+            ErrorBehavior.NEVER,
+            computed));
+  }
+
+  /** The casts and functions of {@code BLOB}, {@code UUID} and {@code JSON} (change 158). */
+  private static void blobUuidDescriptors(List<KernelDescriptor> table) {
+    PhysicalTypeId text = PhysicalTypeId.STRING;
+    PhysicalTypeId wide = PhysicalTypeId.INT128;
+    String computed = "computes a string, and the fused stage ABI has no string output";
+    String parsed = "parses text into a 16-byte value; no fused-stage measurement";
+    table.add(
+        blobUuid(
+            ScalarImplementation.BLOB_TO_TEXT,
+            "blobToText",
+            List.of(text),
+            text,
+            ErrorBehavior.NEVER,
+            computed));
+    table.add(
+        blobUuid(
+            ScalarImplementation.TEXT_TO_BLOB,
+            "textToBlob",
+            List.of(text),
+            text,
+            ErrorBehavior.RUNTIME,
+            computed));
+    table.add(
+        blobUuid(
+            ScalarImplementation.UUID_TO_TEXT,
+            "uuidToText",
+            List.of(wide),
+            text,
+            ErrorBehavior.NEVER,
+            computed));
+    table.add(
+        blobUuid(
+            ScalarImplementation.TEXT_TO_UUID,
+            "textToUuid",
+            List.of(text),
+            wide,
+            ErrorBehavior.RUNTIME,
+            parsed));
+    table.add(
+        blobUuid(
+            ScalarImplementation.COPY_TEXT,
+            "copyText",
+            List.of(text),
+            text,
+            ErrorBehavior.NEVER,
+            computed));
+    table.add(
+        blobUuid(
+            ScalarImplementation.OCTET_LENGTH,
+            "octetLength",
+            List.of(text),
+            PhysicalTypeId.INT64,
+            ErrorBehavior.NEVER,
+            "reads only the byte length; no fused-stage measurement"));
+    table.add(
+        blobUuid(
+            ScalarImplementation.DECODE,
+            "decode",
+            List.of(text),
+            text,
+            ErrorBehavior.RUNTIME,
+            computed));
+  }
+
+  /** The regex functions of change 156.1, over the vendored RE2/J. */
+  private static void regexDescriptors(List<KernelDescriptor> table) {
+    PhysicalTypeId text = PhysicalTypeId.STRING;
+    PhysicalTypeId i64 = PhysicalTypeId.INT64;
+    PhysicalTypeId list = PhysicalTypeId.LIST;
+    ErrorBehavior never = ErrorBehavior.NEVER;
+    ErrorBehavior runtime = ErrorBehavior.RUNTIME;
+    String compiled = "uses a compiled pattern, and the fused stage ABI has no borrowed state";
+    String full = "src/function/string/regex_full_match_function.cpp";
+    String replace = "src/function/string/regex_replace_function.cpp";
+    String functions = "src/function/vector_string_functions.cpp";
+    table.add(
+        regex(
+            ScalarImplementation.REGEXP_FULL_MATCH,
+            "fullMatch",
+            List.of(text, text),
+            PhysicalTypeId.BOOL,
+            never,
+            compiled,
+            full));
+    table.add(
+        regex(
+            ScalarImplementation.REGEXP_MATCHES,
+            "matches",
+            List.of(text, text),
+            PhysicalTypeId.BOOL,
+            never,
+            compiled,
+            functions));
+    table.add(
+        regex(
+            ScalarImplementation.REGEXP_REPLACE,
+            "replace",
+            List.of(text, text, text),
+            text,
+            never,
+            compiled,
+            replace));
+    table.add(
+        regex(
+            ScalarImplementation.REGEXP_REPLACE,
+            "replaceGlobal",
+            List.of(text, text, text, text),
+            text,
+            never,
+            compiled,
+            replace));
+    table.add(
+        regex(
+            ScalarImplementation.REGEXP_REPLACE_RAW,
+            "replaceRaw",
+            List.of(text, text, text),
+            text,
+            never,
+            compiled,
+            replace));
+    table.add(
+        regex(
+            ScalarImplementation.REGEXP_REPLACE_RAW,
+            "replaceRawGlobal",
+            List.of(text, text, text, text),
+            text,
+            never,
+            compiled,
+            replace));
+    table.add(
+        regex(
+            ScalarImplementation.REGEXP_EXTRACT,
+            "extract",
+            List.of(text, text),
+            text,
+            runtime,
+            compiled,
+            functions));
+    table.add(
+        regex(
+            ScalarImplementation.REGEXP_EXTRACT,
+            "extractGroup",
+            List.of(text, text, i64),
+            text,
+            runtime,
+            compiled,
+            functions));
+    table.add(
+        regex(
+            ScalarImplementation.REGEXP_EXTRACT_ALL,
+            "extractAll",
+            List.of(text, text),
+            list,
+            runtime,
+            compiled,
+            functions));
+    table.add(
+        regex(
+            ScalarImplementation.REGEXP_EXTRACT_ALL,
+            "extractAllGroup",
+            List.of(text, text, i64),
+            list,
+            runtime,
+            compiled,
+            functions));
+    table.add(
+        regex(
+            ScalarImplementation.REGEXP_SPLIT_TO_ARRAY,
+            "splitToArray",
+            List.of(text, text),
+            list,
+            never,
+            compiled,
+            functions));
+  }
+
+  private static KernelDescriptor regex(
+      ScalarImplementation implementation,
+      String method,
+      List<PhysicalTypeId> inputs,
+      PhysicalTypeId output,
+      ErrorBehavior errorBehavior,
+      String unfusableReason,
+      String nativeSource) {
+    return new KernelDescriptor(
+        implementation,
+        new KernelMethod("RegexDefinitions", method),
+        inputs,
+        output,
+        NullRule.PROPAGATE,
+        errorBehavior,
+        SideEffect.NONE,
+        VectorCapability.STRUCTURAL,
+        64,
+        1,
+        FunctionOverload.CODEGEN_ABI_VERSION,
+        unfusableReason,
+        nativeSource,
+        List.of());
+  }
+
+  private static KernelDescriptor blobUuid(
+      ScalarImplementation implementation,
+      String method,
+      List<PhysicalTypeId> inputs,
+      PhysicalTypeId output,
+      ErrorBehavior errorBehavior,
+      String unfusableReason) {
+    return new KernelDescriptor(
+        implementation,
+        new KernelMethod("BlobUuidDefinitions", method),
+        inputs,
+        output,
+        NullRule.PROPAGATE,
+        errorBehavior,
+        SideEffect.NONE,
+        VectorCapability.STRUCTURAL,
+        16,
+        1,
+        FunctionOverload.CODEGEN_ABI_VERSION,
+        unfusableReason,
+        "src/function/cast/vector_cast_functions.cpp",
+        List.of());
+  }
+
+  private static KernelDescriptor stringText(
+      ScalarImplementation implementation,
+      String method,
+      List<PhysicalTypeId> inputs,
+      ErrorBehavior errorBehavior,
+      String unfusableReason) {
+    return new KernelDescriptor(
+        implementation,
+        new KernelMethod("StringDefinitions", method),
+        inputs,
+        PhysicalTypeId.STRING,
+        NullRule.PROPAGATE,
+        errorBehavior,
+        SideEffect.NONE,
+        VectorCapability.STRUCTURAL,
+        16,
+        1,
+        FunctionOverload.CODEGEN_ABI_VERSION,
+        unfusableReason,
+        "src/function/vector_string_functions.cpp",
+        List.of());
   }
 
   private static KernelDescriptor parseTimestampText() {
@@ -1349,9 +1752,8 @@ public final class KernelDescriptors {
    * decimal kernels share inputs and differ in their result width.
    */
   public static Optional<KernelDescriptor> lookup(
-      ScalarImplementation implementation,
-      List<PhysicalTypeId> inputTypes,
-      PhysicalTypeId outputType) {
+      ScalarImplementation implementation, List<PhysicalTypeId> types, PhysicalTypeId outputType) {
+    List<PhysicalTypeId> inputTypes = asKernelTypes(types);
     for (KernelDescriptor descriptor : ALL) {
       if (descriptor.implementation() == implementation
           && descriptor.inputTypes().equals(inputTypes)
@@ -1379,7 +1781,11 @@ public final class KernelDescriptors {
     List<PhysicalTypeId> physical = new ArrayList<>(inputs.size());
     boolean decimalInput = false;
     for (LogicalType input : inputs) {
-      physical.add(input.physicalType());
+      // A decimal's physical type depends on its precision, so it comes from the complete type.
+      physical.add(
+          input.physicalType() == PhysicalTypeId.JSON
+              ? PhysicalTypeId.STRING
+              : input.physicalType());
       decimalInput |= input.id() == LogicalTypeId.DECIMAL;
     }
     boolean decimalOutput = output.id() == LogicalTypeId.DECIMAL;
@@ -2595,6 +3001,40 @@ public final class KernelDescriptors {
           CAST_TO_TIMESTAMP_NS,
           CAST_TO_TIMESTAMP_TZ,
           CONTAINS,
+          STARTS_WITH,
+          ENDS_WITH,
+          LOWER,
+          UPPER,
+          INITCAP,
+          TRIM,
+          LTRIM,
+          RTRIM,
+          REPEAT,
+          REPLACE,
+          LPAD,
+          RPAD,
+          SUBSTRING,
+          LEFT,
+          RIGHT,
+          REVERSE,
+          STRING_EXTRACT,
+          STRING_LIST_EXTRACT,
+          STRING_SIZE,
+          SPLIT_PART,
+          BLOB_TO_TEXT,
+          TEXT_TO_BLOB,
+          UUID_TO_TEXT,
+          TEXT_TO_UUID,
+          COPY_TEXT,
+          OCTET_LENGTH,
+          DECODE,
+          REGEXP_FULL_MATCH,
+          REGEXP_MATCHES,
+          REGEXP_REPLACE,
+          REGEXP_REPLACE_RAW,
+          REGEXP_EXTRACT,
+          REGEXP_EXTRACT_ALL,
+          REGEXP_SPLIT_TO_ARRAY,
           TO_DATE,
           COUNT,
           SUM,

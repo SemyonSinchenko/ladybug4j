@@ -4,8 +4,9 @@ import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 
 /**
- * Table functions (native {@code TableFunction} catalog entries such as {@code SHOW_TABLES}) are
- * deferred; {@link #reject(String)} raises the stable diagnostic before any lookup state is built.
+ * Native {@code TableFunction} catalog entries this engine does not implement: the binder computes
+ * the catalog table functions of change 157, and {@link #reject(String)} raises the stable
+ * diagnostic for every other one, before any lookup state is built.
  */
 public final class TableFunctions {
 
@@ -14,6 +15,6 @@ public final class TableFunctions {
   /** Rejects a table function with the stable diagnostic before any side effect; never returns. */
   public static UnsupportedFeatureException reject(String functionName) {
     throw Placeholder.fail(
-        FunctionContracts.TABLE_FUNCTIONS, "table functions are deferred: " + functionName);
+        FunctionContracts.TABLE_FUNCTIONS, "table function is not implemented: " + functionName);
   }
 }

@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 
 /**
  * The borrowed output cursor of a structural kernel producing {@code LIST} or {@code FIXED_LIST}
@@ -38,6 +39,11 @@ public final class ListWriter implements AutoCloseable {
   private final NestedValues copies;
   private final MemoryGovernor governor;
   private int[] positions = new int[16];
+  private byte[] text = new byte[0];
+  private int[] textEnds = new int[0];
+  private int textLength;
+  private int textRows;
+  private int textFirstRow;
   private long accountedBytes;
   private ValueVector target;
   private VectorView out;
@@ -80,6 +86,8 @@ public final class ListWriter implements AutoCloseable {
     next = 0;
     written = 0;
     copiedBytes = 0;
+    textLength = 0;
+    textRows = 0;
   }
 
   /** Starts the list at {@code position}, after placeholders for every skipped row before it. */
@@ -181,6 +189,35 @@ public final class ListWriter implements AutoCloseable {
     written += count;
   }
 
+  /**
+   * Appends bytes {@code [start, start + length)} of {@code source} as one valid {@code STRING}
+   * element. The bytes are copied into a reused buffer accounted under the governor, and the
+   * batch's text elements reach the child vector at {@link #finish} with one reservation and one
+   * commit, because a per-element UTF-8 append rewrites the offsets up to the child's capacity. A
+   * batch that appends text appends no other elements.
+   */
+  public void appendText(MemorySegment source, long start, int length) {
+    if (fixedSize >= 0 || layout.child(0).form() != VectorLayout.Form.UTF8) {
+      throw new IllegalStateException("text elements need a list of strings: " + layout);
+    }
+    reserve(1);
+    ValueVector values = target.child(0);
+    int row = values.count();
+    if (textRows == 0) {
+      textFirstRow = row;
+    } else if (textFirstRow + textRows != row) {
+      throw new IllegalStateException("text elements mixed with other appends in one batch");
+    }
+    ensureText(length);
+    MemorySegment.copy(source, ValueLayout.JAVA_BYTE, start, text, textLength, length);
+    textLength += length;
+    textEnds[textRows++] = textLength;
+    target.ensureChildCapacity(0, row + 1);
+    values.setBaseAndCount(0, row + 1);
+    Validity.fillRange(values.validityForCopy(), row, row + 1, true);
+    written++;
+  }
+
   /** Appends row {@code row} of {@code value}'s view as one element, null included. */
   public void appendValue(ValueAccess value, int row) {
     appendElements(value.view(), row, 1);
@@ -260,6 +297,9 @@ public final class ListWriter implements AutoCloseable {
   /** Writes placeholders for the rows after the last written one; the batch is then complete. */
   public void finish() {
     fillTo(target.count());
+    if (textRows > 0) {
+      publishText();
+    }
     target = null;
     out = null;
   }
@@ -283,6 +323,50 @@ public final class ListWriter implements AutoCloseable {
     if (accountedBytes > 0) {
       governor.releaseAllocation(accountedBytes);
       accountedBytes = 0;
+    }
+  }
+
+  /** The batch's text elements into the child vector: one reservation, one offset pass. */
+  private void publishText() {
+    ValueVector values = target.child(0);
+    long cursor = values.reserveUtf8(textFirstRow, textLength);
+    MemorySegment.copy(text, 0, values.dataSnapshot(), ValueLayout.JAVA_BYTE, cursor, textLength);
+    MemorySegment ends = values.offsetData();
+    for (int i = 0; i < textRows; i++) {
+      ends.set(
+          NativeLayouts.LE_INT, ((long) textFirstRow + i + 1) << 2, (int) (cursor + textEnds[i]));
+    }
+    values.commitUtf8(textFirstRow, textRows);
+    copiedBytes += textLength;
+  }
+
+  /**
+   * Grows the text buffers under the governor for one more element of {@code length} bytes.
+   *
+   * @throws FunctionValueException when the batch's text elements would pass two gibibytes
+   */
+  private void ensureText(int length) {
+    long end = (long) textLength + length;
+    if (end > Integer.MAX_VALUE - 16) {
+      throw FunctionValueException.runtime(
+          "the computed strings of one batch would exceed 2147483631 bytes.");
+    }
+    if (end > text.length) {
+      int grown =
+          (int) Math.min(Integer.MAX_VALUE - 16, Math.max(end, Math.max(256L, text.length * 2L)));
+      long delta = (long) grown - text.length;
+      governor.reserve(delta);
+      governor.commitReservation(delta);
+      accountedBytes += delta;
+      text = java.util.Arrays.copyOf(text, grown);
+    }
+    if (textRows == textEnds.length) {
+      int grown = Math.max(16, textEnds.length * 2);
+      long delta = ((long) grown - textEnds.length) * Integer.BYTES;
+      governor.reserve(delta);
+      governor.commitReservation(delta);
+      accountedBytes += delta;
+      textEnds = java.util.Arrays.copyOf(textEnds, grown);
     }
   }
 

@@ -219,7 +219,7 @@ class JoinOrderTest {
   }
 
   @Test
-  void costBasedEnumerationOffersNoIntersectionUntilTheProcessorRunsOne() {
+  void costBasedEnumerationOffersIntersections() {
     BoundStatement statement = PlannerFixtures.bind(PlannerFixtures.benchmarkQuery(30));
     PlannerStatistics statistics =
         TestStatistics.of(BenchmarkOptimizationTest.graph(statement, 0, 1));
@@ -228,8 +228,7 @@ class JoinOrderTest {
             CardinalityEstimator.of(statement, statistics, CardinalityEstimator.Mode.PLANNING));
     List<EnumeratedPlans> costed =
         JoinOrderEnumerator.enumerate(statement, new CostBasedRetention(model), model);
-    assertEquals(0, operatorCount(costed, Intersect.class));
-    assertTrue(operatorCount(costed, HashJoin.class) > 0, "cycles close through hash joins");
+    assertTrue(operatorCount(costed, Intersect.class) > 0, "cycles close through intersections");
     List<EnumeratedPlans> canonical =
         JoinOrderEnumerator.enumerate(statement, new CanonicalRetention());
     assertTrue(operatorCount(canonical, Intersect.class) > 0);

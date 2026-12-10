@@ -1,0 +1,16 @@
+# Vendored third-party source (change 156.1, maintainer decision of 2026-12-10, option B).
+upstream: https://github.com/google/re2j
+release: "1.9"
+artifact: https://repo1.maven.org/maven2/com/google/re2j/re2j/1.9/re2j-1.9-sources.jar
+artifact-sha256: 3cdb89eebdfbb13260f2140aeddb36b9c0189bfebf40378d630d66599e46edfa
+license: BSD-3-Clause
+license-file: https://raw.githubusercontent.com/google/re2j/re2j-1.9/LICENSE
+license-copy: licenses/re2j-BSD-3-Clause.txt
+copied: every com/google/re2j/*.java of the sources jar
+omitted: RE2J.gwt.xml, make_perl_groups.pl, package.html
+local-changes:
+  - every file - package com.google.re2j renamed to io.github.semyonsinchenko.ladybug4j.re2j, and the imports of MatcherInput.Encoding in RE2.java and Matcher.java with it
+  - Matcher.java, Pattern.java, PatternSyntaxException.java - the org.jspecify @NullMarked and @Nullable annotations and their imports removed (no dependency)
+  - MachineInput.java - UTF8Input is package-private instead of private, its fields are not final, and it has a no-argument constructor and reset(byte[], int) for reuse
+  - MachineInput.java - UTF8Input.index returns no match for a prefix found past end, because the reused array may be longer than the input
+  - Utf8Matcher.java - added (Ladybug4j code): a compiled pattern with its own Machine, reused input and capture positions

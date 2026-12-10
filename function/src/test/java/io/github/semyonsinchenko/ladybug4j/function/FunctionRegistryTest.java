@@ -48,6 +48,7 @@ class FunctionRegistryTest {
             "ARRAY_CAT",
             "ARRAY_CONCAT",
             "ARRAY_CONTAINS",
+            "ARRAY_EXTRACT",
             "ARRAY_HAS",
             "ARRAY_INDEXOF",
             "ARRAY_POSITION",
@@ -57,6 +58,7 @@ class FunctionRegistryTest {
             "ARRAY_SLICE",
             "ARRAY_VALUE",
             "AVG",
+            "BLOB",
             "CARDINALITY",
             "CAST",
             "CONTAINS",
@@ -64,16 +66,22 @@ class FunctionRegistryTest {
             "COUNT",
             "COUNT_STAR",
             "DATE",
+            "DECODE",
             "DURATION",
             "ELEMENT_AT",
+            "ENCODE",
+            "ENDS_WITH",
             "EQUALS",
             "GREATER_THAN",
             "GREATER_THAN_EQUALS",
+            "INITCAP",
             "INTERVAL",
             "IS_ACYCLIC",
             "IS_NOT_NULL",
             "IS_NULL",
             "IS_TRAIL",
+            "LCASE",
+            "LEFT",
             "LENGTH",
             "LESS_THAN",
             "LESS_THAN_EQUALS",
@@ -92,6 +100,9 @@ class FunctionRegistryTest {
             "LIST_REVERSE",
             "LIST_SLICE",
             "LIST_TRANSFORM",
+            "LOWER",
+            "LPAD",
+            "LTRIM",
             "MAP",
             "MAP_EXTRACT",
             "MAP_KEYS",
@@ -103,17 +114,39 @@ class FunctionRegistryTest {
             "NONE",
             "NOT",
             "NOT_EQUALS",
+            "OCTET_LENGTH",
             "OR",
+            "PREFIX",
             "PROPERTIES",
             "RANGE",
+            "REGEXP_EXTRACT",
+            "REGEXP_EXTRACT_ALL",
+            "REGEXP_FULL_MATCH",
+            "REGEXP_MATCHES",
+            "REGEXP_REPLACE",
+            "REGEXP_SPLIT_TO_ARRAY",
             "RELATIONSHIPS",
             "RELS",
+            "REPEAT",
+            "REPLACE",
+            "REVERSE",
+            "RIGHT",
+            "RPAD",
+            "RTRIM",
             "SINGLE",
             "SIZE",
+            "SPLIT_PART",
+            "STARTS_WITH",
             "STRUCT_EXTRACT",
             "STRUCT_PACK",
+            "SUBSTR",
+            "SUBSTRING",
+            "SUFFIX",
             "SUM",
             "TIMESTAMP",
+            "TOLOWER",
+            "TOUPPER",
+            "TO_BLOB",
             "TO_DATE",
             "TO_DOUBLE",
             "TO_FLOAT",
@@ -129,9 +162,14 @@ class FunctionRegistryTest {
             "TO_UINT32",
             "TO_UINT64",
             "TO_UINT8",
+            "TO_UUID",
+            "TRIM",
+            "UCASE",
             "UNION_EXTRACT",
             "UNION_TAG",
             "UNION_VALUE",
+            "UPPER",
+            "UUID",
             "^"),
         // The underscore names are change 145's internal kernels, which no query can call.
         registry.descriptors().stream()
@@ -141,7 +179,7 @@ class FunctionRegistryTest {
     assertEquals(Optional.empty(), registry.nativeEntryKind("_TEMPORAL_PART"));
     assertEquals(registry.lookup("contains"), registry.lookup("CONTAINS"));
     assertEquals(registry.lookup("Count_Star"), registry.lookup("COUNT_STAR"));
-    assertEquals(Optional.empty(), registry.lookup("LOWER"));
+    assertEquals(Optional.empty(), registry.lookup("LEVENSHTEIN"));
     assertEquals(FunctionRegistry.VERSION, registry.version());
   }
 
@@ -167,8 +205,8 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.22.1-change145",
-            "16a4e32b6829c8beb696bade8f7dca832abcc08a9c7d5d1c3b50d7ef4b1c747b"),
+            "ladybug4j-functions-v0.22.1-change156.1",
+            "0d828536d09a3cdcdaa4356a09a9f41c3be1683bd5327136c9338e510fae7a47"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }
@@ -250,7 +288,8 @@ class FunctionRegistryTest {
     assertTrue(distinctInt64.distinct());
     assertEquals(ScalarImplementation.COUNT, distinctInt64.scalarImplementation());
     assertEquals(NullRule.IGNORE_NULLS, distinctInt64.nullRule());
-    assertFalse(count.matchAggregate(List.of(LogicalTypeId.UUID), false).isImplemented());
+    // Change 158: UUID is a QUERY type.
+    assertTrue(count.matchAggregate(List.of(LogicalTypeId.UUID), false).isImplemented());
     FunctionOverload star =
         registry.lookup("COUNT_STAR").orElseThrow().matchAggregate(List.of(), false);
     assertEquals(LogicalTypeId.INT64, star.returnType());
@@ -326,7 +365,10 @@ class FunctionRegistryTest {
                 || type == LogicalTypeId.DATE
                 || TIMESTAMPS.contains(type)
                 || type == LogicalTypeId.INTERVAL
-                || type == LogicalTypeId.STRING,
+                || type == LogicalTypeId.STRING
+                // Change 158: BLOB and UUID through the STRING and INT128 kernels.
+                || type == LogicalTypeId.BLOB
+                || type == LogicalTypeId.UUID,
             overload.isImplemented(),
             overload.toString());
         assertEquals(ErrorBehavior.NEVER, overload.errorBehavior());
@@ -451,7 +493,10 @@ class FunctionRegistryTest {
                   LogicalTypeId.ARRAY,
                   LogicalTypeId.STRUCT,
                   LogicalTypeId.MAP,
-                  LogicalTypeId.UNION)
+                  LogicalTypeId.UNION,
+                  LogicalTypeId.BLOB,
+                  LogicalTypeId.UUID,
+                  LogicalTypeId.JSON)
               .contains(type);
       assertEquals(benchmark, overload.isImplemented(), type.name());
       assertEquals(List.of(type, type), overload.parameterTypes());
@@ -511,11 +556,12 @@ class FunctionRegistryTest {
   }
 
   @Test
-  void tableFunctionsStayAPlaceholder() {
+  void unimplementedTableFunctionsStayAPlaceholder() {
     UnsupportedFeatureException failure =
         assertThrows(
-            UnsupportedFeatureException.class, () -> registry.tableFunction("show_tables"));
+            UnsupportedFeatureException.class, () -> TableFunctions.reject("CURRENT_SETTING"));
     assertEquals("LBJ-function-table-functions", failure.diagnosticId());
+    assertEquals(Optional.of("TABLE_FUNCTION_ENTRY"), registry.nativeEntryKind("show_tables"));
   }
 
   /**

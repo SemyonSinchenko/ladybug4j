@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingText;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.IntervalText;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
+import io.github.semyonsinchenko.ladybug4j.function.string.BlobUuidText;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
@@ -242,6 +243,32 @@ public sealed interface BoundValue {
         out.append(new String(values.get(i).copyBytes(), StandardCharsets.UTF_8));
       }
       return out.append(']').toString();
+    }
+  }
+
+  /**
+   * A {@code BLOB} constant (change 158): its bytes, which need not be UTF-8; native renders it
+   * with {@code Blob::toString}.
+   */
+  record BlobValue(Utf8Constant value) implements BoundValue {
+    public BlobValue {
+      Objects.requireNonNull(value, "value");
+    }
+
+    @Override
+    public String render() {
+      return BlobUuidText.blobText(value.bytes(), 0, value.length());
+    }
+  }
+
+  /**
+   * A {@code UUID} constant (change 158) as its stored {@code INT128} words, the top bit flipped;
+   * native renders it as lower-case 8-4-4-4-12 text.
+   */
+  record UuidValue(long low, long high) implements BoundValue {
+    @Override
+    public String render() {
+      return BlobUuidText.uuidText(low, high);
     }
   }
 

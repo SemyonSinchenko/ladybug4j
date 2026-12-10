@@ -26,6 +26,7 @@ class CatalogSnapshotTest {
         false,
         0L,
         new CatalogEntry.NodeTablePayload(
+            "",
             new CatalogEntry.PropertyCollection(1, 1, List.of(), java.util.Map.of()),
             "id",
             List.of(),

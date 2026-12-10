@@ -12,7 +12,9 @@ import java.util.Optional;
  * <p>Bounds are the raw digit texts native keeps until bind, because an empty upper bound means the
  * client maximum depth and an out-of-range text fails during binding, not parsing. The recursive
  * comprehension keeps both projection lists so the binder can reject them with a located
- * diagnostic; {@code hasProjectionLists} distinguishes two empty lists from no list at all.
+ * diagnostic; {@code hasProjectionLists} distinguishes two empty lists from no list at all. A
+ * weighted shortest kind carries native's {@code weightPropertyName}, the key inside {@code
+ * WSHORTEST(...)} (change 152).
  */
 public record RecursiveRelPatternInfo(
     String lowerBound,
@@ -24,7 +26,8 @@ public record RecursiveRelPatternInfo(
     List<ParsedExpression> nodeProjections,
     boolean hasProjectionLists,
     Optional<SourceSpan> comprehensionSpan,
-    SourceSpan span) {
+    SourceSpan span,
+    Optional<String> weightProperty) {
 
   public RecursiveRelPatternInfo {
     Objects.requireNonNull(lowerBound, "lowerBound");
@@ -36,6 +39,7 @@ public record RecursiveRelPatternInfo(
     nodeProjections = List.copyOf(nodeProjections);
     Objects.requireNonNull(comprehensionSpan, "comprehensionSpan");
     Objects.requireNonNull(span, "span");
+    Objects.requireNonNull(weightProperty, "weightProperty");
     if (hasProjectionLists && comprehensionSpan.isEmpty()) {
       throw new IllegalArgumentException("projection lists belong to a comprehension");
     }
@@ -53,6 +57,23 @@ public record RecursiveRelPatternInfo(
         List.of(),
         false,
         Optional.empty(),
-        span);
+        span,
+        Optional.empty());
+  }
+
+  /** This detail with the weight property of a weighted shortest kind. */
+  public RecursiveRelPatternInfo withWeightProperty(String property) {
+    return new RecursiveRelPatternInfo(
+        lowerBound,
+        upperBound,
+        relName,
+        nodeName,
+        where,
+        relProjections,
+        nodeProjections,
+        hasProjectionLists,
+        comprehensionSpan,
+        span,
+        Optional.of(property));
   }
 }

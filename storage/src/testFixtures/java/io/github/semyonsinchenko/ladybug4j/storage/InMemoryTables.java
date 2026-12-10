@@ -123,6 +123,7 @@ public final class InMemoryTables implements AutoCloseable {
         }
         CatalogEntry.NodeTablePayload retyped =
             new CatalogEntry.NodeTablePayload(
+                "",
                 new CatalogEntry.PropertyCollection(
                     properties.nextColumnId(),
                     properties.nextPropertyId(),

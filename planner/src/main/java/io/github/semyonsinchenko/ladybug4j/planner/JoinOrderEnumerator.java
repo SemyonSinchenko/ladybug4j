@@ -32,6 +32,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryK
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.TableFunctionCall;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -50,8 +51,7 @@ import java.util.TreeSet;
  *
  * <p>Native iterates hash containers and keeps plans by cost; Ladybug4j visits subgraphs and
  * neighbours in canonical bitset order and delegates retention to a {@link SubgraphPlanRetention}.
- * A statistics-free retention also seeds the reference plan's steps, which native never offers;
- * cost-based retention offers no worst-case optimal intersection until the processor executes one.
+ * A statistics-free retention also seeds the reference plan's steps, which native never offers.
  * Packed extensions are not planned; native disables them by default. Trivial nodes are never
  * joined through their empty scan (see {@link SubqueryGraph}).
  */
@@ -209,7 +209,7 @@ public final class JoinOrderEnumerator {
         planInnerJoin(1, level - 1);
       } else {
         for (int leftLevel = 1; leftLevel <= level / 2; leftLevel++) {
-          if (leftLevel > 1 && retention.offersIntersections()) {
+          if (leftLevel > 1) {
             planWorstCaseOptimalJoin(leftLevel, level - leftLevel);
           }
           planInnerJoin(leftLevel, level - leftLevel);
@@ -415,6 +415,7 @@ public final class JoinOrderEnumerator {
           return boundByExtend ? filterInsideChain : scan.node().equals(node);
         }
         case NodeLabelFilter _,
+            LogicalOperator.Unwind _,
             Aggregate _,
             Distinct _,
             OrderBy _,
@@ -424,6 +425,7 @@ public final class JoinOrderEnumerator {
             PathPropertyProbe _,
             HashJoin _,
             Intersect _,
+            LogicalOperator.Union _,
             CrossProduct _,
             SemiMasker _,
             Accumulate _,
@@ -432,6 +434,7 @@ public final class JoinOrderEnumerator {
             CountAntiEdgeChain _,
             QueryPrimaryKeyLookup _,
             DummyScan _,
+            TableFunctionCall _,
             ExpressionsScan _,
             EmptyResult _ -> {
           return false;
@@ -645,9 +648,11 @@ public final class JoinOrderEnumerator {
           Flatten _,
           OrderBy _,
           Limit _,
+          LogicalOperator.Union _,
           CrossProduct _,
           NodeLabelFilter _ -> {}
       case RecursiveExtend _,
+          LogicalOperator.Unwind _,
           PathPropertyProbe _,
           Aggregate _,
           Distinct _,
@@ -659,6 +664,7 @@ public final class JoinOrderEnumerator {
           CountExtendChain _,
           CountAntiEdgeChain _,
           DummyScan _,
+          TableFunctionCall _,
           ExpressionsScan _,
           EmptyResult _ -> {
         analysis.trusted = false;

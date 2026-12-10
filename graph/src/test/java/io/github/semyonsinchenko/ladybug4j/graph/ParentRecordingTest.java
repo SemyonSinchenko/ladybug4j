@@ -87,6 +87,39 @@ class ParentRecordingTest {
     }
   }
 
+  /**
+   * "First-visit parents" (change 152): under first-visit activation node 3 keeps both level-2
+   * records, and node 1, which the edge {@code 3 -> 1} reaches again at level 3, only its level-1
+   * record.
+   */
+  @Test
+  void firstVisitRecordsOnlyTheShortestLevel() throws Exception {
+    try (InMemoryTables tables =
+            graph(4)
+                .edge("E", 0, 1, 1L)
+                .edge("E", 0, 2, 1L)
+                .edge("E", 1, 3, 1L)
+                .edge("E", 2, 3, 1L)
+                .edge("E", 3, 1, 1L)
+                .build();
+        RecursiveTestSupport.Env env = new RecursiveTestSupport.Env(directory);
+        DataChunk source = env.sources(false, 0, 0);
+        RecursiveTestSupport.Executor executor = new RecursiveTestSupport.Executor(1)) {
+      try (FrontierRuntime runtime =
+          env.runtime(
+              topology(tables, 4), policy(Activation.FIRST_VISIT, false, true, 4, 1000), 1, null)) {
+        runtime.run(source, executor, () -> false, (level, view) -> true);
+        List<long[]> one = nodeRecords(runtime, 0, 1);
+        assertEquals(1, one.size());
+        assertEquals(1, one.getFirst()[0]);
+        List<long[]> three = nodeRecords(runtime, 0, 3);
+        assertEquals(2, three.size());
+        for (long[] record : three) assertEquals(2, record[0]);
+        assertEquals(0, nodeRecords(runtime, 0, 0).size(), "the source is never reached again");
+      }
+    }
+  }
+
   @Test
   void recordsAreListedByDescendingLevel() throws Exception {
     try (InMemoryTables tables =
@@ -266,9 +299,7 @@ class ParentRecordingTest {
   }
 
   @Test
-  void recordParentsRequiresWalkAndStepColumnOne() throws Exception {
-    assertThrows(
-        IllegalArgumentException.class, () -> policy(Activation.FIRST_VISIT, false, true, 2, 1000));
+  void recordParentsRequiresStepColumnOne() throws Exception {
     try (InMemoryTables tables = graph(2).edge("E", 0, 1, 1L).build();
         RecursiveTestSupport.Env env = new RecursiveTestSupport.Env(directory)) {
       RecursiveGraph withoutEdgeId =
