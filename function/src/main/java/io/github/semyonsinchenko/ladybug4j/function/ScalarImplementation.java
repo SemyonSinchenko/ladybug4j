@@ -326,7 +326,15 @@ public enum ScalarImplementation implements StableCode {
   /** {@code REGEXP_EXTRACT_ALL}. */
   REGEXP_EXTRACT_ALL(223),
   /** {@code REGEXP_SPLIT_TO_ARRAY}. */
-  REGEXP_SPLIT_TO_ARRAY(224);
+  REGEXP_SPLIT_TO_ARRAY(224),
+  /** {@code CONCAT}: any number of strings, nulls skipped (change 156.2). */
+  CONCAT(225),
+  /** {@code CONCAT_WS}: a separator and any number of strings, nulls skipped. */
+  CONCAT_WS(226),
+  /** {@code STRING_SPLIT}, {@code STR_SPLIT} and {@code STRING_TO_ARRAY}. */
+  STRING_SPLIT(227),
+  /** {@code LEVENSHTEIN}: the byte-wise edit distance. */
+  LEVENSHTEIN(228);
 
   /** The six comparisons, in the order of {@link #SCALED_COMPARISONS}. */
   private static final ScalarImplementation[] COMPARISONS = {
@@ -471,6 +479,10 @@ public enum ScalarImplementation implements StableCode {
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,
+          CONCAT,
+          CONCAT_WS,
+          STRING_SPLIT,
+          LEVENSHTEIN,
           TO_DATE,
           LIST_CREATION,
           ARRAY_VALUE,
@@ -652,6 +664,10 @@ public enum ScalarImplementation implements StableCode {
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,
+          CONCAT,
+          CONCAT_WS,
+          STRING_SPLIT,
+          LEVENSHTEIN,
           TO_DATE,
           COUNT,
           SUM,
@@ -819,6 +835,10 @@ public enum ScalarImplementation implements StableCode {
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,
+          CONCAT,
+          CONCAT_WS,
+          STRING_SPLIT,
+          LEVENSHTEIN,
           TO_DATE,
           COUNT,
           SUM,
@@ -862,6 +882,8 @@ public enum ScalarImplementation implements StableCode {
         || this == REGEXP_MATCHES
         || this == REGEXP_EXTRACT_ALL
         || this == REGEXP_SPLIT_TO_ARRAY
+        || this == STRING_SPLIT
+        || this == LEVENSHTEIN
         || computesText();
   }
 
@@ -891,7 +913,9 @@ public enum ScalarImplementation implements StableCode {
         || this == DECODE
         || this == REGEXP_REPLACE
         || this == REGEXP_REPLACE_RAW
-        || this == REGEXP_EXTRACT;
+        || this == REGEXP_EXTRACT
+        || this == CONCAT
+        || this == CONCAT_WS;
   }
 
   /** Whether this is a regex function of change 156.1. */
@@ -909,6 +933,8 @@ public enum ScalarImplementation implements StableCode {
   public boolean isVarLength() {
     return this == LIST_CREATION
         || this == ARRAY_VALUE
+        || this == CONCAT
+        || this == CONCAT_WS
         || this == STRUCT_PACK
         || this == PATTERN_PACK
         || this == PATH_PACK;

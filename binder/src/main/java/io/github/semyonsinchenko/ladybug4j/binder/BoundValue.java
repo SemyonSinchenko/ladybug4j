@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.binder;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.function.ListConstant;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FloatingText;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.IntervalText;
@@ -224,6 +225,21 @@ public sealed interface BoundValue {
     @Override
     public String render() {
       return IntervalText.format(months, days, micros);
+    }
+  }
+
+  /**
+   * A list query parameter value (change 156.3), typed as native types a list parameter; never a
+   * literal of the query text, which stays a {@code LIST_CREATION} call.
+   */
+  record ListValue(ListConstant value) implements BoundValue {
+    public ListValue {
+      Objects.requireNonNull(value, "value");
+    }
+
+    @Override
+    public String render() {
+      return value.render();
     }
   }
 

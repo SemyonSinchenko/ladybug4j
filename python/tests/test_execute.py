@@ -193,7 +193,7 @@ def test_a_timedelta_subclass_is_an_interval_and_a_failed_prepare_keeps_no_param
 
 
 @pytest.mark.parametrize(
-    "value", [datetime.time(1, 2), [1], {"a": 1}]
+    "value", [datetime.time(1, 2), {"a": 1}, [datetime.time(1, 2)]]
 )
 def test_unsupported_value_type(connection, monkeypatch, value):
     prepared = []
@@ -201,7 +201,8 @@ def test_unsupported_value_type(connection, monkeypatch, value):
     with pytest.raises(ladybug4j.UnsupportedFeatureError) as raised:
         connection.execute("RETURN $v", {"v": value})
     assert raised.value.code == "LBJ-main-client-parameter-types"
-    assert "v" in raised.value.message and type(value).__name__ in raised.value.message
+    element = value[0] if isinstance(value, list) else value
+    assert "v" in raised.value.message and type(element).__name__ in raised.value.message
     assert prepared == []
 
 

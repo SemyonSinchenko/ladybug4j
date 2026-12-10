@@ -293,7 +293,8 @@ public final class BinderContracts {
           PLAN,
           "parameter values by name: untyped null (ANY), BOOL, every integer width from INT8 to"
               + " UINT64, INT128, DECIMAL(p, s) with its precision and scale in the signature,"
-              + " DOUBLE, FLOAT, DATE and STRING");
+              + " DOUBLE, FLOAT, DATE, STRING, BLOB, UUID, and lists of BOOL, INT64, DOUBLE or"
+              + " STRING at any depth typed as native types a list parameter (change 156.3)");
 
   /** Parameter names and supplied types of a bound statement. */
   public static final SupportEntry PARAMETER_SIGNATURE =

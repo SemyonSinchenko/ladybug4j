@@ -458,6 +458,7 @@ public final class ExpressionMapper {
       case BoundValue.BlobValue b -> b.value();
       case BoundValue.UuidValue u -> new Int128(u.low(), u.high());
       case BoundValue.StringListValue s -> s.values();
+      case BoundValue.ListValue list -> list.value();
     };
   }
 

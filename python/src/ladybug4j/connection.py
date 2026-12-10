@@ -104,14 +104,73 @@ def _parameter_values(parameters: Mapping[str, object] | None) -> list[tuple[str
             values.append(("uuid", name, value.int))
         elif isinstance(value, (bytes, bytearray, memoryview)):
             values.append(("blob", name, bytes(value)))
+        elif isinstance(value, (list, tuple)):
+            values.append(("list", name, _list_nodes(name, value)))
         else:
             raise UnsupportedFeatureError(
                 "LBJ-main-client-parameter-types",
                 f"parameter {name} has the type {type(value).__name__}; supported are None, bool,"
-                " int, float, decimal.Decimal, str, bytes, uuid.UUID, datetime.date, datetime.datetime"
-                " and datetime.timedelta",
+                " int, float, decimal.Decimal, str, bytes, uuid.UUID, datetime.date, datetime.datetime,"
+                " datetime.timedelta, and lists of None, bool, int, float, str and lists",
             )
     return values
+
+
+_LIST_NULL, _LIST_BOOL, _LIST_INT64, _LIST_DOUBLE, _LIST_STRING, _LIST = range(6)
+
+
+def _list_nodes(name: str, value: list | tuple) -> tuple[list, list, list, list, bytes, list]:
+    """A list parameter as nodes in pre-order: kinds, element counts, integer and floating values,
+    UTF-8 bytes and each node's running end in them. The engine types the list as Ladybug does."""
+    kinds: list[int] = []
+    sizes: list[int] = []
+    longs: list[int] = []
+    doubles: list[float] = []
+    ends: list[int] = []
+    text = bytearray()
+
+    def add(element: object) -> None:
+        kind, size, integer, floating = _LIST_NULL, 0, 0, 0.0
+        if element is None:
+            pass
+        elif isinstance(element, bool):
+            kind, integer = _LIST_BOOL, int(element)
+        elif isinstance(element, int):
+            if not _INT64_MIN <= element <= _INT64_MAX:
+                raise QueryError(
+                    "LBJ-python-parameter-range",
+                    f"parameter {name} holds {element}, which is outside the 64-bit integer range",
+                )
+            kind, integer = _LIST_INT64, element
+        elif isinstance(element, float):
+            kind, floating = _LIST_DOUBLE, element
+        elif isinstance(element, str):
+            try:
+                text.extend(element.encode("utf-8"))
+            except UnicodeEncodeError:
+                raise Ladybug4jError(
+                    "LBJ-python-invalid-argument", f"parameter {name} holds text that is not valid Unicode"
+                ) from None
+            kind = _LIST_STRING
+        elif isinstance(element, (list, tuple)):
+            kind, size = _LIST, len(element)
+        else:
+            raise UnsupportedFeatureError(
+                "LBJ-main-client-parameter-types",
+                f"parameter {name} holds a {type(element).__name__}; list elements can be None, bool,"
+                " int, float, str and lists",
+            )
+        kinds.append(kind)
+        sizes.append(size)
+        longs.append(integer)
+        doubles.append(floating)
+        ends.append(len(text))
+        if kind == _LIST:
+            for child in element:
+                add(child)
+
+    add(value)
+    return kinds, sizes, longs, doubles, bytes(text), ends
 
 
 class Connection:
@@ -145,7 +204,9 @@ class Connection:
         ``parameters`` maps names to values for ``$name`` in the query: ``None``, ``bool``,
         ``int`` (up to 128-bit), ``float``, ``decimal.Decimal`` (up to 38 digits), ``str``,
         ``datetime.date``, ``datetime.datetime`` (one with a time zone is passed as the same
-        moment in UTC) and ``datetime.timedelta``. ``None`` or an empty mapping runs the
+        moment in UTC), ``datetime.timedelta``, ``bytes``, ``uuid.UUID``, and lists (or tuples)
+        of ``None``, ``bool``, ``int``, ``float``, ``str`` and lists, typed as Ladybug types
+        them: ``[1, 2.5]`` is a list of doubles. ``None`` or an empty mapping runs the
         query without values. With ``profile=True`` the result keeps the query's execution
         profile once it is read to its end; see :meth:`QueryResult.get_profile`.
 

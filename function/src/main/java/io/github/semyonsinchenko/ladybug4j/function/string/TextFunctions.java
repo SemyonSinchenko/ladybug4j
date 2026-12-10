@@ -1,6 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.function.string;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ArgumentAccess;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.DistanceScratch;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ListWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ValueWriter;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
@@ -115,12 +120,16 @@ public final class TextFunctions {
     out.beginText();
     long end = start + length;
     for (long i = start; i < end; ) {
-      int lead = at(data, i) & 0xFF;
-      if (lead < 0x80) {
-        out.appendByte((byte) asciiCase(lead, upper));
-        i++;
-        continue;
+      // An ASCII run is copied once and mapped eight bytes at a time (change 156.4).
+      int run = asciiRun(data, i, end);
+      if (run > 0) {
+        out.appendAsciiCase(data, i, run, upper);
+        i += run;
+        if (i == end) {
+          break;
+        }
       }
+      int lead = at(data, i) & 0xFF;
       int codePoint = codePoint(data, i, end);
       if (codePoint < 0) {
         out.discardText();
@@ -136,10 +145,7 @@ public final class TextFunctions {
   }
 
   private static int asciiCase(int value, boolean upper) {
-    if (upper) {
-      return value >= 'a' && value <= 'z' ? value - 32 : value;
-    }
-    return value >= 'A' && value <= 'Z' ? value + 32 : value;
+    return AsciiCase.map(value, upper);
   }
 
   /**
@@ -371,12 +377,25 @@ public final class TextFunctions {
 
   /** Whether bytes {@code [start, start + length)} are all ASCII. */
   private static boolean ascii(MemorySegment data, long start, long length) {
-    for (long i = start; i < start + length; i++) {
-      if (at(data, i) < 0) {
-        return false;
+    return asciiRun(data, start, start + length) == length;
+  }
+
+  /**
+   * The number of leading ASCII bytes of {@code [start, end)}, read eight bytes at a time: the
+   * first word with a high bit set locates the first non-ASCII byte (change 156.4).
+   */
+  static int asciiRun(MemorySegment data, long start, long end) {
+    long i = start;
+    for (; i + Long.BYTES <= end; i += Long.BYTES) {
+      long high = data.get(NativeLayouts.LE_LONG, i) & 0x8080808080808080L;
+      if (high != 0) {
+        return (int) (i - start) + (Long.numberOfTrailingZeros(high) >>> 3);
       }
     }
-    return true;
+    while (i < end && at(data, i) >= 0) {
+      i++;
+    }
+    return (int) (i - start);
   }
 
   /** The byte length of the code point at {@code position}; an invalid byte is one. */
@@ -618,6 +637,130 @@ public final class TextFunctions {
     }
     out.endText(position);
     return true;
+  }
+
+  /**
+   * Native {@code STRING_SPLIT}: the parts of {@code StringUtils::split(input, separator)}, the
+   * split {@link #splitPart} reads, as a list. Empty parts are dropped except the last, so the
+   * empty string gives one empty part; an empty separator splits after every byte but the last
+   * (change 156.2).
+   */
+  public static boolean stringSplit(
+      MemorySegment data,
+      long start,
+      int length,
+      MemorySegment separator,
+      long separatorStart,
+      int separatorLength,
+      ListWriter out,
+      int position) {
+    out.begin(position);
+    long end = start + length;
+    long from = start;
+    while (true) {
+      long found = findSeparator(data, from, end, separator, separatorStart, separatorLength);
+      if (found < 0) {
+        break;
+      }
+      if (found > from) {
+        out.appendText(data, from, (int) (found - from));
+      }
+      from = found + separatorLength;
+    }
+    out.appendText(data, from, (int) (end - from));
+    out.end(position);
+    return true;
+  }
+
+  /**
+   * Native {@code CONCAT}: the valid arguments in order; null arguments are skipped, so the result
+   * is never null (change 156.2).
+   */
+  public static boolean concat(ArgumentAccess arguments, ValueWriter out, int position) {
+    out.beginText();
+    appendValid(arguments, 0, position, null, out);
+    out.endText(position);
+    return true;
+  }
+
+  /**
+   * Native {@code CONCAT_WS}: null for a null separator, else the valid arguments after it joined
+   * by the separator, nulls skipped (change 156.2).
+   */
+  public static boolean concatWs(ArgumentAccess arguments, ValueWriter out, int position) {
+    VectorView separator = arguments.access(0).view();
+    int separatorRow = arguments.row(0, position);
+    if (!separator.isValid(separatorRow)) {
+      out.setNull(position);
+      return true;
+    }
+    out.beginText();
+    appendValid(arguments, 1, position, separator, out);
+    out.endText(position);
+    return true;
+  }
+
+  /**
+   * Appends the valid string arguments from {@code first} on, with the separator's value at row
+   * {@code position} between two of them when {@code separator} is given.
+   */
+  private static void appendValid(
+      ArgumentAccess arguments, int first, int position, VectorView separator, ValueWriter out) {
+    long separatorStart = 0;
+    int separatorLength = 0;
+    if (separator != null) {
+      int row = arguments.row(0, position);
+      separatorStart = separator.utf8Start(row);
+      separatorLength = (int) (separator.utf8End(row) - separatorStart);
+    }
+    boolean emitted = false;
+    for (int i = first; i < arguments.count(); i++) {
+      VectorView argument = arguments.access(i).view();
+      int row = arguments.row(i, position);
+      if (!argument.isValid(row)) {
+        continue;
+      }
+      if (emitted && separator != null) {
+        out.appendBytes(separator.data(), separatorStart, separatorLength);
+      }
+      long start = argument.utf8Start(row);
+      out.appendBytes(argument.data(), start, (int) (argument.utf8End(row) - start));
+      emitted = true;
+    }
+  }
+
+  /**
+   * Native {@code LEVENSHTEIN}: the edit distance over bytes by the two-row programme of {@code
+   * levenshtein_function.cpp}; an empty operand gives the other's length (change 156.2).
+   */
+  public static long levenshtein(
+      MemorySegment left,
+      long leftStart,
+      int leftLength,
+      MemorySegment right,
+      long rightStart,
+      int rightLength,
+      DistanceScratch scratch) {
+    if (leftLength == 0 || rightLength == 0) {
+      return (long) leftLength + rightLength;
+    }
+    int[] previous = scratch.previous(rightLength + 1);
+    for (int j = 0; j <= rightLength; j++) {
+      previous[j] = j;
+    }
+    for (int i = 0; i < leftLength; i++) {
+      previous = scratch.previous(rightLength + 1);
+      int[] current = scratch.current();
+      current[0] = i + 1;
+      byte l = left.get(ValueLayout.JAVA_BYTE, leftStart + i);
+      for (int j = 0; j < rightLength; j++) {
+        int substitution =
+            previous[j] + (l == right.get(ValueLayout.JAVA_BYTE, rightStart + j) ? 0 : 1);
+        current[j + 1] = Math.min(Math.min(previous[j + 1] + 1, current[j] + 1), substitution);
+      }
+      scratch.swap();
+    }
+    return scratch.previous(rightLength + 1)[rightLength];
   }
 
   /** Whether bytes {@code [start, start + length)} are valid UTF-8 (change 158, {@code DECODE}). */

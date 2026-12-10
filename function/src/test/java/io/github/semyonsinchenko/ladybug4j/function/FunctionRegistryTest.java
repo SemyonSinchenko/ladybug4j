@@ -61,6 +61,8 @@ class FunctionRegistryTest {
             "BLOB",
             "CARDINALITY",
             "CAST",
+            "CONCAT",
+            "CONCAT_WS",
             "CONTAINS",
             "COST",
             "COUNT",
@@ -85,6 +87,7 @@ class FunctionRegistryTest {
             "LENGTH",
             "LESS_THAN",
             "LESS_THAN_EQUALS",
+            "LEVENSHTEIN",
             "LIST_APPEND",
             "LIST_CAT",
             "LIST_CONCAT",
@@ -137,8 +140,11 @@ class FunctionRegistryTest {
             "SIZE",
             "SPLIT_PART",
             "STARTS_WITH",
+            "STRING_SPLIT",
+            "STRING_TO_ARRAY",
             "STRUCT_EXTRACT",
             "STRUCT_PACK",
+            "STR_SPLIT",
             "SUBSTR",
             "SUBSTRING",
             "SUFFIX",
@@ -179,7 +185,7 @@ class FunctionRegistryTest {
     assertEquals(Optional.empty(), registry.nativeEntryKind("_TEMPORAL_PART"));
     assertEquals(registry.lookup("contains"), registry.lookup("CONTAINS"));
     assertEquals(registry.lookup("Count_Star"), registry.lookup("COUNT_STAR"));
-    assertEquals(Optional.empty(), registry.lookup("LEVENSHTEIN"));
+    assertEquals(Optional.empty(), registry.lookup("COLLECT"));
     assertEquals(FunctionRegistry.VERSION, registry.version());
   }
 
@@ -205,8 +211,8 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.22.1-change156.1",
-            "0d828536d09a3cdcdaa4356a09a9f41c3be1683bd5327136c9338e510fae7a47"),
+            "ladybug4j-functions-v0.22.1-change156.2",
+            "84f38d308bbd068bcc2578a8d06bd68a9a359916ee2ebd65ac9e427fbb3f7815"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }

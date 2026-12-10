@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.spill.InvalidSpillOptionsException;
 import io.github.semyonsinchenko.ladybug4j.common.spill.SpillOptions;
 import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
+import io.github.semyonsinchenko.ladybug4j.function.ListConstant;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
@@ -437,6 +438,44 @@ public final class ClientSession implements AutoCloseable {
           ClientErrorCodes.INVALID_ARGUMENT, "the value of parameter " + name + " is null");
     }
     set.set(name, values -> values.withBlob(name, value));
+  }
+
+  /**
+   * Sets {@code name} to a list in {@code parameters}, replacing any value (change 156.3). The list
+   * is given as nodes in pre-order, the encoding {@link ListConstant#fromNodes} documents: a kind
+   * per node ({@code 0} null, {@code 1} {@code BOOL}, {@code 2} {@code INT64}, {@code 3} {@code
+   * DOUBLE}, {@code 4} {@code STRING}, {@code 5} list), a list node's element count, the integer or
+   * floating value, and each node's running end in the UTF-8 bytes of the strings. The element type
+   * follows native's typing of a list parameter.
+   *
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a null array, a malformed
+   *     encoding, invalid UTF-8, or elements native cannot join (with native's message); the set is
+   *     unchanged
+   */
+  public void setListParameter(
+      long parameters,
+      String name,
+      byte[] kinds,
+      int[] sizes,
+      long[] longs,
+      double[] doubles,
+      byte[] utf8,
+      int[] utf8Ends) {
+    ParameterSet set = resolveParameters(parameters);
+    if (kinds == null
+        || sizes == null
+        || longs == null
+        || doubles == null
+        || utf8 == null
+        || utf8Ends == null) {
+      throw new ClientException(
+          ClientErrorCodes.INVALID_ARGUMENT, "the value of parameter " + name + " is null");
+    }
+    set.set(
+        name,
+        values ->
+            values.withList(
+                name, ListConstant.fromNodes(kinds, sizes, longs, doubles, utf8, utf8Ends)));
   }
 
   /**

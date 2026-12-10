@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -9,9 +10,11 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.function.ListConstant;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
+import java.lang.foreign.MemorySegment;
 
 /**
  * Native {@code LiteralExpressionEvaluator}: a one-row flat vector filled once at creation. The
@@ -46,6 +49,8 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
             try (NestedValues nulls = new NestedValues(vector.layout(), governor)) {
               nulls.appendPlaceholders(vector, 0, 1);
             }
+          } else if (literal.value() instanceof ListConstant list) {
+            fillListConstant(vector, list);
           } else {
             fillList(vector, (java.util.List<?>) literal.value());
           }
@@ -113,6 +118,64 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
     elements.setBaseAndCount(0, values.size());
     vector.setListOffset(0, 0);
     vector.setListOffset(1, values.size());
+  }
+
+  /**
+   * Writes one list row from a list parameter's value (change 156.3): each level's offsets and
+   * validity, then the leaves, strings with one reservation and one commit.
+   */
+  private static void fillListConstant(ValueVector vector, ListConstant list) {
+    vector.setListOffset(0, 0);
+    vector.setListOffset(1, list.size(0));
+    fillLevel(vector, list, 0);
+  }
+
+  private static void fillLevel(ValueVector parent, ListConstant list, int level) {
+    int count = list.size(level);
+    parent.ensureChildCapacity(0, count);
+    ValueVector elements = parent.child(0);
+    elements.setBaseAndCount(0, count);
+    if (level < list.depth() - 1) {
+      for (int i = 0; i <= count; i++) {
+        elements.setListOffset(i, list.offset(level, i));
+      }
+      fillLevel(elements, list, level + 1);
+    } else {
+      fillLeaves(elements, list, count);
+    }
+    for (int i = 0; i < count; i++) {
+      if (!list.valid(level, i)) {
+        elements.setNull(i);
+      }
+    }
+  }
+
+  private static void fillLeaves(ValueVector leaves, ListConstant list, int count) {
+    LogicalTypeId leaf = list.leafType();
+    if (leaf == LogicalTypeId.BOOL) {
+      for (int i = 0; i < count; i++) {
+        leaves.setBoolean(i, list.longAt(i) != 0);
+      }
+    } else if (leaf == LogicalTypeId.INT64) {
+      for (int i = 0; i < count; i++) {
+        leaves.setLong(i, list.longAt(i));
+      }
+    } else if (leaf == LogicalTypeId.DOUBLE) {
+      for (int i = 0; i < count; i++) {
+        leaves.setDouble(i, list.doubleAt(i));
+      }
+    } else if (count > 0) {
+      byte[] bytes = list.utf8();
+      int total = list.utf8End(count - 1);
+      long cursor = leaves.reserveUtf8(0, total);
+      MemorySegment.copy(
+          bytes, 0, leaves.dataSnapshot(), java.lang.foreign.ValueLayout.JAVA_BYTE, cursor, total);
+      MemorySegment ends = leaves.offsetData();
+      for (int i = 0; i < count; i++) {
+        ends.set(NativeLayouts.LE_INT, ((long) i + 1) << 2, (int) (cursor + list.utf8End(i)));
+      }
+      leaves.commitUtf8(0, count);
+    }
   }
 
   private static void fill(ValueVector vector, Object value) {

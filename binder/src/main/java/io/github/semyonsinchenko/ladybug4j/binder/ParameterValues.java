@@ -80,6 +80,8 @@ public final class ParameterValues {
       // The decimal's precision and scale are part of the signature, so another decimal type
       // binds again.
       case BoundValue.DecimalValue decimal -> decimal.type();
+      // The element type is part of the signature (change 156.3).
+      case BoundValue.ListValue list -> list.value().type();
       // Native binds no UINT128 parameter.
       case BoundValue.Uint128Value _, BoundValue.StringListValue _ ->
           throw new IllegalArgumentException("not a parameter value type: " + value);

@@ -920,6 +920,64 @@ public final class KernelDescriptors {
             List.of(text, text, i64),
             ErrorBehavior.NEVER,
             computed));
+    // Change 156.2: the variable-arity concatenations, the list-output split, and the distance.
+    table.add(
+        string(
+            ScalarImplementation.CONCAT,
+            "concat",
+            List.of(PhysicalTypeId.ANY),
+            text,
+            NullRule.NEVER_NULL,
+            "takes any number of arguments, and the fused stage ABI has no string output"));
+    table.add(
+        string(
+            ScalarImplementation.CONCAT_WS,
+            "concatWs",
+            List.of(PhysicalTypeId.ANY),
+            text,
+            NullRule.NEVER_NULL,
+            "takes any number of arguments, and the fused stage ABI has no string output"));
+    table.add(
+        string(
+            ScalarImplementation.STRING_SPLIT,
+            "stringSplit",
+            List.of(text, text),
+            PhysicalTypeId.LIST,
+            NullRule.PROPAGATE,
+            "produces a variable-length list, and the fused stage ABI has no child-domain output"
+                + " cursor"));
+    table.add(
+        string(
+            ScalarImplementation.LEVENSHTEIN,
+            "levenshtein",
+            List.of(text, text),
+            i64,
+            NullRule.PROPAGATE,
+            "uses per-evaluator row scratch, and the fused stage ABI has no borrowed state"));
+  }
+
+  private static KernelDescriptor string(
+      ScalarImplementation implementation,
+      String method,
+      List<PhysicalTypeId> inputs,
+      PhysicalTypeId output,
+      NullRule nullRule,
+      String unfusableReason) {
+    return new KernelDescriptor(
+        implementation,
+        new KernelMethod("StringDefinitions", method),
+        inputs,
+        output,
+        nullRule,
+        ErrorBehavior.NEVER,
+        SideEffect.NONE,
+        VectorCapability.STRUCTURAL,
+        16,
+        1,
+        FunctionOverload.CODEGEN_ABI_VERSION,
+        unfusableReason,
+        "src/function/vector_string_functions.cpp",
+        List.of());
   }
 
   /** The casts and functions of {@code BLOB}, {@code UUID} and {@code JSON} (change 158). */
@@ -3035,6 +3093,10 @@ public final class KernelDescriptors {
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,
+          CONCAT,
+          CONCAT_WS,
+          STRING_SPLIT,
+          LEVENSHTEIN,
           TO_DATE,
           COUNT,
           SUM,

@@ -2304,6 +2304,25 @@
   span: "p.lastName"
   span-occurrence: 0
 
+# Change 156.2: CONCAT, CONCAT_WS, STRING_SPLIT and LEVENSHTEIN.
+- id: concat-folded
+  intent: bound
+  query: "RETURN concat('a', NULL, 'c') AS c, concat() AS e, concat_ws(',', 'a', NULL, 'b') AS w, concat_ws(NULL, 'a') AS n"
+- id: split-distance-folded
+  intent: bound
+  query: "RETURN string_split('a,b,', ',') AS s, str_split('abc', '') AS e, levenshtein('kitten', 'sitting') AS d"
+- id: concat-split-distance-columns
+  intent: bound
+  query: "MATCH (p:Person) RETURN concat(p.firstName, ' ', p.lastName), concat_ws('-', p.firstName, p.lastName), string_to_array(p.firstName, 'a'), levenshtein(p.firstName, p.lastName)"
+- id: concat-ws-too-few
+  intent: binder-error
+  query: "RETURN concat_ws(',')"
+  span: "concat_ws(',')"
+- id: concat-ws-non-string
+  intent: binder-error
+  query: "RETURN concat_ws(',', 1)"
+  span: "concat_ws(',', 1)"
+
 # Change 120: query parameters, bound through the C API's typed bind calls before execution.
 # `parameters` maps each name to {type: value}; ANY is an untyped null, DATE an ISO date.
 - id: param-types
@@ -3716,3 +3735,33 @@
   query: "MATCH (n:T) RETURN n.d + $p"
   parameters: {"p": {"INTERVAL": [1, 0, 0]}}
   schema: interval-types
+# Change 156.3: list parameters, typed by native lbug_value_create_list.
+- id: param-list-unwind
+  intent: bound
+  query: "UNWIND $p AS x RETURN x"
+  parameters: {"p": {"LIST": [1, null, 3]}}
+- id: param-list-empty-unwind
+  intent: bound
+  query: "UNWIND $p AS x RETURN x"
+  parameters: {"p": {"LIST": []}}
+- id: param-list-double
+  intent: bound
+  query: "RETURN $p, $p[2] = 2.5"
+  parameters: {"p": {"LIST": [1, 2.5]}}
+- id: param-list-string-absorbs
+  intent: bound
+  query: "RETURN $p"
+  parameters: {"p": {"LIST": [2.5, "a", true, 7]}}
+- id: param-list-nested
+  intent: bound
+  query: "RETURN $p, size($p)"
+  parameters: {"p": {"LIST": [[1, "a"], ["b"], [], null]}}
+- id: param-list-membership
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.ID IN $ids RETURN p.ID"
+  parameters: {"ids": {"LIST": [0, 2, 99]}}
+- id: param-list-not-list
+  intent: binder-error
+  query: "UNWIND $p AS x RETURN x"
+  parameters: {"p": {"INT64": 1}}
+  span: "$p"

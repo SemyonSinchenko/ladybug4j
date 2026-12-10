@@ -476,7 +476,7 @@ Constant expressions SHALL fold at bind time through the scalar functions, givin
 Comparisons and `COUNT` SHALL register every native overload, with overloads over unsupported types marked `UNIMPLEMENTED`. A committed native function-name list SHALL separate natively known functions (`LBJ-function-unsupported-builtin`) from unknown ones (native catalog message). `FunctionRegistry.VERSION` SHALL be pinned together with a fingerprint of every descriptor, every rewrite function set, and the name list, so any registry change fails the build until the version changes. Verifying the name list MUST NOT need the `ladybug/` checkout.
 
 #### Scenario: Known but unsupported function
-- **WHEN** `MATCH (p:Person) RETURN levenshtein(p.firstName, "A")` is bound
+- **WHEN** `MATCH (p:Person) RETURN collect(p.firstName)` is bound
 - **THEN** it fails with `LBJ-function-unsupported-builtin`
 
 #### Scenario: Unbumped change
@@ -1289,7 +1289,7 @@ A subquery SHALL fail while binding, after its children bind so that a native er
 - **THEN** every unique name, including the literal's, is the same in both bindings and distinct from the unique name of every other non-equal expression of the statement, and every column name equals native's
 
 ### Requirement: Parameter binding
-A parameter expression SHALL bind to a bound parameter whose type is the type of its supplied value: `BOOL`, `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `DOUBLE`, `FLOAT`, `DATE`, `TIMESTAMP`, `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS`, `TIMESTAMP_TZ`, `INTERVAL` or `STRING`, or `ANY` for an untyped null. Its unique name and its unaliased column name SHALL be native's `$<name>`. Every occurrence of one name in a statement SHALL denote the same parameter, also inside `WITH` parts and subqueries.
+A parameter expression SHALL bind to a bound parameter whose type is the type of its supplied value: `BOOL`, `INT64`, `INT32`, `INT16`, `INT8`, `UINT64`, `UINT32`, `UINT16`, `UINT8`, `DOUBLE`, `FLOAT`, `DATE`, `TIMESTAMP`, `TIMESTAMP_SEC`, `TIMESTAMP_MS`, `TIMESTAMP_NS`, `TIMESTAMP_TZ`, `INTERVAL`, `STRING`, `BLOB`, `UUID`, a list typed as native `lbug_value_create_list` types it (change 156.3: a list's element type is the maximum of its elements' types, where `STRING` absorbs any other type at that list, `INT64` widens to `DOUBLE`, and a list whose leaf type stays unknown is a list of `STRING`), or `ANY` for an untyped null. Its unique name and its unaliased column name SHALL be native's `$<name>`. Every occurrence of one name in a statement SHALL denote the same parameter, also inside `WITH` parts and subqueries.
 
 #### Scenario: Typed parameter in a comparison
 - **WHEN** `MATCH (a:Person) WHERE a.ID = $id RETURN a.ID` is bound with `id` as an `INT64`
@@ -1330,6 +1330,10 @@ A parameter expression SHALL bind to a bound parameter whose type is the type of
 #### Scenario: Interval parameter
 - **WHEN** `MATCH (n:T) WHERE n.i > $p RETURN n.i` is bound with `p` an `INTERVAL` value
 - **THEN** the parameter has type `INTERVAL`, and the comparison resolves to the `INTERVAL` overload without a cast
+
+#### Scenario: List parameter
+- **WHEN** `UNWIND $p AS x RETURN x` is bound with `p` as the list `[1, null, 3]`, and `RETURN $p` with `[2.5, "a", true, 7]`
+- **THEN** `x` is an `INT64` column of 1, null and 3, and `$p` is a `STRING[]` of `2.500000`, `a`, `True` and `7`
 
 ### Requirement: Parameters are never constant
 A bound parameter SHALL NOT be a constant for folding, simplification or any rewrite that reads a value. Only `SKIP`/`LIMIT` read a parameter's value at binding. Except for those, the bound statement SHALL depend on parameter names and types only.
@@ -1876,7 +1880,7 @@ A shortest-path relationship SHALL bind as a recursive relationship of its searc
 - **THEN** the first returns the `DOUBLE` cost of the weighted path and the second fails with `Binder exception: Cost function is not defined for e`
 
 ### Requirement: UNWIND binds
-An unwind clause SHALL bind as native `bindUnwindClause`: an `ARRAY` expression is cast to its list, a null literal unwinds as a `STRING` list, and any other expression that is not a list fails with `Binder exception: <expr> has data type <type> but LIST was expected.` A list whose element type holds `ANY` SHALL be cast as native's `purgeAny(type, STRING)`. The alias SHALL be a new variable of the element type, and an alias already in scope fails with `Binder exception: Variable <alias> already exists.` A query part with an unwind SHALL keep its match clauses unmerged, as native's match rewriter does. An untyped null parameter, which native unwinds as `ANY`, and a list of nodes or relationships, which native binds as query nodes, SHALL fail with the unsupported-types diagnostic. List parameter values are not supported yet (see the change 153 design).
+An unwind clause SHALL bind as native `bindUnwindClause`: an `ARRAY` expression is cast to its list, a null literal unwinds as a `STRING` list, and any other expression that is not a list fails with `Binder exception: <expr> has data type <type> but LIST was expected.` A list whose element type holds `ANY` SHALL be cast as native's `purgeAny(type, STRING)`. The alias SHALL be a new variable of the element type, and an alias already in scope fails with `Binder exception: Variable <alias> already exists.` A query part with an unwind SHALL keep its match clauses unmerged, as native's match rewriter does. An untyped null parameter, which native unwinds as `ANY`, and a list of nodes or relationships, which native binds as query nodes, SHALL fail with the unsupported-types diagnostic. A list parameter value (change 156.3) unwinds like any list; an empty one is a list of `STRING` and gives no rows.
 
 #### Scenario: Not a list
 - **WHEN** `UNWIND 1 AS a RETURN a` is bound

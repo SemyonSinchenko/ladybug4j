@@ -90,8 +90,9 @@ public final class FunctionContracts {
           "v0.22.1 STARTS_WITH, ENDS_WITH, LOWER, UPPER, INITCAP, TRIM, LTRIM, RTRIM, REPEAT,"
               + " REPLACE, LPAD, RPAD, SPLIT_PART, SUBSTR, LEFT, RIGHT, REVERSE, ARRAY_EXTRACT, and"
               + " SIZE and LIST_EXTRACT over STRING; invalid UTF-8 fails case mapping for every"
-              + " invalid sequence and segments as one cluster per byte; CONCAT, CONCAT_WS,"
-              + " STRING_SPLIT and LEVENSHTEIN are not implemented");
+              + " invalid sequence and segments as one cluster per byte; CONCAT and CONCAT_WS skip"
+              + " null arguments, STRING_SPLIT (STR_SPLIT, STRING_TO_ARRAY) splits as SPLIT_PART,"
+              + " and LEVENSHTEIN counts bytes (change 156.2)");
 
   /** Native regex functions over the vendored RE2/J (change 156.1). */
   public static final SupportEntry REGEX_FUNCTIONS =
@@ -124,6 +125,26 @@ public final class FunctionContracts {
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "case mappings and grapheme boundary classes of Unicode 12.1.0 generated from the"
               + " pinned third_party/utf8proc, with utf8proc's grapheme break rules");
+
+  /** ASCII case mapping by byte and by eight-byte word (change 156.4). */
+  public static final SupportEntry ASCII_CASE =
+      implemented(
+          "function",
+          "AsciiCase",
+          "LBJ-function-ascii-case",
+          Set.of(),
+          "the C locale's ASCII tolower/toupper, one byte at a time and eight bytes at a time over"
+              + " a run known to be ASCII");
+
+  /** List query parameter values (change 156.3). */
+  public static final SupportEntry LIST_CONSTANT =
+      implemented(
+          "function",
+          "ListConstant",
+          "LBJ-function-list-constant",
+          Set.of(),
+          "list parameter values of BOOL, INT64, DOUBLE or STRING leaves at any depth, typed as"
+              + " native lbug_value_create_list types them and held as primitive arrays per level");
 
   /** Deferred code-point and collation string operations. */
   public static final SupportEntry UNSUPPORTED_STRING_OPERATIONS =
@@ -657,6 +678,8 @@ public final class FunctionContracts {
         UTF8PROC_TABLES,
         BLOB_UUID_TEXT,
         REGEX_FUNCTIONS,
+        LIST_CONSTANT,
+        ASCII_CASE,
         UNSUPPORTED_STRING_OPERATIONS,
         FUNCTION_DESCRIPTOR,
         REWRITE_FUNCTION_SET,

@@ -154,6 +154,10 @@ public final class NativeFixtures {
           entry.getKey(),
           switch (typed.getKey()) {
             case "ANY" -> new BoundValue.NullValue();
+            // A list of JSON values, typed as native types a list parameter (change 156.3).
+            case "LIST" ->
+                new BoundValue.ListValue(
+                    io.github.semyonsinchenko.ladybug4j.function.ListConstant.of((List<?>) value));
             case "BOOL" -> new BoundValue.BooleanValue((Boolean) value);
             case "INT64", "INT32", "INT16", "INT8", "UINT64", "UINT32", "UINT16", "UINT8" ->
                 // A UINT64 value above the long range is read as a BigInteger; its low 64 bits

@@ -205,7 +205,51 @@ def load(library_path: str):
     ]
     lib.lbug_value_get_decimal_as_string.restype = ctypes.c_int
     lib.lbug_value_destroy.argtypes = [ctypes.POINTER(Value)]
+    value_pointer = ctypes.POINTER(Value)
+    for name, c_type in (("bool", ctypes.c_bool), ("int64", ctypes.c_int64),
+                         ("double", ctypes.c_double)):
+        create = getattr(lib, f"lbug_value_create_{name}")
+        create.argtypes = [c_type]
+        create.restype = value_pointer
+    lib.lbug_value_create_string.argtypes = [ctypes.c_char_p]
+    lib.lbug_value_create_string.restype = value_pointer
+    lib.lbug_value_create_list.argtypes = [
+        ctypes.c_uint64, ctypes.POINTER(value_pointer), ctypes.POINTER(value_pointer)
+    ]
+    lib.lbug_value_create_list.restype = ctypes.c_int
     return lib
+
+
+def create_list_value(lib, elements: list):
+    """A native list value of JSON elements (change 156.3): null, bool, int as INT64, float as
+    DOUBLE, str and nested lists, typed by native lbug_value_create_list; None if native rejects
+    the element types."""
+    created = []
+    for element in elements:
+        if element is None:
+            created.append(lib.lbug_value_create_null())
+        elif isinstance(element, bool):
+            created.append(lib.lbug_value_create_bool(element))
+        elif isinstance(element, int):
+            created.append(lib.lbug_value_create_int64(element))
+        elif isinstance(element, float):
+            created.append(lib.lbug_value_create_double(element))
+        elif isinstance(element, str):
+            created.append(lib.lbug_value_create_string(element.encode()))
+        else:
+            child = create_list_value(lib, element)
+            if child is None:
+                for value in created:
+                    lib.lbug_value_destroy(value)
+                return None
+            created.append(child)
+    value_pointer = ctypes.POINTER(Value)
+    array = (value_pointer * len(created))(*created) if created else None
+    out = value_pointer()
+    state = lib.lbug_value_create_list(len(created), array, ctypes.byref(out))
+    for value in created:
+        lib.lbug_value_destroy(value)
+    return out if state == 0 else None
 
 
 def bind_parameters(lib, statement: PreparedStatement, parameters: dict) -> None:
@@ -257,6 +301,12 @@ def bind_parameters(lib, statement: PreparedStatement, parameters: dict) -> None
                 raise SystemExit(f"parameter {name}: {value} is outside the INT128 range")
             words = Int128(value & (2**64 - 1), value >> 64)
             created = lib.lbug_value_create_int128(words)
+            state = lib.lbug_prepared_statement_bind_value(ctypes.byref(statement), key, created)
+            lib.lbug_value_destroy(created)
+        elif type_name == "LIST":
+            created = create_list_value(lib, value)
+            if created is None:
+                raise SystemExit(f"parameter {name}: native rejects the list's element types")
             state = lib.lbug_prepared_statement_bind_value(ctypes.byref(statement), key, created)
             lib.lbug_value_destroy(created)
         elif DECIMAL_TYPE.fullmatch(type_name):

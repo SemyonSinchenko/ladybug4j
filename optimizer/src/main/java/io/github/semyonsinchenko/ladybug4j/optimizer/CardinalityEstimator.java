@@ -475,7 +475,8 @@ public final class CardinalityEstimator {
           BoundValue.StringValue _,
           BoundValue.BlobValue _,
           BoundValue.UuidValue _,
-          BoundValue.StringListValue _ ->
+          BoundValue.StringListValue _,
+          BoundValue.ListValue _ ->
           Double.NaN;
     };
   }

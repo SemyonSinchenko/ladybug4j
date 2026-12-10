@@ -58,7 +58,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change156.1";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change156.2";
 
   /**
    * The internal {@code LABEL} rewrite overload over {@code (_ID, labels)}. It is not in the
@@ -571,6 +571,42 @@ public final class FunctionRegistry {
         LogicalTypeId.LIST,
         ErrorBehavior.NEVER,
         ScalarImplementation.REGEXP_SPLIT_TO_ARRAY);
+    // The remaining string functions (change 156.2). CONCAT and CONCAT_WS take any number of
+    // STRING arguments and never propagate nulls: the definitions skip null arguments.
+    for (String name : List.of("CONCAT", "CONCAT_WS")) {
+      register(
+          descriptors,
+          new FunctionDescriptor(
+              name,
+              FunctionKind.SCALAR,
+              List.of(
+                  scalar(
+                      name,
+                      List.of(text),
+                      text,
+                      NullRule.NEVER_NULL,
+                      ErrorBehavior.NEVER,
+                      name.equals("CONCAT")
+                          ? ScalarImplementation.CONCAT
+                          : ScalarImplementation.CONCAT_WS,
+                      VectorCapability.STRUCTURAL))));
+    }
+    registerString(
+        descriptors,
+        List.of("STRING_SPLIT", "STR_SPLIT", "STRING_TO_ARRAY"),
+        List.of(text, text),
+        LogicalTypeId.LIST,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.STRING_SPLIT,
+        VectorCapability.STRUCTURAL);
+    registerString(
+        descriptors,
+        List.of("LEVENSHTEIN"),
+        List.of(text, text),
+        LogicalTypeId.INT64,
+        ErrorBehavior.NEVER,
+        ScalarImplementation.LEVENSHTEIN,
+        VectorCapability.STRUCTURAL);
     FunctionOverload toDate =
         scalar(
             "TO_DATE",

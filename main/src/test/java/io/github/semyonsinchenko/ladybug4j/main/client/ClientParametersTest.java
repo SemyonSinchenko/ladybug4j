@@ -88,6 +88,57 @@ class ClientParametersTest {
     }
   }
 
+  /**
+   * Change 156.3 "List parameter setter": a list in the pre-order node encoding binds a list
+   * parameter typed as native types it, and a malformed or mixed list leaves the set unchanged.
+   */
+  @Test
+  void listSetterBindsATypedList() {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database)) {
+      long parameters = session.createParameters();
+      // [1, null, "é"]: STRING absorbs the integer, so the list is a STRING list.
+      byte[] utf8 = "é".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+      session.setListParameter(
+          parameters,
+          "p",
+          new byte[] {5, 2, 0, 4},
+          new int[] {3, 0, 0, 0},
+          new long[] {0, 1, 0, 0},
+          new double[4],
+          utf8,
+          new int[] {0, 0, 0, utf8.length});
+      fails(
+          ClientErrorCodes.INVALID_ARGUMENT,
+          () ->
+              session.setListParameter(
+                  parameters,
+                  "p",
+                  new byte[] {5, 2, 1},
+                  new int[] {2, 0, 0},
+                  new long[] {0, 1, 1},
+                  new double[3],
+                  new byte[0],
+                  new int[3]));
+      fails(
+          ClientErrorCodes.INVALID_ARGUMENT,
+          () ->
+              session.setListParameter(
+                  parameters,
+                  "p",
+                  new byte[] {2},
+                  new int[1],
+                  new long[1],
+                  new double[1],
+                  new byte[0],
+                  new int[1]));
+      ClientTable rows = result(session, session.prepare("UNWIND $p AS x RETURN x", parameters));
+      assertEquals(3, rows.rowCount());
+      assertEquals("1", rows.column("x").string(0));
+      assertEquals("é", rows.column("x").string(2));
+    }
+  }
+
   /** Change 121 "Integer-width setters": the columns keep the parameters' types and values. */
   @Test
   void integerWidthSettersKeepTheirTypes() {

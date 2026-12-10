@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
+import io.github.semyonsinchenko.ladybug4j.function.ListConstant;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 import java.util.Arrays;
@@ -134,8 +135,12 @@ public sealed interface ExpressionDescription {
                 value == null || value instanceof Long;
             // BLOB and JSON constants are byte strings too (change 158).
             case STRING, BLOB, JSON -> value == null || value instanceof Utf8Constant;
-            // A LIST literal is the LABEL rewrite's table-indexed STRING list.
-            case LIST -> value == null || value instanceof List<?>;
+            // A LIST literal is the LABEL rewrite's table-indexed STRING list, or a list
+            // parameter's value (change 156.3) of exactly the literal's type.
+            case LIST ->
+                value == null
+                    || value instanceof List<?>
+                    || (value instanceof ListConstant list && list.type().equals(logicalType));
             // An INTERNAL_ID literal is only the typed null a cast gives a list's NULL element.
             case ANY, ARRAY, STRUCT, MAP, UNION, INTERNAL_ID -> value == null;
             case NODE, REL, RECURSIVE_REL, POINTER -> false;

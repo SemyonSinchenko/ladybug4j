@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
+import io.github.semyonsinchenko.ladybug4j.function.string.AsciiCase;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
@@ -255,6 +256,17 @@ public final class ValueWriter implements AutoCloseable {
   public void appendBytes(MemorySegment source, long start, int length) {
     ensureComputed(length);
     MemorySegment.copy(source, ValueLayout.JAVA_BYTE, start, computed, computedLength, length);
+    computedLength += length;
+  }
+
+  /**
+   * Appends bytes {@code [start, start + length)} of {@code source}, all ASCII, lower- or
+   * upper-cased: one copy, then the mapping eight bytes at a time ({@link AsciiCase}).
+   */
+  public void appendAsciiCase(MemorySegment source, long start, int length, boolean upper) {
+    ensureComputed(length);
+    MemorySegment.copy(source, ValueLayout.JAVA_BYTE, start, computed, computedLength, length);
+    AsciiCase.mapInPlace(computed, computedLength, computedLength + length, upper);
     computedLength += length;
   }
 

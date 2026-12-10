@@ -226,6 +226,8 @@ def prepare(
 
 
 def _set_parameter(session: Session, handle: int, kind: str, name: str, value: object) -> None:
+    import jpype
+
     java = session._java
     if kind == "null":
         call(lambda: java.setNullParameter(handle, name))
@@ -258,6 +260,20 @@ def _set_parameter(session: Session, handle: int, kind: str, name: str, value: o
         call(lambda: java.setUuidParameter(handle, name, low, high))
     elif kind == "blob":
         call(lambda: java.setBlobParameter(handle, name, value))
+    elif kind == "list":
+        kinds, sizes, longs, doubles, text, ends = value
+        call(
+            lambda: java.setListParameter(
+                handle,
+                name,
+                jpype.JArray(jpype.JByte)(kinds),
+                jpype.JArray(jpype.JInt)(sizes),
+                jpype.JArray(jpype.JLong)(longs),
+                jpype.JArray(jpype.JDouble)(doubles),
+                jpype.JArray(jpype.JByte)(text),
+                jpype.JArray(jpype.JInt)(ends),
+            )
+        )
     else:
         raise ValueError(f"unknown parameter kind {kind!r}")
 

@@ -948,6 +948,7 @@ public final class InterpreterKernelGenerator {
   private static final List<String> STRUCTURAL_TYPES =
       List.of(
           "ArgumentAccess",
+          "DistanceScratch",
           "ListWriter",
           "NestedComparator",
           "PathWriter",
@@ -980,6 +981,7 @@ public final class InterpreterKernelGenerator {
       case "PathWriter" -> "context.paths";
       case "PatternCache" -> "context.patterns";
       case "RegexCache" -> "context.regexes";
+      case "DistanceScratch" -> "context.distances";
       case "UnionWriter" -> "context.unions";
       case "NestedComparator" -> "context.comparator";
       case "int" -> "position";

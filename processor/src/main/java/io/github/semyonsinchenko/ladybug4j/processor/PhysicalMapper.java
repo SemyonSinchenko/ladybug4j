@@ -1182,7 +1182,8 @@ public final class PhysicalMapper {
               BoundValue.TimestampValue _,
               BoundValue.BlobValue _,
               BoundValue.UuidValue _,
-              BoundValue.StringListValue _ ->
+              BoundValue.StringListValue _,
+              BoundValue.ListValue _ ->
               throw new PlannerInvariantException(
                   "time-respecting bound " + bound.render() + " is not an interval or a day count");
         };
@@ -1794,7 +1795,8 @@ public final class PhysicalMapper {
           BoundValue.BooleanValue _,
           BoundValue.BlobValue _,
           BoundValue.UuidValue _,
-          BoundValue.StringListValue _ ->
+          BoundValue.StringListValue _,
+          BoundValue.ListValue _ ->
           null;
     };
   }
@@ -3836,7 +3838,8 @@ public final class PhysicalMapper {
           BoundValue.BooleanValue _,
           BoundValue.BlobValue _,
           BoundValue.UuidValue _,
-          BoundValue.StringListValue _ ->
+          BoundValue.StringListValue _,
+          BoundValue.ListValue _ ->
           Optional.empty();
     };
   }

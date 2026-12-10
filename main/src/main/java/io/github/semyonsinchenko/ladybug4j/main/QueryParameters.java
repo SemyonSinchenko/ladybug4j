@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.IntegerRanges;
+import io.github.semyonsinchenko.ladybug4j.function.ListConstant;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
 import java.math.BigDecimal;
@@ -21,9 +22,10 @@ import java.util.Objects;
 /**
  * Query parameter values by name: an untyped null, {@code BOOL}, an integer of any width from
  * {@code INT8} to {@code UINT64}, {@code INT128}, {@code DECIMAL(p, s)}, {@code DOUBLE}, {@code
- * FLOAT}, {@code DATE}, a timestamp type or {@code STRING}. Each {@code with} method returns a copy
- * with one value set or replaced; a name is the text after {@code $}, so {@code $`my p`} is named
- * {@code `my p`} with its backquotes, as native names it.
+ * FLOAT}, {@code DATE}, a timestamp type, {@code STRING}, {@code UUID}, {@code BLOB}, or a list
+ * ({@link #withList}). Each {@code with} method returns a copy with one value set or replaced; a
+ * name is the text after {@code $}, so {@code $`my p`} is named {@code `my p`} with its backquotes,
+ * as native names it.
  *
  * <p>Values given to {@link Connection#prepare(String, QueryParameters)} bind the statement and are
  * its defaults; values given to {@link Connection#execute(PreparedStatement, QueryParameters)}
@@ -137,6 +139,25 @@ public final class QueryParameters {
   public QueryParameters withBlob(String name, byte[] value) {
     Objects.requireNonNull(value, "value");
     return with(name, new BlobBytes(value.clone()));
+  }
+
+  /**
+   * A copy with {@code name} set to a list of {@code values} (change 156.3): {@code null}, {@code
+   * Boolean}, {@code Long}, {@code Integer}, {@code Short} or {@code Byte} as {@code INT64}, {@code
+   * Double} or {@code Float} as {@code DOUBLE}, {@code String}, and nested lists; the element type
+   * follows native's typing of a list parameter ({@link ListConstant}).
+   *
+   * @throws IllegalArgumentException for another element type or elements native cannot join
+   */
+  public QueryParameters withList(String name, java.util.List<?> values) {
+    Objects.requireNonNull(values, "values");
+    return with(name, ListConstant.of(values));
+  }
+
+  /** A copy with {@code name} set to the typed list {@code value} (change 156.3). */
+  public QueryParameters withList(String name, ListConstant value) {
+    Objects.requireNonNull(value, "value");
+    return with(name, value);
   }
 
   /** The bytes of a {@code BLOB} parameter, encoded when the values are bound. */
@@ -424,6 +445,7 @@ public final class QueryParameters {
               case String text -> new BoundValue.StringValue(strings.encode(text));
               case BoundValue.UuidValue uuid -> uuid;
               case BlobBytes blob -> new BoundValue.BlobValue(strings.encodeBytes(blob.bytes()));
+              case ListConstant list -> new BoundValue.ListValue(list);
               default -> throw new IllegalStateException("parameter value " + entry.getValue());
             });
       }

@@ -22,7 +22,12 @@ ITERATIONS = 50
 BULK_QUERY = "MATCH (b:bulk) RETURN b.id"
 # Every batch of a narrow decimal is widened into an export-owned decimal128 buffer.
 WIDENED_QUERY = "MATCH (b:bulk) RETURN CAST(b.id AS DECIMAL(18, 2))"
-QUERIES = pytest.mark.parametrize("query", [BULK_QUERY, WIDENED_QUERY], ids=["int64", "widened-decimal"])
+# A list parameter (change 156.3) of 131,080 values, unwound into the same multi-batch stream.
+LIST_QUERY = "UNWIND $p AS x RETURN x"
+PARAMETERS = {LIST_QUERY: {"p": list(range(131_080))}}
+QUERIES = pytest.mark.parametrize(
+    "query", [BULK_QUERY, WIDENED_QUERY, LIST_QUERY], ids=["int64", "widened-decimal", "list-parameter"]
+)
 
 
 @pytest.fixture(scope="module")
@@ -74,7 +79,7 @@ def test_arrays_and_stream_released_in_random_order(bulk, query):
     baseline = baselines(bulk)
     connection = ladybug4j.Connection(bulk)
     for _ in range(ITERATIONS):
-        result = connection.execute(query)
+        result = connection.execute(query, PARAMETERS.get(query))
         owners: list = read_batches(result) + [result]
         assert len(owners) > 2
         rng.shuffle(owners)
@@ -94,7 +99,7 @@ def test_arrays_released_from_foreign_threads(bulk, jvm, query):
     problems = logged_problems(jvm)
     connection = ladybug4j.Connection(bulk)
     for _ in range(ITERATIONS):
-        with connection.execute(query) as result:
+        with connection.execute(query, PARAMETERS.get(query)) as result:
             batches = read_batches(result)
         rng.shuffle(batches)
         handoff = [batches[index::4] for index in range(4)]
@@ -119,7 +124,7 @@ def test_arrays_released_only_by_garbage_collection(bulk, query):
     baseline = baselines(bulk)
     connection = ladybug4j.Connection(bulk)
     for _ in range(ITERATIONS):
-        table = connection.execute(query).get_as_arrow()
+        table = connection.execute(query, PARAMETERS.get(query)).get_as_arrow()
         chunks = table.column(0).chunks
         cycle = [table, chunks]
         cycle.append(cycle)
@@ -142,7 +147,7 @@ def test_cancellation_during_a_batch_read(bulk, query):
     connection = ladybug4j.Connection(bulk)
     outcomes = set()
     for _ in range(ITERATIONS):
-        result = connection.execute(query)
+        result = connection.execute(query, PARAMETERS.get(query))
         canceller = threading.Timer(rng.uniform(0, 0.01), cancel_quietly, args=(result,))
         canceller.start()
         try:

@@ -459,7 +459,7 @@ The pytest suite SHALL exercise, with fixed seeds and bounded timeouts: arrays r
 - **THEN** `CLIENT_RESULTS` current bytes return to their value before the query
 
 ### Requirement: Parameter value mapping
-`execute` SHALL map each parameter value by its Python type: `None` to an untyped null, `bool` to `BOOL`, `int` to `INT64`, or to `INT128` when it is outside the `INT64` range, `float` to `DOUBLE`, `decimal.Decimal` to `DECIMAL` by the Java `BigDecimal` rule, `str` to `STRING`, `datetime.date` that is not a `datetime.datetime` to `DATE`, a naive `datetime.datetime` to `TIMESTAMP`, an aware `datetime.datetime` to `TIMESTAMP_TZ` at the same instant in UTC, and `datetime.timedelta` to `INTERVAL` with zero months and its days and remaining microseconds. Other types SHALL fail with the parameter-type unsupported-feature error before anything is prepared. Keys MUST be `str`.
+`execute` SHALL map each parameter value by its Python type: `None` to an untyped null, `bool` to `BOOL`, `int` to `INT64`, or to `INT128` when it is outside the `INT64` range, `float` to `DOUBLE`, `decimal.Decimal` to `DECIMAL` by the Java `BigDecimal` rule, `str` to `STRING`, `datetime.date` that is not a `datetime.datetime` to `DATE`, a naive `datetime.datetime` to `TIMESTAMP`, an aware `datetime.datetime` to `TIMESTAMP_TZ` at the same instant in UTC, and `datetime.timedelta` to `INTERVAL` with zero months and its days and remaining microseconds. A `list` or `tuple` SHALL map to a list parameter of its elements (`None`, `bool`, `int` in the `INT64` range, `float`, `str`, and nested lists or tuples), typed by the engine as native types a list parameter; elements whose types native cannot join SHALL fail with native's message. Other types, as values or list elements, SHALL fail with the parameter-type unsupported-feature error before anything is prepared. Keys MUST be `str`.
 
 #### Scenario: Supported values round-trip
 - **WHEN** `RETURN $b, $i, $s, $d, $n, $x` is executed with `True`, `-7`, `"Grüße"`, `date(2011, 1, 1)`, `None` and `-0.0`
@@ -490,7 +490,7 @@ The pytest suite SHALL exercise, with fixed seeds and bounded timeouts: arrays r
 - **THEN** `execute` raises a query error naming the parameter before anything is prepared
 
 #### Scenario: Unsupported value type
-- **WHEN** a `datetime.time`, `list` or `dict` value is passed
+- **WHEN** a `datetime.time` or `dict` value, or a list holding a `datetime.time`, is passed
 - **THEN** `execute` raises `UnsupportedFeatureError` with the parameter-type diagnostic naming the parameter and the Python type, and nothing is prepared
 
 #### Scenario: Non-string key
@@ -504,6 +504,10 @@ The pytest suite SHALL exercise, with fixed seeds and bounded timeouts: arrays r
 #### Scenario: Timedelta round-trips
 - **WHEN** `execute("RETURN $p AS p", {"p": datetime.timedelta(days=-1, microseconds=5)})` is read
 - **THEN** the result is the `INTERVAL` (0, -1, 5)
+
+#### Scenario: List value
+- **WHEN** `UNWIND $p AS x RETURN x` runs with `p` as `[1, None, 3]`, and `RETURN $p` with `[1, 2.5]`
+- **THEN** the rows are 1, null and 3, and the list is `[1.0, 2.5]`
 
 ### Requirement: Polars refuses interval results
 `get_as_pl` SHALL raise `UnsupportedFeatureError` with the code `LBJ-python-polars-interval`, naming the column, when a result column holds `INTERVAL` at any depth, because polars cannot import Arrow `month_day_nano`. The result SHALL stay unread.

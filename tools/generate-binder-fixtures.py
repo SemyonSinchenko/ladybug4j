@@ -126,6 +126,8 @@ PARAMETER_TYPES = {
     "INTERVAL": list,
     "STRING": str,
     "ANY": type(None),
+    # A list of JSON values typed as native types a list parameter (change 156.3).
+    "LIST": list,
 }
 # The value range of each integer parameter type.
 PARAMETER_RANGES = {
@@ -425,6 +427,18 @@ def resolve(entry: dict) -> dict:
     return result
 
 
+def list_elements_valid(elements: list) -> bool:
+    for element in elements:
+        if isinstance(element, list):
+            if not list_elements_valid(element):
+                return False
+        elif element is not None and type(element) not in (bool, int, float, str):
+            return False
+        elif type(element) is int and not -(2**63) <= element < 2**63:
+            return False
+    return True
+
+
 def check_parameters(ident: str, parameters) -> dict:
     if not isinstance(parameters, dict):
         raise SystemExit(f"{ident}: parameters must be a JSON object")
@@ -435,6 +449,9 @@ def check_parameters(ident: str, parameters) -> dict:
         expected = str if DECIMAL_PARAMETER.fullmatch(type_name) else PARAMETER_TYPES.get(type_name)
         if expected is None or type(value) is not expected:
             raise SystemExit(f"{ident}: parameter {name!r} has no valid {type_name} value")
+        if type_name == "LIST" and not list_elements_valid(value):
+            raise SystemExit(f"{ident}: parameter {name!r} is not a list of null, bool, int,"
+                             " float, str and lists")
         if type_name == "INTERVAL" and not (
             len(value) == 3
             and all(type(field) is int for field in value)

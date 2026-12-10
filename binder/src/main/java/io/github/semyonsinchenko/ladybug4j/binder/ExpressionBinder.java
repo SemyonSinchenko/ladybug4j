@@ -878,6 +878,9 @@ final class ExpressionBinder {
     if (descriptor.isEmpty()) {
       UnsupportedBuiltin.reject(name);
     }
+    if (name.equals("CONCAT_WS")) {
+      requireConcatWsArguments(children, parsed.span());
+    }
     FunctionOverload overload =
         instantOverload(name, children)
             .orElseGet(() -> matchScalar(descriptor.get(), children, parsed.span()));
@@ -923,8 +926,11 @@ final class ExpressionBinder {
     if (overload.scalarImplementation().isNested()) {
       return bindNestedFunction(overload, children, parsed, parsed.rawName(), parsed.span());
     }
-    if (overload.scalarImplementation().isRegex()) {
-      return bindRegexFunction(overload, children, parsed);
+    if (overload.scalarImplementation().isRegex()
+        || overload.scalarImplementation() == ScalarImplementation.CONCAT
+        || overload.scalarImplementation() == ScalarImplementation.CONCAT_WS
+        || overload.scalarImplementation() == ScalarImplementation.STRING_SPLIT) {
+      return bindTextFunction(overload, children, parsed);
     }
     List<LogicalType> parameterTypes = new ArrayList<>();
     LogicalType resultType;
@@ -952,12 +958,14 @@ final class ExpressionBinder {
   }
 
   /**
-   * Native's regex functions (change 156.1). {@code REGEXP_REPLACE}'s option is checked as native
-   * {@code getExecFunc} does, before the arguments are cast; a pattern that is not a {@code STRING}
-   * literal compiles as given, through the internal {@code _REGEXP_REPLACE_RAW} under the call's
-   * own name; the list functions return {@code LIST(STRING)}.
+   * Native's regex functions (change 156.1) and the variable-arity and list-output string functions
+   * (change 156.2). {@code REGEXP_REPLACE}'s option is checked as native {@code getExecFunc} does,
+   * before the arguments are cast; a pattern that is not a {@code STRING} literal compiles as
+   * given, through the internal {@code _REGEXP_REPLACE_RAW} under the call's own name. Every
+   * argument of {@code CONCAT} and {@code CONCAT_WS} is cast to {@code STRING}; the list functions
+   * return {@code LIST(STRING)}; {@code CONCAT_WS} is null exactly when its separator is.
    */
-  private BoundExpression bindRegexFunction(
+  private BoundExpression bindTextFunction(
       FunctionOverload overload, List<BoundExpression> children, ParsedFunctionExpression parsed) {
     ScalarImplementation implementation = overload.scalarImplementation();
     if (implementation == ScalarImplementation.REGEXP_REPLACE && children.size() == 4) {
@@ -965,25 +973,26 @@ final class ExpressionBinder {
     }
     List<BoundExpression> casted = new ArrayList<>();
     for (int i = 0; i < children.size(); i++) {
-      casted.add(implicitCast(children.get(i), LogicalType.of(overload.parameterTypes().get(i))));
+      LogicalTypeId parameter =
+          implementation.isVarLength()
+              ? overload.parameterTypes().getFirst()
+              : overload.parameterTypes().get(i);
+      casted.add(implicitCast(children.get(i), LogicalType.of(parameter)));
     }
     LogicalType result =
         overload.returnType() == LogicalTypeId.LIST
             ? LogicalType.list(LogicalType.STRING)
             : LogicalType.of(overload.returnType());
+    boolean nullable =
+        implementation == ScalarImplementation.CONCAT_WS
+            ? casted.getFirst().nullable()
+            : nullable(overload, casted);
     ScalarFunctionExpression call =
         new ScalarFunctionExpression(
-            ExpressionType.FUNCTION,
-            overload,
-            casted,
-            result,
-            nullable(overload, casted),
-            null,
-            parsed.span());
-    boolean literalPattern =
-        children.get(1) instanceof LiteralExpression literal
-            && literal.type().id() == LogicalTypeId.STRING;
-    if (implementation != ScalarImplementation.REGEXP_REPLACE || literalPattern) {
+            ExpressionType.FUNCTION, overload, casted, result, nullable, null, parsed.span());
+    if (implementation != ScalarImplementation.REGEXP_REPLACE
+        || (children.get(1) instanceof LiteralExpression literal
+            && literal.type().id() == LogicalTypeId.STRING)) {
       return call;
     }
     FunctionOverload raw =
@@ -1001,6 +1010,25 @@ final class ExpressionBinder {
         parsed.span(),
         call.uniqueName(),
         call.render());
+  }
+
+  /**
+   * Native {@code concat_ws}'s bind function: at least two arguments, each {@code STRING} or an
+   * untyped null, checked before any cast.
+   */
+  private static void requireConcatWsArguments(List<BoundExpression> children, SourceSpan span) {
+    if (children.size() < 2) {
+      throw new BinderException(
+          BINDER + "concat_ws expects at least two parameters. Got: " + children.size() + ".",
+          span);
+    }
+    for (BoundExpression child : children) {
+      LogicalTypeId type = child.type().id();
+      if (type != LogicalTypeId.STRING && type != LogicalTypeId.ANY) {
+        throw new BinderException(
+            BINDER + "concat_ws expects all string parameters. Got: " + child.type() + ".", span);
+      }
+    }
   }
 
   /** Native's checks of {@code REGEXP_REPLACE}'s option: a {@code STRING} literal {@code g}. */
@@ -2630,7 +2658,8 @@ final class ExpressionBinder {
           BoundValue.IntervalValue _,
           BoundValue.BlobValue _,
           BoundValue.UuidValue _,
-          BoundValue.StringListValue _ ->
+          BoundValue.StringListValue _,
+          BoundValue.ListValue _ ->
           false;
     };
   }

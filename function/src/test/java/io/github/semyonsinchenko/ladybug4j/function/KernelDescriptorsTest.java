@@ -883,6 +883,11 @@ class KernelDescriptorsTest {
         .append("STRING_LIST_EXTRACT[STRING, INT64] -> v1\n")
         .append("STRING_SIZE[STRING] -> v1\n")
         .append("SPLIT_PART[STRING, STRING, INT64] -> v1\n")
+        // Change 156.2: the remaining string functions, after SPLIT_PART.
+        .append("CONCAT[ANY] -> v1\n")
+        .append("CONCAT_WS[ANY] -> v1\n")
+        .append("STRING_SPLIT[STRING, STRING] -> v1\n")
+        .append("LEVENSHTEIN[STRING, STRING] -> v1\n")
         .append("BLOB_TO_TEXT[STRING] -> v1\n")
         .append("TEXT_TO_BLOB[STRING] -> v1\n")
         .append("UUID_TO_TEXT[INT128] -> v1\n")
@@ -907,8 +912,8 @@ class KernelDescriptorsTest {
     // order-key bodies have no descriptor. D5 adds the exact mixed comparison bodies; D10 and D11
     // change the versioned bodies above. Change 144 adds the interval bodies, change 136 the
     // aggregate state steps, which have no descriptor. Change 156 adds the string bodies, change
-    // 156.1 the regex bodies.
-    expected.append("bodies=28976f7bf67afce1ec6e8d5e907ec7dfd121acb74641618a9f62895d262c4309\n");
+    // 156.1 the regex bodies, change 156.2 the concatenation, split and distance bodies.
+    expected.append("bodies=630c4e517d9574a3cb4be1ba19545e80da3e4cc1fd31b5d557fd0eb214da6478\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }

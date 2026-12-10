@@ -337,6 +337,8 @@ native counterpart to claim.
 | `LBJ-function-string-kernels` | `function.string.StringKernels` | `src/include/function/hash/hash_functions.h`, `src/function/string` | v0.22.1 scalar byte equality, length, contains, and hash |
 | `LBJ-function-blob-uuid-text` | `function.string.BlobUuidText` | `src/common/types/blob.cpp`, `src/common/types/uuid.cpp` | BLOB and UUID text forms and parsers |
 | `LBJ-function-regex-functions` | `function.string.RegexFunctions` | `src/function/string/regex_full_match_function.cpp`, `src/function/string/regex_replace_function.cpp`, `src/include/function/string/functions/` | regex functions over the vendored RE2/J standing for `third_party/re2` |
+| `LBJ-function-list-constant` | `function.ListConstant` | `src/c_api/value.cpp` (`lbug_value_create_list`) | list query parameter values typed as native types them |
+| `LBJ-function-ascii-case` | `function.string.AsciiCase` | `src/function/string` (`tolower`/`toupper` in the C locale) | ASCII case mapping by byte and by word |
 | `LBJ-function-text-functions` | `function.string.TextFunctions` | `src/function/vector_string_functions.cpp`, `src/function/string`, `src/include/function/string/functions` | v0.22.1 case, trim, pad, repeat, replace, split part, and grapheme functions over byte ranges |
 | `LBJ-function-unsupported-string-operations` | `function.string.UnsupportedStringOperations` | deferred native string functions | regex, variable-arity, list-output, and collation placeholder |
 | `LBJ-function-utf8-constant` | `function.string.Utf8Constant` | JVM parser/plan constant | immutable encoded literal with native hash |

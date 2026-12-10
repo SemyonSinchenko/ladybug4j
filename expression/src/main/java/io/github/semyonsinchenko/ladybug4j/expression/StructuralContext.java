@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.function.NestedFields;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.VectorCapability;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ArgumentAccess;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.DistanceScratch;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ListWriter;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.NestedComparator;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.PathWriter;
@@ -45,7 +46,7 @@ final class StructuralContext implements AutoCloseable {
 
   /** The context of a kernel without structural operands. */
   static final StructuralContext NONE =
-      new StructuralContext(null, null, null, null, null, null, null, null, null, null, null);
+      new StructuralContext(null, null, null, null, null, null, null, null, null, null, null, null);
 
   final ValueAccess[] accesses;
   final ArgumentAccess arguments;
@@ -57,6 +58,7 @@ final class StructuralContext implements AutoCloseable {
   final NestedComparator comparator;
   final PatternCache patterns;
   final RegexCache regexes;
+  final DistanceScratch distances;
   private final MemoryMetrics metrics;
 
   private StructuralContext(
@@ -70,6 +72,7 @@ final class StructuralContext implements AutoCloseable {
       NestedComparator comparator,
       PatternCache patterns,
       RegexCache regexes,
+      DistanceScratch distances,
       MemoryMetrics metrics) {
     this.metrics = metrics;
     this.accesses = accesses;
@@ -82,6 +85,7 @@ final class StructuralContext implements AutoCloseable {
     this.comparator = comparator;
     this.patterns = patterns;
     this.regexes = regexes;
+    this.distances = distances;
   }
 
   /**
@@ -204,6 +208,7 @@ final class StructuralContext implements AutoCloseable {
         comparator,
         usesPatterns(implementation) ? new PatternCache() : null,
         implementation.isRegex() ? new RegexCache() : null,
+        implementation == ScalarImplementation.LEVENSHTEIN ? new DistanceScratch() : null,
         governor.metrics());
   }
 
@@ -431,6 +436,10 @@ final class StructuralContext implements AutoCloseable {
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
           REGEXP_SPLIT_TO_ARRAY,
+          CONCAT,
+          CONCAT_WS,
+          STRING_SPLIT,
+          LEVENSHTEIN,
           TO_DATE,
           COUNT,
           SUM,

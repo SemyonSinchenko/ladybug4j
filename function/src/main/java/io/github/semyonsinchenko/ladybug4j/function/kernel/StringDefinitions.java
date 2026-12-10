@@ -269,4 +269,37 @@ public final class StringDefinitions {
         out,
         position);
   }
+
+  public static boolean stringSplit(
+      MemorySegment data,
+      long offset,
+      int length,
+      MemorySegment separatorData,
+      long separatorOffset,
+      int separatorLength,
+      ListWriter out,
+      int position) {
+    return TextFunctions.stringSplit(
+        data, offset, length, separatorData, separatorOffset, separatorLength, out, position);
+  }
+
+  public static boolean concat(ArgumentAccess arguments, ValueWriter out, int position) {
+    return TextFunctions.concat(arguments, out, position);
+  }
+
+  public static boolean concatWs(ArgumentAccess arguments, ValueWriter out, int position) {
+    return TextFunctions.concatWs(arguments, out, position);
+  }
+
+  public static long levenshtein(
+      MemorySegment left,
+      long leftOffset,
+      int leftLength,
+      MemorySegment right,
+      long rightOffset,
+      int rightLength,
+      DistanceScratch scratch) {
+    return TextFunctions.levenshtein(
+        left, leftOffset, leftLength, right, rightOffset, rightLength, scratch);
+  }
 }

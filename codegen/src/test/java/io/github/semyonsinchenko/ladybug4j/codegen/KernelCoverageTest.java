@@ -1250,7 +1250,11 @@ class KernelCoverageTest {
           REGEXP_REPLACE_RAW,
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
-          REGEXP_SPLIT_TO_ARRAY ->
+          REGEXP_SPLIT_TO_ARRAY,
+          CONCAT,
+          CONCAT_WS,
+          STRING_SPLIT,
+          LEVENSHTEIN ->
           throw new IllegalArgumentException(implementation + " is not fusable");
     };
   }

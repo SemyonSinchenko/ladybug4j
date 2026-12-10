@@ -12649,6 +12649,134 @@
       }
     },
     {
+      "id": "concat-folded",
+      "intent": "bound",
+      "query": "RETURN concat('a', NULL, 'c') AS c, concat() AS e, concat_ws(',', 'a', NULL, 'b') AS w, concat_ws(NULL, 'a') AS n",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "c",
+            "typeId": 50
+          },
+          {
+            "name": "e",
+            "typeId": 50
+          },
+          {
+            "name": "w",
+            "typeId": 50
+          },
+          {
+            "name": "n",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "ac",
+            "",
+            "a,b",
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "split-distance-folded",
+      "intent": "bound",
+      "query": "RETURN string_split('a,b,', ',') AS s, str_split('abc', '') AS e, levenshtein('kitten', 'sitting') AS d",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "s",
+            "typeId": 52
+          },
+          {
+            "name": "e",
+            "typeId": 52
+          },
+          {
+            "name": "d",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "[a,b,]",
+            "[a,b,c]",
+            "3"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "concat-split-distance-columns",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN concat(p.firstName, ' ', p.lastName), concat_ws('-', p.firstName, p.lastName), string_to_array(p.firstName, 'a'), levenshtein(p.firstName, p.lastName)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CONCAT(p.firstName, ,p.lastName)",
+            "typeId": 50
+          },
+          {
+            "name": "CONCAT_WS(-,p.firstName,p.lastName)",
+            "typeId": 50
+          },
+          {
+            "name": "STRING_SPLIT(p.firstName,a)",
+            "typeId": 52
+          },
+          {
+            "name": "LEVENSHTEIN(p.firstName,p.lastName)",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "concat-ws-too-few",
+      "intent": "binder-error",
+      "query": "RETURN concat_ws(',')",
+      "span": {
+        "text": "concat_ws(',')",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: concat_ws expects at least two parameters. Got: 1.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "concat-ws-non-string",
+      "intent": "binder-error",
+      "query": "RETURN concat_ws(',', 1)",
+      "span": {
+        "text": "concat_ws(',', 1)",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: concat_ws expects all string parameters. Got: INT64.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
       "id": "param-types",
       "intent": "bound",
       "query": "RETURN $b, $i, $s, $d",
@@ -20909,6 +21037,217 @@
           }
         ],
         "rows": []
+      }
+    },
+    {
+      "id": "param-list-unwind",
+      "intent": "bound",
+      "query": "UNWIND $p AS x RETURN x",
+      "parameters": {
+        "p": {
+          "LIST": [
+            1,
+            null,
+            3
+          ]
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "x",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "1"
+          ],
+          [
+            null
+          ],
+          [
+            "3"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "param-list-empty-unwind",
+      "intent": "bound",
+      "query": "UNWIND $p AS x RETURN x",
+      "parameters": {
+        "p": {
+          "LIST": []
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "x",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "param-list-double",
+      "intent": "bound",
+      "query": "RETURN $p, $p[2] = 2.5",
+      "parameters": {
+        "p": {
+          "LIST": [
+            1,
+            2.5
+          ]
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "$p",
+            "typeId": 52
+          },
+          {
+            "name": "EQUALS(LIST_EXTRACT($p,2),2.500000)",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "[1.000000,2.500000]",
+            "True"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "param-list-string-absorbs",
+      "intent": "bound",
+      "query": "RETURN $p",
+      "parameters": {
+        "p": {
+          "LIST": [
+            2.5,
+            "a",
+            true,
+            7
+          ]
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "$p",
+            "typeId": 52
+          }
+        ],
+        "rows": [
+          [
+            "[2.500000,a,True,7]"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "param-list-nested",
+      "intent": "bound",
+      "query": "RETURN $p, size($p)",
+      "parameters": {
+        "p": {
+          "LIST": [
+            [
+              1,
+              "a"
+            ],
+            [
+              "b"
+            ],
+            [],
+            null
+          ]
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "$p",
+            "typeId": 52
+          },
+          {
+            "name": "SIZE($p)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "[[1,a],[b],[],]",
+            "4"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "param-list-membership",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.ID IN $ids RETURN p.ID",
+      "parameters": {
+        "ids": {
+          "LIST": [
+            0,
+            2,
+            99
+          ]
+        }
+      },
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "param-list-not-list",
+      "intent": "binder-error",
+      "query": "UNWIND $p AS x RETURN x",
+      "parameters": {
+        "p": {
+          "INT64": 1
+        }
+      },
+      "span": {
+        "text": "$p",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "execute",
+        "message": "Binder exception: $p has data type INT64 but LIST was expected.",
+        "columns": null,
+        "rows": null
       }
     }
   ]

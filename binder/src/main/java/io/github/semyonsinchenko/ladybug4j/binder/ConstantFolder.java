@@ -250,7 +250,11 @@ final class ConstantFolder {
           REGEXP_REPLACE_RAW,
           REGEXP_EXTRACT,
           REGEXP_EXTRACT_ALL,
-          REGEXP_SPLIT_TO_ARRAY ->
+          REGEXP_SPLIT_TO_ARRAY,
+          CONCAT,
+          CONCAT_WS,
+          STRING_SPLIT,
+          LEVENSHTEIN ->
           throw new IllegalStateException("list and string functions are evaluated, never folded");
     };
   }
@@ -364,7 +368,8 @@ final class ConstantFolder {
                 BoundValue.StringValue _,
                 BoundValue.BlobValue _,
                 BoundValue.UuidValue _,
-                BoundValue.StringListValue _ ->
+                BoundValue.StringListValue _,
+                BoundValue.ListValue _ ->
                 throw new IllegalStateException("not an interval operand: " + right);
           };
       case BoundValue.IntegerValue l -> {
@@ -418,7 +423,8 @@ final class ConstantFolder {
           BoundValue.StringValue _,
           BoundValue.BlobValue _,
           BoundValue.UuidValue _,
-          BoundValue.StringListValue _ ->
+          BoundValue.StringListValue _,
+          BoundValue.ListValue _ ->
           throw new IllegalStateException("not an interval operand: " + left);
     };
   }
@@ -563,7 +569,8 @@ final class ConstantFolder {
             BoundValue.StringValue _,
             BoundValue.BlobValue _,
             BoundValue.UuidValue _,
-            BoundValue.StringListValue _ ->
+            BoundValue.StringListValue _,
+            BoundValue.ListValue _ ->
             throw new IllegalStateException("not a numeric cast operand: " + operand);
       };
     } catch (FunctionValueException e) {
@@ -601,7 +608,8 @@ final class ConstantFolder {
           BoundValue.StringValue _,
           BoundValue.BlobValue _,
           BoundValue.UuidValue _,
-          BoundValue.StringListValue _ ->
+          BoundValue.StringListValue _,
+          BoundValue.ListValue _ ->
           throw new IllegalStateException("not a temporal cast operand: " + operand);
     }
     long result;
@@ -662,7 +670,8 @@ final class ConstantFolder {
           BoundValue.StringValue _,
           BoundValue.BlobValue _,
           BoundValue.UuidValue _,
-          BoundValue.StringListValue _ ->
+          BoundValue.StringListValue _,
+          BoundValue.ListValue _ ->
           throw new IllegalStateException("not an exact operand: " + value);
     };
   }
@@ -736,6 +745,7 @@ final class ConstantFolder {
         yield IntegerScalars.compare(operator, LogicalTypeId.INT64, order, 0);
       }
       case BoundValue.StringListValue ignored -> throw new IllegalStateException("list operand");
+      case BoundValue.ListValue ignored -> throw new IllegalStateException("list operand");
     };
   }
 

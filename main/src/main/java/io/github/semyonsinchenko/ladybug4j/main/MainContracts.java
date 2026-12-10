@@ -275,9 +275,10 @@ public final class MainContracts {
               + " consumes a set whether it succeeds or fails, and session close drops open sets");
 
   /**
-   * Parameter value types no client surface can pass yet: lists, structs, maps, unions, UINT128
-   * (native's C API cannot bind one either) and the other scalar types beyond BOOL, the integer
-   * widths up to INT128, DECIMAL, DOUBLE, FLOAT, DATE, the five timestamp types and STRING.
+   * Parameter value types no client surface can pass yet: structs, maps, unions, lists of other
+   * leaf types than BOOL, INT64, DOUBLE and STRING, UINT128 (native's C API cannot bind one either)
+   * and the other scalar types beyond BOOL, the integer widths up to INT128, DECIMAL, DOUBLE,
+   * FLOAT, DATE, the five timestamp types, STRING, UUID and BLOB.
    */
   public static final SupportEntry CLIENT_PARAMETER_TYPES =
       placeholder("main", "ClientParameterTypes", "LBJ-main-client-parameter-types");

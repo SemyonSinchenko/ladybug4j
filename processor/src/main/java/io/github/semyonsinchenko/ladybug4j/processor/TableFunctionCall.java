@@ -156,7 +156,8 @@ public final class TableFunctionCall implements PhysicalOperator {
             BoundValue.TimestampValue _,
             BoundValue.IntervalValue _,
             BoundValue.BlobValue _,
-            BoundValue.UuidValue _ ->
+            BoundValue.UuidValue _,
+            BoundValue.ListValue _ ->
             throw new IllegalStateException("table function value " + value);
       }
     }

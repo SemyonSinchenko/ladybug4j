@@ -323,7 +323,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "parameter values by name: untyped null (ANY), BOOL, every integer width from INT8 to UINT64, INT128, DECIMAL(p, s) with its precision and scale in the signature, DOUBLE, FLOAT, DATE and STRING"
+        "supportedScope": "parameter values by name: untyped null (ANY), BOOL, every integer width from INT8 to UINT64, INT128, DECIMAL(p, s) with its precision and scale in the signature, DOUBLE, FLOAT, DATE, STRING, BLOB, UUID, and lists of BOOL, INT64, DOUBLE or STRING at any depth typed as native types a list parameter (change 156.3)"
       },
       {
         "area": "binder",
@@ -1727,6 +1727,14 @@
       },
       {
         "area": "function",
+        "contract": "AsciiCase",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-ascii-case",
+        "ownership": [],
+        "supportedScope": "the C locale's ASCII tolower/toupper, one byte at a time and eight bytes at a time over a run known to be ASCII"
+      },
+      {
+        "area": "function",
         "contract": "BlobUuidText",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-blob-uuid-text",
@@ -1965,6 +1973,14 @@
       },
       {
         "area": "function",
+        "contract": "ListConstant",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-list-constant",
+        "ownership": [],
+        "supportedScope": "list parameter values of BOOL, INT64, DOUBLE or STRING leaves at any depth, typed as native lbug_value_create_list types them and held as primitive arrays per level"
+      },
+      {
+        "area": "function",
         "contract": "FunctionMismatchException",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-mismatch-exception",
@@ -2081,7 +2097,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-text-functions",
         "ownership": [],
-        "supportedScope": "v0.22.1 STARTS_WITH, ENDS_WITH, LOWER, UPPER, INITCAP, TRIM, LTRIM, RTRIM, REPEAT, REPLACE, LPAD, RPAD, SPLIT_PART, SUBSTR, LEFT, RIGHT, REVERSE, ARRAY_EXTRACT, and SIZE and LIST_EXTRACT over STRING; invalid UTF-8 fails case mapping for every invalid sequence and segments as one cluster per byte; CONCAT, CONCAT_WS, STRING_SPLIT and LEVENSHTEIN are not implemented"
+        "supportedScope": "v0.22.1 STARTS_WITH, ENDS_WITH, LOWER, UPPER, INITCAP, TRIM, LTRIM, RTRIM, REPEAT, REPLACE, LPAD, RPAD, SPLIT_PART, SUBSTR, LEFT, RIGHT, REVERSE, ARRAY_EXTRACT, and SIZE and LIST_EXTRACT over STRING; invalid UTF-8 fails case mapping for every invalid sequence and segments as one cluster per byte; CONCAT and CONCAT_WS skip null arguments, STRING_SPLIT (STR_SPLIT, STRING_TO_ARRAY) splits as SPLIT_PART, and LEVENSHTEIN counts bytes (change 156.2)"
       },
       {
         "area": "function",

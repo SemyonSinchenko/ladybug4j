@@ -82,6 +82,7 @@ public final class KernelBodyExtractor {
           "ListWriter",
           "PatternCache",
           "RegexCache",
+          "DistanceScratch",
           "ValueWriter",
           "PathWriter",
           "StructWriter",

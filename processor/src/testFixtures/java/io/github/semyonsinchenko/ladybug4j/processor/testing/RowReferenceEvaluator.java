@@ -160,6 +160,8 @@ public final class RowReferenceEvaluator {
         }
         yield values;
       }
+      case BoundValue.ListValue list ->
+          throw new UnsupportedOperationException("list parameter values: " + list.render());
     };
   }
 

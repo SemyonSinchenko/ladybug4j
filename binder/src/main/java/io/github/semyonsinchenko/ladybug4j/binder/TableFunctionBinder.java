@@ -206,7 +206,8 @@ final class TableFunctionBinder {
           BoundValue.IntervalValue _,
           BoundValue.BlobValue _,
           BoundValue.UuidValue _,
-          BoundValue.StringListValue _ ->
+          BoundValue.StringListValue _,
+          BoundValue.ListValue _ ->
           throw UnsupportedExpressions.reject(
               "table function argument of type " + argument.type() + ": " + argument.render());
     };
