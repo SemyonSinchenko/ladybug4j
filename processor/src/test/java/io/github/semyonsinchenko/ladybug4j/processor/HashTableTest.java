@@ -33,8 +33,7 @@ import org.junit.jupiter.api.Test;
 /**
  * The hash-table core on its own: key types, native hashing and equality, duplicates and forced
  * collisions, null modes, hash partitioning, per-worker build and per-partition merge, 64-bit
- * references, state slots, and the direct and chained variants (tasks 3.3-3.5, and the ported join
- * table tests of task 4.1).
+ * references, state slots, and the direct and chained variants, and the ported join table tests.
  */
 class HashTableTest {
 
@@ -290,7 +289,7 @@ class HashTableTest {
         assertEquals(numbers(0), fixture.lookup(-0.0), type + " -0.0 matches 0.0");
         assertEquals(numbers(0), fixture.lookup(0.0), type.name());
         assertEquals(List.of(), fixture.lookup(Double.NaN), type + " NaN matches nothing");
-        // Change 135.17, D2: join equality stays IEEE for every NaN, though all NaNs hash alike.
+        // Join equality stays IEEE for every NaN, though all NaNs hash alike.
         for (long bits : new long[] {0xfff8_0000_0000_0000L, 0x7ff0_0000_dead_beefL}) {
           double nan = Double.longBitsToDouble(bits);
           assertEquals(List.of(), fixture.lookup(nan), type + " NaN matches nothing");
@@ -303,9 +302,9 @@ class HashTableTest {
   }
 
   /**
-   * Change 135.17 (D2): a grouping table makes every NaN one key, of any sign and payload, with one
-   * hash, and stores each NaN key as the canonical NaN; signed zeros stay equal. The join table
-   * above keeps IEEE equality.
+   * A grouping table makes every NaN one key, of any sign and payload, with one hash, and stores
+   * each NaN key as the canonical NaN; signed zeros stay equal. The join table above keeps IEEE
+   * equality.
    */
   @Test
   void groupingTablesMakeEveryNaNOneKeyStoredAsTheCanonicalNaN() {

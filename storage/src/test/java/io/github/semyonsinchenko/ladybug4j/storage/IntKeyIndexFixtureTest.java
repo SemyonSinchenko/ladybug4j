@@ -19,9 +19,9 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 121: primary keys of {@code index-int-keys-db}. A SERIAL key is physically INT64, so its
- * native hash index is read like an INT64 one; INT16 and UINT32 keys have native hash indexes whose
- * layouts Ladybug4j does not read, so they are reported unavailable before any index page is read.
+ * Primary keys of {@code index-int-keys-db}. A SERIAL key is physically INT64, so its native hash
+ * index is read like an INT64 one; INT16 and UINT32 keys have native hash indexes whose layouts
+ * Ladybug4j does not read, so they are reported unavailable before any index page is read.
  */
 class IntKeyIndexFixtureTest {
 

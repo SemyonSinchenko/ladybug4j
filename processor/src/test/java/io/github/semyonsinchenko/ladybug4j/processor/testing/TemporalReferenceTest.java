@@ -12,9 +12,9 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * The row oracle's temporal casts (change 124, design D7) against the native expression fixture:
- * every {@code temporal-cast} value, every {@code temporal-cast-beyond-native} message, and every
- * {@code temporal-mixed} comparison through native's common type.
+ * The row oracle's temporal casts against the native expression fixture: every {@code
+ * temporal-cast} value, every {@code temporal-cast-beyond-native} message, and every {@code
+ * temporal-mixed} comparison through native's common type.
  */
 class TemporalReferenceTest {
 

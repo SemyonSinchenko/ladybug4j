@@ -52,8 +52,8 @@ class ExecutionAllocationBudgetTest {
   }
 
   /**
-   * Change 124.8: the same warm query with one arena per owner instead of the default execution
-   * region stays within the same per-operator allowance.
+   * The same warm query with one arena per owner instead of the default execution region stays
+   * within the same per-operator allowance.
    */
   @Tag("allocation")
   @Test
@@ -69,9 +69,9 @@ class ExecutionAllocationBudgetTest {
   }
 
   /**
-   * Change 120: a warm execution with parameter values, alternating between two values of one type,
-   * reuses the plan and stays within the same per-operator allowance; building the execution's
-   * parameter values is per-query setup.
+   * A warm execution with parameter values, alternating between two values of one type, reuses the
+   * plan and stays within the same per-operator allowance; building the execution's parameter
+   * values is per-query setup.
    */
   @Tag("allocation")
   @Test
@@ -147,7 +147,7 @@ class ExecutionAllocationBudgetTest {
         PipelineFixture.open(NativeFixtures.path("csr-scan/csr-deletes-db/csr-deletes-db"))) {
       PhysicalPlan plan = fixture.map(query);
       PipelineFixture.Measured measured = fixture.measure(plan, 5);
-      // A FLATTEN, or an extend that flattens its bound group in place (change 135.1), counts the
+      // A FLATTEN, or an extend that flattens its bound group in place, counts the
       // rows it exposed one at a time.
       long flattened = 0;
       for (int operator = 0; operator < plan.operatorCount(); operator++) {
@@ -167,14 +167,14 @@ class ExecutionAllocationBudgetTest {
   }
 
   /**
-   * An extend that owns its predicates (change 135.2) filters and compacts each window inside the
-   * scan: the heap allocated per execution divided by the bound nodes it served stays within the
-   * per-operator batch shell budget, and no native buffer is allocated per batch.
+   * An extend that owns its predicates filters and compacts each window inside the scan: the heap
+   * allocated per execution divided by the bound nodes it served stays within the per-operator
+   * batch shell budget, and no native buffer is allocated per batch.
    */
   @Test
   @Timeout(300)
   void anExtendWithOwnedPredicatesAllocatesNoHeapPerBatch() {
-    // The second conjunct reads the bound node, evaluated per served parent (change 145.1).
+    // The second conjunct reads the bound node, evaluated per served parent.
     for (String query :
         List.of(
             "MATCH (a:Person)-[s:studyAt]->(o:Organisation) WHERE s.classYear > 2005"

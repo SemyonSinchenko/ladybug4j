@@ -6,10 +6,10 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Native {@code BoundTableFunctionCall} of an in-query {@code CALL} (change 157): the upper-cased
- * function name, the output variables, the function's rows computed at binding from the catalog
- * snapshot and the constant arguments, and the clause's {@code WHERE} predicate. Each row holds one
- * bound value per output variable, in variable order.
+ * Native {@code BoundTableFunctionCall} of an in-query {@code CALL}: the upper-cased function name,
+ * the output variables, the function's rows computed at binding from the catalog snapshot and the
+ * constant arguments, and the clause's {@code WHERE} predicate. Each row holds one bound value per
+ * output variable, in variable order.
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */

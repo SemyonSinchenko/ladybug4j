@@ -15,10 +15,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Warmed regex kernels (change 156.1) over a constant pattern allocate no object per value: the
- * pattern compiles once per evaluator, each value is matched in the cache's reused scratch by the
- * vendored RE2/J's reused machine, and results go to the batch's reused writers. A batch of 2048
- * rows allocates no more than a batch of 64 rows, both within the batch's shell allowance.
+ * Warmed regex kernels over a constant pattern allocate no object per value: the pattern compiles
+ * once per evaluator, each value is matched in the cache's reused scratch by the vendored RE2/J's
+ * reused machine, and results go to the batch's reused writers. A batch of 2048 rows allocates no
+ * more than a batch of 64 rows, both within the batch's shell allowance.
  */
 @Timeout(600)
 class RegexAllocationBudgetTest {

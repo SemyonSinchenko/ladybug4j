@@ -22,8 +22,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The batch window of the storage scans is the output chunk's capacity, the execution vector
- * capacity (change 135.23), and independent of the format windows: node-scan ranges stay aligned to
- * the chunked-node-group capacity and CSR headers decode in fixed windows. Scans of the mid-scale
+ * capacity, and independent of the format windows: node-scan ranges stay aligned to the
+ * chunked-node-group capacity and CSR headers decode in fixed windows. Scans of the mid-scale
  * fixture at 1 024, 2 048, 4 096 and 16 384 rows return the same rows, every batch fills its window
  * up to the capacity, and none exceeds it.
  */

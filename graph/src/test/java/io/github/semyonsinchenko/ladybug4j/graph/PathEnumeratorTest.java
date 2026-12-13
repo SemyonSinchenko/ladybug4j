@@ -221,8 +221,8 @@ class PathEnumeratorTest {
 
   /**
    * Native's test graphs. Native's own tests expect 2 and 24 for the trail runs, and 1 and 54 for
-   * the acyclic runs, which keep paths that return to the source; GQL ACYCLIC (change 135.17, D12)
-   * keeps none of them, as the plain-Java reference computes.
+   * the acyclic runs, which keep paths that return to the source; GQL ACYCLIC keeps none of them,
+   * as the plain-Java reference computes.
    */
   @Test
   void trailCountsAsNativeAndGqlAcyclicCounts() throws Exception {

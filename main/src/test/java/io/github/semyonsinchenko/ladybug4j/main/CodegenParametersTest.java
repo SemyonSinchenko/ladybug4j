@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 120 "Parameters are execution constants": a parameter in a generated region reads a typed
+ * Scenario "Parameters are execution constants": a parameter in a generated region reads a typed
  * slot filled per execution, so values share one compiled class, never enter generated source, and
  * only the parameter's type is part of the cache key. Eager and adaptive modes.
  */

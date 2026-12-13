@@ -22,7 +22,7 @@ import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-/** The adaptive hand-off, its counters, and its steady-state allocation (design D2/D8). */
+/** The adaptive hand-off, its counters, and its steady-state allocation. */
 class AdaptiveRegionStateTest {
 
   /** Adaptive options whose budget no test run reaches. */

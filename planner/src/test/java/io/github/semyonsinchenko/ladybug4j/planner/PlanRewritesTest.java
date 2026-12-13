@@ -17,7 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** Copy-on-write rewrites, positional operator IDs, and estimates (design D2, D3). */
+/** Copy-on-write rewrites, positional operator IDs, and estimates. */
 class PlanRewritesTest {
 
   private static final BoundStatementResult NO_RESULT = new BoundStatementResult(List.of());

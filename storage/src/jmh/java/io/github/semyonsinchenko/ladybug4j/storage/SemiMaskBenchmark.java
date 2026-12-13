@@ -17,10 +17,10 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Change 130 design D2: the semi mask's word loops on governed off-heap words against the heap
- * {@code long[]} words they replace, over a mask of 1 M nodes: masking 64 k scattered offsets, a
- * scan-side probe of every offset, and the window pre-check of 512 morsels. A smoke measurement of
- * loop shapes, not a benchmark conclusion.
+ * The semi mask's word loops on governed off-heap words against the heap {@code long[]} words they
+ * replace, over a mask of 1 M nodes: masking 64 k scattered offsets, a scan-side probe of every
+ * offset, and the window pre-check of 512 morsels. A smoke measurement of loop shapes, not a
+ * benchmark conclusion.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)

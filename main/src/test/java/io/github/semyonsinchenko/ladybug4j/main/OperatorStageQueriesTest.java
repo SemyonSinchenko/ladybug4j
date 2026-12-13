@@ -25,11 +25,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 136 tasks 3.2: grouping, {@code DISTINCT} and {@code COUNT(DISTINCT)} over every scalar
- * key type run with a generated key hash stage in eager mode and return the interpreted rows, with
- * 1 and 4 workers over more rows than one batch; the code generation report names the aggregate's
- * stage as generated and the profile counts its generated rows (hash-aggregate spec "Grouping and
- * distinct equivalence").
+ * Grouping, {@code DISTINCT} and {@code COUNT(DISTINCT)} over every scalar key type run with a
+ * generated key hash stage in eager mode and return the interpreted rows, with 1 and 4 workers over
+ * more rows than one batch; the code generation report names the aggregate's stage as generated and
+ * the profile counts its generated rows (hash-aggregate spec "Grouping and distinct equivalence").
  */
 @Timeout(900)
 class OperatorStageQueriesTest {

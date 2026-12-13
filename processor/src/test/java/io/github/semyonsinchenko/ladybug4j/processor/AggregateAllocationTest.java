@@ -39,14 +39,15 @@ import org.apache.arrow.vector.BigIntVector;
 import org.apache.arrow.vector.DecimalVector;
 import org.apache.arrow.vector.ViewVarCharVector;
 import org.apache.arrow.vector.ipc.message.ArrowFieldNode;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Steady-state aggregate allocation and the Arrow shape of its state (change 43 task 5.3): the sink
- * and the result scan stay within the documented shell budget per batch, and a built partition's
- * key, hash, and state columns, {@code Utf8View} string state included, wrap as Arrow vectors
- * without a copy. The capped distinct sink (change 44 task 4.3) stays within the same budget.
+ * Steady-state aggregate allocation and the Arrow shape of its state: the sink and the result scan
+ * stay within the documented shell budget per batch, and a built partition's key, hash, and state
+ * columns, {@code Utf8View} string state included, wrap as Arrow vectors without a copy. The capped
+ * distinct sink stays within the same budget.
  */
 @Timeout(600)
 class AggregateAllocationTest {
@@ -144,6 +145,7 @@ class AggregateAllocationTest {
   }
 
   @Test
+  @Tag("allocation")
   void theSinkStaysWithinTheShellBudgetPerBatch() {
     assertSinkBudget(
         "unflat INT64 key",
@@ -203,7 +205,7 @@ class AggregateAllocationTest {
         List.of(
             Agg.of(AggregateKind.MIN, 0, 1, LogicalTypeId.DOUBLE),
             Agg.of(AggregateKind.MAX, 0, 1, LogicalTypeId.DOUBLE)));
-    // Change 144: equal spellings of one group key, and MIN and MAX with the canonical state.
+    // Equal spellings of one group key, and MIN and MAX with the canonical state.
     assertSinkBudget(
         "INTERVAL key, MIN and MAX",
         List.of(ChunkSpec.unflat(LogicalTypeId.INTERVAL, LogicalTypeId.INTERVAL)),
@@ -253,6 +255,7 @@ class AggregateAllocationTest {
    * The distinct's shapes: one flat key tuple per batch, as {@code FlattenAll} gives, and unflat.
    */
   @Test
+  @Tag("allocation")
   void theCappedDistinctSinkStaysWithinTheShellBudgetPerBatch() {
     assertDistinctBudget(
         "flat STRING distinct key",
@@ -270,6 +273,7 @@ class AggregateAllocationTest {
 
   /** The scan's heap bytes per extra emitted batch: nothing per group. */
   @Test
+  @Tag("allocation")
   void theScanStaysWithinTheShellBudgetPerBatch() {
     List<ChunkSpec> chunks = List.of(ChunkSpec.unflat(INT64, INT64));
     List<Agg> aggregates =
@@ -297,7 +301,7 @@ class AggregateAllocationTest {
   }
 
   // ---------------------------------------------------------------------------------------------
-  // Change 43 "State columns read as Arrow".
+  // "State columns read as Arrow".
 
   @Test
   void stateColumnsReadAsArrowVectorsWithoutCopying() {

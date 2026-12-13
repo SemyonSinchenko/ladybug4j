@@ -110,7 +110,7 @@ final class ProjectionBinder {
    * Native {@code bindWithClause}: the projection list, the alias and unique-name checks, the
    * projection body, the {@code ORDER BY} check, the scope reset to the projected names, and the
    * {@code WHERE} over that scope. Native gives these checks no location; each reports the span
-   * chosen in design D2 of change 115.
+   * chosen by Ladybug4j.
    */
   BoundWith bindWithClause(QueryPart part) {
     ProjectionBody body = part.withProjection();
@@ -255,8 +255,8 @@ final class ProjectionBinder {
       BoundExpression expression = projection.get(i);
       List<BoundExpression> found = aggregatesOf(expression, scopeExpressions);
       // Native sets each item's alias on the shared expression object, so items projecting one
-      // object (WITH a AS k, a AS j) all end with the last alias. Beyond native (change 135.17,
-      // D6), each item keeps its own alias on its own copy; the copies keep the unique name.
+      // object (WITH a AS k, a AS j) all end with the last alias. Beyond native, each
+      // item keeps its own alias on its own copy; the copies keep the unique name.
       String alias = aliases.get(i);
       BoundExpression aliased =
           alias.isEmpty() || alias.equals(expression.alias())

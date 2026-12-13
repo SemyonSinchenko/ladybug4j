@@ -8,7 +8,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import org.junit.jupiter.api.Test;
 
-/** Hand-checked x87 steps of change 43 design D8: each rounds to 64 bits, nearest-even. */
+/** Hand-checked x87 steps: each rounds to 64 bits, nearest-even. */
 class X87Test {
 
   private static final BigInteger TWO_64 = BigInteger.ONE.shiftLeft(64);

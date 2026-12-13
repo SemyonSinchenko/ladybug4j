@@ -22,10 +22,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 149, design D2: a warm range-bounded extend over the mid-scale {@code KNOWS} CSR, through
- * a resident temporal adjacency on {@code creationDate}, allocates per batch at most the plain CSR
- * batch budget, independent of the batch's row count: the in-range positions sort in the window's
- * reused scratch, and no native allocation or arena creation happens per batch.
+ * A warm range-bounded extend over the mid-scale {@code KNOWS} CSR, through a resident temporal
+ * adjacency on {@code creationDate}, allocates per batch at most the plain CSR batch budget,
+ * independent of the batch's row count: the in-range positions sort in the window's reused scratch,
+ * and no native allocation or arena creation happens per batch.
  */
 class RangeBoundedScanAllocationTest {
 

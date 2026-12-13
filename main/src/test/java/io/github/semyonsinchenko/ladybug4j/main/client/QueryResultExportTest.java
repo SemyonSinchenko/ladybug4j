@@ -116,7 +116,7 @@ class QueryResultExportTest {
     };
   }
 
-  // The export claim of a result (task 1.1)
+  // The export claim of a result
 
   @Test
   void anUntouchedResultCanBeClaimedOnceAndUnclaimed() {
@@ -154,7 +154,7 @@ class QueryResultExportTest {
     }
   }
 
-  // Java callers export a query result (task 1.3)
+  // Java callers export a query result
 
   @Test
   void aReExecutedStatementIsExportedEachTime() throws IOException {

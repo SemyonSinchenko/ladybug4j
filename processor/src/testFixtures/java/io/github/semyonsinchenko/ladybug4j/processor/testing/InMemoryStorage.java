@@ -29,9 +29,9 @@ public final class InMemoryStorage {
   }
 
   /**
-   * This storage with the temporal adjacencies {@code store} (change 149), which the caller opens
-   * and closes; the mapper plans them when the store is enabled, and extends build and read them as
-   * over a database.
+   * This storage with the temporal adjacencies {@code store}, which the caller opens and closes;
+   * the mapper plans them when the store is enabled, and extends build and read them as over a
+   * database.
    */
   public InMemoryStorage withTemporalAdjacency(TemporalAdjacencyStore store) {
     return new InMemoryStorage(tables, view.withTemporalAdjacency(store));

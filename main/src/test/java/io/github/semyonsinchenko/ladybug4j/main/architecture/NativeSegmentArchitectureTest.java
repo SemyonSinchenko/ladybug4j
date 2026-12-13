@@ -19,8 +19,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 124.9 "Native segments on hot paths": vector, selection, and stage views expose only
- * native segments, so a kernel call site never mixes heap and native segment classes. Heap segments
+ * Requirement "Native segments on hot paths": vector, selection, and stage views expose only native
+ * segments, so a kernel call site never mixes heap and native segment classes. Heap segments
  * ({@code MemorySegment.ofArray}) appear in main sources only at the documented API boundaries
  * below, each with the reason it is not a hot-path view.
  */
@@ -46,7 +46,7 @@ class NativeSegmentArchitectureTest {
           // ValueAccess: a union type's member names, a per-evaluator plan constant.
           "ladybug4j/function/kernel/ValueAccess.java", 1,
           // VerifyingTopKStage: verification mode's interpreted re-encoding into worker heap
-          // scratch, compared with the generated records and discarded (change 136).
+          // scratch, compared with the generated records and discarded.
           "ladybug4j/codegen/VerifyingTopKStage.java", 1,
           // PathPropertyProbe: per-query label constants copied into path results.
           "ladybug4j/processor/PathPropertyProbe.java", 1,

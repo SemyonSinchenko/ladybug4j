@@ -29,9 +29,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Differential comparison of the Java CSR reader against the committed reference adjacency of the
- * stage-09 fixture corpus: exact child order, neighbor and relationship internal IDs, degree
- * helpers, both directions, the 2,047/2,048/2,049 boundary, multi-node-group batches, and
- * checkpointed relationship deletes.
+ * CSR fixture corpus: exact child order, neighbor and relationship internal IDs, degree helpers,
+ * both directions, the 2,047/2,048/2,049 boundary, multi-node-group batches, and checkpointed
+ * relationship deletes.
  */
 class CsrScanDifferentialTest {
 

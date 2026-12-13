@@ -273,9 +273,9 @@ public final class RelTable implements RelTableSource {
    * The value range of column {@code columnId} as {@code {min, max}} doubles in the physical domain
    * (integers widened, {@code DATE} as days, timestamps as their raw count), the union of every
    * stored direction's column chunk statistics; null for any other type or when the table holds no
-   * chunk of the column. Native persists no relationship column statistics (change 135.8, design
-   * D1), so this is the only range source; it reads metadata only, never a page. Rows that were
-   * deleted can make the range wider than the live values, which only weakens an estimate.
+   * chunk of the column. Native persists no relationship column statistics, so this is the only
+   * range source; it reads metadata only, never a page. Rows that were deleted can make the range
+   * wider than the live values, which only weakens an estimate.
    */
   public double[] valueRange(int columnId) {
     LogicalTypeId type = columnTypes[columnId].type().id();

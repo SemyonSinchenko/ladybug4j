@@ -8,7 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
  * decodes the slots of one stage at the rows that passed the stages before it, evaluates the stage,
  * and keeps the passing rows. Over a node scan the predicates are an optimization, not semantics:
  * the filters above re-apply every one, so a node source may ignore them. An extend owns its
- * predicates (change 135.2): a relationship source must apply them whenever {@link #active()}.
+ * predicates: a relationship source must apply them whenever {@link #active()}.
  *
  * <p>Lifetime: worker-local, one per scan; it borrows the scan's output chunk only during {@link
  * #filter}.
@@ -44,8 +44,8 @@ public interface ScanRowFilter {
 
   /**
    * Whether stage {@code stage} reads values of the extend's bound side that differ per served
-   * parent (change 145.1); a relationship scan then evaluates it through {@link #filter(int,
-   * DataChunk, int, int[], ServedParentRuns)}. A node scan never asks.
+   * parent; a relationship scan then evaluates it through {@link #filter(int, DataChunk, int,
+   * int[], ServedParentRuns)}. A node scan never asks.
    */
   default boolean readsParents(int stage) {
     return false;

@@ -36,7 +36,7 @@ import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** Native {@code planOptionalMatch} shapes from parsed queries (change 116, design D3). */
+/** Native {@code planOptionalMatch} shapes from parsed queries. */
 class OptionalMatchPlanningTest {
 
   /** Every query of this class that plans. */
@@ -338,7 +338,7 @@ class OptionalMatchPlanningTest {
     Accumulate accumulate = assertInstanceOf(Accumulate.class, belowFlattens(left.probe()));
     assertEquals(AccumulateType.REGULAR, accumulate.accumulateType());
     assertSame(accumulate, CorrelatedScans.link(plan.root()).get(scan));
-    // Native I4: a distinct and the filter sit in the leg.
+    // Native: a distinct and the filter sit in the leg.
     assertTrue(contains(left.build(), Distinct.class), plan.explain());
     List<LogicalOperator> filters = all(plan, Filter.class);
     assertEquals(1, filters.size());
@@ -427,10 +427,10 @@ class OptionalMatchPlanningTest {
   }
 
   /**
-   * Change 142, planner scenario "Correlated accumulate keeps its flattens": the second leg of a
-   * chain is correlated on {@code b}, which the first leg's left join leaves unflat. The leg's
-   * outer accumulate carries {@code b}'s internal ID as a flat expression, so the planner flattens
-   * its group below the accumulate, and stripping and reconstructing the plan flattens it again, as
+   * Planner scenario "Correlated accumulate keeps its flattens": the second leg of a chain is
+   * correlated on {@code b}, which the first leg's left join leaves unflat. The leg's outer
+   * accumulate carries {@code b}'s internal ID as a flat expression, so the planner flattens its
+   * group below the accumulate, and stripping and reconstructing the plan flattens it again, as
    * native {@code FactorizationRewriter::visitAccumulate} does.
    */
   @Test

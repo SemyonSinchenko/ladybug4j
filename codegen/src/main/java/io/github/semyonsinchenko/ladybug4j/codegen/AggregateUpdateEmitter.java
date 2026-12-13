@@ -22,11 +22,11 @@ import java.lang.foreign.MemorySegment;
 import java.util.List;
 
 /**
- * The part of the stage emitter that emits aggregate update stages (change 136): one class per
- * {@link AggregateUpdateIR}, whose {@code update} runs, per state area, one loop over the area's
- * entries in row order that updates every non-{@code DISTINCT} aggregate of each entry. Each update
- * is the interpreted per-area loop's step for its kind and value type - its argument load, null
- * skip, state loads and stores, seen bit - with every value operation an {@code invokestatic} of an
+ * The part of the stage emitter that emits aggregate update stages: one class per {@link
+ * AggregateUpdateIR}, whose {@code update} runs, per state area, one loop over the area's entries
+ * in row order that updates every non-{@code DISTINCT} aggregate of each entry. Each update is the
+ * interpreted per-area loop's step for its kind and value type - its argument load, null skip,
+ * state loads and stores, seen bit - with every value operation an {@code invokestatic} of an
  * aggregate step, overflow test or comparison definition.
  *
  * <p>Overflow order: the interpreted updates run aggregate by aggregate, each over every area, sums
@@ -40,9 +40,9 @@ import java.util.List;
  * {@code group<g>(frame, area)} each; {@code update} runs, area by area, every group in order. The
  * compiler halves the group size until every method fits the bytecode budget.
  *
- * <p>Fused arguments (design D5): in the class of the region feeding the sink, an aggregate whose
- * argument the region does not write evaluates the argument's nodes per row through an {@link
- * ArgumentSite} the region's emitter supplies, in place of reading the argument vector.
+ * <p>Fused arguments: in the class of the region feeding the sink, an aggregate whose argument the
+ * region does not write evaluates the argument's nodes per row through an {@link ArgumentSite} the
+ * region's emitter supplies, in place of reading the argument vector.
  *
  * <p>Lifetime: one emission; not shared.
  */
@@ -123,7 +123,7 @@ final class AggregateUpdateEmitter {
 
   private static final MethodTypeDesc GROUP = MethodTypeDesc.of(Z, CD_FRAME, I);
 
-  /** The fused argument nodes of one update method (design D5). */
+  /** The fused argument nodes of one update method. */
   interface ArgumentSite {
 
     /** The {@code int} local the caller sets to the argument's row before each evaluation. */
@@ -630,7 +630,7 @@ final class AggregateUpdateEmitter {
     cob.pop();
   }
 
-  /** A 128-bit {@code SUM} or {@code AVG}: row by row, in native's overflow order (change 123). */
+  /** A 128-bit {@code SUM} or {@code AVG}: row by row, in native's overflow order. */
   private void reduceWideSum(CodeBuilder cob, int a, AggregateStep step) {
     String name = step.valueType() == KeyType.INT128 ? "sumInt128" : "sumUInt128";
     Label done = cob.newLabel();

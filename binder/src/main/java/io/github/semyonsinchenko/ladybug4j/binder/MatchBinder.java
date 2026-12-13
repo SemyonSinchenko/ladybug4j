@@ -59,7 +59,7 @@ final class MatchBinder {
 
   /**
    * An optional clause's predicate cannot hold a subquery: its correlated leg would need its own
-   * analysis (design P4 of change 117).
+   * analysis.
    */
   private BoundExpression bindClauseWhere(ParsedExpression parsed, MatchClauseType type) {
     if (type == MatchClauseType.OPTIONAL_MATCH) {
@@ -84,8 +84,8 @@ final class MatchBinder {
 
   /**
    * Native plans an optional leg with a recursive relationship as a correlated subquery, and an
-   * unmatched named path is a non-null empty path; neither is specified here (design P4 of change
-   * 116). Checked after the clause binds, so a native error inside it takes precedence.
+   * unmatched named path is a non-null empty path; neither is specified here. Checked after the
+   * clause binds, so a native error inside it takes precedence.
    */
   private static void requireFixedLengthOptionalPattern(
       MatchClause clause, QueryGraphState.Collection collection) {

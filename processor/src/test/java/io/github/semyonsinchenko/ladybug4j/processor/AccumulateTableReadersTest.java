@@ -20,12 +20,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 116 (design Risks, I6): a correlated optional leg's accumulate table has two readers, the
- * accumulate's own scan and the leg's expressions scan. The collector's shared state owns the table
- * until the execution closes, and neither reader leases anything more, so either reader can finish
- * and close first while the other still reads every row; native bytes, owners and leases return to
- * their baseline only when the execution closes, without a leak report. A cancellation of the build
- * pipeline before the accumulate's scan starts leaves the same baseline.
+ * A correlated optional leg's accumulate table has two readers, the accumulate's own scan and the
+ * leg's expressions scan. The collector's shared state owns the table until the execution closes,
+ * and neither reader leases anything more, so either reader can finish and close first while the
+ * other still reads every row; native bytes, owners and leases return to their baseline only when
+ * the execution closes, without a leak report. A cancellation of the build pipeline before the
+ * accumulate's scan starts leaves the same baseline.
  */
 @Timeout(60)
 class AccumulateTableReadersTest {

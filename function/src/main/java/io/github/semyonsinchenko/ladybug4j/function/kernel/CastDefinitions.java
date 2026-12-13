@@ -558,15 +558,15 @@ public final class CastDefinitions {
     return (short) Byte.toUnsignedLong(value);
   }
 
-  // Floating casts (change 122). Integer to floating rounds to nearest even; UINT64 halves with a
+  // Floating casts. Integer to floating rounds to nearest even; UINT64 halves with a
   // sticky bit first, because Java has no unsigned conversion. FLOAT to DOUBLE is exact and DOUBLE
   // to FLOAT unchecked, as native's. Floating to integer rounds half to even (native's
   // nearbyint) and then requires min <= rounded < max, the target's bounds as powers of two (a
   // FLOAT source widens to double exactly); NaN fails every comparison. Native checks the
   // unrounded source instead (tryCastWithOverflowCheckFloat, numeric_cast.h), so -128.4 fails
   // there for INT8, and a value just below max passes and rounds to max, which C++ converts with
-  // undefined behavior; here the first returns -128 (change 135.17, D11) and the second fails
-  // with native's overflow message (design P3). The failure methods render the source value with
+  // undefined behavior; here the first returns -128 and the second fails
+  // with native's overflow message. The failure methods render the source value with
   // native's %f.
 
   public static double castDoubleToDouble(double value) {

@@ -29,13 +29,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 124: {@code temporal-db}, written by the released liblbug, holds every timestamp type in
- * every form native writes. Node table {@code N} has, per type, a bit-packed column with a positive
- * frame of reference ({@code pos}), values before the epoch ({@code neg}), mixed signs ({@code
- * mix}), a constant ({@code const}) and an uncompressed column holding the unit's {@code INT64}
- * limits ({@code full}), with nulls; {@code X} holds the ORDER BY boundaries, {@code R} a
- * relationship property of each type, bit-packed with nulls in both directions. The expected values
- * are the raw {@code int64} values the generator verified against liblbug's rows.
+ * {@code temporal-db}, written by the released liblbug, holds every timestamp type in every form
+ * native writes. Node table {@code N} has, per type, a bit-packed column with a positive frame of
+ * reference ({@code pos}), values before the epoch ({@code neg}), mixed signs ({@code mix}), a
+ * constant ({@code const}) and an uncompressed column holding the unit's {@code INT64} limits
+ * ({@code full}), with nulls; {@code X} holds the ORDER BY boundaries, {@code R} a relationship
+ * property of each type, bit-packed with nulls in both directions. The expected values are the raw
+ * {@code int64} values the generator verified against liblbug's rows.
  */
 class TemporalScanFixtureTest {
 

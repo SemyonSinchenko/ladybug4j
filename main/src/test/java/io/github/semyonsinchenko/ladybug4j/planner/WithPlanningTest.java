@@ -35,7 +35,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 
-/** Planning of parsed {@code WITH} queries (change 115, D4). */
+/** Planning of parsed {@code WITH} queries. */
 class WithPlanningTest {
 
   private static BoundRegularQuery bind(String query) {
@@ -148,7 +148,7 @@ class WithPlanningTest {
 
   /**
    * The WITH predicate filters the rows the limit kept, as native {@code planQueryPart} appends it
-   * after {@code planProjectionBody} (change 149.1).
+   * after {@code planProjectionBody}.
    */
   @Test
   void predicateAfterOrderedLimit() {

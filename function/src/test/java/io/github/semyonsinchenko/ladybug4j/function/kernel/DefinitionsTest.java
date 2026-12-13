@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
+import static io.github.semyonsinchenko.ladybug4j.common.testing.NativeErrors.assertSameOutcome;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -253,7 +254,7 @@ class DefinitionsTest {
                 case "DIVIDE" -> ArithmeticDefinitions.divideFailure(left, right);
                 default -> ArithmeticDefinitions.moduloFailure(left, right);
               };
-          assertEquals(record[3], failure.nativeMessage(), label);
+          assertSameOutcome(record[3], failure.nativeMessage(), label);
         }
         checked++;
       }
@@ -271,7 +272,7 @@ class DefinitionsTest {
       long operand = ExpressionCases.int64(record[0]);
       ArithmeticDefinitions.negate(operand, errors);
       assertTrue(errors.takeFailure());
-      assertEquals(record[1], ArithmeticDefinitions.negateFailure(operand).nativeMessage());
+      assertSameOutcome(record[1], ArithmeticDefinitions.negateFailure(operand).nativeMessage());
     }
   }
 
@@ -321,8 +322,8 @@ class DefinitionsTest {
     for (String[] row : ExpressionCases.records("row")) {
       strings.put(row[0], ExpressionCases.bytes(row[3]));
     }
-    // A beyond-native record holds native's false and Ladybug4j's true for an empty needle
-    // (change 135.17, D4); the expected value is the last field of both kinds.
+    // A beyond-native record holds native's false and Ladybug4j's true for an empty needle;
+    // the expected value is the last field of both kinds.
     List<String[]> records = new ArrayList<>(ExpressionCases.records("contains"));
     List<String[]> beyond = ExpressionCases.records("contains-beyond-native");
     assertEquals(8, beyond.size());

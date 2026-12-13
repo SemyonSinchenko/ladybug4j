@@ -19,10 +19,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 161 through {@link Database} over the native {@code csr-scan-db} file, whose {@code knows}
- * relationship has the {@code TIMESTAMP} property {@code ts}: rules configured per database, their
- * validation at open, the opt-in rule's plans against the default sequence's over the same file,
- * and a throwing user rule.
+ * Optimizer rules through {@link Database} over the native {@code csr-scan-db} file, whose {@code
+ * knows} relationship has the {@code TIMESTAMP} property {@code ts}: rules configured per database,
+ * their validation at open, the opt-in rule's plans against the default sequence's over the same
+ * file, and a throwing user rule.
  */
 @Timeout(300)
 class OptimizerRulesDatabaseTest {

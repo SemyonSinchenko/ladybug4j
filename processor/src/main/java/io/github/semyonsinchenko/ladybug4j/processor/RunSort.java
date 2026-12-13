@@ -5,7 +5,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
 /**
- * The per-run sort of an order-by (change 45 design D4), after native {@code RadixSort} ({@code
+ * The per-run sort of an order-by, after native {@code RadixSort} ({@code
  * src/processor/operator/order_by/radix_sort.cpp}):
  *
  * <ol>

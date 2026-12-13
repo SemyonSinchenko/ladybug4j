@@ -548,7 +548,7 @@ public final class ScalarFunctions {
   /**
    * IEEE comparison of two {@code DOUBLE} values: {@code -0.0 = 0.0}, and a NaN operand makes
    * {@code <>} true and the other five false. Native computes {@code <} and {@code <=} as negations
-   * that are true for NaN; Ladybug4j does not copy that (change 135.17, D1).
+   * that are true for NaN; Ladybug4j does not copy that.
    */
   public static boolean compareDouble(ScalarImplementation operator, double left, double right) {
     return switch (operator) {
@@ -1343,7 +1343,7 @@ public final class ScalarFunctions {
 
   /**
    * {@code CONTAINS} through the shared byte-string kernel; every value contains the empty needle,
-   * beyond native (change 135.17, D4).
+   * beyond native.
    */
   public static boolean contains(Utf8Constant haystack, Utf8Constant needle) {
     return StringDefinitions.contains(

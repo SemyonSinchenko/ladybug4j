@@ -10,8 +10,8 @@ import java.util.Map;
 
 /**
  * What one load-mode worker JVM runs: every query of the query file in one mode from {@code
- * clients} connections (change 104.7, design D3). The controller writes it as a JSON file the
- * worker reads; the key {@code clients} tells it apart from a {@link WorkerSpec}.
+ * clients} connections. The controller writes it as a JSON file the worker reads; the key {@code
+ * clients} tells it apart from a {@link WorkerSpec}.
  *
  * @param names the query names, in query file order
  * @param cyphers the query texts, in query file order

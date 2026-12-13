@@ -22,10 +22,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 136 task 6.1: a top-k sink runs its generated pre-filter and encode in eager mode and
- * returns the full sort's window (order-by spec "Top-k window generated"), while a full sort keeps
- * its interpreted path (query-specific-simd "Full sort keeps its interpreted path"). The stage is
- * built only under the opt-in optimizer rule {@code GeneratedTopK} ("Top-k stage is opt-in").
+ * A top-k sink runs its generated pre-filter and encode in eager mode and returns the full sort's
+ * window (order-by spec "Top-k window generated"), while a full sort keeps its interpreted path
+ * (query-specific-simd "Full sort keeps its interpreted path"). The stage is built only under the
+ * opt-in optimizer rule {@code GeneratedTopK} ("Top-k stage is opt-in").
  */
 @Timeout(900)
 class TopKStageQueriesTest {

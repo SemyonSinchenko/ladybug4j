@@ -143,7 +143,7 @@ public final class RowReferenceEvaluator {
       case BoundValue.TimestampValue t -> new Timestamp(t.type(), t.value());
       case BoundValue.IntervalValue i -> new Interval(i.months(), i.days(), i.micros());
       case BoundValue.StringValue s -> new Str(s.value().copyBytes());
-      // A BLOB is its bytes and a UUID its stored INT128, as the kernels compare them (change 158).
+      // A BLOB is its bytes and a UUID its stored INT128, as the kernels compare them.
       case BoundValue.BlobValue b -> new Str(b.value().copyBytes());
       case BoundValue.UuidValue u ->
           new Int(
@@ -231,13 +231,13 @@ public final class RowReferenceEvaluator {
   }
 
   /**
-   * Evaluates {@code expression} over {@code rows} in post order (design D2 of change 135.15): each
-   * expression node, children before parents and left to right, over the rows where it is needed.
-   * The first node that fails on any of its rows reports its lowest failing row; otherwise every
-   * row's value is returned. All rows must hold the same unique names. A {@code CASE}, an {@code
-   * AND} and an {@code OR} are one node each whose children run inside it over their own rows: the
-   * later children of {@code AND} only where the earlier ones left the result true or null, those
-   * of {@code OR} only where they left it false or null.
+   * Evaluates {@code expression} over {@code rows} in post order: each expression node, children
+   * before parents and left to right, over the rows where it is needed. The first node that fails
+   * on any of its rows reports its lowest failing row; otherwise every row's value is returned. All
+   * rows must hold the same unique names. A {@code CASE}, an {@code AND} and an {@code OR} are one
+   * node each whose children run inside it over their own rows: the later children of {@code AND}
+   * only where the earlier ones left the result true or null, those of {@code OR} only where they
+   * left it false or null.
    *
    * <p>A list lambda is one node whose body follows the same protocol per bounded child batch: the
    * selected parents' elements, in parent and element order, are cut into batches of {@link
@@ -691,7 +691,7 @@ public final class RowReferenceEvaluator {
       case Long l -> ScalarFunctions.compareInt64(implementation, l, (Long) right);
       // A mismatched exact pair (an INT128 with a UINT128, or a decimal with another scale or with
       // a 128-bit integer) compares as exact numbers, independently of the kernels' scaled-integer
-      // arithmetic (change 135.17, D5).
+      // arithmetic.
       case Int l -> {
         int order =
             right instanceof BigDecimal r
@@ -864,7 +864,7 @@ public final class RowReferenceEvaluator {
   private static Object negate(LogicalTypeId type, BigInteger operand) {
     BigInteger result = operand.negate();
     if (unsignedType(type) && result.signum() != 0) {
-      // Unsigned negation fails as 0 - x does (change 135.17, D10); native wraps.
+      // Unsigned negation fails as 0 - x does; native wraps.
       throw FunctionValueException.overflow(
           "Value 0 - " + operand + " is not within " + rangeName(type) + " range.");
     }
@@ -891,8 +891,8 @@ public final class RowReferenceEvaluator {
     }
     if (operand instanceof Double || operand instanceof Float) {
       double source = ((Number) operand).doubleValue();
-      // Half-even rounding, then the range check of the rounded value (change 135.17, D11;
-      // native checks the unrounded value) and of a rounded value at max (design P3).
+      // Half-even rounding, then the range check of the rounded value (native
+      // checks the unrounded value) and of a rounded value at max.
       boolean fails = !Double.isFinite(source);
       BigInteger rounded = null;
       if (!fails) {
@@ -926,7 +926,7 @@ public final class RowReferenceEvaluator {
 
   // FLOAT and DOUBLE, from IEEE primitives, independent of the definitions: x86-64 propagates the
   // left NaN of two, quieted; fmod and pow follow C. Comparisons are plain IEEE, so a NaN operand
-  // makes every ordered comparison false (native's negated < and <= are not copied, 135.17 D1).
+  // makes every ordered comparison false (native's negated < and <= are not copied).
 
   private static boolean floatingCompare(ScalarImplementation operator, double l, double r) {
     return switch (operator) {

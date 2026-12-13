@@ -233,6 +233,9 @@ def test_arrays_and_stream_released_in_either_order(fanned_temporal, stream_firs
     temporal = fanned_temporal
     baseline = baselines(temporal)
     connection = ladybug4j.Connection(temporal)
+    # Three copies of every row: 18,000 rows exceed one 16,384-row result batch however the
+    # workers split the source, so the result always streams several batches.
+    query = "UNWIND [1, 2, 3] AS copy " + query
     for _ in range(ITERATIONS):
         result = connection.execute(query)
         batches = read_batches(result)

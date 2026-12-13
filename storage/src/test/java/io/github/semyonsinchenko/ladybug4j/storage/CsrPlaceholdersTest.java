@@ -34,12 +34,10 @@ class CsrPlaceholdersTest {
 
   @Test
   void everyUnsupportedCsrOperationFailsWithTheStableDiagnostic(@TempDir Path tempDir) {
-    assertPlaceholder("recursive/path", CsrPlaceholders::recursivePath);
     assertPlaceholder("relationship writes", CsrPlaceholders::writeRelationship);
     assertPlaceholder("checkpoint merging", CsrPlaceholders::mergeCheckpoint);
     assertPlaceholder("index-backed", CsrPlaceholders::indexBackedScan);
     assertPlaceholder("multi-inner", CsrPlaceholders::multiInnerScan);
-    assertPlaceholder("relationship-property predicate", CsrPlaceholders::predicateScan);
     assertPlaceholder("predicate-filtered", CsrPlaceholders::predicateCount);
     assertPlaceholder("transaction-local", CsrPlaceholders::localRows);
     assertPlaceholder("update overlays", CsrPlaceholders::transactionOverlay);

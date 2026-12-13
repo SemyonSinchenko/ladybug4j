@@ -32,10 +32,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Steady-state allocation budgets of the storage read paths: a warm node scan over pooled chunks
- * and a warm CSR expansion allocate per batch at most the stage-15 per-borrow shell constant plus
- * the documented scan-state allowance, independent of the batch row count, with no native
- * allocation or arena creation per batch; a repeated range count allocates nothing per call. Over a
- * managed budget, warm batches over resident pages make no budget reservation or release.
+ * and a warm CSR expansion allocate per batch at most the per-borrow shell constant plus the
+ * documented scan-state allowance, independent of the batch row count, with no native allocation or
+ * arena creation per batch; a repeated range count allocates nothing per call. Over a managed
+ * budget, warm batches over resident pages make no budget reservation or release.
  */
 class ScanAllocationBudgetTest {
 
@@ -128,7 +128,7 @@ class ScanAllocationBudgetTest {
       }
       // A semi mask keeps every third row; intersecting it allocates nothing per row or batch.
       runNodeBudget(small, large, smallFile, largeFile, List.of(-1, 0, 1, 2), 3, governor, metrics);
-      // Change 113, design I18: absent slots write null rows of the installed vectors, beside
+      // Absent slots write null rows of the installed vectors, beside
       // stored columns and alone, without a page read.
       int absent = NodeTableSource.ABSENT_COLUMN_ID;
       for (List<Integer> projection :
@@ -676,7 +676,7 @@ class ScanAllocationBudgetTest {
     }
   }
 
-  /** Keeps every other row of each batch without reading a slot (change 135.2.1). */
+  /** Keeps every other row of each batch without reading a slot. */
   private static final class EveryOtherRow implements ScanRowFilter {
 
     @Override
@@ -710,9 +710,9 @@ class ScanAllocationBudgetTest {
   }
 
   /**
-   * Change 135.2.1: survivors of a scan predicate that sit a row apart decode the projected
-   * property through dense spans in decode scratch and a gather, over windows whose short adjacent
-   * lists expand as one neighbor run, with no native allocation and no heap array per batch.
+   * Survivors of a scan predicate that sit a row apart decode the projected property through dense
+   * spans in decode scratch and a gather, over windows whose short adjacent lists expand as one
+   * neighbor run, with no native allocation and no heap array per batch.
    */
   @Tag("allocation")
   @Test
@@ -770,10 +770,10 @@ class ScanAllocationBudgetTest {
   }
 
   /**
-   * Change 124.12, design D5: the flat extend path - one bound node per bound batch, as {@code
-   * ScanRelTable} feeds it below the planner's flatten - allocates nothing per bound node once
-   * warm: the bound and output views are the vectors' reused shells, the batch reset touches only
-   * written validity, and the CSR headers come from the node window kept across bound batches.
+   * The flat extend path - one bound node per bound batch, as {@code ScanRelTable} feeds it below
+   * the planner's flatten - allocates nothing per bound node once warm: the bound and output views
+   * are the vectors' reused shells, the batch reset touches only written validity, and the CSR
+   * headers come from the node window kept across bound batches.
    */
   @Tag("allocation")
   @Test
@@ -837,9 +837,9 @@ class ScanAllocationBudgetTest {
   }
 
   /**
-   * Change 113, design I18: a CSR expansion with repeated absent relationship slots writes null
-   * rows of the installed vectors within the same per-batch budget, independent of the row count,
-   * with no native allocation per batch.
+   * A CSR expansion with repeated absent relationship slots writes null rows of the installed
+   * vectors within the same per-batch budget, independent of the row count, with no native
+   * allocation per batch.
    */
   @Tag("allocation")
   @Test

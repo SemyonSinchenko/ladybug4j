@@ -75,7 +75,7 @@ public final class ScratchBuffers {
     BufferLease lease = null;
     try {
       lease = owner.lease();
-      // A region member was zeroed when the region handed it out (changes 131 and 131.1).
+      // A region member was zeroed when the region handed it out.
       if (!owner.isRegionMember()) {
         VectorAllocators.zero(lease.segment());
       }

@@ -19,12 +19,12 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 121: every integer width and SERIAL of {@code int-widths-db} decodes its native values.
- * Table {@code I} holds one column per width and packing case (positive range with offset,
- * all-negative and mixed-sign ranges with sign extension, full width stored uncompressed, and a
- * constant), nulls in every column, and checkpointed deletes; table {@code K} holds one row, so its
- * SERIAL chunk is constant. The expected values are the recipe values the generator verified
- * against native's rows and its byte-level decode.
+ * Every integer width and SERIAL of {@code int-widths-db} decodes its native values. Table {@code
+ * I} holds one column per width and packing case (positive range with offset, all-negative and
+ * mixed-sign ranges with sign extension, full width stored uncompressed, and a constant), nulls in
+ * every column, and checkpointed deletes; table {@code K} holds one row, so its SERIAL chunk is
+ * constant. The expected values are the recipe values the generator verified against native's rows
+ * and its byte-level decode.
  */
 class IntWidthsScanFixtureTest {
 

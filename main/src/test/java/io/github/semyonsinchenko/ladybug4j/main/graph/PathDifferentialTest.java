@@ -27,18 +27,20 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 114: a seeded differential test of the path functions, {@code properties}, element fields
- * and the quantifiers over executed path values. A random graph with cycles, parallel edges, null
+ * A seeded differential test of the path functions, {@code properties}, element fields and the
+ * quantifiers over executed path values. A random graph with cycles, parallel edges, null
  * properties and null list properties yields paths of length 0 to 3, projected after filters on the
  * destination that leave all, dense and sparse selections over batches with tails; each executed
  * function value equals the row reference evaluator's value over the same row's executed path,
  * which calls the same per-value definitions over one-row vectors.
  */
 @Timeout(300)
+@Tag("slow")
 class PathDifferentialTest {
 
   private static final FunctionRegistry REGISTRY = FunctionRegistry.builtIn();

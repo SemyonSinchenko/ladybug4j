@@ -44,7 +44,7 @@ import java.util.List;
 import java.util.TreeSet;
 
 /**
- * Native {@code HashJoinSIPOptimizer} for hash joins and intersections (design D5), bottom-up.
+ * Native {@code HashJoinSIPOptimizer} for hash joins and intersections, bottom-up.
  *
  * <p>An inner hash join not marked {@code PROHIBIT} first tries build-to-probe SIP: when its build
  * side holds a filter or an index scan, or the probe cardinality divided by {@code SIP_RATIO}
@@ -57,7 +57,7 @@ import java.util.TreeSet;
  * probe-to-build node-scan masks; one marked {@code PROHIBIT_PROBE_TO_BUILD} gets build-to-probe
  * masks after every other SIP decision. Cardinalities are planner estimates of the current plan's
  * factorization reconstruction; without usable statistics only the structural build-to-probe rule
- * applies. The probe-to-build limit variant is not implemented (stage-14 correction).
+ * applies. The probe-to-build limit variant is not implemented.
  *
  * <p>Mask targets are derived from plan structure ({@link
  * io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargets}): every plain scan of the key node
@@ -486,8 +486,8 @@ final class HashJoinSipOptimizer extends NativePass {
    * position, so filtering their input lets later rows take the places of masked ones. The target
    * search stops there. Native {@code HashJoinSIPOptimizer} at {@code v0.22.1} does not: under a
    * {@code WITH ... ORDER BY ... LIMIT} followed by a join, it masks the scan below the top-k and
-   * returns other rows (change 115 note I10). An aggregate, an unlimited distinct or order-by stay
-   * transparent: the join key survives them only as a grouping key, so a mask removes whole groups.
+   * returns other rows. An aggregate, an unlimited distinct or order-by stay transparent: the join
+   * key survives them only as a grouping key, so a mask removes whole groups.
    */
   private static boolean keepsRowsByPosition(LogicalOperator operator) {
     if (operator instanceof Limit) {

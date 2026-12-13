@@ -35,8 +35,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 119 end to end: OR, IS NULL, INT64 arithmetic and CASE over an in-memory table, with 1 and
- * 3 workers in interpreted, eager and adaptive execution, against hand-derived results.
+ * End to end: OR, IS NULL, INT64 arithmetic and CASE over an in-memory table, with 1 and 3 workers
+ * in interpreted, eager and adaptive execution, against hand-derived results.
  *
  * <p>Table {@code P(id, x, b)} of {@code N} rows: {@code x = id % 7 - 3}, null when {@code id % 11
  * == 0}; {@code b = id % 2 == 0}, null when {@code id % 3 == 0}.
@@ -103,7 +103,7 @@ class BooleanArithmeticCaseQueriesTest {
       MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
       try (TaskScheduler scheduler = TaskScheduler.create(threads);
           Transaction transaction = storage.transaction()) {
-        MemoryScope scope = MemoryScope.create("change 119 queries", ScopeRole.QUERY);
+        MemoryScope scope = MemoryScope.create("boolean arithmetic case queries", ScopeRole.QUERY);
         ExecutionContext context =
             ExecutionContext.create(
                 transaction,
@@ -260,8 +260,8 @@ class BooleanArithmeticCaseQueriesTest {
   }
 
   /**
-   * Change 135.15, D2: a right operand that may raise runs only where the left leaves the result
-   * undecided, so a zero divisor guarded by the left operand fails no query in any mode.
+   * A right operand that may raise runs only where the left leaves the result undecided, so a zero
+   * divisor guarded by the left operand fails no query in any mode.
    */
   @Test
   void aGuardedDivisionInAndOrOrNeverDividesByZero() {
@@ -327,7 +327,7 @@ class BooleanArithmeticCaseQueriesTest {
     return count;
   }
 
-  /** Change 135.15, N1: a null WHEN value of a simple CASE matches no row (native matches all). */
+  /** A null WHEN value of a simple CASE matches no row (native matches all). */
   @Test
   void aNullWhenValueOfASimpleCaseMatchesNothing() {
     assertRows(

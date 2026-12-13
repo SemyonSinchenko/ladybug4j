@@ -388,9 +388,9 @@ class ArrowExportTest {
   }
 
   /**
-   * Change 123, scenario "Decimals of every physical width": every precision exports as {@code
-   * decimal128(p, s)}; precision 38 crosses as views, and each narrower column records its widened
-   * bytes under the decimal-widening copy reason, also in the memory status.
+   * Scenario "Decimals of every physical width": every precision exports as {@code decimal128(p,
+   * s)}; precision 38 crosses as views, and each narrower column records its widened bytes under
+   * the decimal-widening copy reason, also in the memory status.
    */
   @Test
   void decimalsOfEveryPhysicalWidthExportAsDecimal128() throws IOException {
@@ -464,7 +464,7 @@ class ArrowExportTest {
     assertEquals(0, memory.status().exportInteropCopyBytes());
   }
 
-  /** Change 123, scenario "UINT128 is not exportable". */
+  /** Scenario "UINT128 is not exportable". */
   @Test
   void uint128IsNotExportable() {
     UnsupportedFeatureException failure =
@@ -487,7 +487,7 @@ class ArrowExportTest {
           type.physicalType() != null
               && VectorLayout.forPhysicalType(type.physicalType()).form()
                   != VectorLayout.Form.UNSUPPORTED;
-      // Change 123, I1: UINT128 reaches result columns but has no export, as in native.
+      // UINT128 reaches result columns but has no export, as in native.
       if (projectable && vectorLayout && type != LogicalTypeId.UINT128) {
         assertNotNull(ArrowExport.mapping(type), type + " reaches result columns");
       }
@@ -495,9 +495,8 @@ class ArrowExportTest {
         exportable.add(type);
       }
     }
-    // Change 121 adds SERIAL, exported as int64; change 123 adds DECIMAL as decimal128(p, s);
-    // change 124 adds the five timestamp types; change 144 adds INTERVAL as month_day_nano;
-    // change 158 adds BLOB, UUID and JSON.
+    // SERIAL exports as int64, DECIMAL as decimal128(p, s) and INTERVAL as month_day_nano; the
+    // five timestamp types and BLOB, UUID and JSON export too.
     assertEquals(26, exportable.size(), exportable.toString());
     assertNull(ArrowExport.mapping(LogicalTypeId.UINT128));
   }
@@ -662,7 +661,7 @@ class ArrowExportTest {
     assertTrue(export.isClosed());
     assertEquals(0, source.releases.get());
     assertEquals(List.of("result test"), holderNames());
-    // Change 135.20: the export's buffer is a closed slice until the region closes.
+    // The export's buffer is a closed slice until the region closes.
     assertEquals(0, holder.governor().resultRegion().openMemberBytes());
     holder.release();
     assertEquals(0, holder.governor().outstandingBytes());
@@ -1077,7 +1076,7 @@ class ArrowExportTest {
       }
     }
     assertTrue(held > 0);
-    // Change 135.20: the retains marked their slices closed; the bytes return with the region.
+    // The retains marked their slices closed; the bytes return with the region.
     assertEquals(
         0, holder.governor().resultRegion().openMemberBytes(), "the failed batch's retains closed");
     holder.release();

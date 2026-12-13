@@ -35,12 +35,12 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 
 /**
- * The 30 benchmark queries through the optimizer (task 7.1): with the fixture database's statistics
- * every optimized plan passes the before-physical-mapping checkpoint with one estimate per
- * operator, and on seeded graphs each returns the reference result with the graph's statistics and
- * without statistics, where its join encoding equals the reference plan's, and with every built-in
- * opt-in optimizer rule switched on (change 161). Determinism under repeated and concurrent
- * optimization is {@code OptimizerPipelineTest}'s.
+ * The 30 benchmark queries through the optimizer: with the fixture database's statistics every
+ * optimized plan passes the before-physical-mapping checkpoint with one estimate per operator, and
+ * on seeded graphs each returns the reference result with the graph's statistics and without
+ * statistics, where its join encoding equals the reference plan's, and with every built-in opt-in
+ * optimizer rule switched on. Determinism under repeated and concurrent optimization is {@code
+ * OptimizerPipelineTest}'s.
  */
 class BenchmarkOptimizationTest {
 

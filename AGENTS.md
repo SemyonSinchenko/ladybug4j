@@ -267,7 +267,7 @@ A hot path is any loop that runs per row, value, edge, page, or steady-state bat
 
 ### Evidence
 
-- A change to a hot path adds or updates an allocation-budget test. The test measures, with the JDK `ThreadMXBean`, the growth of per-thread allocated heap bytes per extra batch, row or bound node between two run sizes, after a fixed warm-up, through the shared `AllocationBudget` helper. It asserts the budget above with the helper's tolerance of a few objects, never a raised budget, and carries the JUnit tag `allocation`, so it runs in the serial `allocationTest` task.
+- A change to a hot path adds or updates an allocation-budget test. The test measures, with the JDK `ThreadMXBean`, the growth of per-thread allocated heap bytes per extra batch, row or bound node between two run sizes, after a fixed warm-up, through the shared `AllocationBudget` helper. It asserts the budget above with the helper's tolerance of a few objects, never a raised budget, and carries the JUnit tag `allocation`, so it runs in the serial `allocationTest` task, part of `slowCheck`.
 - When performance is the point of a change, run a focused, bounded JMH case with the GC profiler. Report time per operation and allocation per operation with the exact scope. Never present a smoke result as a full benchmark conclusion.
 
 ## Native format and safety
@@ -302,7 +302,7 @@ A hot path is any loop that runs per row, value, edge, page, or steady-state bat
 
 ## Native oracle binaries
 
-Native binaries are used to **generate and regenerate committed fixtures** (format, storage, and a small end-to-end compatibility suite). No test run by `./gradlew check` may spawn `lbug_cli` or load `liblbug`. Semantic behavior (binder, expressions, operators, planner) is pinned by self-contained unit tests over in-memory test sources. Do not add new native-captured expectations for purely semantic cases unless the native behavior is the open question, such as error text, null ordering, or overflow.
+Native binaries are used to **generate and regenerate committed fixtures** (format, storage, and a small end-to-end compatibility suite). No test run by `./gradlew check` may spawn `lbug_cli` or load `liblbug`. Semantic behavior (binder, expressions, operators, planner) is pinned by self-contained unit tests over in-memory test sources. Do not add new native-captured expectations for purely semantic cases unless the native behavior is the open question, such as an error outcome, null ordering, or overflow.
 
 Prefer the released binaries of ladybug from
 https://github.com/LadybugDB/ladybug/releases over compiling the native
@@ -341,14 +341,15 @@ Run the smallest useful checks first:
 3. relevant architecture, golden-fixture, differential, leak, or generated-vs-scalar tests;
 4. broader tests only when justified.
 
-Use the checked-in `./gradlew`; do not depend on an arbitrary system Gradle. The root `Makefile` is the entry point for humans: every Gradle command a person is expected to run has a `make` target there. When a change adds such a command, add its target in the same change. Do not invent competing scripts. Before reporting a change complete, both of these bounded repository-wide gates must pass:
+Use the checked-in `./gradlew`; do not depend on an arbitrary system Gradle. The root `Makefile` is the entry point for humans: every Gradle command a person is expected to run has a `make` target there. When a change adds such a command, add its target in the same change. Do not invent competing scripts. There are two repository-wide gates. `check` is the fast gate to run while working: it skips the tests tagged `slow` (seeded differentials, spill volume, JIT stability), the serial allocation-budget tests, and the slow pytest tests. `slowCheck` runs `check` plus all of those. Before reporting a change complete, all three of these bounded commands must pass:
 
 ```bash
 timeout 600s ./gradlew checkFormat --no-daemon
 timeout 900s ./gradlew check --no-daemon
+timeout 3600s ./gradlew slowCheck --no-daemon
 ```
 
-Run focused tests first; these commands are the final formatting and full-build gates, not a substitute for package-specific validation.
+Run focused tests first; these commands are the final formatting and full-build gates, not a substitute for package-specific validation. A new test whose cost comes from volume or repetition rather than from a distinct behaviour carries the JUnit tag `slow` (pytest: listed in `python/tests/conftest.py`).
 
 Tests fall into three tiers:
 - **unit**: self-contained data and hand-checked expected values. This is the default for semantics.

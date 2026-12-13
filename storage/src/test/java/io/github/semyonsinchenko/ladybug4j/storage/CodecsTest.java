@@ -131,7 +131,7 @@ class CodecsTest {
   /**
    * The diagnostics of every {@code uint8} code equal the hand-written pre-table rendering: the
    * native name for codes 0 to 4, {@code COMPRESSION<n>} otherwise, and one rejection text for
-   * every code outside the decoded set 0 to 4, whose list names ALP since change 122.
+   * every code outside the decoded set 0 to 4, whose list names ALP.
    */
   @Test
   void everyByteCodeKeepsItsDiagnostics() {

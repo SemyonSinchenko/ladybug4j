@@ -17,9 +17,9 @@ import java.lang.foreign.MemorySegment;
 import java.util.List;
 
 /**
- * The part of the stage emitter that emits operator stages (change 136): one class per {@link
- * OperatorStageIR}, implementing {@link CompiledOperatorStage}, through the JDK ClassFile API like
- * {@link StageBytecodeEmitter}, into the same package and under the same constant-pool rules.
+ * The part of the stage emitter that emits operator stages: one class per {@link OperatorStageIR},
+ * implementing {@link CompiledOperatorStage}, through the JDK ClassFile API like {@link
+ * StageBytecodeEmitter}, into the same package and under the same constant-pool rules.
  *
  * <p>The key hash phase is a counted loop over the frame's tuple rows that combines, left to right,
  * one private static method per key; a batch whose tuples are one contiguous range runs the same

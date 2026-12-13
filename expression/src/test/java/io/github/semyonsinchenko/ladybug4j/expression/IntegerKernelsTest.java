@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
+import static io.github.semyonsinchenko.ladybug4j.common.testing.NativeErrors.assertSameOutcome;
 import static io.github.semyonsinchenko.ladybug4j.expression.Descriptions.call;
 import static io.github.semyonsinchenko.ladybug4j.expression.Descriptions.ref;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -18,10 +19,9 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * The build-time interpreter kernels of every integer width (change 121) against the native
- * expression fixture: comparisons, checked arithmetic, negation and casts, with native's values and
- * errors. Valid rows run as one indexed batch; each failing row runs alone so its own error is the
- * one reported.
+ * The build-time interpreter kernels of every integer width against the native expression fixture:
+ * comparisons, checked arithmetic, negation and casts, with native's values and errors. Valid rows
+ * run as one indexed batch; each failing row runs alone so its own error is the one reported.
  */
 class IntegerKernelsTest {
 
@@ -131,7 +131,7 @@ class IntegerKernelsTest {
         }
         for (String[] pair : pairs) {
           if (pair[0].equals("int-arith-error")) {
-            assertEquals(pair[3], failure(SYMBOLS.get(operator), type, pair[1], pair[2]));
+            assertSameOutcome(pair[3], failure(SYMBOLS.get(operator), type, pair[1], pair[2]));
             checked++;
           }
         }
@@ -154,9 +154,9 @@ class IntegerKernelsTest {
       }
     }
     for (String[] record : ExpressionCases.records("int-negate-error")) {
-      assertEquals(record[2], failure("NEGATE", LogicalTypeId.valueOf(record[0]), record[1]));
+      assertSameOutcome(record[2], failure("NEGATE", LogicalTypeId.valueOf(record[0]), record[1]));
     }
-    // Native wraps a non-zero unsigned value; Ladybug4j fails as 0 - x (change 135.17, D10).
+    // Native wraps a non-zero unsigned value; Ladybug4j fails as 0 - x.
     List<String[]> beyond = ExpressionCases.records("int-negate-beyond-native");
     assertTrue(beyond.size() >= 12);
     for (String[] record : beyond) {
@@ -218,7 +218,7 @@ class IntegerKernelsTest {
       }
     }
     for (String[] record : ExpressionCases.records("int-cast-error")) {
-      assertEquals(
+      assertSameOutcome(
           record[3],
           failure("TO_" + record[1], LogicalTypeId.valueOf(record[0]), record[2]),
           String.join(" ", record));

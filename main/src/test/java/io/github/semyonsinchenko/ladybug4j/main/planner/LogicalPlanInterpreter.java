@@ -63,16 +63,16 @@ import java.util.OptionalLong;
 import java.util.Set;
 
 /**
- * A test-only row-at-a-time interpreter of logical plans (design D9): flat rows keyed by unique
- * name, bag semantics, factorization ignored (flatten and multiplicity reducer are identities). It
- * exists to show that plan structure preserves results before any physical runtime exists; it is
- * not an execution engine.
+ * A test-only row-at-a-time interpreter of logical plans: flat rows keyed by unique name, bag
+ * semantics, factorization ignored (flatten and multiplicity reducer are identities). It exists to
+ * show that plan structure preserves results before any physical runtime exists; it is not an
+ * execution engine.
  *
  * <p>Streaming operators (scan, extend, filters, projection, flatten, multiplicity reducer, semi
  * masker, limit, cross-product and hash-join probes) pull rows lazily, so a limit stops its input
- * early (stage-17 design D8); blocking operators (join builds, accumulate, aggregate, order-by)
- * materialize their input at their first pull. A distinct pulls until its pushed {@code skip +
- * limit} cap of groups. A direct relationship count reads the edge count without expanding edges.
+ * early; blocking operators (join builds, accumulate, aggregate, order-by) materialize their input
+ * at their first pull. A distinct pulls until its pushed {@code skip + limit} cap of groups. A
+ * direct relationship count reads the edge count without expanding edges.
  *
  * <p>Each run also reports {@link WorkCounters}, reference measurements of logical work. Semi masks
  * follow native dependency order: the side holding the maskers runs first, and the masks restrict
@@ -137,7 +137,7 @@ public final class LogicalPlanInterpreter {
 
   /**
    * The rows of each accumulate by operator ID, materialized once: a correlated optional leg's
-   * expressions scan and the accumulate's own consumer read the same table (change 116).
+   * expressions scan and the accumulate's own consumer read the same table.
    */
   private final Map<Integer, List<Map<String, Object>>> accumulated = new HashMap<>();
 
@@ -787,7 +787,7 @@ public final class LogicalPlanInterpreter {
     if (info.semantic() == PathSemantic.TRAIL && pathEdges.contains(edge.id())) {
       return;
     }
-    // GQL ACYCLIC (change 135.17, D12): no node repeats, the source and the destination included.
+    // GQL ACYCLIC: no node repeats, the source and the destination included.
     if (info.semantic() == PathSemantic.ACYCLIC && nodes.contains(next)) {
       return;
     }

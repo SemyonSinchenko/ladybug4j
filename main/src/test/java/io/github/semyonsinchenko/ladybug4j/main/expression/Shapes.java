@@ -76,7 +76,7 @@ final class Shapes {
         SPAN);
   }
 
-  /** A timestamp constant of {@code type}, its count in the type's unit (change 124). */
+  /** A timestamp constant of {@code type}, its count in the type's unit. */
   static LiteralExpression timestamp(LogicalTypeId type, long value) {
     return new LiteralExpression(
         "_ts_" + type + "_" + value,
@@ -86,7 +86,7 @@ final class Shapes {
         SPAN);
   }
 
-  /** An {@code INTERVAL} constant of its three fields (change 144). */
+  /** An {@code INTERVAL} constant of its three fields. */
   static LiteralExpression interval(int months, int days, long micros) {
     return new LiteralExpression(
         "_interval_" + months + "_" + days + "_" + micros,
@@ -112,7 +112,7 @@ final class Shapes {
 
   /**
    * A call of the built-in {@code name} with the result type the binder computes, as decimal
-   * arithmetic has (change 123); a {@code null} result is the overload's return type.
+   * arithmetic has; a {@code null} result is the overload's return type.
    */
   static ScalarFunctionExpression call(
       String name, LogicalType result, BoundExpression... children) {

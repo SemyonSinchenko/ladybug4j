@@ -25,11 +25,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 149 over the native {@code csr-scan-db} file, whose {@code knows} relationship stores both
- * directions with the {@code TIMESTAMP} property {@code ts}: the temporal adjacency option ({@code
- * OFF}, {@code AUTO}, {@code EAGER} with its open-time validation and build) and an end-to-end
- * differential through {@link Connection}, temporal adjacency {@code OFF} against {@code AUTO}, in
- * every code generation mode with one worker (rows in order) and four (rows as a multiset).
+ * Temporal adjacencies over the native {@code csr-scan-db} file, whose {@code knows} relationship
+ * stores both directions with the {@code TIMESTAMP} property {@code ts}: the temporal adjacency
+ * option ({@code OFF}, {@code AUTO}, {@code EAGER} with its open-time validation and build) and an
+ * end-to-end differential through {@link Connection}, temporal adjacency {@code OFF} against {@code
+ * AUTO}, in every code generation mode with one worker (rows in order) and four (rows as a
+ * multiset).
  */
 @Timeout(300)
 class TemporalAdjacencyDatabaseTest {

@@ -8,15 +8,15 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 
 /**
- * The key encodings of stage-10 indexes, built from the contract's accepted index key types.
+ * The key encodings of native indexes, built from the contract's accepted index key types.
  *
  * <p>Keys are physically INT64, INT32, or STRING. A v0.22.1 {@code DATE} is physically INT32; an
  * INT32 key is the supported DATE key only when the catalog's key column is logically DATE, and is
  * otherwise the unsupported INT32 key. A physical INT64 key is the supported INT64 key only when
  * its column is logically INT64 or SERIAL: the timestamp types and {@code DECIMAL(10..18)} share
  * the physical type, but no native index of theirs is fixture-verified, so they stay unsupported
- * (the accepted index key matrix; change 124, design I9). Any other code remains an unsupported key
- * type and is marked unavailable before index content is read.
+ * (the accepted index key matrix). Any other code remains an unsupported key type and is marked
+ * unavailable before index content is read.
  */
 final class IndexKeyEncoding {
 

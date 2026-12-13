@@ -14,9 +14,9 @@ import java.util.TreeSet;
  * A seeded, skewed in-memory dataset over {@link TestSchemas#benchmark()}, shaped like the native
  * {@code optimizer/benchmark-small-db} fixture ({@code tools/generate-optimizer-fixtures.py}): the
  * same tables, ID bases, value vocabularies, null shares, heavy-headed choices, and hubs, but its
- * own draws, so its rows are not the fixture's (change 146, design D5). Every property a test
- * relies on is a builder parameter: row counts scale with {@link #scale}, and the knows and
- * hasMember hubs, the null shares, and the timestamp spread are explicit.
+ * own draws, so its rows are not the fixture's. Every property a test relies on is a builder
+ * parameter: row counts scale with {@link #scale}, and the knows and hasMember hubs, the null
+ * shares, and the timestamp spread are explicit.
  */
 public final class BenchmarkData {
 

@@ -27,10 +27,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The aggregate's memory and failure contract (change 43 task 5.2): the memory-limit diagnostic,
- * cleanup after a {@code SUM} overflow, a failing worker, and cancellation in the sink and in the
- * scan, each with native bytes, owners, and leases back at their baselines, and live heap objects
- * of the aggregate state that grow with chunks, not groups.
+ * The aggregate's memory and failure contract: the memory-limit diagnostic, cleanup after a {@code
+ * SUM} overflow, a failing worker, and cancellation in the sink and in the scan, each with native
+ * bytes, owners, and leases back at their baselines, and live heap objects of the aggregate state
+ * that grow with chunks, not groups.
  */
 @Timeout(300)
 class AggregateMemoryTest {
@@ -111,7 +111,7 @@ class AggregateMemoryTest {
     assertEquals(0, limited.outstandingBytes());
   }
 
-  /** Change 43 "Sum overflow": a running sum driven past {@code 2^127 - 1} by multiplicity. */
+  /** "Sum overflow": a running sum driven past {@code 2^127 - 1} by multiplicity. */
   @Test
   void aSumOverflowFailsWithTheNativeMessageAndReleasesEveryWorkersState() {
     MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
@@ -234,7 +234,7 @@ class AggregateMemoryTest {
   }
 
   // ---------------------------------------------------------------------------------------------
-  // Change 43 "Heap independent of group count".
+  // "Heap independent of group count".
 
   private static HashTableFixture aggregateFixture(MemoryGovernor governor) {
     return new HashTableFixture(

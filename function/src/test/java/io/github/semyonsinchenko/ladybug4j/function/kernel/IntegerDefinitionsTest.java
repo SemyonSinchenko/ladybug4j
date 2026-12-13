@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
+import static io.github.semyonsinchenko.ladybug4j.common.testing.NativeErrors.assertSameOutcome;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -17,9 +18,9 @@ import java.util.function.BinaryOperator;
 import org.junit.jupiter.api.Test;
 
 /**
- * The integer-width comparison, arithmetic and cast definitions (change 121), against the native
- * expression fixture and against an independent {@link BigInteger} reference at every width's
- * extremes. The definitions are reached by name, so the table below names each one exactly once.
+ * The integer-width comparison, arithmetic and cast definitions, against the native expression
+ * fixture and against an independent {@link BigInteger} reference at every width's extremes. The
+ * definitions are reached by name, so the table below names each one exactly once.
  */
 class IntegerDefinitionsTest {
 
@@ -196,7 +197,7 @@ class IntegerDefinitionsTest {
           assertEquals(operand(record[4]), outcome.value(), String.join(" ", record));
         } else {
           assertNotNull(outcome.failure(), String.join(" ", record));
-          assertEquals(record[4], outcome.failure().nativeMessage(), String.join(" ", record));
+          assertSameOutcome(record[4], outcome.failure().nativeMessage(), String.join(" ", record));
         }
         checked++;
       }
@@ -217,11 +218,14 @@ class IntegerDefinitionsTest {
         if (kind.equals("int-negate")) {
           assertEquals(operand(record[2]), outcome.value(), String.join(" ", record));
         } else {
-          // A beyond-native record: native wraps (record[2]), Ladybug4j fails (change 135.17,
-          // D10).
-          String message = kind.equals("int-negate-error") ? record[2] : record[3];
+          // A beyond-native record: native wraps (record[2]), Ladybug4j fails.
           assertNotNull(outcome.failure(), String.join(" ", record));
-          assertEquals(message, outcome.failure().nativeMessage(), String.join(" ", record));
+          String actual = outcome.failure().nativeMessage();
+          if (kind.equals("int-negate-error")) {
+            assertSameOutcome(record[2], actual, String.join(" ", record));
+          } else {
+            assertEquals(record[3], actual, String.join(" ", record));
+          }
         }
         checked++;
       }
@@ -249,7 +253,7 @@ class IntegerDefinitionsTest {
         if (kind.equals("int-cast")) {
           assertEquals(operand(record[3]), outcome.value(), String.join(" ", record));
         } else {
-          assertEquals(record[3], outcome.failure().nativeMessage(), String.join(" ", record));
+          assertSameOutcome(record[3], outcome.failure().nativeMessage(), String.join(" ", record));
         }
         checked++;
       }
@@ -359,7 +363,7 @@ class IntegerDefinitionsTest {
         if (width.contains(expected)) {
           assertEquals(expected, negated.value(), width.name() + " -" + left);
         } else if (!width.signed()) {
-          // Unsigned negation fails as 0 - x does (change 135.17, D10).
+          // Unsigned negation fails as 0 - x does.
           assertEquals(
               "Overflow exception: Value 0 - "
                   + width.text(left)
@@ -528,7 +532,7 @@ class IntegerDefinitionsTest {
         assertEquals(List.of(primitive, primitive, "ErrorSink"), body.parameterTypes());
         assertEquals(primitive, body.returnType());
       }
-      // Every negation is fallible; unsigned negation is checked (change 135.17, D10).
+      // Every negation is fallible; unsigned negation is checked.
       assertTrue(
           KernelBodies.body("ArithmeticDefinitions", arithmeticName("negate", width)).fallible());
       assertEquals(

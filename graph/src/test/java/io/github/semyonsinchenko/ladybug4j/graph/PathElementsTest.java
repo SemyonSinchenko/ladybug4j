@@ -25,9 +25,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Change 114: path enumeration with path elements reports, for the same paths in the same order as
- * enumeration without them, the intermediate node IDs and relationship IDs in source-to-destination
- * order, across resumed batches, under every semantic and mask, without per-path allocation.
+ * Path enumeration with path elements reports, for the same paths in the same order as enumeration
+ * without them, the intermediate node IDs and relationship IDs in source-to-destination order,
+ * across resumed batches, under every semantic and mask, without per-path allocation.
  */
 class PathElementsTest {
   @TempDir java.nio.file.Path directory;
@@ -143,9 +143,9 @@ class PathElementsTest {
   }
 
   /**
-   * GQL ACYCLIC (change 135.17, D12): on the two-cycle 0 -> 1 -> 0, ACYCLIC keeps only 0 -> 1,
-   * while native's {@code path-likes-acyclic} capture also keeps 0 -> 1 -> 0 and 0 -> 1 -> 0 -> 1.
-   * TRAIL keeps 0 -> 1 -> 0 and drops the length-3 walk that repeats relationship 0.
+   * GQL ACYCLIC: on the two-cycle 0 -> 1 -> 0, ACYCLIC keeps only 0 -> 1, while native's {@code
+   * path-likes-acyclic} capture also keeps 0 -> 1 -> 0 and 0 -> 1 -> 0 -> 1. TRAIL keeps 0 -> 1 ->
+   * 0 and drops the length-3 walk that repeats relationship 0.
    */
   @Test
   void acyclicPathsNeverRepeatANode() throws Exception {

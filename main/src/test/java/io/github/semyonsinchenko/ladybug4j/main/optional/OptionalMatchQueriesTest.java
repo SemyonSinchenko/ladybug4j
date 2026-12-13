@@ -51,8 +51,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 116 execution: {@code OPTIONAL MATCH} over an in-memory graph returns hand-derived results
- * with 1 and 3 workers in interpreted, eager and adaptive execution.
+ * {@code OPTIONAL MATCH} over an in-memory graph returns hand-derived results with 1 and 3 workers
+ * in interpreted, eager and adaptive execution.
  *
  * <p>Graph: {@code N} persons {@code P(id, grp = id % 4)}; person {@code i} knows {@code i + 1}
  * (mod {@code N}) unless {@code i % 3 == 2}, and studies at organisation {@code i % 2} of {@code
@@ -727,8 +727,8 @@ class OptionalMatchQueriesTest {
   }
 
   /**
-   * Change 154: an uncorrelated optional leg is an optional cross product; over an empty build
-   * every outer row keeps a row of nulls.
+   * An uncorrelated optional leg is an optional cross product; over an empty build every outer row
+   * keeps a row of nulls.
    */
   @Test
   void uncorrelatedOptionalLeg() {

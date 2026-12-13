@@ -9,8 +9,8 @@ import jdk.jfr.Name;
 import jdk.jfr.StackTrace;
 
 /**
- * One run an operator's spillable state wrote to a spill file (change 138, design D8), from the
- * claim to the release of its memory. Disabled unless a recording enables it.
+ * One run an operator's spillable state wrote to a spill file, from the claim to the release of its
+ * memory. Disabled unless a recording enables it.
  */
 @Name("ladybug4j.SpillRun")
 @Label("Spill Run")

@@ -21,9 +21,8 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 112 task 3.4 (narrowed): every string leaf of a nested list column checks its own output
- * domain before a write. Map cancellation and denied child growth are in {@link
- * StructScanMemoryTest}.
+ * Every string leaf of a nested list column checks its own output domain before a write. Map
+ * cancellation and denied child growth are in {@link StructScanMemoryTest}.
  */
 class MultiStringLeafScanTest {
 

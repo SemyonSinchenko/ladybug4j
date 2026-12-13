@@ -16,7 +16,7 @@ import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** Per-value semantics: truth tables, orderings, and native string fixtures (task 3.3). */
+/** Per-value semantics: truth tables, orderings, and native string fixtures. */
 class ScalarFunctionsTest {
 
   private static final ScalarImplementation[] OPERATORS = {
@@ -38,7 +38,7 @@ class ScalarFunctionsTest {
     {false, true, true}
   };
 
-  /** The stage-08 native string edge rows ({@code fixtures/native-v49/string-kernels}). */
+  /** The native string edge rows ({@code fixtures/native-v49/string-kernels}). */
   private static final String[] EDGE_VALUES = {
     "", "ascii", "café", "漢字", "🙂", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaab", "a".repeat(400)
   };
@@ -108,7 +108,7 @@ class ScalarFunctionsTest {
 
   /**
    * IEEE comparisons: a NaN operand makes {@code <>} true and the other five false. Native's
-   * negated {@code <} and {@code <=} would be true (change 135.17, D1, {@code beyond-native}).
+   * negated {@code <} and {@code <=} would be true ({@code beyond-native}).
    */
   @Test
   void floatingPointComparesAsIeee() {
@@ -177,7 +177,7 @@ class ScalarFunctionsTest {
             EDGE_VALUES[id].equals("ascii"),
             ScalarFunctions.compareStrings(ScalarImplementation.EQUALS, value, ascii),
             "equals row " + id);
-        // Native's empty-needle result is false; every value contains it here (135.17, D4).
+        // Native's empty-needle result is false; every value contains it here.
         assertTrue(contains.get(id).contains("\"empty\":false"), "native row " + id);
         assertTrue(ScalarFunctions.contains(value, empty), "empty-needle row " + id);
       }
@@ -211,7 +211,7 @@ class ScalarFunctionsTest {
   @Test
   void foldedEmptyNeedleDivergesFromTheBinderOracle() {
     try (Utf8ConstantPool pool = new Utf8ConstantPool()) {
-      // Native folds the empty needle to False (a beyond-native entry, change 135.17 D4);
+      // Native folds the empty needle to False (a beyond-native entry);
       // Ladybug4j to True.
       BinderOracleRecords.Entry empty = BinderOracleRecords.entry("fold-contains-empty");
       assertEquals("beyond-native", empty.intent());

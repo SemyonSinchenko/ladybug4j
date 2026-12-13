@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function;
 
+import static io.github.semyonsinchenko.ladybug4j.common.testing.NativeErrors.assertSameOutcome;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -28,8 +29,7 @@ import org.junit.jupiter.api.Timeout;
 /**
  * The timestamp parsers and value text against the native expression fixture's {@code temporal-*}
  * records and the binder corpus's {@code temporal-literal-*} captures, an independent {@code
- * java.time} reference over seeded values, and the steady-state allocation budget (change 124,
- * tasks 1.3 and 2.2).
+ * java.time} reference over seeded values, and the steady-state allocation budget.
  */
 class TimestampTextTest {
 
@@ -58,7 +58,7 @@ class TimestampTextTest {
       checked++;
     }
     for (String[] record : ExpressionCases.records("temporal-parse-error")) {
-      assertFailure(record[0], ExpressionCases.bytes(record[1]), record[2]);
+      assertNativeFailure(record[0], ExpressionCases.bytes(record[1]), record[2]);
       checked++;
     }
     for (String[] record : ExpressionCases.records("temporal-parse-beyond-native")) {
@@ -69,7 +69,7 @@ class TimestampTextTest {
     }
     int shifted = 0;
     for (String[] record : ExpressionCases.records("temporal-parse-offset-beyond-native")) {
-      // Native's TIMESTAMP parser ignores the offset; Ladybug4j applies it (change 135.17, D14).
+      // Native's TIMESTAMP parser ignores the offset; Ladybug4j applies it.
       LogicalTypeId type = form(record[0]);
       assertEquals(LogicalTypeId.TIMESTAMP, type, record[1]);
       byte[] text = ExpressionCases.bytes(record[1]);
@@ -89,7 +89,7 @@ class TimestampTextTest {
 
   /**
    * A UTC offset moves the value of every timestamp type, {@code TIMESTAMP} included, while
-   * native's {@code TIMESTAMP} parser ignores it (change 135.17, D14).
+   * native's {@code TIMESTAMP} parser ignores it.
    */
   @Test
   void everyTimestampTypeAppliesTheOffset() {
@@ -131,7 +131,7 @@ class TimestampTextTest {
         byte[] input = quoted.replace("\\\\", "\\").getBytes(StandardCharsets.UTF_8);
         if (entry.intent().equals("beyond-native")) {
           // Native's TIMESTAMP parser ignores the offset; Ladybug4j applies it, as the
-          // TIMESTAMP_TZ parser does (change 135.17, D14).
+          // TIMESTAMP_TZ parser does.
           String nativeText = entry.rows().get(0).get(item);
           String text = TimestampText.format(type, TimestampText.parse(type, input));
           if (type == LogicalTypeId.TIMESTAMP) {
@@ -154,7 +154,7 @@ class TimestampTextTest {
                   FunctionValueException.class,
                   () -> TimestampText.parse(failing, input),
                   entry.id());
-          assertEquals(entry.message(), failure.nativeMessage(), entry.id());
+          assertSameOutcome(entry.message(), failure.nativeMessage(), entry.id());
         }
         item++;
         checked++;
@@ -302,6 +302,13 @@ class TimestampTextTest {
 
   private static LogicalTypeId form(String field) {
     return field.equals("TIMESTAMP()") ? LogicalTypeId.TIMESTAMP : LogicalTypeId.valueOf(field);
+  }
+
+  private static void assertNativeFailure(String form, byte[] text, String nativeMessage) {
+    FunctionValueException failure =
+        assertThrows(FunctionValueException.class, () -> TimestampText.parse(form(form), text));
+    assertSameOutcome(
+        nativeMessage, failure.nativeMessage(), new String(text, StandardCharsets.UTF_8));
   }
 
   private static void assertFailure(String form, byte[] text, String message) {

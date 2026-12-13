@@ -18,8 +18,8 @@ import java.util.Map;
  * everything the version-49 format confirms. Phase one validates the platform, the page-structured
  * file length, and the page-zero bounds. Phase two decodes the confirmed header fields and
  * validates every referenced page range against the declared and actual file geometry. When both
- * header ranges are present, the catalog and metadata sections decode through the stage-06 readers
- * and the report states the delivered scope as the F1 catalog/metadata slice on top of F0, with an
+ * header ranges are present, the catalog and metadata sections decode through their readers and the
+ * report states the delivered scope as the F1 catalog/metadata slice on top of F0, with an
  * additional metadata-only index-declaration section and explicit non-claims for column payloads,
  * index content, and queries. With absent ranges the report stays at F0 scope and the sections are
  * reported as bounded opaque ranges.

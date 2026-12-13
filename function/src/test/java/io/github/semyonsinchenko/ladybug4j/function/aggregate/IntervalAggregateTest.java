@@ -32,8 +32,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * {@code MIN} and {@code MAX} over {@code INTERVAL} (change 144) on each update path, with the
- * canonical spelling as their state, and the steady-state allocation of the interval key paths.
+ * {@code MIN} and {@code MAX} over {@code INTERVAL} on each update path, with the canonical
+ * spelling as their state, and the steady-state allocation of the interval key paths.
  */
 @Timeout(120)
 class IntervalAggregateTest {

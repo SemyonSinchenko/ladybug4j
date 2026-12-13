@@ -45,10 +45,9 @@ public sealed interface ExpressionDescription {
   SourceRef source();
 
   /**
-   * Whether {@code function} is evaluated with short-circuit (design D2 of change 135.15): a
-   * two-operand {@code AND} or {@code OR} whose right operand may raise. Its right operand runs
-   * only at the rows the left leaves undecided; with an error-free right operand every backend may
-   * evaluate both operands densely.
+   * Whether {@code function} is evaluated with short-circuit: a two-operand {@code AND} or {@code
+   * OR} whose right operand may raise. Its right operand runs only at the rows the left leaves
+   * undecided; with an error-free right operand every backend may evaluate both operands densely.
    */
   static boolean shortCircuits(Function function) {
     ScalarImplementation implementation = function.kernel().implementation();
@@ -133,10 +132,10 @@ public sealed interface ExpressionDescription {
             // A timestamp holds its count in the type's unit.
             case TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ ->
                 value == null || value instanceof Long;
-            // BLOB and JSON constants are byte strings too (change 158).
+            // BLOB and JSON constants are byte strings too.
             case STRING, BLOB, JSON -> value == null || value instanceof Utf8Constant;
             // A LIST literal is the LABEL rewrite's table-indexed STRING list, or a list
-            // parameter's value (change 156.3) of exactly the literal's type.
+            // parameter's value of exactly the literal's type.
             case LIST ->
                 value == null
                     || value instanceof List<?>

@@ -42,9 +42,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * {@code INTERVAL} keys (change 144): one hash and equality by the normalized key on every path,
- * the canonical spelling of group keys at the top level and in nested leaves, raw spelling in join
- * tables, {@code MIN}/{@code MAX} with canonical state, and the normalized order key.
+ * {@code INTERVAL} keys: one hash and equality by the normalized key on every path, the canonical
+ * spelling of group keys at the top level and in nested leaves, raw spelling in join tables, {@code
+ * MIN}/{@code MAX} with canonical state, and the normalized order key.
  */
 @Timeout(300)
 class IntervalKeysTest {

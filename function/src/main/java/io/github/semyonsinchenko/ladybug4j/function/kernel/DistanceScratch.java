@@ -1,8 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
 /**
- * The two rows of {@code LEVENSHTEIN}'s dynamic programme for one evaluator (change 156.2), grown
- * geometrically to the longest second operand seen, so no array is allocated per value.
+ * The two rows of {@code LEVENSHTEIN}'s dynamic programme for one evaluator, grown geometrically to
+ * the longest second operand seen, so no array is allocated per value.
  *
  * <p>Lifetime: worker-local ({@code WORKER_LOCAL}), one per evaluator. Not thread-safe.
  */

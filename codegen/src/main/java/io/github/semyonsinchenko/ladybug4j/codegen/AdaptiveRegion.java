@@ -6,9 +6,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * The shared adaptive state of one eligible region of one prepared statement (design D3): the stage
- * cache key, the batch count accumulated over every execution of the statement, the compilation
- * state machine, and the published compiled stage.
+ * The shared adaptive state of one eligible region of one prepared statement: the stage cache key,
+ * the batch count accumulated over every execution of the statement, the compilation state machine,
+ * and the published compiled stage.
  *
  * <p>A worker adds its local batch deltas at most once per morsel or per 1 024 batches. When the
  * accumulated count reaches the threshold, exactly one request is made through the database's

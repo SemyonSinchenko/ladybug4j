@@ -11,13 +11,12 @@ import java.util.List;
 
 /**
  * Reader of {@code fixtures/native-v49/expression/expression-cases.tsv}, the line-oriented
- * rendering of the stage-18 native expression fixtures that {@code
- * tools/generate-expression-fixtures.py} writes and checks. Each record is one tab-separated line
- * whose first field names its kind ({@code row}, {@code compare}, {@code compare-id}, {@code and},
- * {@code not}, {@code is-not-null}, {@code contains}, {@code to-date}, {@code to-date-error},
- * {@code to-date-first-error}, {@code count}, {@code hash}, {@code combine}). Strings are
- * hex-encoded UTF-8, dates are day counts, booleans are {@code true}/{@code false}, and {@code \N}
- * is NULL.
+ * rendering of the native expression fixtures that {@code tools/generate-expression-fixtures.py}
+ * writes and checks. Each record is one tab-separated line whose first field names its kind ({@code
+ * row}, {@code compare}, {@code compare-id}, {@code and}, {@code not}, {@code is-not-null}, {@code
+ * contains}, {@code to-date}, {@code to-date-error}, {@code to-date-first-error}, {@code count},
+ * {@code hash}, {@code combine}). Strings are hex-encoded UTF-8, dates are day counts, booleans are
+ * {@code true}/{@code false}, and {@code \N} is NULL.
  */
 public final class ExpressionCases {
 

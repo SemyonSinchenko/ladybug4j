@@ -3,10 +3,10 @@ package io.github.semyonsinchenko.ladybug4j.binder;
 import io.github.semyonsinchenko.ladybug4j.parser.query.QueryRelType;
 
 /**
- * How the matches of a recursive relationship are searched (change 152): every path within the
- * bounds, or native's shortest-path kinds. {@code SHORTEST} keeps one path of the fewest hops per
- * destination, {@code ALL_SHORTEST} every such path; the weighted kinds do the same by the lowest
- * total weight of the {@code WSHORTEST} property.
+ * How the matches of a recursive relationship are searched: every path within the bounds, or
+ * native's shortest-path kinds. {@code SHORTEST} keeps one path of the fewest hops per destination,
+ * {@code ALL_SHORTEST} every such path; the weighted kinds do the same by the lowest total weight
+ * of the {@code WSHORTEST} property.
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */

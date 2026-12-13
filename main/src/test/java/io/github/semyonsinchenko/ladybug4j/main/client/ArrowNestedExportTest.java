@@ -370,7 +370,7 @@ class ArrowNestedExportTest {
       assertEquals(null, ArrowExport.mapping(id));
     }
     for (LogicalType type :
-        // Change 123, I17: nested UINT128 and DECIMAL leaves have no export.
+        // Nested UINT128 and DECIMAL leaves have no export.
         List.of(
             LogicalType.list(LogicalType.of(LogicalTypeId.UINT128)),
             LogicalType.list(LogicalType.list(LogicalType.decimal(38, 2))),
@@ -393,14 +393,14 @@ class ArrowNestedExportTest {
             LogicalType.struct(List.of(new LogicalType.StructField("a", LogicalType.INT64))),
             LogicalType.map(LogicalType.STRING, LogicalType.INT64),
             LogicalType.union(List.of(new LogicalType.StructField("a", LogicalType.INT64)))));
-    // Change 123: INT128 leaves export inside nested shapes, as the same 16 bytes.
+    // INT128 leaves export inside nested shapes, as the same 16 bytes.
     ArrowExport.requireExportable(
         List.of("l", "s"),
         List.of(
             LogicalType.list(LogicalType.of(LogicalTypeId.INT128)),
             LogicalType.struct(
                 List.of(new LogicalType.StructField("a", LogicalType.of(LogicalTypeId.INT128))))));
-    // Change 122: floating leaves export inside nested shapes.
+    // Floating leaves export inside nested shapes.
     ArrowExport.requireExportable(
         List.of("d", "f", "s", "m"),
         List.of(
@@ -568,7 +568,7 @@ class ArrowNestedExportTest {
       }
     }
     assertTrue(held > 0);
-    // Change 135.20: the retains marked their slices closed; the bytes return with the region.
+    // The retains marked their slices closed; the bytes return with the region.
     assertEquals(
         0, holder.governor().resultRegion().openMemberBytes(), "every nested retain closed");
     holder.release();

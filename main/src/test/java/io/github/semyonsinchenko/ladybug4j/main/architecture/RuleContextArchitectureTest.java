@@ -18,7 +18,7 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 161 "Rule context is read-only": the context a user optimizer rule sees exposes no
+ * Requirement "Rule context is read-only": the context a user optimizer rule sees exposes no
  * storage, memory, governor or execution type in any public method signature, generic arguments
  * included.
  */

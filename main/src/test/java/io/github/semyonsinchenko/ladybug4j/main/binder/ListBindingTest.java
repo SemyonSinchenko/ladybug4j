@@ -23,7 +23,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 109 binding over the benchmark schema, hand-derived from the pinned native bind functions
+ * List binding over the benchmark schema, hand-derived from the pinned native bind functions
  * ({@code src/function/list/*.cpp}, {@code src/binder/bind_expression/bind_lambda_expression.cpp}):
  * complete result types, contextual empty and null lists, lambda scoping, and the unsupported
  * boundaries. The native names, type IDs, and error messages are pinned by the binder oracle
@@ -139,11 +139,11 @@ class ListBindingTest {
   }
 
   /**
-   * Change 135.17 (D8): a {@code list_prepend} mismatch names {@code LIST_PREPEND}, where native
-   * {@code v0.22.1} names {@code LIST_APPEND}. The bind rule gives {@code LIST(child)} for an
-   * {@code ARRAY} argument of {@code list_append}, {@code list_prepend} and {@code list_concat}
-   * ({@code ListFunctionBinderTest}), but such an operand needs native's runtime cast to {@code
-   * LIST} and stays unsupported, so the query fails before any result type is visible.
+   * A {@code list_prepend} mismatch names {@code LIST_PREPEND}, where native {@code v0.22.1} names
+   * {@code LIST_APPEND}. The bind rule gives {@code LIST(child)} for an {@code ARRAY} argument of
+   * {@code list_append}, {@code list_prepend} and {@code list_concat} ({@code
+   * ListFunctionBinderTest}), but such an operand needs native's runtime cast to {@code LIST} and
+   * stays unsupported, so the query fails before any result type is visible.
    */
   @Test
   void lengthChangingFunctionsOverArrays() {

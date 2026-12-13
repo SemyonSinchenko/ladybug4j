@@ -11,15 +11,15 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The scan predicates of one node or relationship scan (change 126): conjuncts of the filters
- * directly above the scan, in evaluation order. Predicates over fixed-width slots only run first.
- * Within that class they run in ascending estimated pass fraction (change 135.8), with the members
- * of one range group adjacent at the group's position; ties, and candidates without an estimate,
- * keep application order. A conjunct that may raise is taken only when every candidate before it in
- * application order is taken, and runs after all of them (requirement "Scan predicates keep
- * conjuncts that may raise behind their guards", change 135.15), so every order gives the rows and
- * errors of the filters alone. A predicate that reads a slot of a nested or ID layout is not taken,
- * as the storage scan decodes read slots twice when some rows fail.
+ * The scan predicates of one node or relationship scan: conjuncts of the filters directly above the
+ * scan, in evaluation order. Predicates over fixed-width slots only run first. Within that class
+ * they run in ascending estimated pass fraction, with the members of one range group adjacent at
+ * the group's position; ties, and candidates without an estimate, keep application order. A
+ * conjunct that may raise is taken only when every candidate before it in application order is
+ * taken, and runs after all of them (requirement "Scan predicates keep conjuncts that may raise
+ * behind their guards"), so every order gives the rows and errors of the filters alone. A predicate
+ * that reads a slot of a nested or ID layout is not taken, as the storage scan decodes read slots
+ * twice when some rows fail.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); {@link #newFilter} creates the
  * worker-local filter.
@@ -29,8 +29,8 @@ final class ScanPredicates {
   /**
    * One candidate: the conjunct over the scan's chunk, the output slots it reads, its estimated
    * pass fraction (NaN without one), its range group (-1 for none), and the positions of the
-   * bound-side values it reads outside the scan's chunk (an extend's, change 145.1: flat groups of
-   * its input, one value per served parent).
+   * bound-side values it reads outside the scan's chunk (an extend's: flat groups of its input, one
+   * value per served parent).
    */
   record Candidate(
       ExpressionDescription expression,
@@ -185,7 +185,7 @@ final class ScanPredicates {
    * its evaluators once the worker's scan chunk carries its vectors. An {@code owned} filter
    * applies its predicates to every batch: no filter above applies them again. {@code parentChunk}
    * is the chunk an extend flattens in place, one served parent at a time, or -1: a stage that
-   * reads it evaluates per served parent (change 145.1).
+   * reads it evaluates per served parent.
    */
   ScanPredicateFilter newFilter(boolean owned, int parentChunk) {
     if (ordered.isEmpty()) {

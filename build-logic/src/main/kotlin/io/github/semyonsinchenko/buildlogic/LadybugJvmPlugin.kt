@@ -59,7 +59,7 @@ class LadybugJvmPlugin : Plugin<Project> {
             timeout.convention(Duration.ofMinutes(DEFAULT_TEST_TIMEOUT_MINUTES))
         }
         project.tasks.named<Test>("test") {
-            useJUnitPlatform { excludeTags(ALLOCATION_TAG, GC_TAG) }
+            useJUnitPlatform { excludeTags(ALLOCATION_TAG, GC_TAG, SLOW_TAG) }
         }
 
         registerTaggedTests(project)
@@ -70,7 +70,7 @@ class LadybugJvmPlugin : Plugin<Project> {
     /**
      * `capacityTest` runs the module's `test` suite with the execution vector capacity set to
      * `-PvectorCapacity=<rows>` through the `ladybug4j.vectorCapacity` system property, which the
-     * execution options read for their default (change 135.23). It copies the `test` task's
+     * execution options read for their default. It copies the `test` task's
      * configuration like `allocationTest` does, and no gate depends on it: `make capacity-test`
      * runs it at 1 024 and 16 384 rows for the modules whose behaviour depends on the capacity.
      */
@@ -109,10 +109,11 @@ class LadybugJvmPlugin : Plugin<Project> {
     /**
      * `allocationTest` runs the tests tagged [ALLOCATION_TAG] after the module's `test` task, one
      * test JVM at a time across the whole build, so no two allocation tests compete for the CPU
-     * while the measured code is compiled; `check` depends on it. `gcTest` runs the tests tagged [GC_TAG],
-     * which need the garbage collector to clear a reference; no gate reaches it. Both copy the
-     * classpath, JVM arguments, system properties, environment, inputs and dependencies of the
-     * module's `test` task once the module is evaluated.
+     * while the measured code is compiled. `slowTest` runs the tests tagged [SLOW_TAG] with the
+     * module's fork count. `slowCheck` is `check` plus both; `check` reaches neither. `gcTest` runs
+     * the tests tagged [GC_TAG], which need the garbage collector to clear a reference; no gate
+     * reaches it. All three copy the classpath, JVM arguments, system properties, environment,
+     * inputs and dependencies of the module's `test` task once the module is evaluated.
      */
     private fun registerTaggedTests(project: Project) {
         val serial = project.gradle.sharedServices.registerIfAbsent(
@@ -135,10 +136,22 @@ class LadybugJvmPlugin : Plugin<Project> {
             useJUnitPlatform { includeTags(GC_TAG) }
             failOnNoDiscoveredTests.set(false)
         }
-        project.tasks.named("check") { dependsOn(allocationTest) }
+        val slowTest = project.tasks.register<Test>("slowTest") {
+            group = "verification"
+            description = "Runs the slow tests (seeded differentials, spill volume, JIT stability)."
+            useJUnitPlatform { includeTags(SLOW_TAG) }
+            failOnNoDiscoveredTests.set(false)
+            mustRunAfter(project.tasks.named("test"))
+        }
+        project.tasks.register("slowCheck") {
+            group = "verification"
+            description = "Runs check, the slow tests, and the allocation-budget tests."
+            dependsOn("check", slowTest, allocationTest)
+        }
         project.afterEvaluate {
             val test = project.tasks.named<Test>("test").get()
-            for (tagged in listOf(allocationTest, gcTest)) {
+            slowTest.configure { maxParallelForks = test.maxParallelForks }
+            for (tagged in listOf(allocationTest, gcTest, slowTest)) {
                 tagged.configure {
                     testClassesDirs = test.testClassesDirs
                     classpath = test.classpath
@@ -200,6 +213,9 @@ const val ALLOCATION_TAG = "allocation"
 
 /** The JUnit tag of tests that need the garbage collector, which run only in `gcTest`. */
 const val GC_TAG = "gc"
+
+/** The JUnit tag of slow tests, which run only in `slowTest` (part of `slowCheck`, not of `check`). */
+const val SLOW_TAG = "slow"
 
 /** The system property of the execution vector capacity's default, read by `ExecutionOptions`. */
 const val VECTOR_CAPACITY_PROPERTY = "ladybug4j.vectorCapacity"

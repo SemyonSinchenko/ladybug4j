@@ -29,8 +29,8 @@ import java.util.Map;
  * <p>LIST and ARRAY columns over decodable descendants scan through {@link ListColumn}. CSR
  * relationship groups, write columns, local storage, and STRUCT, MAP, and UNION columns stay stable
  * placeholders: opening a scan that requires them fails with the stable unsupported-feature
- * diagnostic before any read. The stage-10 index surface delegates to the attached {@link
- * IndexStore} and leaves scans unchanged when no index is used.
+ * diagnostic before any read. The index surface delegates to the attached {@link IndexStore} and
+ * leaves scans unchanged when no index is used.
  *
  * <p>Lifetime: one open database file ({@code EXECUTION_GLOBAL}); the table borrows the catalog
  * snapshot, the decoded storage metadata, and the database's page cache, and owns no buffers or

@@ -199,10 +199,10 @@ public final class PageFile implements AutoCloseable {
   }
 
   /**
-   * Turns on exclusive reads (change 131.1, design D1): while any read snapshot of this file is
-   * held, the file holds one shared whole-file record lock, so no native writer can hold its
-   * exclusive lock and checkpoint the file underneath the reads. Call once, before the first
-   * snapshot. Off by default: a native writer that opens while the lock is held fails at once.
+   * Turns on exclusive reads: while any read snapshot of this file is held, the file holds one
+   * shared whole-file record lock, so no native writer can hold its exclusive lock and checkpoint
+   * the file underneath the reads. Call once, before the first snapshot. Off by default: a native
+   * writer that opens while the lock is held fails at once.
    */
   public synchronized void useExclusiveReads() {
     exclusiveReads = true;
@@ -285,9 +285,9 @@ public final class PageFile implements AutoCloseable {
   }
 
   /**
-   * Header scratch pages lent to {@link #requireUnchanged()} (change 130): a check borrows one and
-   * returns it, so a check allocates no page per call; at most {@value #HEADER_SCRATCH_POOL} are
-   * kept, and a concurrent check beyond them allocates its own.
+   * Header scratch pages lent to {@link #requireUnchanged()}: a check borrows one and returns it,
+   * so a check allocates no page per call; at most {@value #HEADER_SCRATCH_POOL} are kept, and a
+   * concurrent check beyond them allocates its own.
    */
   private static final int HEADER_SCRATCH_POOL = 16;
 

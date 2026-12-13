@@ -15,9 +15,9 @@ import java.util.Map;
 import java.util.Random;
 
 /**
- * A tiny deterministic graph over the benchmark catalog for the test row interpreter (design D9):
- * node rows per node table and edges per relationship group, with values as {@link RowValues} Java
- * objects. Built by hand for hand-checked cases or from a seed with planted constants.
+ * A tiny deterministic graph over the benchmark catalog for the test row interpreter: node rows per
+ * node table and edges per relationship group, with values as {@link RowValues} Java objects. Built
+ * by hand for hand-checked cases or from a seed with planted constants.
  */
 public final class InMemoryGraph {
 

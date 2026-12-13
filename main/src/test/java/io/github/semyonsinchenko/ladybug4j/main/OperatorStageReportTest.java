@@ -24,12 +24,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 136 task 7.2: the code generation report lists a stage for each aggregate, distinct and
- * top-k sink without changing the physical plan (query-specific-simd "Each operator gets a stage";
- * joins in {@code OperatorStageJoinQueriesTest}), the profile counts a sink's generated rows
- * whatever the worker count ("Generated rows counted"), and an aggregate the stages cannot generate
- * runs interpreted with its reason on its report line ("Unsupported schema falls back"), and an
- * ungrouped aggregate over plain columns builds no stage.
+ * The code generation report lists a stage for each aggregate, distinct and top-k sink without
+ * changing the physical plan (query-specific-simd "Each operator gets a stage"; joins in {@code
+ * OperatorStageJoinQueriesTest}), the profile counts a sink's generated rows whatever the worker
+ * count ("Generated rows counted"), and an aggregate the stages cannot generate runs interpreted
+ * with its reason on its report line ("Unsupported schema falls back"), and an ungrouped aggregate
+ * over plain columns builds no stage.
  */
 @Timeout(600)
 class OperatorStageReportTest {

@@ -31,11 +31,11 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 123, design D8: the {@code INT128}, {@code UINT128} and {@code DECIMAL} order keys. The
- * 128-bit keys encode the big-endian high word, sign-flipped for {@code INT128}, then the low word;
- * a decimal encodes as the integer of its physical width. Pinned bytes, the encoded order against a
- * {@link BigInteger} reference with nulls, and native's {@code ORDER BY} over {@code exact-db}'s
- * table {@code X}, captured through liblbug.
+ * The {@code INT128}, {@code UINT128} and {@code DECIMAL} order keys. The 128-bit keys encode the
+ * big-endian high word, sign-flipped for {@code INT128}, then the low word; a decimal encodes as
+ * the integer of its physical width. Pinned bytes, the encoded order against a {@link BigInteger}
+ * reference with nulls, and native's {@code ORDER BY} over {@code exact-db}'s table {@code X},
+ * captured through liblbug.
  */
 class ExactOrderKeysTest {
 

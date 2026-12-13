@@ -6,10 +6,9 @@ import io.github.semyonsinchenko.ladybug4j.function.string.TextFunctions;
 import java.lang.foreign.MemorySegment;
 
 /**
- * The per-value byte-string definitions: containment, and native's string functions of change 156
- * through {@link TextFunctions}. A computed string is appended to the batch's {@link ValueWriter};
- * a fallible one records its failure in the {@link ErrorSink}, and its failure method builds the
- * native error.
+ * The per-value byte-string definitions: containment, and native's string functions through {@link
+ * TextFunctions}. A computed string is appended to the batch's {@link ValueWriter}; a fallible one
+ * records its failure in the {@link ErrorSink}, and its failure method builds the native error.
  */
 public final class StringDefinitions {
 

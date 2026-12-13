@@ -6,8 +6,8 @@ import java.time.Duration;
 import java.time.Instant;
 
 /**
- * Runs one worker for a written spec file and waits for it (design D3 of change 102). The runner
- * forks a fresh JVM per worker; tests run workers in process.
+ * Runs one worker for a written spec file and waits for it. The runner forks a fresh JVM per
+ * worker; tests run workers in process.
  */
 interface WorkerLauncher {
 

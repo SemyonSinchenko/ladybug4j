@@ -23,10 +23,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The concatenation, split and distance functions of change 156.2 end to end: constants fold
- * through the execution engine and must give native {@code v0.22.1}'s values and binder errors,
- * captured from the native library; columns run the per-row kernels over several batches with
- * nulls, in every codegen mode and with 1 and 4 workers, against hand-derived values.
+ * The concatenation, split and distance functions end to end: constants fold through the execution
+ * engine and must give native {@code v0.22.1}'s values and binder errors, captured from the native
+ * library; columns run the per-row kernels over several batches with nulls, in every codegen mode
+ * and with 1 and 4 workers, against hand-derived values.
  */
 @Timeout(600)
 class ConcatSplitDistanceQueryTest {

@@ -23,10 +23,10 @@ import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 
 /**
- * Missing, stale, and partial statistics (design D2, task 4.2): without usable statistics the
- * reference join order stays, no estimate is attached, cardinality-free rewrites still apply, and
- * the trace says why; a column without HyperLogLog and a property without any distinct count are
- * estimated as native does and reported as heuristics.
+ * Missing, stale, and partial statistics: without usable statistics the reference join order stays,
+ * no estimate is attached, cardinality-free rewrites still apply, and the trace says why; a column
+ * without HyperLogLog and a property without any distinct count are estimated as native does and
+ * reported as heuristics.
  */
 class StatisticsSnapshotTest {
 

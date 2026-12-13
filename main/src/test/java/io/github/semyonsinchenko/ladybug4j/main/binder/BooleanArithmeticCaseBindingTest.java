@@ -126,8 +126,8 @@ class BooleanArithmeticCaseBindingTest {
   }
 
   /**
-   * Beyond native (change 135.17, D7): a simplification that would drop an aggregate keeps the
-   * expression, so the projection still aggregates; native {@code v0.22.1} drops it.
+   * Beyond native: a simplification that would drop an aggregate keeps the expression, so the
+   * projection still aggregates; native {@code v0.22.1} drops it.
    */
   @Test
   void simplificationKeepsAnAggregate() {

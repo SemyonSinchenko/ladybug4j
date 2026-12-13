@@ -6,12 +6,12 @@ import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
 import io.github.semyonsinchenko.ladybug4j.processor.FusedUpdate;
 
 /**
- * One worker's fused aggregate update (change 136, design D5): the link from a region's worker
- * state to the sink it feeds. While the region's state runs generated it is attached to that state,
- * and the sink updates through the region's stage instance, whose class carries the update, over
- * the region's frame, which holds the fused arguments' inputs for the batch. After the update it
- * raises a fused argument's failure first, as the interpreted projection fails before the sink
- * runs, then the lowest aggregate's overflow.
+ * One worker's fused aggregate update: the link from a region's worker state to the sink it feeds.
+ * While the region's state runs generated it is attached to that state, and the sink updates
+ * through the region's stage instance, whose class carries the update, over the region's frame,
+ * which holds the fused arguments' inputs for the batch. After the update it raises a fused
+ * argument's failure first, as the interpreted projection fails before the sink runs, then the
+ * lowest aggregate's overflow.
  *
  * <p>Lifetime: worker-local ({@code WORKER_LOCAL}); owned by the region's state, which outlives
  * every batch the sink consumes.

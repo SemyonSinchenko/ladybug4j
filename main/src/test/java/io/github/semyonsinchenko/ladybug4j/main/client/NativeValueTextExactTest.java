@@ -18,9 +18,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 123: native value text of {@code INT128}, {@code UINT128} and decimals of every physical
- * width, as {@code Int128_t::toString}, {@code UInt128_t::toString} and {@code insertDecimalPoint}
- * give it.
+ * Native value text of {@code INT128}, {@code UINT128} and decimals of every physical width, as
+ * {@code Int128_t::toString}, {@code UInt128_t::toString} and {@code insertDecimalPoint} give it.
  */
 class NativeValueTextExactTest {
 

@@ -46,10 +46,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 144 end to end over the native fixtures {@code interval-db} and {@code interval-empty-db}:
- * real queries through the client session and the Arrow C stream, with 1 and 3 workers in
- * interpreted, eager and adaptive execution. Expected values come from the fixture's recorded
- * values and from exact integer references in this class, never from the interval kernels.
+ * End to end over the native fixtures {@code interval-db} and {@code interval-empty-db}: real
+ * queries through the client session and the Arrow C stream, with 1 and 3 workers in interpreted,
+ * eager and adaptive execution. Expected values come from the fixture's recorded values and from
+ * exact integer references in this class, never from the interval kernels.
  */
 @Timeout(300)
 class IntervalQueriesTest {
@@ -192,7 +192,7 @@ class IntervalQueriesTest {
           .add(BigInteger.valueOf(micros));
     }
 
-    /** Design D2's canonical spelling, computed exactly. */
+    /** The canonical spelling, computed exactly. */
     Fields canonical() {
       BigInteger[] parts = total().divideAndRemainder(BigInteger.valueOf(DAY));
       long wholeDays = parts[0].longValueExact();

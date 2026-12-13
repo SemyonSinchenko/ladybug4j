@@ -55,23 +55,23 @@ class OrderKeysGoldenTest {
     assertEquals(ValueForm.FIXED_8, OrderKeys.formOf(LogicalTypeId.INT64));
     assertEquals(ValueForm.FIXED_4, OrderKeys.formOf(LogicalTypeId.DATE));
     assertEquals(ValueForm.UTF8, OrderKeys.formOf(LogicalTypeId.STRING));
-    // Change 121: every integer width and SERIAL; other types stay rejected.
+    // Every integer width and SERIAL; other types stay rejected.
     assertEquals(ValueForm.FIXED_4, OrderKeys.formOf(LogicalTypeId.INT32));
     assertEquals(ValueForm.FIXED_8, OrderKeys.formOf(LogicalTypeId.SERIAL));
     assertEquals(ValueForm.FIXED_2, OrderKeys.formOf(LogicalTypeId.UINT16));
     assertEquals(ValueForm.FIXED_1, OrderKeys.formOf(LogicalTypeId.INT8));
-    // Change 123: the 128-bit types are FIXED_16 keys and a decimal the key of its physical type.
+    // The 128-bit types are FIXED_16 keys and a decimal the key of its physical type.
     assertEquals(ValueForm.FIXED_16, OrderKeys.formOf(LogicalTypeId.INT128));
     assertEquals(ValueForm.FIXED_16, OrderKeys.formOf(LogicalTypeId.UINT128));
     assertEquals(ValueForm.FIXED_2, OrderKeys.formOf(LogicalType.decimal(4, 2)));
     assertEquals(ValueForm.FIXED_16, OrderKeys.formOf(LogicalType.decimal(38, 10)));
     assertEquals(17, OrderKeys.orderKeyBytes(ValueForm.FIXED_16));
-    // Change 144: INTERVAL is a FIXED_16 key that encodes its normalized key.
+    // INTERVAL is a FIXED_16 key that encodes its normalized key.
     assertEquals(ValueForm.FIXED_16, OrderKeys.formOf(LogicalTypeId.INTERVAL));
     assertEquals(true, OrderKeys.intervalKey(LogicalTypeId.INTERVAL));
     assertEquals(false, OrderKeys.intervalKey(LogicalTypeId.INT128));
     assertEquals(false, OrderKeys.unsignedKey(LogicalTypeId.INTERVAL));
-    // Change 122: the floating types are FIXED_8 and FIXED_4 keys with their own normalization.
+    // The floating types are FIXED_8 and FIXED_4 keys with their own normalization.
     assertEquals(ValueForm.FIXED_8, OrderKeys.formOf(LogicalTypeId.DOUBLE));
     assertEquals(ValueForm.FIXED_4, OrderKeys.formOf(LogicalTypeId.FLOAT));
     // A decimal's form needs its precision.
@@ -83,9 +83,9 @@ class OrderKeysGoldenTest {
   }
 
   /**
-   * Nested payload support admits no nested order key (change 108 scenario "Nested key stays
-   * unsupported"): the mapper's order-key check sees no form for any nested type, and the key
-   * records, which the mapper builds before any sort state, reject every nested form.
+   * Nested payload support admits no nested order key (scenario "Nested key stays unsupported"):
+   * the mapper's order-key check sees no form for any nested type, and the key records, which the
+   * mapper builds before any sort state, reject every nested form.
    */
   @Test
   void nestedValuesAreNeverOrderKeys() {

@@ -6,9 +6,9 @@ import java.util.Objects;
  * Native {@code SubgraphPlans::addPlan}: one plan per factorization key, replaced only by a
  * strictly cheaper plan, so ties keep the first offered plan. Once more than {@link
  * CanonicalRetention#MAX_NUM_PLANS} plans are kept, a candidate with a new key is rejected as
- * truncation; a strictly cheaper plan for a kept key still replaces it (change 135.15, N3), where
- * native rejects it too, so native's kept plan depends on the order of offers. The model is called
- * exactly once per offered candidate.
+ * truncation; a strictly cheaper plan for a kept key still replaces it, where native rejects it
+ * too, so native's kept plan depends on the order of offers. The model is called exactly once per
+ * offered candidate.
  */
 public final class CostBasedRetention implements SubgraphPlanRetention {
 

@@ -12,7 +12,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * The mark and count hash-join probes (change 117): native {@code getMarkJoinResult} and {@code
+ * The mark and count hash-join probes: native {@code getMarkJoinResult} and {@code
  * getCountJoinResult} emit every probe tuple once, with a non-null mark or count, false or zero for
  * a miss, a null key and an empty build side. Every scenario runs over both table variants, 1 and 3
  * workers, and one and the default number of hash partitions; every run checks that native bytes
@@ -138,7 +138,7 @@ class MarkCountHashJoinTest {
         List.of("7:0|true", "7:3|false", "null|false", "null|false"),
         expected(build, probe, SelectionForm.ALL, HashJoinProbe.Mode.MARK));
     assertJoin(build, probe, true, HashJoinProbe.Mode.MARK, "null keys");
-    // P1: the unflat probe marks a null key false instead of dropping it.
+    // The unflat probe marks a null key false instead of dropping it.
     assertJoin(build, probe, false, HashJoinProbe.Mode.MARK, "null keys");
   }
 

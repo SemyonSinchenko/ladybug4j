@@ -27,10 +27,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Change 136 group 2: the processor seam of operator stages. A bound {@link KeyHashStage} stands
- * for the aggregate sink's interpreted key hashing with the same rows; an {@link OperatorStageTap}
- * adopts a stage only at a morsel boundary, never inside a morsel, and times only interpreted
- * batches, one clock pair per batch, flushed to its binding.
+ * The processor seam of operator stages. A bound {@link KeyHashStage} stands for the aggregate
+ * sink's interpreted key hashing with the same rows; an {@link OperatorStageTap} adopts a stage
+ * only at a morsel boundary, never inside a morsel, and times only interpreted batches, one clock
+ * pair per batch, flushed to its binding.
  */
 @Timeout(120)
 class OperatorStageTest {
@@ -230,7 +230,10 @@ class OperatorStageTest {
     assertEquals(interpretedBatches, binding.measuredBatches.get());
     assertEquals(
         interpretedBatches, profile.get(QueryProfile.Metric.INTERPRETED_REGION_NANOS, SINK));
-    assertEquals(binding.created.get(), profile.get(QueryProfile.Metric.SWITCHED_WORKERS, SINK));
+    // A worker switched if it ran an interpreted morsel before adopting the stage; one whose first
+    // morsel came after the publication starts on the stage and did not switch.
+    long switched = binding.adoptedAt.stream().filter(morsel -> morsel > 1).count();
+    assertEquals(switched, profile.get(QueryProfile.Metric.SWITCHED_WORKERS, SINK));
     // Each morsel is one batch, so a stage adopted at morsel m hashes morsels m, m+1, ... only:
     // the morsels it saw are exactly its generated batches, none before its adoption.
     assertEquals(generated, binding.morsels.size());

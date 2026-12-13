@@ -69,7 +69,7 @@ final class QueryBinder {
   /**
    * Native {@code bindQuery}: binds every single query with a cleared scope, then checks that the
    * single queries of a {@code UNION} have the same number of columns, each of the first one's
-   * type, and are all joined by {@code UNION} or all by {@code UNION ALL} (change 154).
+   * type, and are all joined by {@code UNION} or all by {@code UNION ALL}.
    */
   BoundRegularQuery bind(RegularQuery query, CatalogSnapshot snapshot) {
     List<NormalizedSingleQuery> singleQueries = new ArrayList<>();
@@ -135,8 +135,8 @@ final class QueryBinder {
   }
 
   /**
-   * One bound reading clause before the rewriters run: a match, an unwind (change 153), or a table
-   * function call (change 157).
+   * One bound reading clause before the rewriters run: a match, an unwind, or a table function
+   * call.
    */
   private sealed interface Clause permits Matched, Unwound, Called {}
 
@@ -371,7 +371,7 @@ final class QueryBinder {
   /**
    * A recursive relationship, a named path, or an undirected relationship projected by a {@code
    * WITH} that is not the last part. Native carries them; Ladybug4j's path tracking and directed
-   * relationship values are not specified across a projection (design D3 of change 115).
+   * relationship values are not specified across a projection.
    */
   private static void requireCarriable(BoundProjectionBody body) {
     for (BoundExpression expression : body.projectionExpressions()) {
@@ -410,10 +410,9 @@ final class QueryBinder {
   }
 
   /**
-   * Native {@code bindInQueryCall} (change 157, design D4): the name must be a table function; its
-   * constant arguments give its rows at binding. {@code YIELD} names every output column once,
-   * optionally renamed; each output becomes a new variable, and the clause's {@code WHERE} binds
-   * over them.
+   * Native {@code bindInQueryCall}: the name must be a table function; its constant arguments give
+   * its rows at binding. {@code YIELD} names every output column once, optionally renamed; each
+   * output becomes a new variable, and the clause's {@code WHERE} binds over them.
    */
   private Clause bindCall(CallClause clause) {
     ParsedFunctionExpression function = (ParsedFunctionExpression) clause.function();
@@ -474,12 +473,11 @@ final class QueryBinder {
   }
 
   /**
-   * Native {@code bindUnwindClause} (change 153): an {@code ARRAY} is cast to its list, a null
-   * literal unwinds as a {@code STRING} list, and any other expression must be a list; the alias is
-   * a new variable of the element type. A list whose element type contains {@code ANY} unwinds as
-   * native's {@code purgeAny(type, STRING)}. An untyped null parameter, which native unwinds as
-   * {@code ANY}, and node or relationship lists, which native binds as query nodes, are not
-   * supported.
+   * Native {@code bindUnwindClause}: an {@code ARRAY} is cast to its list, a null literal unwinds
+   * as a {@code STRING} list, and any other expression must be a list; the alias is a new variable
+   * of the element type. A list whose element type contains {@code ANY} unwinds as native's {@code
+   * purgeAny(type, STRING)}. An untyped null parameter, which native unwinds as {@code ANY}, and
+   * node or relationship lists, which native binds as query nodes, are not supported.
    */
   private Clause bindUnwind(UnwindClause clause) {
     BoundExpression in = expressions.bind(clause.expression());
@@ -820,9 +818,9 @@ final class QueryBinder {
 
   /**
    * Native binds pattern-valued projections; Ladybug4j admits only a complete node or relationship
-   * value (design D2). A value whose property storage cannot read, whose combined type is {@code
-   * ANY}, or whose tables declare different types fails here, after every native binder check.
-   * Orders, groups, and deduplicates over {@code TIMESTAMP} values stay unsupported.
+   * value. A value whose property storage cannot read, whose combined type is {@code ANY}, or whose
+   * tables declare different types fails here, after every native binder check. Orders, groups, and
+   * deduplicates over {@code TIMESTAMP} values stay unsupported.
    */
   private static void requireEvaluableProjection(BoundProjectionBody body) {
     for (BoundExpression expression : body.projectionExpressions()) {
@@ -845,7 +843,7 @@ final class QueryBinder {
               || type == LogicalTypeId.MAP
               || type == LogicalTypeId.UNION;
       // A node or fixed relationship pattern keys by its internal ID; a path value, or a graph
-      // value that is not a pattern variable, has no key (design D3 of change 114).
+      // value that is not a pattern variable, has no key.
       boolean graphValue =
           type == LogicalTypeId.NODE
               || type == LogicalTypeId.REL

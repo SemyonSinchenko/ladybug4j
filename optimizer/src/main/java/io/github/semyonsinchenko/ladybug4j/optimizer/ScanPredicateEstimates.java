@@ -10,10 +10,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The pass estimates of the filters directly above a node scan or an extend (change 135.8, design
- * D2), which the physical mapper uses to order the scan's predicate stages. Each filter's conjunct
- * gets {@link CardinalityEstimator#passFraction}; the ordered comparisons of one property against
- * literals in one chain form a range group that shares the fraction of their intersection.
+ * The pass estimates of the filters directly above a node scan or an extend, which the physical
+ * mapper uses to order the scan's predicate stages. Each filter's conjunct gets {@link
+ * CardinalityEstimator#passFraction}; the ordered comparisons of one property against literals in
+ * one chain form a range group that shares the fraction of their intersection.
  */
 final class ScanPredicateEstimates {
 

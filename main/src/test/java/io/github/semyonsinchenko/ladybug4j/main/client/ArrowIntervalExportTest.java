@@ -69,9 +69,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 144: INTERVAL results export as {@code month_day_nano} through a counted conversion of
- * only the INTERVAL value buffers, over internally constructed result batches. Each test ends with
- * the export allocator, the holder and the memory budget back at their baselines.
+ * INTERVAL results export as {@code month_day_nano} through a counted conversion of only the
+ * INTERVAL value buffers, over internally constructed result batches. Each test ends with the
+ * export allocator, the holder and the memory budget back at their baselines.
  */
 class ArrowIntervalExportTest {
 

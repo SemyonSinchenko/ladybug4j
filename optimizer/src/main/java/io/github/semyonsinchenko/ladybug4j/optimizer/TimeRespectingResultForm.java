@@ -22,16 +22,16 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * The result form of each time-respecting extend (change 150.1, design D3), a Ladybug4j step after
- * the last native rewrite. An extend is marked when every operator between it and its consumer maps
- * a set of input rows to the same set of output rows whatever their multiplicities (filters,
- * projections, flattens, the probe side of inner and left hash joins), and the consumer depends on
- * the set of its input only (a {@code DISTINCT}, or an aggregate of only {@code DISTINCT}
- * aggregates, {@code min} and {@code max}). Its rows may then come once per passing state instead
- * of once per walk ({@code distinct-endpoints}), since every state carries its real endpoints and
- * length; when nothing reads the neighbour or the length, once per source ({@code
- * distinct-sources}). Any other operator on the way leaves the extend unmarked: this is an allow
- * list, so an operator kind added later is never looked through by accident.
+ * The result form of each time-respecting extend, a Ladybug4j step after the last native rewrite.
+ * An extend is marked when every operator between it and its consumer maps a set of input rows to
+ * the same set of output rows whatever their multiplicities (filters, projections, flattens, the
+ * probe side of inner and left hash joins), and the consumer depends on the set of its input only
+ * (a {@code DISTINCT}, or an aggregate of only {@code DISTINCT} aggregates, {@code min} and {@code
+ * max}). Its rows may then come once per passing state instead of once per walk ({@code
+ * distinct-endpoints}), since every state carries its real endpoints and length; when nothing reads
+ * the neighbour or the length, once per source ({@code distinct-sources}). Any other operator on
+ * the way leaves the extend unmarked: this is an allow list, so an operator kind added later is
+ * never looked through by accident.
  */
 final class TimeRespectingResultForm implements OptimizerPass {
 

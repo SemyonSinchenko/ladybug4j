@@ -430,7 +430,7 @@ public final class DataChunkState {
 
   /**
    * The governor the owning chunk allocates growth under; used by the chunk stage, and by vector
-   * installation, which allocates a chunk's vectors under the chunk's own governor (change 135.9).
+   * installation, which allocates a chunk's vectors under the chunk's own governor.
    */
   public MemoryGovernor governor() {
     return governor;

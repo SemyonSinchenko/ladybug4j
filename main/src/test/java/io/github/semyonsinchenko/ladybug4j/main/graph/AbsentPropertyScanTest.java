@@ -47,11 +47,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * Properties absent from some scanned tables (design I18 of change 113) over the table sources of
- * {@code graph-values-db}: a single-table scan, a primary-key scan, and a primary-key lookup still
- * reject a property their one table does not store; and the scan operators fail on a real per-slot
- * layout conflict. The query results over multi-table scans and extends are in {@link
- * AbsentPropertyQueriesTest}.
+ * Properties absent from some scanned tables over the table sources of {@code graph-values-db}: a
+ * single-table scan, a primary-key scan, and a primary-key lookup still reject a property their one
+ * table does not store; and the scan operators fail on a real per-slot layout conflict. The query
+ * results over multi-table scans and extends are in {@link AbsentPropertyQueriesTest}.
  */
 class AbsentPropertyScanTest {
 

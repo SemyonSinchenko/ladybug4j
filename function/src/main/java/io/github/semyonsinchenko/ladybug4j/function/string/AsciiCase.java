@@ -6,7 +6,7 @@ import java.nio.ByteOrder;
 
 /**
  * Native's case mapping of ASCII bytes, as the C locale's {@code tolower}/{@code toupper} map them:
- * one byte at a time, and eight at a time over a run known to be ASCII (change 156.4).
+ * one byte at a time, and eight at a time over a run known to be ASCII.
  */
 public final class AsciiCase {
 

@@ -32,10 +32,10 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Change 150, design D1–D3: recognizes the time-respecting conjuncts of a {@code MATCH} predicate
- * over the path of a recursive relationship and moves them out of the predicate, onto the match
- * clause's {@link BoundMatchClause#timeRespecting()}, where the planner hands them to the
- * relationship's recursive extend. Every other conjunct keeps native evaluation order.
+ * Recognizes the time-respecting conjuncts of a {@code MATCH} predicate over the path of a
+ * recursive relationship and moves them out of the predicate, onto the match clause's {@link
+ * BoundMatchClause#timeRespecting()}, where the planner hands them to the relationship's recursive
+ * extend. Every other conjunct keeps native evaluation order.
  *
  * <p>A path {@code p = (a)-[*l..u]->(b)} over one recursive relationship qualifies with two
  * conjunct forms over one relationship property {@code x}, written {@code X[k]} for {@code
@@ -44,21 +44,21 @@ import java.util.Set;
  * <ul>
  *   <li>pairwise: {@code all(i IN range(1, length(p) - 1) WHERE <atoms>)}, the atoms an {@code AND}
  *       of at most one order {@code X[i + 1] <op> X[i]} (either operand order) and at most one gap
- *       {@code X[i + 1] - X[i] <op> <bound>} (either operand order); since change 150.1 also {@code
- *       all(i IN range(2, length(p)) WHERE ...)} over {@code X[i]} and {@code X[i - 1]};
+ *       {@code X[i + 1] - X[i] <op> <bound>} (either operand order); also {@code all(i IN range(2,
+ *       length(p)) WHERE ...)} over {@code X[i]} and {@code X[i - 1]};
  *   <li>window: {@code X[length(p)] - X[1] <op> <bound>} (either operand order).
  * </ul>
  *
  * <p>A bound is a literal or a query parameter of the difference's type: an {@code INTERVAL} for
- * {@code TIMESTAMP} values, an {@code INT64} day count for {@code DATE} values (change 150.1).
+ * {@code TIMESTAMP} values, an {@code INT64} day count for {@code DATE} values.
  *
- * <p>The rewrite takes only error-free conjuncts (change 135.15's rule): the comparisons, the
- * in-range list extracts of a lower bound of at least 1, and {@code TIMESTAMP} and {@code DATE}
- * differences, which never fail. It declines, keeping the conjuncts and recording why, for a {@code
- * TRAIL} or {@code ACYCLIC} pattern, a node predicate, a lower bound of 0, a property type other
- * than {@code TIMESTAMP}, {@code DATE}, {@code INT64} or {@code INT32} (gap and window: other than
- * {@code TIMESTAMP} or {@code DATE}), a relationship table without the property, and a path whose
- * value something else still reads.
+ * <p>The rewrite takes only error-free conjuncts: the comparisons, the in-range list extracts of a
+ * lower bound of at least 1, and {@code TIMESTAMP} and {@code DATE} differences, which never fail.
+ * It declines, keeping the conjuncts and recording why, for a {@code TRAIL} or {@code ACYCLIC}
+ * pattern, a node predicate, a lower bound of 0, a property type other than {@code TIMESTAMP},
+ * {@code DATE}, {@code INT64} or {@code INT32} (gap and window: other than {@code TIMESTAMP} or
+ * {@code DATE}), a relationship table without the property, and a path whose value something else
+ * still reads.
  */
 final class TimeRespectingRewrite {
 

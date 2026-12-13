@@ -41,11 +41,11 @@ import org.junit.jupiter.api.TestFactory;
 
 /**
  * The final-plan estimates equal native {@code EXPLAIN LOGICAL} cardinalities for the fixture's
- * small queries (task 4.3): scans, filters, a primary-key lookup, one- and two-hop extensions, hash
- * joins, an intersection, a cross product, an aggregate, a limit, and a direct count. Native
- * join-order ties and its trivial-node joins can pick another shape than Ladybug4j's cost choice,
- * so each query is optimized with native's join shape, found among the combinations of every query
- * graph's enumerated plans by its operator signature, and then compared operator by operator. The
+ * small queries: scans, filters, a primary-key lookup, one- and two-hop extensions, hash joins, an
+ * intersection, a cross product, an aggregate, a limit, and a direct count. Native join-order ties
+ * and its trivial-node joins can pick another shape than Ladybug4j's cost choice, so each query is
+ * optimized with native's join shape, found among the combinations of every query graph's
+ * enumerated plans by its operator signature, and then compared operator by operator. The
  * enumeration offers the primary-key lookup joins native's conditions admit under the fixture's
  * statistics.
  */

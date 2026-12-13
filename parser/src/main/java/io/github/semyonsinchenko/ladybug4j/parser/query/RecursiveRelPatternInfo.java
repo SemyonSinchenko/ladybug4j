@@ -14,7 +14,7 @@ import java.util.Optional;
  * comprehension keeps both projection lists so the binder can reject them with a located
  * diagnostic; {@code hasProjectionLists} distinguishes two empty lists from no list at all. A
  * weighted shortest kind carries native's {@code weightPropertyName}, the key inside {@code
- * WSHORTEST(...)} (change 152).
+ * WSHORTEST(...)}.
  */
 public record RecursiveRelPatternInfo(
     String lowerBound,

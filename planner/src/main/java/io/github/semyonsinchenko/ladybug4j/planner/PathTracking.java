@@ -10,9 +10,9 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Path tracking of recursive relationships (change 114, design D4): which recursive extends must
- * record their path elements, and the two virtual {@code LIST(INTERNAL_ID)} columns a tracking
- * extend outputs, native's invisible {@code pathNodeIDs} and {@code pathEdgeIDs} variables.
+ * Path tracking of recursive relationships: which recursive extends must record their path
+ * elements, and the two virtual {@code LIST(INTERNAL_ID)} columns a tracking extend outputs,
+ * native's invisible {@code pathNodeIDs} and {@code pathEdgeIDs} variables.
  *
  * <p>A recursive relationship is tracked when its value is used: the relationship itself, or a
  * named path containing it, appears in an expression the plan evaluates. {@code length} rewrites to

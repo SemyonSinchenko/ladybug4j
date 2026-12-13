@@ -7,10 +7,10 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
 import java.lang.foreign.MemorySegment;
 
 /**
- * The per-value temporal functions over fixed-width values of change 145. A unit is an {@code int}
- * of {@link TemporalMath}, bound once from a constant. Semantics follow Spark 4.0.1 in ANSI mode,
- * with the divergences of the change's design. Definitions over a timestamp read wall-clock
- * microseconds: a {@code TIMESTAMP_TZ} operand reaches them through the session zone's conversion.
+ * The per-value temporal functions over fixed-width values. A unit is an {@code int} of {@link
+ * TemporalMath}, bound once from a constant. Semantics follow Spark 4.0.1 in ANSI mode, with the
+ * divergences of the change's design. Definitions over a timestamp read wall-clock microseconds: a
+ * {@code TIMESTAMP_TZ} operand reaches them through the session zone's conversion.
  *
  * <p>Shape rule: see {@link ComparisonDefinitions}.
  */
@@ -270,7 +270,7 @@ public final class TemporalDefinitions {
     return FunctionValueException.conversion("Could not convert epoch seconds to TIMESTAMP");
   }
 
-  // Computed strings and pattern parsing, on the interpreted tier (design D9).
+  // Computed strings and pattern parsing, on the interpreted tier.
 
   public static boolean dayNameDate(int days, ValueWriter out, int position) {
     return TemporalText.dayName(days, out, position);

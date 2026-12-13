@@ -35,15 +35,15 @@ import java.util.Set;
  * always ends a generated-block region and stays a visible physical operator.
  *
  * <p>An extension targeted by semi maskers hands each scan state the merged mask of its neighbor
- * table (design D13); the storage scan drops masked-out neighbors while decoding, so packed slices
- * and the unflat neighbor group cover surviving neighbors only, and empty batches are skipped.
+ * table; the storage scan drops masked-out neighbors while decoding, so packed slices and the
+ * unflat neighbor group cover surviving neighbors only, and empty batches are skipped.
  *
- * <p>A scan planned with a temporal adjacency (change 149) reads each bound node's edges inside its
- * owned window only. Once per morsel, before capturing a bound batch, the worker asks the
- * database's {@link TemporalAdjacencyStore} for the pinned structure; when the answer is no (off,
- * memory denied, evicted, being built, failed) the scan reads every edge for that morsel. The rows
- * never change: the window's conjunct stays one of the owned predicates. The profile records the
- * access path per operator, {@code REBUILT} or {@code SCAN(<reason>)}.
+ * <p>A scan planned with a temporal adjacency reads each bound node's edges inside its owned window
+ * only. Once per morsel, before capturing a bound batch, the worker asks the database's {@link
+ * TemporalAdjacencyStore} for the pinned structure; when the answer is no (off, memory denied,
+ * evicted, being built, failed) the scan reads every edge for that morsel. The rows never change:
+ * the window's conjunct stays one of the owned predicates. The profile records the access path per
+ * operator, {@code REBUILT} or {@code SCAN(<reason>)}.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); each worker opens one storage scan
  * state per (table, direction) and reuses it for every bound batch, and holds at most one
@@ -52,10 +52,10 @@ import java.util.Set;
 public final class ScanRelTable implements PhysicalOperator {
 
   /**
-   * The temporal adjacency one scan reads through (change 149): the structure's slot key and the
-   * owned window in the property's physical unit, as planned: {@code bounds} from the literal
-   * bounds and {@code parameterBounds}, resolved per execution. The window's conjuncts must be
-   * among the extend's owned predicates, so the window only narrows what they keep.
+   * The temporal adjacency one scan reads through: the structure's slot key and the owned window in
+   * the property's physical unit, as planned: {@code bounds} from the literal bounds and {@code
+   * parameterBounds}, resolved per execution. The window's conjuncts must be among the extend's
+   * owned predicates, so the window only narrows what they keep.
    */
   record AdjacencyPlan(
       TemporalAdjacencyKey key,
@@ -174,7 +174,7 @@ public final class ScanRelTable implements PhysicalOperator {
 
   /**
    * An extend whose scans evaluate {@code scanPredicates} over relationship properties before
-   * decoding the rest (change 126) and own them (change 135.2): the mapper drops their filters.
+   * decoding the rest and own them: the mapper drops their filters.
    */
   ScanRelTable(
       int id,
@@ -201,12 +201,12 @@ public final class ScanRelTable implements PhysicalOperator {
   }
 
   /**
-   * An extend that flattens its bound group in place (change 135.1): the child delivers the bound
-   * group unflat, and this operator exposes one bound node at a time as a flat single position, as
-   * native {@code ScanRelTable} does with {@code setNodeIDVectorToFlat}, instead of a separate
-   * {@code Flatten} below it. A single-table single-direction extend then captures the whole bound
-   * batch once and serves each bound node as a range of one decoded batch. {@code flatChunks} are
-   * the chunks flat in this extend's output schema, which its predicate stages see as flat.
+   * An extend that flattens its bound group in place: the child delivers the bound group unflat,
+   * and this operator exposes one bound node at a time as a flat single position, as native {@code
+   * ScanRelTable} does with {@code setNodeIDVectorToFlat}, instead of a separate {@code Flatten}
+   * below it. A single-table single-direction extend then captures the whole bound batch once and
+   * serves each bound node as a range of one decoded batch. {@code flatChunks} are the chunks flat
+   * in this extend's output schema, which its predicate stages see as flat.
    */
   ScanRelTable(
       int id,
@@ -237,8 +237,7 @@ public final class ScanRelTable implements PhysicalOperator {
 
   /**
    * An extend whose scans with an {@link AdjacencyPlan} read through {@code adjacencyStore}, the
-   * database's temporal adjacencies (change 149); the store may be {@code null} only when no scan
-   * plans one.
+   * database's temporal adjacencies; the store may be {@code null} only when no scan plans one.
    */
   ScanRelTable(
       int id,
@@ -332,9 +331,9 @@ public final class ScanRelTable implements PhysicalOperator {
   }
 
   /**
-   * The planned access path of the explain line (change 149): {@code adjacency=REBUILT(<property>)}
-   * when a scan reads through a temporal adjacency, else empty. Every planned scan orders by the
-   * same property, named by the first one.
+   * The planned access path of the explain line: {@code adjacency=REBUILT(<property>)} when a scan
+   * reads through a temporal adjacency, else empty. Every planned scan orders by the same property,
+   * named by the first one.
    */
   private String adjacencyDescription() {
     for (RelScan scan : scans) {
@@ -365,12 +364,11 @@ public final class ScanRelTable implements PhysicalOperator {
 
   /**
    * One single-filter region per owned predicate stage, in evaluation order, over this extend's own
-   * chunk (change 135.16): the code generation backend lowers and compiles them like
-   * expression-stage regions and binds the results as {@link StageBindings#predicateKernelsAt} of
-   * this operator. They replace no operator and are not part of the pipeline's expression stages.
-   * The extend's chunk is the row domain: the scan evaluates a stage over rows {@code [0, count)}
-   * of its decoded window, or, for a stage over bound-side values, over each served parent's rows
-   * with that parent selected (change 145.1).
+   * chunk: the code generation backend lowers and compiles them like expression-stage regions and
+   * binds the results as {@link StageBindings#predicateKernelsAt} of this operator. They replace no
+   * operator and are not part of the pipeline's expression stages. The extend's chunk is the row
+   * domain: the scan evaluates a stage over rows {@code [0, count)} of its decoded window, or, for
+   * a stage over bound-side values, over each served parent's rows with that parent selected.
    */
   public List<ExpressionStageRegion> predicateStages() {
     List<ExpressionStageRegion> regions = new ArrayList<>();
@@ -383,7 +381,7 @@ public final class ScanRelTable implements PhysicalOperator {
       for (int slot : candidate.slots()) {
         inputs.add(new DataPos(chunkPosition, slot));
       }
-      // Bound-side values (change 145.1) are in flat chunks, so the stage reads them as flat.
+      // Bound-side values are in flat chunks, so the stage reads them as flat.
       inputs.addAll(candidate.boundInputs());
       regions.add(
           new ExpressionStageRegion(
@@ -674,7 +672,7 @@ public final class ScanRelTable implements PhysicalOperator {
         }
         int boundPosition = firstSelected(boundChunk.state().selection());
         // A node an optional match null-extended has no neighbours, as native skips a null bound
-        // node ID (change 116); the bound group is flat, so this is one check per input tuple.
+        // node ID; the bound group is flat, so this is one check per input tuple.
         if (boundIds.mayHaveNulls() && boundIds.isNull(boundPosition)) {
           Arrays.fill(active, false);
           current = states.length;

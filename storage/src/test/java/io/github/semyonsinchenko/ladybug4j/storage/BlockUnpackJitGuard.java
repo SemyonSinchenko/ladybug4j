@@ -15,11 +15,11 @@ import jdk.jfr.consumer.RecordedMethod;
 import jdk.jfr.consumer.RecordingFile;
 
 /**
- * The child JVM of {@link BlockUnpackJitTest} (change 124.11, design D3): calls every generated
- * unpack routine often enough for the JIT to compile it, under a flight recording, and prints one
- * {@code FAILED <method> <message>} line per failed compilation of a {@code BlockUnpack} method.
- * The test runs it with C1's profiling tier as the top tier, the tier whose failure left a routine
- * in slow code at random.
+ * The child JVM of {@link BlockUnpackJitTest}: calls every generated unpack routine often enough
+ * for the JIT to compile it, under a flight recording, and prints one {@code FAILED <method>
+ * <message>} line per failed compilation of a {@code BlockUnpack} method. The test runs it with
+ * C1's profiling tier as the top tier, the tier whose failure left a routine in slow code at
+ * random.
  */
 final class BlockUnpackJitGuard {
 

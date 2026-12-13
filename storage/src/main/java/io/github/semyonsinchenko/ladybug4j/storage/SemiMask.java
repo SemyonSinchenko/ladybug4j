@@ -20,8 +20,8 @@ import java.lang.foreign.MemorySegment;
  * single-masker/single-scanner pipeline contract. Every read method, {@link #getNumMaskedNodes()}
  * included, writes no field, so scan workers may share an enabled mask.
  *
- * <p>The words are governed off-heap scratch (change 130, design D2), zeroed at allocation and
- * registered in the creator's scope, so no heap array is sized by the table.
+ * <p>The words are governed off-heap scratch, zeroed at allocation and registered in the creator's
+ * scope, so no heap array is sized by the table.
  *
  * <p>Lifetime: one execution ({@code EXECUTION_GLOBAL}); the scan borrows it read-only, and the
  * creator closes it once, after every reader is done.

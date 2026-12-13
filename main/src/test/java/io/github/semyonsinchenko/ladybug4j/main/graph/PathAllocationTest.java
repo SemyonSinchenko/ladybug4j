@@ -32,16 +32,17 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 114 scenarios "Warm probe batches" and "Warm path batches": over an in-memory graph with
- * tens of thousands of paths, the worker heap a warmed path query adds per path-property probe
- * batch stays within the per-batch shell budget of its operators, whatever the number of paths and
- * their lengths, so the tracking extend, the probe, the path evaluator and the path functions
- * allocate no Java object per path or element. The query aggregates, so the per-batch buffer sets
- * of streamed result batches stay out of the measurement.
+ * Scenarios "Warm probe batches" and "Warm path batches": over an in-memory graph with tens of
+ * thousands of paths, the worker heap a warmed path query adds per path-property probe batch stays
+ * within the per-batch shell budget of its operators, whatever the number of paths and their
+ * lengths, so the tracking extend, the probe, the path evaluator and the path functions allocate no
+ * Java object per path or element. The query aggregates, so the per-batch buffer sets of streamed
+ * result batches stay out of the measurement.
  */
 @Timeout(300)
 class PathAllocationTest {
@@ -152,9 +153,9 @@ class PathAllocationTest {
   }
 
   /**
-   * Heap a path-valued expression evaluator allocates per batch (change 114 design note I14): the
-   * view shells it binds over its operands and result, one per node of the path or graph-list
-   * layout tree (about thirty here), not per row or element.
+   * Heap a path-valued expression evaluator allocates per batch: the view shells it binds over its
+   * operands and result, one per node of the path or graph-list layout tree (about thirty here),
+   * not per row or element.
    */
   private static final long PATH_EVALUATOR_BATCH_BYTES = 4096;
 
@@ -172,6 +173,7 @@ class PathAllocationTest {
    * view shells of each path-valued evaluator, for paths starting at length 0 and at length 1.
    */
   @Test
+  @Tag("allocation")
   void warmedPathBatchesAllocateAConstantPerBatch() {
     for (int lower : new int[] {0, 1}) {
       // Warms the JIT, which every later run of the shape shares.

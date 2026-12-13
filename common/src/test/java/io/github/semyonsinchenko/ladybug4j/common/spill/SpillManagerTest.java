@@ -23,8 +23,8 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Change 137, common/spill "Spilling is off unless a directory is configured", "Spill root layout
- * and ownership", "Spill files are removed on every path" and "Spill quota and disk space".
+ * Common/spill "Spilling is off unless a directory is configured", "Spill root layout and
+ * ownership", "Spill files are removed on every path" and "Spill quota and disk space".
  */
 @Timeout(120)
 class SpillManagerTest {

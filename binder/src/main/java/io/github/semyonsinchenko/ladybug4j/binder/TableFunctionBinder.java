@@ -13,10 +13,10 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The rows of native {@code v0.22.1}'s catalog table functions (change 157, design D1): each
- * function reads the catalog snapshot and its constant arguments, so its whole table is computed at
- * binding. Rows are in catalog ID order (design D3). A table function this engine does not
- * implement fails with {@code LBJ-function-table-functions}.
+ * The rows of native {@code v0.22.1}'s catalog table functions: each function reads the catalog
+ * snapshot and its constant arguments, so its whole table is computed at binding. Rows are in
+ * catalog ID order. A table function this engine does not implement fails with {@code
+ * LBJ-function-table-functions}.
  *
  * <p>Lifetime: stateless.
  */
@@ -398,7 +398,7 @@ final class TableFunctionBinder {
 
   /**
    * Native {@code show_indexes}: the primary-key hash index of every node table. Other indexes are
-   * extension indexes whose definitions are not decoded (design D1).
+   * extension indexes whose definitions are not decoded.
    */
   private Table showIndexes() {
     if (catalog().indexes().entryCount() > 0) {

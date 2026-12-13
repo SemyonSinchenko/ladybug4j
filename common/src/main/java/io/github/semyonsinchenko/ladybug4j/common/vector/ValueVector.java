@@ -66,14 +66,14 @@ public final class ValueVector implements AutoCloseable {
   private int capacity;
   private final DataChunkState state;
 
-  /** A batch vector's reused view shells (change 124.12, design D2); null until first requested. */
+  /** A batch vector's reused view shells; null until first requested. */
   private VectorView readShell;
 
   private VectorView writeShell;
   private final MemoryGovernor governor;
   private final MemoryMetrics metrics;
   private final MemoryScope scope;
-  // Change 135.9: while a statement-retained vector serves an execution, every buffer it grows
+  // While a statement-retained vector serves an execution, every buffer it grows
   // comes from that execution's governor, so statement-owned memory never waits; the chunk's
   // ownership check at the end of the execution then refuses to retain it. Null otherwise.
   private MemoryGovernor growthGovernor;
@@ -2573,10 +2573,9 @@ public final class ValueVector implements AutoCloseable {
   /**
    * The batch reset of {@link DataChunk#reset(int)}: like {@link #resetForReuse()} followed by
    * clearing validity from {@code rowCount}, in time proportional to {@code rowCount} and to the
-   * validity bits written since the last reset (change 124.12, design D1) rather than to the
-   * capacity: bits {@code [0, rowCount)} become valid and every bit above is zero. Struct and
-   * fixed-list children are reset at the same rows; list and union children as {@link
-   * #resetForReuse()} does.
+   * validity bits written since the last reset rather than to the capacity: bits {@code [0,
+   * rowCount)} become valid and every bit above is zero. Struct and fixed-list children are reset
+   * at the same rows; list and union children as {@link #resetForReuse()} does.
    *
    * @throws IllegalStateException for a slice
    * @throws IndexOutOfBoundsException if {@code rowCount} is outside {@code [0, capacity]}
@@ -2747,8 +2746,8 @@ public final class ValueVector implements AutoCloseable {
 
   /**
    * Zeroes a fresh buffer, except one this vector allocated as an execution-region member: the
-   * region zeroes every member when it hands it out (change 131), so a second fill only repeats it
-   * (change 131.1). Borrowed members come from the caller and are always zeroed.
+   * region zeroes every member when it hands it out, so a second fill only repeats it. Borrowed
+   * members come from the caller and are always zeroed.
    */
   private void zeroUnlessRegionZeroed(MemorySegment segment, MemoryOwner.Member buffer) {
     if (segment == null) {
@@ -2816,8 +2815,8 @@ public final class ValueVector implements AutoCloseable {
 
   /**
    * Makes this vector and its children allocate every buffer they grow from {@code
-   * executionGovernor} until the next call (change 135.9); {@code null} returns growth to the
-   * vector's own governor. Used for vectors of statement-retained chunks only.
+   * executionGovernor} until the next call; {@code null} returns growth to the vector's own
+   * governor. Used for vectors of statement-retained chunks only.
    */
   public void growThrough(MemoryGovernor executionGovernor) {
     growthGovernor = executionGovernor;

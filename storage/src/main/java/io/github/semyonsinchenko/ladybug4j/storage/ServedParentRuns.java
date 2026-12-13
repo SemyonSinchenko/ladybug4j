@@ -2,10 +2,10 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 /**
  * The rows {@code [0, count)} of one scan predicate stage grouped by the served parent they belong
- * to (change 145.1): run {@code i} covers rows {@code [start(i), end(i))}, all children of the
- * parent at bound-domain position {@link #position(int)}. Runs ascend, are not empty, and cover
- * every row. A stage that reads values of the extend's bound side evaluates one run at a time with
- * its parent's values.
+ * to: run {@code i} covers rows {@code [start(i), end(i))}, all children of the parent at
+ * bound-domain position {@link #position(int)}. Runs ascend, are not empty, and cover every row. A
+ * stage that reads values of the extend's bound side evaluates one run at a time with its parent's
+ * values.
  *
  * <p>Lifetime: worker-local scratch of one relationship scan, refilled per stage; it grows only
  * with the batch capacity.

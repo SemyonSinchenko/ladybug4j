@@ -59,9 +59,9 @@ final class BindingState {
   boolean bindOrderByAfterAggregate;
 
   /**
-   * The position being bound where a subquery is excluded (design P4 of change 117), such as {@code
-   * "an OPTIONAL MATCH WHERE"}, or {@code null} where a subquery binds. Set by the clause binders
-   * around the expressions they bind.
+   * The position being bound where a subquery is excluded, such as {@code "an OPTIONAL MATCH
+   * WHERE"}, or {@code null} where a subquery binds. Set by the clause binders around the
+   * expressions they bind.
    */
   String subqueryExclusion;
 

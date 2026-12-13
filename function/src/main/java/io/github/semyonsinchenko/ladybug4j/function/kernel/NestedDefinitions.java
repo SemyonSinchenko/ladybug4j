@@ -4,10 +4,10 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueExceptio
 import java.lang.foreign.MemorySegment;
 
 /**
- * The per-value definitions of the struct, map and union functions of change 112: one per overload,
- * over the overload's physical inputs. A struct, map, or union operand, and an argument a struct or
- * union receives whole, is a borrowed {@link ValueAccess} plus its primitive row; scalar operands
- * are primitives or byte ranges, as in every other definition. The literal key of {@code
+ * The per-value definitions of the struct, map and union functions: one per overload, over the
+ * overload's physical inputs. A struct, map, or union operand, and an argument a struct or union
+ * receives whole, is a borrowed {@link ValueAccess} plus its primitive row; scalar operands are
+ * primitives or byte ranges, as in every other definition. The literal key of {@code
  * STRUCT_EXTRACT} and {@code UNION_EXTRACT} is bound once into its operand's access ({@link
  * ValueAccess#selectChild}), so its bytes are passed but not read per row. A definition producing a
  * value writes it at the primitive {@code position} through the batch's borrowed writer and returns

@@ -60,7 +60,7 @@ class RowReferenceEvaluatorIndependenceTest {
     assertTrue(source.contains("import io.github.semyonsinchenko.ladybug4j.function.kernel"));
   }
 
-  /** The exact numeric oracle (change 123) computes with BigInteger and BigDecimal only. */
+  /** The exact numeric oracle computes with BigInteger and BigDecimal only. */
   @Test
   void theExactNumericOracleSharesNoDefinition() throws Exception {
     for (Path file : List.of(SOURCE, EXACT)) {
@@ -79,9 +79,8 @@ class RowReferenceEvaluatorIndependenceTest {
   }
 
   /**
-   * The temporal oracle (change 124, design D7) converts with BigInteger, explicit truncation and
-   * floor, and its own range checks: no timestamp definition, timestamp text conversion or cast
-   * definition.
+   * The temporal oracle converts with BigInteger, explicit truncation and floor, and its own range
+   * checks: no timestamp definition, timestamp text conversion or cast definition.
    */
   @Test
   void theTemporalOracleSharesNoDefinition() throws Exception {
@@ -103,8 +102,8 @@ class RowReferenceEvaluatorIndependenceTest {
   }
 
   /**
-   * The interval oracle (change 144) computes with BigInteger and LocalDate: no interval kernel,
-   * math helper or interval element kernel, on any file of the oracle.
+   * The interval oracle computes with BigInteger and LocalDate: no interval kernel, math helper or
+   * interval element kernel, on any file of the oracle.
    */
   @Test
   void theIntervalOracleSharesNoDefinition() throws Exception {

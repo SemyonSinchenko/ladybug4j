@@ -39,8 +39,8 @@ import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 
 /**
- * Benchmark plans rewritten into the optimizer-only shapes (design D6): they validate at the
- * rewrite checkpoints, never at planner output, and the interpreter returns the reference results.
+ * Benchmark plans rewritten into the optimizer-only shapes: they validate at the rewrite
+ * checkpoints, never at planner output, and the interpreter returns the reference results.
  */
 class RewriteShapesTest {
 

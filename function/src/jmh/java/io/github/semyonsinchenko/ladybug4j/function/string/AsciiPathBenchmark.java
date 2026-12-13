@@ -26,11 +26,11 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Change 156.4: the word-wise ASCII path of {@code LOWER} ({@link TextFunctions#changeCase}) and of
- * the grapheme functions' ASCII scan ({@code SIZE}, {@link TextFunctions#size}) against the
- * per-byte loops they replaced, copied here as the baseline. One operation is a batch of 2048
- * values of {@code length} bytes: ASCII only, or with one two-byte {@code é} every 32 bytes. A
- * smoke measurement unless run with the full preset on the gate host.
+ * The word-wise ASCII path of {@code LOWER} ({@link TextFunctions#changeCase}) and of the grapheme
+ * functions' ASCII scan ({@code SIZE}, {@link TextFunctions#size}) against the per-byte loops they
+ * replaced, copied here as the baseline. One operation is a batch of 2048 values of {@code length}
+ * bytes: ASCII only, or with one two-byte {@code é} every 32 bytes. A smoke measurement unless run
+ * with the full preset on the gate host.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)
@@ -140,7 +140,7 @@ public class AsciiPathBenchmark {
     return total;
   }
 
-  /** The change 156 loop of {@code changeCase}, lower-casing, without the failure path. */
+  /** The former per-byte loop of {@code changeCase}, lower-casing, without the failure path. */
   private static void perByteLower(
       MemorySegment data, long start, int length, ValueWriter out, int position) {
     out.beginText();
@@ -159,7 +159,7 @@ public class AsciiPathBenchmark {
     out.endText(position);
   }
 
-  /** The change 156 ASCII scan. */
+  /** The former per-byte ASCII scan. */
   private static boolean perByteAscii(MemorySegment data, long start, long length) {
     for (long i = start; i < start + length; i++) {
       if (data.get(ValueLayout.JAVA_BYTE, i) < 0) {

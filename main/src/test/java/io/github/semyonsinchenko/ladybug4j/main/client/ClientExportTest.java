@@ -187,7 +187,7 @@ class ClientExportTest {
   }
 
   /**
-   * Change 45 "Order kept across batches and workers": an ordered result of many batches, produced
+   * Scenario "Order kept across batches and workers": an ordered result of many batches, produced
    * with four workers, keeps its order over the concatenated batches of the Arrow C stream.
    */
   @Test
@@ -223,7 +223,7 @@ class ClientExportTest {
     }
   }
 
-  // Exporting (task 4.1)
+  // Exporting
 
   @Test
   void aSucceededHandleExportsItsRowsOnce() throws IOException {
@@ -570,7 +570,7 @@ class ClientExportTest {
     assertEquals(0, clientResultBytes(database));
   }
 
-  // Cancellation (task 4.2)
+  // Cancellation
 
   @Test
   @Timeout(60)
@@ -627,7 +627,7 @@ class ClientExportTest {
     }
   }
 
-  // Release stress (task 4.3)
+  // Release stress
 
   @Test
   @Timeout(120)

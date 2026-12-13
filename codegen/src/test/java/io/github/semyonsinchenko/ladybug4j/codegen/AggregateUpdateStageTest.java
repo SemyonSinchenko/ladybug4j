@@ -35,11 +35,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 136 group 4, hash-aggregate spec "Generated aggregate updates equal interpreted updates":
- * a generated update leaves, after every batch, the state bytes the interpreted per-area updates
- * leave, for every function and value type it generates, alone and all together in one stage, over
- * three state areas, repeated groups, nulls, an offset argument window and multiplicities 0, 1 and
- * 3; it reports the interpreted overflow; and it declines the schemas it does not generate.
+ * Hash-aggregate spec "Generated aggregate updates equal interpreted updates": a generated update
+ * leaves, after every batch, the state bytes the interpreted per-area updates leave, for every
+ * function and value type it generates, alone and all together in one stage, over three state
+ * areas, repeated groups, nulls, an offset argument window and multiplicities 0, 1 and 3; it
+ * reports the interpreted overflow; and it declines the schemas it does not generate.
  */
 class AggregateUpdateStageTest {
 
@@ -125,9 +125,9 @@ class AggregateUpdateStageTest {
   }
 
   /**
-   * Task 4.2: an argument that is a factorized group outside the key group is reduced over its
-   * selected rows for every tuple, leaving the state {@code AggregateFunction.updateAll} leaves
-   * tuple by tuple, for every function and value type that reads an argument.
+   * An argument that is a factorized group outside the key group is reduced over its selected rows
+   * for every tuple, leaving the state {@code AggregateFunction.updateAll} leaves tuple by tuple,
+   * for every function and value type that reads an argument.
    */
   @Test
   void perTupleReductionsEqualTheInterpretedOneEntryUpdates() {

@@ -39,7 +39,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 
-/** Native {@code planSubquery} shapes from parsed queries (change 117, design D4). */
+/** Native {@code planSubquery} shapes from parsed queries. */
 class SubqueryPlanningTest {
 
   private static final String NEGATED =
@@ -240,7 +240,7 @@ class SubqueryPlanningTest {
     }
     assertTrue(sum != null && containsSame(sum, count), plan.explain());
     // Native plans the subquery again for the final projection, where it is out of scope: an
-    // uncorrelated cross product (change 117, I5).
+    // uncorrelated cross product.
     assertEquals(1, all(plan.root(), CrossProduct.class).size(), plan.explain());
   }
 

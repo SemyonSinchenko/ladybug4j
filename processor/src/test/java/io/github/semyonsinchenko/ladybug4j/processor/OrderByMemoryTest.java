@@ -32,10 +32,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The order-by's memory and failure contract (change 45 task 5.3): the memory-limit diagnostic for
- * a full sort and a top-k, cancellation while appending, while radix-sorting, and while merging,
- * each with native bytes, owners, and leases back at their baselines and no leak report, and live
- * heap objects of a run that do not grow with its rows.
+ * The order-by's memory and failure contract: the memory-limit diagnostic for a full sort and a
+ * top-k, cancellation while appending, while radix-sorting, and while merging, each with native
+ * bytes, owners, and leases back at their baselines and no leak report, and live heap objects of a
+ * run that do not grow with its rows.
  */
 @Timeout(300)
 class OrderByMemoryTest {

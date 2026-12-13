@@ -266,9 +266,9 @@ public final class RandomBatch implements AutoCloseable {
   private static final long[] ID_COMPONENTS = {0L, 1L, 2L, Long.MAX_VALUE, Long.MIN_VALUE, -1L};
 
   /**
-   * Floating values (change 122): NaN of both signs, signed zeros, infinities, the extremes, halves
-   * between integers, values past the narrow integer ranges, and values rounding to a lower bound
-   * or past it, so casts both succeed and fail. {@code FLOAT} columns take them narrowed.
+   * Floating values: NaN of both signs, signed zeros, infinities, the extremes, halves between
+   * integers, values past the narrow integer ranges, and values rounding to a lower bound or past
+   * it, so casts both succeed and fail. {@code FLOAT} columns take them narrowed.
    */
   private static final double[] FLOATING = {
     Double.longBitsToDouble(0xfff8000000000000L),
@@ -289,7 +289,7 @@ public final class RandomBatch implements AutoCloseable {
     3.0,
     -7.0,
     1e10,
-    // Change 135.17 (D11): values that round up to a lower bound, and just below it.
+    // Values that round up to a lower bound, and just below it.
     -0.4,
     -0.5,
     -0.6,
@@ -346,8 +346,8 @@ public final class RandomBatch implements AutoCloseable {
   }
 
   /**
-   * A value of an integer width other than {@code INT64} (change 121): one of the width's extremes
-   * now and then, else a small value, so arithmetic both succeeds and overflows.
+   * A value of an integer width other than {@code INT64}: one of the width's extremes now and then,
+   * else a small value, so arithmetic both succeeds and overflows.
    */
   private static RowReferenceEvaluator.Int integerValue(Random random, LogicalTypeId type) {
     boolean unsigned = type.name().startsWith("UINT");
@@ -367,10 +367,10 @@ public final class RandomBatch implements AutoCloseable {
   }
 
   /**
-   * A timestamp (change 124): the {@code INT64} limits or a value just past the range where a
-   * conversion to µs or ns multiplies without overflow now and then, else a small count of seconds,
-   * days or years near the epoch, of either sign, with a remainder below each unit, so casts both
-   * truncate, floor and overflow and mixed comparisons meet equal values.
+   * A timestamp: the {@code INT64} limits or a value just past the range where a conversion to µs
+   * or ns multiplies without overflow now and then, else a small count of seconds, days or years
+   * near the epoch, of either sign, with a remainder below each unit, so casts both truncate, floor
+   * and overflow and mixed comparisons meet equal values.
    */
   /**
    * Field extremes, equal values of different spelling, and small mixed-sign values, with operands
@@ -446,8 +446,8 @@ public final class RandomBatch implements AutoCloseable {
   private static final long[] TIMESTAMP_REMAINDERS = {0L, 0L, 0L, 1L, -1L, 999L, -999L, 1001L};
 
   /**
-   * A 128-bit value (change 123): an extreme now and then, a value at the carry between the words,
-   * or a small value, so arithmetic both succeeds and overflows and carries cross the words.
+   * A 128-bit value: an extreme now and then, a value at the carry between the words, or a small
+   * value, so arithmetic both succeeds and overflows and carries cross the words.
    */
   private static RowReferenceEvaluator.Int wideValue(Random random, LogicalTypeId type) {
     boolean unsigned = type == LogicalTypeId.UINT128;
@@ -462,7 +462,7 @@ public final class RandomBatch implements AutoCloseable {
           case 3 -> twoTo64;
           case 4 -> unsigned ? twoTo64.add(BigInteger.TWO) : twoTo64.negate();
           case 5 -> max.shiftRight(1).add(BigInteger.ONE);
-          // Change 135.17 (D5): one unit around 2^53 and 2^63, which DOUBLE cannot tell apart.
+          // One unit around 2^53 and 2^63, which DOUBLE cannot tell apart.
           case 6 -> {
             BigInteger near =
                 BigInteger.ONE
@@ -476,8 +476,8 @@ public final class RandomBatch implements AutoCloseable {
   }
 
   /**
-   * A decimal at its type's scale (change 123): the precision's extremes now and then, a value
-   * ending in 5, which ties when the scale drops a digit, or a small value.
+   * A decimal at its type's scale: the precision's extremes now and then, a value ending in 5,
+   * which ties when the scale drops a digit, or a small value.
    */
   private static BigDecimal decimalValue(Random random, LogicalType type) {
     LogicalType.DecimalTypeInfo decimal = (LogicalType.DecimalTypeInfo) type.extraTypeInfo();
@@ -489,7 +489,7 @@ public final class RandomBatch implements AutoCloseable {
           case 2 -> BigInteger.valueOf(random.nextBoolean() ? 5 : -5);
           case 3 -> BigInteger.valueOf(random.nextBoolean() ? 15 : -25).min(max).max(max.negate());
           case 4 -> max.divide(BigInteger.TWO);
-          // Change 135.17 (D5): a small whole number of some decimal unit, so values at different
+          // A small whole number of some decimal unit, so values at different
           // scales and integers are often equal.
           case 5 ->
               BigInteger.valueOf(random.nextInt(5) - 2)

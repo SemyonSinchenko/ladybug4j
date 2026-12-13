@@ -5,10 +5,10 @@ import io.github.semyonsinchenko.ladybug4j.processor.KeyHashSchema;
 import java.util.List;
 
 /**
- * The validated description of one generated operator stage (change 136): the operator kind and its
- * key schema. It is lowered after physical mapping from the operator's admitted key types and never
- * changes the plan. Nullability, flatness and selection are batch facts the stage reads per batch,
- * so they are not part of it.
+ * The validated description of one generated operator stage: the operator kind and its key schema.
+ * It is lowered after physical mapping from the operator's admitted key types and never changes the
+ * plan. Nullability, flatness and selection are batch facts the stage reads per batch, so they are
+ * not part of it.
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  *

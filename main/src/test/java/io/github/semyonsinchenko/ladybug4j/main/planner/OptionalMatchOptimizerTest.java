@@ -41,7 +41,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
-/** Optimizer passes over optional-match plans (change 116, design D4). */
+/** Optimizer passes over optional-match plans. */
 class OptionalMatchOptimizerTest {
 
   /**

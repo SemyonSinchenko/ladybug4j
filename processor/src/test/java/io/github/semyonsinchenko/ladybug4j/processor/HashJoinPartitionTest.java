@@ -15,8 +15,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * The hash join on the shared hash table (task 4.3): results independent of the partition count and
- * the worker count, the variant rules, and the 64-bit reference space with its row-limit failure.
+ * The hash join on the shared hash table: results independent of the partition count and the worker
+ * count, the variant rules, and the 64-bit reference space with its row-limit failure.
  */
 class HashJoinPartitionTest {
 

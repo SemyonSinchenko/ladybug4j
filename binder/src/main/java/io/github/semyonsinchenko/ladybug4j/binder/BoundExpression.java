@@ -719,8 +719,8 @@ public sealed interface BoundExpression {
    * the resolved overload's, so {@code DATE(...)} renders as {@code TO_DATE(...)}.
    *
    * <p>{@code fixedRendering}, when not {@code null}, replaces the rendering of a rewrite that
-   * stands for another call (the empty-needle {@code CONTAINS} of change 135.17, D4) without giving
-   * it an alias: an alias would make an unaliased {@code WITH} item pass the alias check.
+   * stands for another call (the empty-needle {@code CONTAINS}) without giving it an alias: an
+   * alias would make an unaliased {@code WITH} item pass the alias check.
    */
   record ScalarFunctionExpression(
       ExpressionType expressionType,

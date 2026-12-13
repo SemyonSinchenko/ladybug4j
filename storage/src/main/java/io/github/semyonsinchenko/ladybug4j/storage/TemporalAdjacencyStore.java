@@ -15,8 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * TemporalAdjacencyKey}, created on the first request for the key. A request attaches the resident
  * structure to the caller's {@link TemporalAdjacencyWindow} pinned, builds it on the caller's
  * thread when it is unbuilt, or records why the caller reads every edge; it never waits and never
- * fails the query for a missing structure (design D4, D5). A native-format failure of the build
- * propagates.
+ * fails the query for a missing structure. A native-format failure of the build propagates.
  *
  * <p>Memory: every structure and its build scratch are admitted through the store's governor, in a
  * database the {@code temporal adjacency} holder of {@link MemoryPool#DERIVED}. The store is a

@@ -16,10 +16,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 128, design D1: a pipeline whose source reports its exact work runs {@code ceil(work /
- * rowsPerWorker)} workers, capped by the threads. The counted sources other than the node scan: the
- * hash-aggregate scan (the rows of its partitions) and the one-chunk accumulated-table scan (its
- * rows).
+ * A pipeline whose source reports its exact work runs {@code ceil(work / rowsPerWorker)} workers,
+ * capped by the threads. The counted sources other than the node scan: the hash-aggregate scan (the
+ * rows of its partitions) and the one-chunk accumulated-table scan (its rows).
  */
 class WorkersFromSourceWorkTest {
 

@@ -17,11 +17,11 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 135.2.1: ascending CSR positions with small gaps decode as one span through decode scratch
- * and a gather. Every fixed-width column of the native node-scan fixtures (every integer width, ALP
- * doubles and floats with exceptions, 128-bit integers and decimals, every timestamp unit, constant
- * and uncompressed bodies, nulls, several segments) decodes the same values and validity through
- * spans as one position at a time, at densities on both sides of the span gap.
+ * Ascending CSR positions with small gaps decode as one span through decode scratch and a gather.
+ * Every fixed-width column of the native node-scan fixtures (every integer width, ALP doubles and
+ * floats with exceptions, 128-bit integers and decimals, every timestamp unit, constant and
+ * uncompressed bodies, nulls, several segments) decodes the same values and validity through spans
+ * as one position at a time, at densities on both sides of the span gap.
  */
 class ColumnSpanDecodeTest {
 

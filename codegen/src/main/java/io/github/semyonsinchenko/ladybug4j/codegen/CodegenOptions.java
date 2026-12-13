@@ -4,7 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import java.time.Duration;
 
 /**
- * The code generation settings of one database (design D10).
+ * The code generation settings of one database.
  *
  * <p>Lifetime: immutable configuration.
  *
@@ -66,14 +66,14 @@ public record CodegenOptions(
     /** Generated stages drop the first surviving row of every refined batch. */
     WRONG_RESULT,
     /**
-     * Generated operator stages (change 136) give a wrong result: a key hash stage flips the first
-     * tuple's hash, a top-k stage one byte of the first record, an aggregate update weighs its
-     * first counting or summing aggregate once more.
+     * Generated operator stages give a wrong result: a key hash stage flips the first tuple's hash,
+     * a top-k stage one byte of the first record, an aggregate update weighs its first counting or
+     * summing aggregate once more.
      */
     WRONG_OPERATOR_RESULT,
     /**
-     * Compiled stages use their scalar loops only, without Vector API flavors (change 151.3): the
-     * forced-flavor mode differential tests and benchmarks compare against.
+     * Compiled stages use their scalar loops only, without Vector API flavors: the forced-flavor
+     * mode differential tests and benchmarks compare against.
      */
     SCALAR_FLAVORS
   }
@@ -129,8 +129,8 @@ public record CodegenOptions(
   }
 
   /**
-   * The change 151.2 trigger: a region compiles once it spent 200 ms interpreted, the budget change
-   * 135.22 measured best against the former 10 000-batch constant.
+   * The adaptive trigger: a region compiles once it spent 200 ms interpreted, the budget that
+   * measured best against the former 10 000-batch constant.
    */
   public static final Duration DEFAULT_ADAPTIVE_TIME_BUDGET = Duration.ofMillis(200);
 

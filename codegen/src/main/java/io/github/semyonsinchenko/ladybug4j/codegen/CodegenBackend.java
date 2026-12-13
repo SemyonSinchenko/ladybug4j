@@ -44,16 +44,16 @@ public final class CodegenBackend {
   }
 
   /**
-   * Lowers every region of {@code plan}, and every owned predicate stage of its extends (change
-   * 135.16), and, in eager mode, compiles or fetches each eligible stage. Never fails for a region
-   * that cannot be generated.
+   * Lowers every region of {@code plan}, and every owned predicate stage of its extends, and, in
+   * eager mode, compiles or fetches each eligible stage. Never fails for a region that cannot be
+   * generated.
    */
   public StatementStages prepare(PhysicalPlan plan) {
     List<RegionCompilation> regions = new ArrayList<>();
     List<StatementStages.PredicateStage> predicates = new ArrayList<>();
     List<OperatorCompilation> operators = new ArrayList<>();
     java.util.Set<Integer> seen = new java.util.HashSet<>();
-    // Verification compares a region's outputs, so it keeps every argument written (change 136).
+    // Verification compares a region's outputs, so it keeps every argument written.
     boolean fuse = options.mode() != CodegenOptions.Mode.INTERPRETED && !options.verify();
     for (Pipeline pipeline : plan.pipelines()) {
       RegionCompilation fusedRegion = null;
@@ -132,7 +132,7 @@ public final class CodegenBackend {
 
   /**
    * Test seam: the clock adaptive regions measure their interpreted time with, for regions whose
-   * workers start from now on (change 151.2). Production keeps {@link System#nanoTime}.
+   * workers start from now on. Production keeps {@link System#nanoTime}.
    */
   public void testClock(java.util.function.LongSupplier clock) {
     if (compileService != null) {

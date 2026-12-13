@@ -11,10 +11,10 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
 /**
- * Native {@code v0.22.1} string functions over UTF-8 byte ranges (change 156): no {@code String} is
- * created; a computed result is appended to the batch's {@link ValueWriter}. Code points are
- * decoded from the bytes; case mapping is Unicode simple case mapping per code point, as native's
- * {@code utf8proc_tolower} and {@code utf8proc_toupper} are.
+ * Native {@code v0.22.1} string functions over UTF-8 byte ranges: no {@code String} is created; a
+ * computed result is appended to the batch's {@link ValueWriter}. Code points are decoded from the
+ * bytes; case mapping is Unicode simple case mapping per code point, as native's {@code
+ * utf8proc_tolower} and {@code utf8proc_toupper} are.
  *
  * <p>Lifetime: stateless.
  */
@@ -120,7 +120,7 @@ public final class TextFunctions {
     out.beginText();
     long end = start + length;
     for (long i = start; i < end; ) {
-      // An ASCII run is copied once and mapped eight bytes at a time (change 156.4).
+      // An ASCII run is copied once and mapped eight bytes at a time.
       int run = asciiRun(data, i, end);
       if (run > 0) {
         out.appendAsciiCase(data, i, run, upper);
@@ -369,7 +369,7 @@ public final class TextFunctions {
     return sourceBytes + (padChars / padCodePoints) * padLength + restBytes;
   }
 
-  // Grapheme functions (change 156). Native segments with utf8proc_grapheme_callback, and takes
+  // Grapheme functions. Native segments with utf8proc_grapheme_callback, and takes
   // an ASCII fast path, by byte, when a scanned prefix holds no byte above 0x7F; both are
   // mirrored, quirks included (a CR LF pair is one grapheme on the grapheme path and two bytes on
   // the fast path). An invalid UTF-8 byte segments as one code point of boundary class Other;
@@ -382,7 +382,7 @@ public final class TextFunctions {
 
   /**
    * The number of leading ASCII bytes of {@code [start, end)}, read eight bytes at a time: the
-   * first word with a high bit set locates the first non-ASCII byte (change 156.4).
+   * first word with a high bit set locates the first non-ASCII byte.
    */
   static int asciiRun(MemorySegment data, long start, long end) {
     long i = start;
@@ -642,8 +642,7 @@ public final class TextFunctions {
   /**
    * Native {@code STRING_SPLIT}: the parts of {@code StringUtils::split(input, separator)}, the
    * split {@link #splitPart} reads, as a list. Empty parts are dropped except the last, so the
-   * empty string gives one empty part; an empty separator splits after every byte but the last
-   * (change 156.2).
+   * empty string gives one empty part; an empty separator splits after every byte but the last.
    */
   public static boolean stringSplit(
       MemorySegment data,
@@ -674,7 +673,7 @@ public final class TextFunctions {
 
   /**
    * Native {@code CONCAT}: the valid arguments in order; null arguments are skipped, so the result
-   * is never null (change 156.2).
+   * is never null.
    */
   public static boolean concat(ArgumentAccess arguments, ValueWriter out, int position) {
     out.beginText();
@@ -685,7 +684,7 @@ public final class TextFunctions {
 
   /**
    * Native {@code CONCAT_WS}: null for a null separator, else the valid arguments after it joined
-   * by the separator, nulls skipped (change 156.2).
+   * by the separator, nulls skipped.
    */
   public static boolean concatWs(ArgumentAccess arguments, ValueWriter out, int position) {
     VectorView separator = arguments.access(0).view();
@@ -731,7 +730,7 @@ public final class TextFunctions {
 
   /**
    * Native {@code LEVENSHTEIN}: the edit distance over bytes by the two-row programme of {@code
-   * levenshtein_function.cpp}; an empty operand gives the other's length (change 156.2).
+   * levenshtein_function.cpp}; an empty operand gives the other's length.
    */
   public static long levenshtein(
       MemorySegment left,
@@ -763,7 +762,7 @@ public final class TextFunctions {
     return scratch.previous(rightLength + 1)[rightLength];
   }
 
-  /** Whether bytes {@code [start, start + length)} are valid UTF-8 (change 158, {@code DECODE}). */
+  /** Whether bytes {@code [start, start + length)} are valid UTF-8 ({@code DECODE}). */
   public static boolean validUtf8(MemorySegment data, long start, int length) {
     long end = start + length;
     for (long i = start; i < end; ) {

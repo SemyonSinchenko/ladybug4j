@@ -41,9 +41,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The hash table's memory contract (tasks 3.6-3.8): independent partition release, cleanup after a
- * failing worker, the memory-limit diagnostic, Arrow-layout partition buffers, a heap object count
- * independent of entries, and the steady-state append and lookup allocation budget.
+ * The hash table's memory contract: independent partition release, cleanup after a failing worker,
+ * the memory-limit diagnostic, Arrow-layout partition buffers, a heap object count independent of
+ * entries, and the steady-state append and lookup allocation budget.
  */
 class HashTableMemoryTest {
 
@@ -504,10 +504,10 @@ class HashTableMemoryTest {
   }
 
   /**
-   * Change 113: node values stored as the payloads of their internal-ID keys, through the
-   * aggregate's find-or-append path with new keys every batch, allocate no more than the batch
-   * shell budget per batch, and governed memory only for new chunks, the geometric growth of each
-   * chunk's payload string region, and directory growth.
+   * Node values stored as the payloads of their internal-ID keys, through the aggregate's
+   * find-or-append path with new keys every batch, allocate no more than the batch shell budget per
+   * batch, and governed memory only for new chunks, the geometric growth of each chunk's payload
+   * string region, and directory growth.
    */
   @Tag("allocation")
   @Test

@@ -14,9 +14,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 111 design D9: a recursive extend's relationship step always runs the build-time kernels,
- * so its results are identical in interpreted, eager, tiered, adaptive and verify modes, and the
- * code generation report names the edge step as build-time kernels in each.
+ * A recursive extend's relationship step always runs the build-time kernels, so its results are
+ * identical in interpreted, eager, tiered, adaptive and verify modes, and the code generation
+ * report names the edge step as build-time kernels in each.
  */
 class RecursiveCodegenModeTest {
 

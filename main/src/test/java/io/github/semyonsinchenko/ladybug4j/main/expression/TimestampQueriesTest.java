@@ -44,10 +44,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 124, the query-specific-simd scenarios end to end: timestamp filters, casts and constants
- * over an in-memory table, with 1 and 3 workers in interpreted, eager and adaptive execution,
- * against results derived from native's conversion rules. Eager execution runs every region
- * generated. Constant folding of a timestamp cast goes through the constant evaluator (design D7).
+ * The query-specific-simd scenarios end to end: timestamp filters, casts and constants over an
+ * in-memory table, with 1 and 3 workers in interpreted, eager and adaptive execution, against
+ * results derived from native's conversion rules. Eager execution runs every region generated.
+ * Constant folding of a timestamp cast goes through the constant evaluator.
  *
  * <p>Table {@code T(id, d, ts, ns, ms, sec, tz)} of {@code N} rows around 2024-06-01, with values
  * before and after a day boundary and nanosecond remainders of both signs; see the value methods
@@ -175,7 +175,7 @@ class TimestampQueriesTest {
     MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
     try (TaskScheduler scheduler = TaskScheduler.create(threads);
         Transaction transaction = storage.transaction()) {
-      MemoryScope scope = MemoryScope.create("change 124 queries", ScopeRole.QUERY);
+      MemoryScope scope = MemoryScope.create("timestamp queries", ScopeRole.QUERY);
       ExecutionContext context =
           ExecutionContext.create(
               transaction,
@@ -352,7 +352,7 @@ class TimestampQueriesTest {
   }
 
   /**
-   * Design D7: the constant evaluator folds a timestamp-typed constant expression to a {@link
+   * The constant evaluator folds a timestamp-typed constant expression to a {@link
    * BoundValue.TimestampValue} of the result's type, and an overflowing one fails with the
    * conversion's message.
    */

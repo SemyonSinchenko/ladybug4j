@@ -108,9 +108,8 @@ final class StreamingTask {
   }
 
   /**
-   * Loads the whole table of every spilled join probed in the root pipeline (change 140, design
-   * D4): the root pipeline runs no passes, so a table that does not fit fails with the managed
-   * memory error.
+   * Loads the whole table of every spilled join probed in the root pipeline: the root pipeline runs
+   * no passes, so a table that does not fit fails with the managed memory error.
    */
   private void loadSpilledJoins() {
     for (PhysicalOperator operator : pipeline.operators()) {
@@ -168,7 +167,7 @@ final class StreamingTask {
       }
       return;
     }
-    // Change 124.13, design D2: the source's exact morsel count may lower the bound counted above.
+    // The source's exact morsel count may lower the bound counted above.
     int started = pipeline.workerCount(context.options(), pipeline.source().exactWork(context));
     handOff.fewerWorkers(count - started);
     count = started;
@@ -303,6 +302,13 @@ final class StreamingTask {
     } catch (RuntimeException | Error listenerFailure) {
       failure = Cleanup.attach(failure, listenerFailure);
     }
+    // Production lets go of the result's memory before its end becomes visible, so a consumer that
+    // read the end gets every byte back on its own last release.
+    try {
+      results.release();
+    } catch (RuntimeException | Error releaseFailure) {
+      failure = Cleanup.attach(failure, releaseFailure);
+    }
     failure = handOff.decide(failure);
     succeeded = failure == null;
     ended = true;
@@ -328,11 +334,7 @@ final class StreamingTask {
       if (hook != null) {
         hook.run();
       }
-      try {
-        results.release();
-      } finally {
-        handOff.markProductionDone();
-      }
+      handOff.markProductionDone();
     }
   }
 
@@ -378,7 +380,7 @@ final class StreamingTask {
     private final List<OperatorLocalState> instances = new ArrayList<>();
     private ResultCollector.RootSink sink;
     private WorkerContext workerContext;
-    // Change 135.9: the worker's statement-retained chunk set, or null.
+    // The worker's statement-retained chunk set, or null.
     private RetainedChunks.WorkerChunks retained;
     private long cpuNanos;
     private boolean closed;
@@ -444,8 +446,8 @@ final class StreamingTask {
     }
 
     /**
-     * The worker's chunk set from the statement's cache (change 135.9), or null when the execution
-     * allocates per execution.
+     * The worker's chunk set from the statement's cache, or null when the execution allocates per
+     * execution.
      */
     private RetainedChunks.WorkerChunks retainedSet() {
       RetainedChunks cache = context.retainedChunks();

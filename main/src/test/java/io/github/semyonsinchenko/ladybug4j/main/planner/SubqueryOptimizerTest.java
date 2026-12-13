@@ -32,7 +32,7 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
-/** The native optimizer passes over mark and count joins (change 117, design D5). */
+/** The native optimizer passes over mark and count joins. */
 class SubqueryOptimizerTest {
 
   static final String CORRELATED_EXISTS =
@@ -149,7 +149,7 @@ class SubqueryOptimizerTest {
       "MATCH (p1:Person)-[:knows]->(p2:Person)-[:knows]->(p3:Person)-[:hasInterest]->(t:Tag) WHERE"
           + " NOT (p1)-[:knows]->(p3) AND id(p1) <> id(p3) RETURN COUNT(*)";
 
-  /** The subquery plans of design D5's audit. */
+  /** The audited subquery plans. */
   static final List<String> AUDITED =
       List.of(
           PATTERN,

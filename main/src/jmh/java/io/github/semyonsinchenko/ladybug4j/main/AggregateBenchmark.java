@@ -20,11 +20,11 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Change 43 smoke case (design D12): one whole single-worker execution per operation on {@code
- * benchmark-small-db} of benchmark query 12, an ungrouped {@code COUNT(DISTINCT)} over a join, and
- * of {@code MATCH (p:Person) RETURN p.gender, COUNT(*)}, a grouped count through the hash aggregate
- * and its partition-wise result scan. The GC profiler reports B/op. A smoke measurement, not a
- * benchmark conclusion.
+ * Smoke case: one whole single-worker execution per operation on {@code benchmark-small-db} of
+ * benchmark query 12, an ungrouped {@code COUNT(DISTINCT)} over a join, and of {@code MATCH
+ * (p:Person) RETURN p.gender, COUNT(*)}, a grouped count through the hash aggregate and its
+ * partition-wise result scan. The GC profiler reports B/op. A smoke measurement, not a benchmark
+ * conclusion.
  */
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)

@@ -9,7 +9,7 @@ import java.util.Map;
  */
 public final class Utf8ConstantPool implements AutoCloseable {
   private final Map<String, Utf8Constant> constants = new HashMap<>();
-  // BLOB constants by the hex of their bytes (change 158).
+  // BLOB constants by the hex of their bytes.
   private final Map<String, Utf8Constant> byteConstants = new HashMap<>();
   private boolean closed;
 
@@ -19,7 +19,7 @@ public final class Utf8ConstantPool implements AutoCloseable {
     return constants.computeIfAbsent(literal, Utf8Constant::new);
   }
 
-  /** The constant of {@code value}'s bytes, which need not be UTF-8 ({@code BLOB}, change 158). */
+  /** The constant of {@code value}'s bytes, which need not be UTF-8 ({@code BLOB}). */
   public synchronized Utf8Constant encodeBytes(byte[] value) {
     if (closed) throw new IllegalStateException("UTF-8 constant pool is closed");
     if (value == null) throw new IllegalArgumentException("value");

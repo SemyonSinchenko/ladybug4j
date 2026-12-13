@@ -19,10 +19,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 158: every query of {@code special-types-db}'s {@code api-captures.json} runs here, and
- * each cell renders as the text native's {@code lbug_value_to_string} printed. The captures cover
- * BLOB, UUID and JSON at the top level, in lists and structs, and as relationship properties;
- * ordering by UUID and BLOB; casts to STRING; {@code octet_length}; and grouping by JSON.
+ * Every query of {@code special-types-db}'s {@code api-captures.json} runs here, and each cell
+ * renders as the text native's {@code lbug_value_to_string} printed. The captures cover BLOB, UUID
+ * and JSON at the top level, in lists and structs, and as relationship properties; ordering by UUID
+ * and BLOB; casts to STRING; {@code octet_length}; and grouping by JSON.
  */
 @Timeout(120)
 class SpecialTypesCompatibilityTest {
@@ -158,8 +158,8 @@ class SpecialTypesCompatibilityTest {
   }
 
   /**
-   * The Arrow export of change 158: UUID as fixed-size binary 16 with {@code arrow.uuid} metadata
-   * and canonical big-endian bytes (a counted copy), BLOB as large binary, JSON as large text.
+   * The Arrow export: UUID as fixed-size binary 16 with {@code arrow.uuid} metadata and canonical
+   * big-endian bytes (a counted copy), BLOB as large binary, JSON as large text.
    */
   @Test
   void arrowExportCarriesNativeFormats() throws java.io.IOException {

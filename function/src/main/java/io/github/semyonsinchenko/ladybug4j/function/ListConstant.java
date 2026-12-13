@@ -9,10 +9,10 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * An immutable list value of a query parameter (change 156.3): a {@code LIST} of {@code BOOL},
- * {@code INT64}, {@code DOUBLE} or {@code STRING} leaves at any nesting depth, with null elements
- * at every level. It is stored as primitive arrays per nesting level, as Arrow lays a list out, so
- * its heap objects do not grow with its length.
+ * An immutable list value of a query parameter: a {@code LIST} of {@code BOOL}, {@code INT64},
+ * {@code DOUBLE} or {@code STRING} leaves at any nesting depth, with null elements at every level.
+ * It is stored as primitive arrays per nesting level, as Arrow lays a list out, so its heap objects
+ * do not grow with its length.
  *
  * <p>Level {@code k} holds the elements at nesting depth {@code k}: level 0 is the list's own
  * elements. A level above the leaves holds lists, with {@code offsets[k]} (one more entry than the

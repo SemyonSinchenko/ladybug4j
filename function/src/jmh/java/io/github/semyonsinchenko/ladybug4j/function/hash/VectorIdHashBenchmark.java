@@ -25,9 +25,9 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Stage-21 smoke case (design D13, D14): the native internal-ID hash of one 2048-row, null-free key
- * batch over an {@code ALL} selection on the scalar loop or the Vector API path, with one or three
- * table IDs. A smoke measurement, not a benchmark conclusion.
+ * Smoke case: the native internal-ID hash of one 2048-row, null-free key batch over an {@code ALL}
+ * selection on the scalar loop or the Vector API path, with one or three table IDs. A smoke
+ * measurement, not a benchmark conclusion.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)

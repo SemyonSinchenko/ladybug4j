@@ -1,8 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 /**
- * One worker's view of an operator's {@link OperatorStageBinding} (change 136): at the first batch
- * of each morsel it re-reads the binding and adopts a published stage, at most once and only from
+ * One worker's view of an operator's {@link OperatorStageBinding}: at the first batch of each
+ * morsel it re-reads the binding and adopts a published stage, at most once and only from
  * interpreted to generated, so every batch of one morsel runs on one path. It times the operator's
  * own interpreted work - the caller brackets only that work, never its input pull - with one clock
  * pair per batch, accumulates it in primitives and flushes it at each morsel boundary or every

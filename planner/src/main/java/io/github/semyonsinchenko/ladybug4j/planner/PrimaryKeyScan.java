@@ -10,7 +10,7 @@ import java.util.Objects;
  * requires a single-table node, its own primary-key property, and a non-null literal value; range
  * keys are not representable. With a {@code secondaryIndex} name it is native {@code
  * SecondaryIndexScanInfo} instead: {@code value} is looked up in that ART index of a
- * non-primary-key property, and every visible row with the key is scanned (change 129.3).
+ * non-primary-key property, and every visible row with the key is scanned.
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */
@@ -30,8 +30,8 @@ public record PrimaryKeyScan(
   }
 
   /**
-   * A secondary index scan over the named index (change 129.3): native {@code
-   * SecondaryIndexScanInfo}, which native maps to the same {@code PrimaryKeyScanNodeTable}.
+   * A secondary index scan over the named index: native {@code SecondaryIndexScanInfo}, which
+   * native maps to the same {@code PrimaryKeyScanNodeTable}.
    */
   public static PrimaryKeyScan secondary(
       PropertyExpression key, BoundExpression value, IndexAccessMode mode, String index) {

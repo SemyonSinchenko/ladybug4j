@@ -20,9 +20,9 @@ import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 
 /**
- * The per-value string functions of change 156 over byte ranges, at an offset inside a larger
- * segment: invalid UTF-8, case mappings whose encodings change length, a failed value between two
- * written ones, and the pad sizes native computes.
+ * The per-value string functions over byte ranges, at an offset inside a larger segment: invalid
+ * UTF-8, case mappings whose encodings change length, a failed value between two written ones, and
+ * the pad sizes native computes.
  */
 class TextFunctionsTest {
 

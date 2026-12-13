@@ -22,7 +22,7 @@ import java.util.List;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 
-/** {@code FLOAT} and {@code DOUBLE} in generated stages (change 122, design D5). */
+/** {@code FLOAT} and {@code DOUBLE} in generated stages. */
 class FloatingStageTest {
 
   private static ExpressionStageRegion lessThan(LogicalTypeId type, Object constant) {

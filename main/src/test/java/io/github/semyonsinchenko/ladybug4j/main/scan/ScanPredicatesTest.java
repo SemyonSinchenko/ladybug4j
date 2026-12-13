@@ -18,10 +18,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Scan predicates (change 126): conjuncts of the filters directly above a node scan run inside the
- * scan, fixed-width ones first, a conjunct that may raise behind the conjuncts applied before it
- * (change 135.15), and the results equal the same filters applied over the unfiltered scan in every
- * codegen mode, over in-memory benchmark data.
+ * Scan predicates: conjuncts of the filters directly above a node scan run inside the scan,
+ * fixed-width ones first, a conjunct that may raise behind the conjuncts applied before it, and the
+ * results equal the same filters applied over the unfiltered scan in every codegen mode, over
+ * in-memory benchmark data.
  */
 class ScanPredicatesTest {
 
@@ -99,7 +99,7 @@ class ScanPredicatesTest {
   @Test
   @Timeout(120)
   void aConjunctThatMayRaiseRunsBehindItsGuardInTheScan() {
-    // Change 135.15: the division divides by zero for every comment with a length, but the guard
+    // The division divides by zero for every comment with a length, but the guard
     // written before it, `c.length < 0`, keeps no row. The scan may take both conjuncts; the
     // division then runs only behind the guard, so no row raises, in every mode.
     String query =

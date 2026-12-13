@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-/** The selectivity rule of scan predicates (change 126 design D2). */
+/** The selectivity rule of scan predicates. */
 class ScanPredicateFilterTest {
 
   @Test

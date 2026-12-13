@@ -10,11 +10,11 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
 /**
- * Native {@code v0.22.1}'s regex functions over the vendored RE2/J (change 156.1): the bodies of
- * {@code RegexDefinitions}. Each value is copied once into the cache's scratch, matched by byte
- * offsets, and its result is written from the value's own segment, so no object is created per
- * value. The loops are ports of native's {@code regexp_*_function.h} and of RE2's {@code Replace},
- * {@code GlobalReplace} and {@code Rewrite}.
+ * Native {@code v0.22.1}'s regex functions over the vendored RE2/J: the bodies of {@code
+ * RegexDefinitions}. Each value is copied once into the cache's scratch, matched by byte offsets,
+ * and its result is written from the value's own segment, so no object is created per value. The
+ * loops are ports of native's {@code regexp_*_function.h} and of RE2's {@code Replace}, {@code
+ * GlobalReplace} and {@code Rewrite}.
  */
 public final class RegexFunctions {
 

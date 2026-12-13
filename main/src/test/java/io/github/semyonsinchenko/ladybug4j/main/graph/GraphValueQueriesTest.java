@@ -79,10 +79,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 113: node and relationship values over in-memory tables, end to end through binding,
- * planning, the pattern evaluator, hash-aggregate payloads and the result collector, with
- * hand-derived expected values. Table IDs follow declaration order: {@code P} 0, {@code Q} 1,
- * {@code KNOWS} 2 (one table), and the {@code LIKES} group 3 whose table is 4.
+ * Node and relationship values over in-memory tables, end to end through binding, planning, the
+ * pattern evaluator, hash-aggregate payloads and the result collector, with hand-derived expected
+ * values. Table IDs follow declaration order: {@code P} 0, {@code Q} 1, {@code KNOWS} 2 (one
+ * table), and the {@code LIKES} group 3 whose table is 4.
  *
  * <p>A second graph has many {@code A} nodes (table 0) pointing through {@code TO} (table 2) to few
  * {@code B} nodes (table 1) with STRING, INT32 and LIST properties, so a group or a relationship
@@ -834,7 +834,7 @@ class GraphValueQueriesTest {
 
   /**
    * The pipelines whose sinks are a path-property probe's build sides: hash-join builds keyed by an
-   * unnamed intermediate node's or relationship's {@code _ID} (change 114).
+   * unnamed intermediate node's or relationship's {@code _ID}.
    */
   private static Set<Integer> pathBuildPipelines(PhysicalPlan plan) {
     Set<Integer> result = new HashSet<>();
@@ -848,10 +848,10 @@ class GraphValueQueriesTest {
   }
 
   /**
-   * Change 114 scenario "Cancellation during probe": a path value query is cancelled at every scan
-   * batch in turn, which covers the node and relationship build sides of its path-property probe,
-   * and denied by a sweep of memory limits; with 1 and 3 workers every failure leaves no governed
-   * bytes, owners or leases, and some cancellation and some denial land in a build side.
+   * Scenario "Cancellation during probe": a path value query is cancelled at every scan batch in
+   * turn, which covers the node and relationship build sides of its path-property probe, and denied
+   * by a sweep of memory limits; with 1 and 3 workers every failure leaves no governed bytes,
+   * owners or leases, and some cancellation and some denial land in a build side.
    */
   @Test
   void pathPropertyProbeBuildsReleaseEverythingWhenCancelledOrDenied() {
@@ -918,7 +918,7 @@ class GraphValueQueriesTest {
     governor.close();
   }
 
-  /** Change 114: path values are the same whatever the worker count. */
+  /** Path values are the same whatever the worker count. */
   @Test
   void pathValuesAreIndependentOfTheWorkerCount() {
     String query =

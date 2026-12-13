@@ -3,17 +3,17 @@ package io.github.semyonsinchenko.ladybug4j.function.kernel;
 import io.github.semyonsinchenko.ladybug4j.common.types.Int128Math;
 
 /**
- * The per-value state steps of {@code COUNT_STAR}, {@code COUNT}, {@code SUM} and {@code AVG}
- * (change 136): the interpreted update loops of {@code AggregateFunction} and the generated
- * aggregate stages call these methods, so neither adds into a count or sum state by itself.
+ * The per-value state steps of {@code COUNT_STAR}, {@code COUNT}, {@code SUM} and {@code AVG}: the
+ * interpreted update loops of {@code AggregateFunction} and the generated aggregate stages call
+ * these methods, so neither adds into a count or sum state by itself.
  *
  * <p>A sum state is a 128-bit word pair, signed over the signed argument types and unsigned over
- * the unsigned ones (change 123); a step is split into its low and high word, as the 128-bit
- * arithmetic definitions are. An integer argument is passed widened to 64 bits by the caller (a
- * signed value sign-extended, an unsigned one zero-extended), because the physical type decides.
- * The multiplicity is never negative. A floating sum adds the value once per call; the caller calls
- * it once per unit of multiplicity, as native's {@code SumFunction} adds it, since one multiply
- * would round differently.
+ * the unsigned ones; a step is split into its low and high word, as the 128-bit arithmetic
+ * definitions are. An integer argument is passed widened to 64 bits by the caller (a signed value
+ * sign-extended, an unsigned one zero-extended), because the physical type decides. The
+ * multiplicity is never negative. A floating sum adds the value once per call; the caller calls it
+ * once per unit of multiplicity, as native's {@code SumFunction} adds it, since one multiply would
+ * round differently.
  *
  * <p>Each step has an overflow test, a definition of its own, which the caller evaluates before the
  * step and which raises on its failure path only: a sum with native's {@code Int128_t::Add} or

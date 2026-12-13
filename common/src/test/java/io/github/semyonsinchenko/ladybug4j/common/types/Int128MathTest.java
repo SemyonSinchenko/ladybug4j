@@ -204,8 +204,7 @@ class Int128MathTest {
 
   /**
    * {@code compareScaled} against BigInteger over signed and unsigned operands of the boundary
-   * samples, unscaled and with either side scaled by every power of ten up to 10^38 (change 135.17,
-   * D5).
+   * samples, unscaled and with either side scaled by every power of ten up to 10^38.
    */
   @Test
   void scaledComparisonsAgreeWithTheReference() {

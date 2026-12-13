@@ -15,7 +15,7 @@ public interface OperatorLocalState extends AutoCloseable {
   /**
    * The documented steady-state heap allowance of one operator instance per batch: the view, write
    * view, and segment shells its kernels and storage state open per batch (storage scans document
-   * 512 bytes, stage-18 evaluators 64 per view). Nothing per row and no native allocation.
+   * 512 bytes, expression evaluators 64 per view). Nothing per row and no native allocation.
    * Allocation-budget tests assert a pipeline's per-batch allocation against the operator count
    * times this constant; it is not a runtime limit.
    */

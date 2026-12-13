@@ -47,9 +47,10 @@ class SelectTest {
   }
 
   /**
-   * Change 124.9 "One-pass filter loop": the generated {@code INT64} less-than kernel over an
-   * unflat column and a flat constant writes the survivors in the pass that computes them, so no
-   * Boolean result vector is written, and a 2048-row batch with a sliced tail agrees with the rows.
+   * Kernel-emitter scenario "One-pass filter loop": the generated {@code INT64} less-than kernel
+   * over an unflat column and a flat constant writes the survivors in the pass that computes them,
+   * so no Boolean result vector is written, and a 2048-row batch with a sliced tail agrees with the
+   * rows.
    */
   @Test
   void aComparisonFilterWritesTheSurvivorsWithoutABooleanVector() {

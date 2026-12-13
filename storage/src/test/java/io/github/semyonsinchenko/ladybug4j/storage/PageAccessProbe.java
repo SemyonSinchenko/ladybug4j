@@ -17,7 +17,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * The page-access probe (stage-16 design D8, which chose pooled frames over mapped windows): in one
+ * The page-access probe (the measurement that chose pooled frames over mapped windows): in one
  * fresh JVM, fully scans every node table and expands every relationship direction of the mid-scale
  * fixture once as warmup and then a fixed number of timed times, and prints one JSON line with the
  * page reads (frame misses), the per-run wall times and their median, the peak {@code

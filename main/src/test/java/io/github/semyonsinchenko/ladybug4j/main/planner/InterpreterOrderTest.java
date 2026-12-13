@@ -9,8 +9,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * The reference interpreter orders with native key ordering (change 45 design D9): nulls after
- * every value ascending and before every value descending, ties in input order.
+ * The reference interpreter orders with native key ordering: nulls after every value ascending and
+ * before every value descending, ties in input order.
  */
 class InterpreterOrderTest {
 

@@ -43,11 +43,11 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The read-only main API over native fixture databases (task 6.1): typed rows from a filter query,
- * the stable hash-join diagnostic at prepare, interrupt, repeated execution of one prepared
- * statement, pending-WAL refusal at open, a bounded worker join at close (also with an execution
- * running), one execution at a time per connection, and query-scope failures that never mask the
- * execution's own failure.
+ * The read-only main API over native fixture databases: typed rows from a filter query, the stable
+ * hash-join diagnostic at prepare, interrupt, repeated execution of one prepared statement,
+ * pending-WAL refusal at open, a bounded worker join at close (also with an execution running), one
+ * execution at a time per connection, and query-scope failures that never mask the execution's own
+ * failure.
  */
 class ReadOnlyApiTest {
 
@@ -124,7 +124,7 @@ class ReadOnlyApiTest {
         assertEquals(1, result.rowCount(), "an ungrouped aggregate returns one row");
         assertEquals(0, result.getLong(0, 0), "no comment matches q12 in the small database");
       }
-      // A triangle may close through an intersection (change 141).
+      // A triangle may close through an intersection.
       String triangle =
           "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person), (a)-[:knows]->(c) "
               + "RETURN a.ID, b.ID, c.ID";

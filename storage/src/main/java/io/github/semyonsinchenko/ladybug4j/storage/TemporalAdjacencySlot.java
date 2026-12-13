@@ -8,9 +8,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * One lazy temporal adjacency of a {@link TemporalAdjacencyStore}: unbuilt, building, resident or
  * failed with its reason. The first request that finds the slot unbuilt claims the build by one
  * compare-and-set and builds on its own thread; every other request during the build reads every
- * edge instead of waiting (wait limit zero, design D4). A published structure is pinned by readers
- * through its residency word; eviction releases only an unpinned one and returns the slot to
- * unbuilt, so the next request rebuilds it ("rebuilt after eviction").
+ * edge instead of waiting (wait limit zero). A published structure is pinned by readers through its
+ * residency word; eviction releases only an unpinned one and returns the slot to unbuilt, so the
+ * next request rebuilds it ("rebuilt after eviction").
  *
  * <p>Failures: a cancelled or transient build releases every byte and returns the slot to unbuilt
  * for a later request; a memory denial (after one retry that evicts the store's idle structures)

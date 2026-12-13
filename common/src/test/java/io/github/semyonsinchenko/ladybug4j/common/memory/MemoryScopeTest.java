@@ -348,7 +348,7 @@ class MemoryScopeTest {
           MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor(metrics, mode), scope);
       PublicationRetain retain = owner.retainForPublication();
       assertEquals(1, owner.activeLeases());
-      // Owner close defers physical release while the retain is open (design D2/R4).
+      // Owner close defers physical release while the retain is open.
       owner.close();
       assertEquals(64L, metrics.currentBytes());
       retain.close();

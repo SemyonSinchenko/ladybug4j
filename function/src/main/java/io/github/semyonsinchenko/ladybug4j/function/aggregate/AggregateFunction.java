@@ -28,14 +28,14 @@ import java.lang.foreign.ValueLayout;
  * <ul>
  *   <li>{@code COUNT_STAR}, {@code COUNT}: {@code int64} count;
  *   <li>{@code SUM}: a 128-bit sum, signed {@code int128} over the signed types and unsigned {@code
- *       uint128} over the unsigned types (change 123), then a validity bitmap ("seen");
+ *       uint128} over the unsigned types, then a validity bitmap ("seen");
  *   <li>{@code AVG}: a 128-bit sum, then the {@code int64} count; null while the count is 0. The
  *       sum is a signed {@code int128} over the signed widths and an unsigned {@code uint128} over
  *       the unsigned widths, native's {@code AvgState<int128_t>} and {@code AvgState<uint128_t>};
- *   <li>{@code SUM} and {@code AVG} over {@code FLOAT} and {@code DOUBLE} (change 122): native's
- *       {@code double} sum in the first eight bytes of the 128-bit sum column. A value is added
- *       once per unit of multiplicity, in row order, as native's {@code SumFunction} adds it, since
- *       a single multiply would round differently;
+ *   <li>{@code SUM} and {@code AVG} over {@code FLOAT} and {@code DOUBLE}: native's {@code double}
+ *       sum in the first eight bytes of the 128-bit sum column. A value is added once per unit of
+ *       multiplicity, in row order, as native's {@code SumFunction} adds it, since a single
+ *       multiply would round differently;
  *   <li>{@code MIN}, {@code MAX}: the value in the argument's layout (a bit-packed Boolean, a 1-,
  *       2-, 4-, 8- or 16-byte integer whose unsigned values keep their bit pattern, a {@code FLOAT}
  *       or {@code DOUBLE} with its exact bits, or a 16-byte Arrow {@code Utf8View} view whose
@@ -49,9 +49,9 @@ import java.lang.foreign.ValueLayout;
  * multiply-add, which equals native's repeated adds whenever those succeed. Narrow signed values
  * are sign-extended and unsigned values zero-extended into the 128-bit sum.
  *
- * <p>An unsigned sum (change 123) adds every value through unsigned 128-bit arithmetic and fails
- * with native's {@code UINT128} message when it passes {@code 2^128 - 1}; a signed sum fails with
- * the {@code INT128} message. A 128-bit value times its multiplicity is checked before it is added.
+ * <p>An unsigned sum adds every value through unsigned 128-bit arithmetic and fails with native's
+ * {@code UINT128} message when it passes {@code 2^128 - 1}; a signed sum fails with the {@code
+ * INT128} message. A 128-bit value times its multiplicity is checked before it is added.
  */
 public final class AggregateFunction {
 
@@ -234,7 +234,7 @@ public final class AggregateFunction {
     updateByArea(entries, count, argument, positions, multiplicity);
   }
 
-  /** {@code COUNT}, {@code COUNT_STAR}, {@code SUM} and {@code AVG} per state area (135.18). */
+  /** {@code COUNT}, {@code COUNT_STAR}, {@code SUM} and {@code AVG} per state area. */
   private void updateByArea(
       AggregateEntries entries,
       int count,
@@ -305,11 +305,10 @@ public final class AggregateFunction {
    * Adds each valid argument row of the entries {@code byArea[from, to)} of {@link
    * AggregateEntries#groupByArea}, which all live in slot {@code area}'s state area, to its entry:
    * the area's segment and column starts are locals and the argument is read through local copies
-   * of its segments, so the per-row loop reads no slot and no view field (change 135.18). An
-   * entry's rows keep their order, so a floating sum adds in processing order. The sums of an area
-   * are added first, then a second pass marks its entries seen or counts them; entries are updated
-   * area by area, so when several entries of one batch overflow, the one reported is the first in
-   * that order.
+   * of its segments, so the per-row loop reads no slot and no view field. An entry's rows keep
+   * their order, so a floating sum adds in processing order. The sums of an area are added first,
+   * then a second pass marks its entries seen or counts them; entries are updated area by area, so
+   * when several entries of one batch overflow, the one reported is the first in that order.
    */
   private void sumEachInArea(
       AggregateEntries entries,
@@ -319,7 +318,7 @@ public final class AggregateFunction {
       VectorView argument,
       int[] positions,
       long multiplicity) {
-    // One small method per type, as for the per-area offers (change 135.13).
+    // One small method per type, as for the per-area offers.
     switch (valueType) {
       case INT8 -> sumInt8sInArea(entries, area, from, to, argument, positions, multiplicity);
       case INT16 -> sumInt16sInArea(entries, area, from, to, argument, positions, multiplicity);
@@ -746,8 +745,8 @@ public final class AggregateFunction {
   }
 
   /**
-   * Adds the 128-bit {@code (high, low)} times {@code multiplicity} to the entry's sum and count
-   * (change 123); the product is checked first.
+   * Adds the 128-bit {@code (high, low)} times {@code multiplicity} to the entry's sum and count;
+   * the product is checked first.
    *
    * @throws AggregateOverflowException with native's message when the product or the sum leaves the
    *     range
@@ -880,7 +879,7 @@ public final class AggregateFunction {
           }
         }
       }
-      // Change 123: a 128-bit value is added row by row, so overflow is checked in native's order.
+      // A 128-bit value is added row by row, so overflow is checked in native's order.
       case INT128, UINT128 -> {
         boolean unsigned = valueType == KeyType.UINT128;
         for (int i = 0; i < count; i++) {
@@ -1092,7 +1091,7 @@ public final class AggregateFunction {
 
   /**
    * Adds one non-null 128-bit argument value with multiplicity 1, as {@link #addValue} does for the
-   * narrower types (change 123).
+   * narrower types.
    *
    * @throws AggregateOverflowException when a count or a sum leaves its range
    */
@@ -1359,8 +1358,8 @@ public final class AggregateFunction {
 
   /**
    * Offers each valid string argument row to its entry, reading the argument's validity, offsets
-   * and bytes through local copies (change 135.18). The entry's state stays per entry: a string's
-   * stored form lives inline or in the entry's out-of-line store.
+   * and bytes through local copies. The entry's state stays per entry: a string's stored form lives
+   * inline or in the entry's out-of-line store.
    */
   private void offerEachString(
       AggregateEntries entries, int count, VectorView argument, int[] positions) {
@@ -1382,7 +1381,7 @@ public final class AggregateFunction {
 
   /**
    * Whether {@link #offerEach} runs per state area for {@code type}: the fixed-width types, {@code
-   * BOOL} and the 128-bit types included (change 135.18).
+   * BOOL} and the 128-bit types included.
    */
   private static boolean offersByArea(KeyType type) {
     return switch (type) {
@@ -1401,7 +1400,7 @@ public final class AggregateFunction {
    */
   private void offerEachInArea(
       AggregateEntries entries, int area, int from, int to, VectorView argument, int[] positions) {
-    // One small method per type, as for the order-key encoders (change 132.2).
+    // One small method per type, as for the order-key encoders.
     switch (valueType) {
       case INT8 -> offerInt8sInArea(entries, area, from, to, argument, positions);
       case INT16 -> offerInt16sInArea(entries, area, from, to, argument, positions);
@@ -1456,7 +1455,7 @@ public final class AggregateFunction {
     }
   }
 
-  /** Change 123: the comparison definitions of the value's signedness, high word first. */
+  /** The comparison definitions of the value's signedness, high word first. */
   private void offer128sInArea(
       AggregateEntries entries, int area, int from, int to, VectorView argument, int[] positions) {
     MemorySegment region = entries.regions[area];
@@ -1506,8 +1505,8 @@ public final class AggregateFunction {
   }
 
   /**
-   * Change 144: the normalized interval comparison, storing the canonical spelling of a winner, so
-   * the state does not depend on which of several equal spellings arrived first.
+   * The normalized interval comparison, storing the canonical spelling of a winner, so the state
+   * does not depend on which of several equal spellings arrived first.
    */
   private void offerIntervalsInArea(
       AggregateEntries entries, int area, int from, int to, VectorView argument, int[] positions) {
@@ -1916,12 +1915,12 @@ public final class AggregateFunction {
 
   /**
    * {@link #offerAll} over a null-free batch of an integer type ({@code INT8} to {@code UINT64},
-   * the temporal types included; change 135.14) or of {@code FLOAT} or {@code DOUBLE} under their
-   * total order (change 135.15): their order is total, so the batch's extreme is the same in any
-   * row order, and offering it once with the single-row step leaves the state that offering every
-   * row would. The extreme is a branch-free loop, over the row range without reading the positions
-   * when they are contiguous (ascending and unique, so the span equals the count). Returns {@code
-   * false}, touching nothing, for the other types.
+   * the temporal types included) or of {@code FLOAT} or {@code DOUBLE} under their total order:
+   * their order is total, so the batch's extreme is the same in any row order, and offering it once
+   * with the single-row step leaves the state that offering every row would. The extreme is a
+   * branch-free loop, over the row range without reading the positions when they are contiguous
+   * (ascending and unique, so the span equals the count). Returns {@code false}, touching nothing,
+   * for the other types.
    */
   private boolean offerBatchExtreme(
       AggregateEntries entries,
@@ -1989,9 +1988,9 @@ public final class AggregateFunction {
 
   /**
    * The canonical bits of a batch's {@code DOUBLE} extreme under the {@link Double#compare} total
-   * order (change 135.15, N2): each value's canonical bits map to a signed key whose order is that
-   * total order ({@code bits ^ ((bits >> 63) >>> 1)} flips every bit but the sign of a negative
-   * value), and the map is its own inverse.
+   * order: each value's canonical bits map to a signed key whose order is that total order ({@code
+   * bits ^ ((bits >> 63) >>> 1)} flips every bit but the sign of a negative value), and the map is
+   * its own inverse.
    */
   private static long doubleExtreme(
       MemorySegment data, long base, int[] positions, int count, boolean contiguous, boolean min) {
@@ -2897,7 +2896,7 @@ public final class AggregateFunction {
     }
   }
 
-  /** Change 123: the comparison definitions of the value's signedness, high word first. */
+  /** The comparison definitions of the value's signedness, high word first. */
   private void offerInt128(AggregateEntries entries, int index, long low, long high) {
     if (bit(entries, index, second)) {
       long storedLow = readInt128(entries, index, first, 0);
@@ -2956,10 +2955,10 @@ public final class AggregateFunction {
   }
 
   /**
-   * Native's {@code MinMaxFunction} under the {@link Double#compare} total order (change 135.15,
-   * N2): the candidate replaces the stored value when it orders first ({@code MIN}) or last ({@code
-   * MAX}); a NaN orders after +inf and is stored as the canonical NaN, so the result does not
-   * depend on the processing order. Native uses IEEE {@code <} and {@code >}, under which it does.
+   * Native's {@code MinMaxFunction} under the {@link Double#compare} total order: the candidate
+   * replaces the stored value when it orders first ({@code MIN}) or last ({@code MAX}); a NaN
+   * orders after +inf and is stored as the canonical NaN, so the result does not depend on the
+   * processing order. Native uses IEEE {@code <} and {@code >}, under which it does.
    */
   private void offerDouble(AggregateEntries entries, int index, double value) {
     boolean seen = bit(entries, index, second);

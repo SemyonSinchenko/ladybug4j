@@ -23,9 +23,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Scan predicates over relationship properties (change 126): the property slot decodes first, the
- * rows that fail are dropped with their neighbor IDs, parents left without rows are no longer
- * served, and the emitted rows equal an unfiltered scan followed by the same filter.
+ * Scan predicates over relationship properties: the property slot decodes first, the rows that fail
+ * are dropped with their neighbor IDs, parents left without rows are no longer served, and the
+ * emitted rows equal an unfiltered scan followed by the same filter.
  */
 class RelScanRowFilterTest {
 
@@ -263,10 +263,10 @@ class RelScanRowFilterTest {
   }
 
   /**
-   * Two stages over slot 2: one keeps odd values, the other reads the served parent (change 145.1)
-   * and keeps a row when its value plus its parent's position is not a multiple of three. {@code
-   * parentStage} is the stage that reads the parent. The parent stage checks that its runs ascend,
-   * are not empty, cover every row and name distinct ascending parents.
+   * Two stages over slot 2: one keeps odd values, the other reads the served parent and keeps a row
+   * when its value plus its parent's position is not a multiple of three. {@code parentStage} is
+   * the stage that reads the parent. The parent stage checks that its runs ascend, are not empty,
+   * cover every row and name distinct ascending parents.
    */
   private record ParentFilter(int parentStage) implements ScanRowFilter {
 

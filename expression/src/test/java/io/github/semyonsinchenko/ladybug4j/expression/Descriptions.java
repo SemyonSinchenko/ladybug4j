@@ -60,7 +60,7 @@ final class Descriptions {
 
   /**
    * A call of the built-in {@code name} resolved by its operands' type IDs, with an explicit result
-   * type and the kernel the physical mapper chooses (change 123).
+   * type and the kernel the physical mapper chooses.
    */
   static ExpressionDescription call(
       String name, LogicalType result, ExpressionDescription... operands) {

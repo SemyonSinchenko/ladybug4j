@@ -33,11 +33,11 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Change 141: a cycle closed through an intersection returns the rows of the same query closed
- * through a hash join and of a brute-force count over the edge list, with triangles, self-loops,
- * parallel edges, nodes without neighbours, a hub whose list spans several build batches, and a
- * cross product of parallel edges larger than one batch, with one and four workers; spilled
- * intersect builds are read back or fail with the memory diagnostic.
+ * A cycle closed through an intersection returns the rows of the same query closed through a hash
+ * join and of a brute-force count over the edge list, with triangles, self-loops, parallel edges,
+ * nodes without neighbours, a hub whose list spans several build batches, and a cross product of
+ * parallel edges larger than one batch, with one and four workers; spilled intersect builds are
+ * read back or fail with the memory diagnostic.
  */
 @Timeout(600)
 class IntersectQueriesTest {
@@ -216,7 +216,7 @@ class IntersectQueriesTest {
     }
   }
 
-  /** The native v0.22.1 defect reproduction (design D2): 4 rows, where native returns 2. */
+  /** The native v0.22.1 defect reproduction: 4 rows, where native returns 2. */
   @Test
   void parallelEdgesGiveTheCypherCount() {
     List<int[]> edges = List.of(new int[] {0, 1}, new int[] {1, 2}, new int[] {1, 2});
@@ -235,7 +235,7 @@ class IntersectQueriesTest {
    * A large intersect build over {@code K} (three edges per node) next to a small one over {@code
    * S} (one edge per ten nodes), intersected on {@code b}, with four workers: under small limits
    * the builds spill and the read-back fails with the memory diagnostic (a spilled build needs its
-   * bytes back, design D5), a larger limit returns the rows; nothing is left behind either way.
+   * bytes back), a larger limit returns the rows; nothing is left behind either way.
    */
   @Test
   void spilledBuildsAreReadBackOrFailWithTheMemoryDiagnostic() {

@@ -22,9 +22,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * Deterministic result-slot reuse stress (task 7.4): many alternating result shapes (row domains,
- * every selection form, flat and unflat domains, packed slices, multiplicities) over one bounded
- * shell pair. Counters reconcile and native bytes never grow with the batch count.
+ * Deterministic result-slot reuse stress: many alternating result shapes (row domains, every
+ * selection form, flat and unflat domains, packed slices, multiplicities) over one bounded shell
+ * pair. Counters reconcile and native bytes never grow with the batch count.
  */
 class ResultSetPoolReuseStressTest {
 

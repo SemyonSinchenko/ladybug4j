@@ -239,9 +239,8 @@ class StageBytecodeEmitterTest {
   }
 
   /**
-   * Change 151.3: with the flavor, a comparison filter also calls {@code VectorFlavors} for whole
-   * words, and two comparisons differ only in that call's comparison code and their definition
-   * calls.
+   * With the flavor, a comparison filter also calls {@code VectorFlavors} for whole words, and two
+   * comparisons differ only in that call's comparison code and their definition calls.
    */
   @Test
   void theFlavorIsOneCallWithTheComparisonCode() {

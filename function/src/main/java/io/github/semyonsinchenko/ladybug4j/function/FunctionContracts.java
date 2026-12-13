@@ -80,7 +80,7 @@ public final class FunctionContracts {
           Set.of(StateOwnership.WORKER_LOCAL),
           "dictionary rows evaluated, bytes, comparisons avoided, and fallbacks with their reason");
 
-  /** Native string functions over UTF-8 byte ranges (change 156). */
+  /** Native string functions over UTF-8 byte ranges. */
   public static final SupportEntry TEXT_FUNCTIONS =
       implemented(
           "function",
@@ -92,9 +92,9 @@ public final class FunctionContracts {
               + " SIZE and LIST_EXTRACT over STRING; invalid UTF-8 fails case mapping for every"
               + " invalid sequence and segments as one cluster per byte; CONCAT and CONCAT_WS skip"
               + " null arguments, STRING_SPLIT (STR_SPLIT, STRING_TO_ARRAY) splits as SPLIT_PART,"
-              + " and LEVENSHTEIN counts bytes (change 156.2)");
+              + " and LEVENSHTEIN counts bytes");
 
-  /** Native regex functions over the vendored RE2/J (change 156.1). */
+  /** Native regex functions over the vendored RE2/J. */
   public static final SupportEntry REGEX_FUNCTIONS =
       implemented(
           "function",
@@ -106,7 +106,7 @@ public final class FunctionContracts {
               + " empty-match and invalid-pattern rules; patterns compile with RE2/J 1.9, whose"
               + " corner cases may differ from native RE2, once per evaluator and pattern text");
 
-  /** Native text forms of BLOB and UUID (change 158). */
+  /** Native text forms of BLOB and UUID. */
   public static final SupportEntry BLOB_UUID_TEXT =
       implemented(
           "function",
@@ -116,7 +116,7 @@ public final class FunctionContracts {
           "v0.22.1 Blob::toString and fromString with native's conversion messages, and"
               + " UUID::toString and fromString over the stored INT128 with its top bit flipped");
 
-  /** Native utf8proc 2.4.0 case and grapheme tables (change 156). */
+  /** Native utf8proc 2.4.0 case and grapheme tables. */
   public static final SupportEntry UTF8PROC_TABLES =
       implemented(
           "function",
@@ -126,7 +126,7 @@ public final class FunctionContracts {
           "case mappings and grapheme boundary classes of Unicode 12.1.0 generated from the"
               + " pinned third_party/utf8proc, with utf8proc's grapheme break rules");
 
-  /** ASCII case mapping by byte and by eight-byte word (change 156.4). */
+  /** ASCII case mapping by byte and by eight-byte word. */
   public static final SupportEntry ASCII_CASE =
       implemented(
           "function",
@@ -136,7 +136,7 @@ public final class FunctionContracts {
           "the C locale's ASCII tolower/toupper, one byte at a time and eight bytes at a time over"
               + " a run known to be ASCII");
 
-  /** List query parameter values (change 156.3). */
+  /** List query parameter values. */
   public static final SupportEntry LIST_CONSTANT =
       implemented(
           "function",
@@ -320,7 +320,7 @@ public final class FunctionContracts {
               + "three-valued AND, OR and NOT, CONTAINS, IS_NULL, IS_NOT_NULL, and checked INT64 "
               + "arithmetic with native overflow and zero-divisor errors for constant folding");
 
-  /** Per-value integer operations of every width, for constant folding (change 121). */
+  /** Per-value integer operations of every width, for constant folding. */
   public static final SupportEntry INTEGER_SCALARS =
       implemented(
           "function",
@@ -332,7 +332,7 @@ public final class FunctionContracts {
               + " and zero-divisor errors (unsigned negation checked with the subtraction message,"
               + " beyond native), for constant folding");
 
-  /** The value ranges of the integer types with kernels (change 121). */
+  /** The value ranges of the integer types with kernels. */
   public static final SupportEntry INTEGER_RANGES =
       implemented(
           "function",
@@ -342,7 +342,7 @@ public final class FunctionContracts {
           "the minimum, maximum and signedness of every integer width from INT8 to UINT64 and"
               + " SERIAL");
 
-  /** Native %f text of floating values (change 122). */
+  /** Native %f text of floating values. */
   public static final SupportEntry FLOATING_TEXT =
       implemented(
           "function",
@@ -352,7 +352,7 @@ public final class FunctionContracts {
           "v0.22.1 std::to_string of FLOAT and DOUBLE values: exact binary value rounded half-even"
               + " to six places, signed zero, inf and nan with the sign bit");
 
-  /** Native's DECIMAL(p, s) name in decimal failure messages (change 123). */
+  /** Native's DECIMAL(p, s) name in decimal failure messages. */
   public static final SupportEntry DECIMAL_TEXT =
       implemented(
           "function",
@@ -362,7 +362,7 @@ public final class FunctionContracts {
           "v0.22.1 DECIMAL(p, s) type name read back from a decimal kernel's bound and factor,"
               + " on the failure path only");
 
-  /** Per-value 128-bit and decimal operations for constant folding (change 123). */
+  /** Per-value 128-bit and decimal operations for constant folding. */
   public static final SupportEntry EXACT_SCALARS =
       implemented(
           "function",
@@ -374,7 +374,7 @@ public final class FunctionContracts {
               + " exact comparison of two mismatched exact types, exact INT128_MIN results, checked"
               + " UINT128 negation and INT128-backed decimals cast to UINT128");
 
-  /** Per-value floating operations for constant folding (change 122). */
+  /** Per-value floating operations for constant folding. */
   public static final SupportEntry FLOATING_SCALARS =
       implemented(
           "function",
@@ -386,7 +386,7 @@ public final class FunctionContracts {
               + " check, beyond native), and INT128 constants to floating types,"
               + " through the floating definitions, for constant folding");
 
-  /** Native fmod and pow over the floating types (change 122). */
+  /** Native fmod and pow over the floating types. */
   public static final SupportEntry FLOATING_MATH =
       implemented(
           "function",
@@ -441,7 +441,7 @@ public final class FunctionContracts {
               + " rejecting the letters Spark rejects, and Spark's cast grammar for text to DATE"
               + " and to a timestamp");
 
-  /** Bind-time folding of the casts among DATE and the timestamp types (change 124). */
+  /** Bind-time folding of the casts among DATE and the timestamp types. */
   public static final SupportEntry TIMESTAMP_SCALARS =
       implemented(
           "function",
@@ -473,7 +473,7 @@ public final class FunctionContracts {
               + " ABI version, the reason against fusion (empty when fusable), native source, and"
               + " the decimal constants after the value arguments");
 
-  /** A decimal definition's trailing constant (change 123). */
+  /** A decimal definition's trailing constant. */
   public static final SupportEntry KERNEL_CONSTANT =
       implemented(
           "function",

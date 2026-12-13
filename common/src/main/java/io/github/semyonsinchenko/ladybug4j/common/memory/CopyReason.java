@@ -14,7 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.StableCode;
  * 16-byte {@code month_day_nano} values an Arrow export writes for an {@code INTERVAL} value, whose
  * execution form holds microseconds. {@code UUID_BYTES} attributes the 16 big-endian bytes of
  * {@code arrow.uuid} an Arrow export writes for a {@code UUID}, whose execution form is the stored
- * little-endian {@code INT128} with its top bit flipped (change 158).
+ * little-endian {@code INT128} with its top bit flipped.
  *
  * <p>Codes are explicit values, never ordinals.
  */

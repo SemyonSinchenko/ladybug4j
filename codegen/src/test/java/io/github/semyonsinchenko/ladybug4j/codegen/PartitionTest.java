@@ -14,7 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** Runs, liveness, and fallible placement (design D6). */
+/** Runs, liveness, and fallible placement. */
 class PartitionTest {
 
   private static Partition partition(ExpressionStageRegion region) {

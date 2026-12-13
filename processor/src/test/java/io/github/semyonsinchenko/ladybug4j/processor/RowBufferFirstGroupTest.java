@@ -20,9 +20,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 135.5: a row buffer's first buffers are one buffer group when the group costs no more
- * bytes than separate buffers, so a one-row result batch of string columns costs one owner arena; a
- * buffer that grows leaves the group, and the group is released when its last member left it.
+ * A row buffer's first buffers are one buffer group when the group costs no more bytes than
+ * separate buffers, so a one-row result batch of string columns costs one owner arena; a buffer
+ * that grows leaves the group, and the group is released when its last member left it.
  */
 class RowBufferFirstGroupTest {
 

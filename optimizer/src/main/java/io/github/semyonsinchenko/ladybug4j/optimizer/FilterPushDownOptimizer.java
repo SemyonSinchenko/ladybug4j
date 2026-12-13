@@ -43,13 +43,13 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Native {@code FilterPushDownOptimizer} with the stage-17 scope (design D5, task 1.1 corrections).
- * Filters are collected through filters and cross products, and, unlike native, through extensions
- * to the lowest operator whose scope evaluates them; any other operator starts a new pushdown in
- * each child. Collected filters are re-applied above the operator where they stop, the one with the
- * lowest estimate first, ties in native order: equalities, then the others, each top-down. Without
- * statistics they are applied in that order, the first lowest. Only error-free conjuncts move ahead
- * of the conjuncts the plan applied before them (change 135.15).
+ * Native {@code FilterPushDownOptimizer} with the divergences below. Filters are collected through
+ * filters and cross products, and, unlike native, through extensions to the lowest operator whose
+ * scope evaluates them; any other operator starts a new pushdown in each child. Collected filters
+ * are re-applied above the operator where they stop, the one with the lowest estimate first, ties
+ * in native order: equalities, then the others, each top-down. Without statistics they are applied
+ * in that order, the first lowest. Only error-free conjuncts move ahead of the conjuncts the plan
+ * applied before them.
  *
  * <p>At a single-table node scan a primary-key equality with a constant (the planner's lookup
  * candidate) becomes a primary-key scan when the statistics report its index as {@code NATIVE} or
@@ -88,7 +88,7 @@ final class FilterPushDownOptimizer extends NativePass {
         yield predicates.isEmpty() && sameFilterChain(filter, pushed) ? filter : pushed;
       }
       // An optional cross product null-extends its build side, so a predicate above it must stay
-      // above it (design P5 of change 116): its children restart with no predicates.
+      // above it: its children restart with no predicates.
       case CrossProduct crossProduct
           when crossProduct.accumulateType() == AccumulateType.OPTIONAL_ -> {
         List<LogicalOperator> children = new ArrayList<>();
@@ -251,10 +251,10 @@ final class FilterPushDownOptimizer extends NativePass {
   }
 
   /**
-   * Native {@code popSecondaryARTEqualityComparison} (change 129.3): the first equality, in written
-   * order, between a non-primary-key property of the scanned node and a constant, whose property
-   * has a non-primary ART index the statistics report usable; the first such index in catalog order
-   * is used. The trace says why a candidate equality stays a filter.
+   * Native {@code popSecondaryARTEqualityComparison}: the first equality, in written order, between
+   * a non-primary-key property of the scanned node and a constant, whose property has a non-primary
+   * ART index the statistics report usable; the first such index in catalog order is used. The
+   * trace says why a candidate equality stays a filter.
    */
   private static Optional<PrimaryKeyScan> secondaryIndexScan(
       ScanNodeTable scan, List<BoundExpression> predicates, PassContext context) {
@@ -417,11 +417,11 @@ final class FilterPushDownOptimizer extends NativePass {
 
   /**
    * Native {@code appendFiltersStatsAware} restricted by requirement "Only error-free conjuncts
-   * move" (change 135.15): one filter at a time, the next being, among the conjuncts that may apply
-   * next, the one with the lowest estimate over the current root, ties to the first in {@link
-   * #nativeOrder}; without statistics the first such conjunct in that order. An error-free conjunct
-   * may always apply next; a conjunct that may raise only once every conjunct applied before it in
-   * the reference order has been applied. The reference order is the order the plan applied the
+   * move": one filter at a time, the next being, among the conjuncts that may apply next, the one
+   * with the lowest estimate over the current root, ties to the first in {@link #nativeOrder};
+   * without statistics the first such conjunct in that order. An error-free conjunct may always
+   * apply next; a conjunct that may raise only once every conjunct applied before it in the
+   * reference order has been applied. The reference order is the order the plan applied the
    * collected filters in, lowest first: the reverse of {@code collected}, which is top-down.
    */
   private static LogicalOperator reapply(

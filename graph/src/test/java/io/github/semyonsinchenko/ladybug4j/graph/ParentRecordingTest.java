@@ -88,9 +88,8 @@ class ParentRecordingTest {
   }
 
   /**
-   * "First-visit parents" (change 152): under first-visit activation node 3 keeps both level-2
-   * records, and node 1, which the edge {@code 3 -> 1} reaches again at level 3, only its level-1
-   * record.
+   * "First-visit parents": under first-visit activation node 3 keeps both level-2 records, and node
+   * 1, which the edge {@code 3 -> 1} reaches again at level 3, only its level-1 record.
    */
   @Test
   void firstVisitRecordsOnlyTheShortestLevel() throws Exception {

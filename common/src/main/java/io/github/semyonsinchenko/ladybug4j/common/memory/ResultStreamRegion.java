@@ -87,8 +87,8 @@ public final class ResultStreamRegion {
   /**
    * The first bump chunk of a stream. Chunks then double up to {@link Settings#chunkBytes()}, so a
    * one-row result reserves and allocates a few KiB, as a per-owner result did, instead of a whole
-   * chunk per stream (change 135.20 gate: LDBC q29, a one-row result, paid about 17 us more per
-   * execution on AWS with a 64 KiB first chunk).
+   * chunk per stream (LDBC q29, a one-row result, paid about 17 us more per execution on AWS with a
+   * 64 KiB first chunk).
    */
   public static final long FIRST_CHUNK_BYTES = 4L << 10;
 

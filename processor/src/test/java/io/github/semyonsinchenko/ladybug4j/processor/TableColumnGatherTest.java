@@ -185,10 +185,10 @@ class TableColumnGatherTest {
    * copy counts are exact.
    */
   /**
-   * Change 135.11: a string payload gathered from rows spread over several chunks, refs alternating
-   * between chunks, at sparse positions of a wider window with unmatched rows before the first,
-   * between and after the last match. Matched rows carry their value or null, every other row an
-   * empty value, the offsets ascend, and a steady-state write allocates no per-row object.
+   * A string payload gathered from rows spread over several chunks, refs alternating between
+   * chunks, at sparse positions of a wider window with unmatched rows before the first, between and
+   * after the last match. Matched rows carry their value or null, every other row an empty value,
+   * the offsets ascend, and a steady-state write allocates no per-row object.
    */
   @Tag("allocation")
   @Test

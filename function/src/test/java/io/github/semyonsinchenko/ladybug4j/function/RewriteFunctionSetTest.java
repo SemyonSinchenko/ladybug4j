@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
-/** Rewrite function sets and native rewrite overload matching (change 118, design D1). */
+/** Rewrite function sets and native rewrite overload matching. */
 class RewriteFunctionSetTest {
 
   private static final FunctionRegistry REGISTRY = FunctionRegistry.builtIn();

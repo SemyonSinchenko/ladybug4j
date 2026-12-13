@@ -18,9 +18,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * Deterministic reuse stress (task 7.4): default and non-default capacities, nullable fixed-width,
- * UTF-8, all selection forms, and packed slices over many alternating batches. The
- * allocation/reuse/discard counters reconcile and native bytes never grow with the batch count.
+ * Deterministic reuse stress: default and non-default capacities, nullable fixed-width, UTF-8, all
+ * selection forms, and packed slices over many alternating batches. The allocation/reuse/discard
+ * counters reconcile and native bytes never grow with the batch count.
  */
 class DataChunkPoolReuseStressTest {
 

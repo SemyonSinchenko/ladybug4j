@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
  * in memory ({@link CsrDeletesInMemory}), whose counts are hand-counted from its edge list. {@code
  * id(a) <> id(b)} and {@code a <> b} compare internal IDs, so their counts agree; {@code id(r)} is
  * the relationship's internal ID. This also pins {@code =} and {@code <>} over {@code INTERNAL_ID},
- * which were already registered (change 118, task 2.3).
+ * which were already registered.
  */
 class IdFunctionQueriesTest {
 

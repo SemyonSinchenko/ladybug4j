@@ -220,7 +220,7 @@ public final class StorageContracts {
           "native RelDataDirection codes FWD/BWD, bound and neighbor table resolution, and the "
               + "catalog-declared stored direction set");
 
-  /** How an extend scan treats bound IDs it cannot serve (change 135.1). */
+  /** How an extend scan treats bound IDs it cannot serve. */
   public static final SupportEntry BOUND_CAPTURE =
       implemented(
           "storage",
@@ -290,7 +290,7 @@ public final class StorageContracts {
               + "predicate columns first; the other projected columns decode only for the rows "
               + "that pass, and the filters above re-apply every predicate");
 
-  /** The rows of a relationship scan predicate stage grouped by served parent (change 145.1). */
+  /** The rows of a relationship scan predicate stage grouped by served parent. */
   public static final SupportEntry SERVED_PARENT_RUNS =
       implemented(
           "storage",
@@ -351,7 +351,7 @@ public final class StorageContracts {
           "LBJ-storage-node-table-scan-state",
           Set.of(StateOwnership.WORKER_LOCAL),
           "single-worker morsel iteration across node-group, chunked-group, and vector "
-              + "boundaries into dense stage-05 DataChunks of at most the execution vector"
+              + "boundaries into dense DataChunks of at most the execution vector"
               + " capacity, inside a read snapshot, over worker-local pins of the database's shared"
               + " page cache (read-only pinned pages, pins returned after every batch) and reusable"
               + " decode scratch; values, validity, internal IDs, and dictionary strings decode"
@@ -476,7 +476,7 @@ public final class StorageContracts {
               + "process-local rebuild cache held off-heap in DERIVED, pinned per read window, "
               + "evicted when unpinned, and rebuilt on next use");
 
-  /** A rebuilt time-ordered adjacency of one relationship direction and property (change 149). */
+  /** A rebuilt time-ordered adjacency of one relationship direction and property. */
   public static final SupportEntry TEMPORAL_ADJACENCY =
       implemented(
           "storage",
@@ -488,7 +488,7 @@ public final class StorageContracts {
               + "off-heap values, positions and node offsets (16 bytes per edge, 8 per node), "
               + "with a per-node range search returning native positions in ascending order");
 
-  /** The inclusive physical-value window of a range-bounded extend (change 149). */
+  /** The inclusive physical-value window of a range-bounded extend. */
   public static final SupportEntry TEMPORAL_ADJACENCY_BOUNDS =
       implemented(
           "storage",
@@ -498,7 +498,7 @@ public final class StorageContracts {
           "optional lower and upper bounds, inclusive or exclusive, normalized to inclusive "
               + "physical values; an empty window admits no value and nulls are never inside");
 
-  /** The identity of one temporal adjacency (change 149). */
+  /** The identity of one temporal adjacency. */
   public static final SupportEntry TEMPORAL_ADJACENCY_KEY =
       implemented(
           "storage",
@@ -507,7 +507,7 @@ public final class StorageContracts {
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "inner relationship table, stored direction and relationship property column");
 
-  /** The lazy temporal adjacencies of one database (change 149). */
+  /** The lazy temporal adjacencies of one database. */
   public static final SupportEntry TEMPORAL_ADJACENCY_STORE =
       implemented(
           "storage",
@@ -527,7 +527,7 @@ public final class StorageContracts {
               + "parameter whose estimated pass fraction is at most 0.5, or whose bound is a "
               + "parameter, or without an estimate, shown as adjacency=REBUILT(<property>)");
 
-  /** The worker-local range argument of an extend scan (change 149). */
+  /** The worker-local range argument of an extend scan. */
   public static final SupportEntry TEMPORAL_ADJACENCY_WINDOW =
       implemented(
           "storage",
@@ -782,11 +782,6 @@ public final class StorageContracts {
               + "storage metadata, node-scan and CSR relationship geometry/codecs; data pages, "
               + "index content, WAL replay, writes, and query execution stay unsupported");
 
-  /** Out-of-core spilling placeholder. */
-  public static final SupportEntry SPILLING =
-      placeholder(
-          "storage", "Spilling", "LBJ-storage-spilling", Set.of(StateOwnership.WORKER_LOCAL));
-
   /** The bounded virtual byte stream over one header page range. */
   public static final SupportEntry PAGE_RANGE_READER =
       implemented(
@@ -898,7 +893,6 @@ public final class StorageContracts {
         WRITE_PATH,
         CHECKPOINT_APPLICATION,
         WAL_REPLAY,
-        SPILLING,
         PAGE_RANGE,
         PAGE_FILE,
         NATIVE_FILE,

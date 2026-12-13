@@ -17,12 +17,12 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 /**
  * The order-by sink: native {@code OrderBy} with {@code OrderByMerge} folded into its {@link
  * OrderByScan}, or native {@code TopK} when it has a bound ({@code
- * src/processor/operator/order_by}; change 45 design D1, D2, D5). Each worker appends its input
- * rows to its own {@link SortRun}: the payloads of every expression in scope, with an unflat
- * payload group stored as one factorized range per row, the batch multiplicity as the row's weight,
- * and the keys encoded by {@link OrderKeys}. {@code combine} sorts the run and publishes it by
- * worker index; finalize only records the profile. The published runs stay owned by the shared
- * state, which the result scan borrows them from and releases each through.
+ * src/processor/operator/order_by}). Each worker appends its input rows to its own {@link SortRun}:
+ * the payloads of every expression in scope, with an unflat payload group stored as one factorized
+ * range per row, the batch multiplicity as the row's weight, and the keys encoded by {@link
+ * OrderKeys}. {@code combine} sorts the run and publishes it by worker index; finalize only records
+ * the profile. The published runs stay owned by the shared state, which the result scan borrows
+ * them from and releases each through.
  *
  * <p>A top-k bound {@code k = skip + limit} keeps each worker's state bounded: once a batch takes
  * the run above {@code max(10 240, 2k)} rows, as native {@code TopKBuffer::reduce} does, the worker
@@ -89,7 +89,7 @@ final class OrderBySink implements PhysicalOperator {
    * @param skip the top-k skip, 0 for a full sort
    * @param limit the top-k limit, -1 for a full sort
    * @param generatedStage whether the opt-in rule {@code GeneratedTopK} marked this top-k for the
-   *     generated top-k stage (change 136); false for a full sort
+   *     generated top-k stage; false for a full sort
    */
   OrderBySink(
       int id,
@@ -187,13 +187,13 @@ final class OrderBySink implements PhysicalOperator {
         type == PhysicalOperatorType.ORDER_BY ? OperatorSpill.of(context, id, "sort") : null);
   }
 
-  /** A full sort spills its runs (change 139); a top-k's state is bounded and never spills. */
+  /** A full sort spills its runs; a top-k's state is bounded and never spills. */
   @Override
   public boolean spillable() {
     return type == PhysicalOperatorType.ORDER_BY;
   }
 
-  /** The rows of one block of a sealed run: four vectors (change 139, design D1). */
+  /** The rows of one block of a sealed run: four vectors. */
   static int blockRows(int vectorCapacity) {
     return 4 * vectorCapacity;
   }
@@ -220,7 +220,7 @@ final class OrderBySink implements PhysicalOperator {
       return context;
     }
 
-    /** The finished workers' sorted runs move to one archive consumer (change 140). */
+    /** The finished workers' sorted runs move to one archive consumer. */
     @Override
     public void passEnded() {
       if (spill != null) {
@@ -377,7 +377,7 @@ final class OrderBySink implements PhysicalOperator {
     private long[] compactScratch = HeapScratch.emptyLongs();
     private final int rowCapacity;
     private SortRun run;
-    // Change 139: the worker's spillable consumer while a spilling full sort runs; else null.
+    // The worker's spillable consumer while a spilling full sort runs; else null.
     private SortConsumer consumer;
     private int runCount;
     private long boundary = -1;
@@ -471,10 +471,9 @@ final class OrderBySink implements PhysicalOperator {
     }
 
     /**
-     * The worker's full-sort state as a spillable consumer (change 139, design D1): its open run is
-     * the current {@link SortRun}; a seal sorts it and copies it into sorted blocks, a {@link
-     * SortedRun}. Its open bytes and growth are computed on the owning thread and cached for
-     * others.
+     * The worker's full-sort state as a spillable consumer: its open run is the current {@link
+     * SortRun}; a seal sorts it and copies it into sorted blocks, a {@link SortedRun}. Its open
+     * bytes and growth are computed on the owning thread and cached for others.
      */
     private final class SortConsumer extends SpillableConsumer {
 
@@ -764,7 +763,7 @@ final class OrderBySink implements PhysicalOperator {
     public void combine() {
       try {
         if (consumer != null) {
-          // Every row becomes a sealed run that the result scan merges (design D1).
+          // Every row becomes a sealed run that the result scan merges.
           if (run != null) {
             peakBytes = Math.max(peakBytes, run.allocatedBytes());
           }

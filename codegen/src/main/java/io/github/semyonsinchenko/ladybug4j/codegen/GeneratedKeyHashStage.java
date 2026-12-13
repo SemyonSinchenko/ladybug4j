@@ -5,9 +5,9 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.processor.KeyHashStage;
 
 /**
- * One worker's generated key hashing (change 136): it refreshes its {@link OperatorFrame} from the
- * operator's key views once per batch, after checking that every row it will read lies inside its
- * view, and runs the compiled class's hash phase over it.
+ * One worker's generated key hashing: it refreshes its {@link OperatorFrame} from the operator's
+ * key views once per batch, after checking that every row it will read lies inside its view, and
+ * runs the compiled class's hash phase over it.
  *
  * <p>Lifetime: worker-local ({@code WORKER_LOCAL}); the frame borrows the views' segments for one
  * call. It owns no native memory, so closing releases nothing.

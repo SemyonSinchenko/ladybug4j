@@ -30,9 +30,9 @@ class ExecutionRegionTest {
       new ExecutionRegion.Settings(CHUNK, 256L << 10, 1L << 30);
 
   /**
-   * Change 131: members are zeroed when handed out, not when their chunk is drawn, so memory a
-   * closed region dirtied and the allocator hands to the next region still reads as zero in every
-   * new member, and bytes after a member are not touched by its zeroing.
+   * Members are zeroed when handed out, not when their chunk is drawn, so memory a closed region
+   * dirtied and the allocator hands to the next region still reads as zero in every new member, and
+   * bytes after a member are not touched by its zeroing.
    */
   @Test
   void everyMemberReadsZeroAfterAnEarlierRegionDirtiedTheMemory() {
@@ -216,7 +216,7 @@ class ExecutionRegionTest {
       MemoryOwner large =
           MemoryOwner.allocate(
               allocator, SMALL.sizeThresholdBytes(), MemoryPurpose.DATA, governor, scope);
-      // Change 135.20: a grown replacement stays in the region at any size below the cap.
+      // A grown replacement stays in the region at any size below the cap.
       MemoryOwner grown =
           MemoryOwner.allocateGrown(
               allocator, SMALL.sizeThresholdBytes(), MemoryPurpose.DATA, governor, scope);

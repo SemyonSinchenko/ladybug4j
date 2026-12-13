@@ -26,16 +26,16 @@ import jdk.jfr.consumer.RecordedMethod;
 import jdk.jfr.consumer.RecordingFile;
 
 /**
- * The child JVM of {@link KernelJitStabilityTest} (change 124.11, design D6): warms the dense loops
- * of representative kernels - INT64 and DOUBLE compares with and without nulls and a Boolean AND,
- * over {@code ALL} and {@code BITMASK} selections, in result and filter modes - and, since change
- * 135.18, their per-row loops: the same kernels over an {@code INDEXED} selection, a string
- * equality and {@code CONTAINS}, an internal-ID equality, and the fallible INT64 {@code +}, over
- * every selection form, on batches of 2000 rows, not a multiple of 64 - then runs them in steady
- * state under a flight recording, and prints one {@code DEOPT <count> <method> <reason>} line per
- * kernel or bitmap-helper method deoptimized after warm-up, one {@code AT <count> <method> <reason>
- * line <n> bci <n> <instruction> <action>} line per place those deoptimizations happened, and one
- * {@code C2 <count> <method>} line per such method compiled at the top tier.
+ * The child JVM of {@link KernelJitStabilityTest}: warms the dense loops of representative kernels
+ * - INT64 and DOUBLE compares with and without nulls and a Boolean AND, over {@code ALL} and {@code
+ * BITMASK} selections, in result and filter modes - and their per-row loops: the same kernels over
+ * an {@code INDEXED} selection, a string equality and {@code CONTAINS}, an internal-ID equality,
+ * and the fallible INT64 {@code +}, over every selection form, on batches of 2000 rows, not a
+ * multiple of 64 - then runs them in steady state under a flight recording, and prints one {@code
+ * DEOPT <count> <method> <reason>} line per kernel or bitmap-helper method deoptimized after
+ * warm-up, one {@code AT <count> <method> <reason> line <n> bci <n> <instruction> <action>} line
+ * per place those deoptimizations happened, and one {@code C2 <count> <method>} line per such
+ * method compiled at the top tier.
  */
 final class KernelJitGuard {
 
@@ -200,9 +200,9 @@ final class KernelJitGuard {
   }
 
   /**
-   * The per-row loops of change 135.18: kernels without dense loops - a string equality and {@code
-   * CONTAINS}, an internal-ID equality - and the fallible INT64 {@code +}, which runs its per-row
-   * loop for every batch with nulls or a sparse selection.
+   * The per-row loops: kernels without dense loops - a string equality and {@code CONTAINS}, an
+   * internal-ID equality - and the fallible INT64 {@code +}, which runs its per-row loop for every
+   * batch with nulls or a sparse selection.
    */
   private static List<ExpressionEvaluator> perRowEvaluators(Batch batch) {
     List<ExpressionEvaluator> evaluators = new ArrayList<>(perRowFilters(batch));

@@ -14,7 +14,7 @@ import java.util.Set;
  */
 public final class CommonContracts {
 
-  /** Support status metadata; the meanings are fixed by the stage design. */
+  /** Support status metadata; the meanings are fixed. */
   public static final SupportEntry SUPPORT_STATUS =
       implemented(
           "common",
@@ -837,7 +837,7 @@ public final class CommonContracts {
           "explicit counted copy of selected rows into a dense window under CopyReason.COMPACT;"
               + " never implicit");
 
-  /** The spill directory and quota of a database (change 137). */
+  /** The spill directory and quota of a database. */
   public static final SupportEntry SPILL_OPTIONS =
       implemented(
           "common",
@@ -909,7 +909,7 @@ public final class CommonContracts {
           "row count, field nodes in schema preorder, and borrowed buffer segments in IPC"
               + " order");
 
-  /** The schema of a spill file, built in the physical forms spill files use (change 138). */
+  /** The schema of a spill file, built in the physical forms spill files use. */
   public static final SupportEntry SPILL_SCHEMA =
       implemented(
           "common",
@@ -921,7 +921,7 @@ public final class CommonContracts {
 
   /**
    * Spill forms of canonical value trees: their field nodes and borrowed buffers, and their restore
-   * into adopted spillable owners (change 138).
+   * into adopted spillable owners.
    */
   public static final SupportEntry SPILL_VECTORS =
       implemented(
@@ -973,7 +973,7 @@ public final class CommonContracts {
               + " compare-and-set; a pinned run is never spilled and a run is spilled at most"
               + " once");
 
-  /** The plan-aware memory planner of spillable state (change 137). */
+  /** The plan-aware memory planner of spillable state. */
   public static final SupportEntry MEMORY_PLANNER =
       implemented(
           "common",
@@ -984,7 +984,7 @@ public final class CommonContracts {
               + " minus client results, pinned, working and one batch's growth per consumer),"
               + " borrowing with revocation, denied reservations that spill sealed runs on their"
               + " own thread, and a pipeline-start minimum; the grouped aggregate, DISTINCT, the"
-              + " full sort and the hash-join build register consumers (changes 138-140)");
+              + " full sort and the hash-join build register consumers");
 
   /** The memory planner's view of one execution. */
   public static final SupportEntry QUERY_MEMORY_PLAN =

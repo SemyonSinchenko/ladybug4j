@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
+import static io.github.semyonsinchenko.ladybug4j.common.testing.NativeErrors.assertSameOutcome;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -23,10 +24,10 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
- * The {@code INT128}, {@code UINT128} and decimal definitions (change 123), against every {@code
- * exact-*} record of the native expression fixture and against independent {@link BigInteger} and
- * {@link BigDecimal} references. Definitions are reached by name, as the kernel descriptors name
- * them; a 128-bit result is read from its {@code Low} and {@code High} definitions.
+ * The {@code INT128}, {@code UINT128} and decimal definitions, against every {@code exact-*} record
+ * of the native expression fixture and against independent {@link BigInteger} and {@link
+ * BigDecimal} references. Definitions are reached by name, as the kernel descriptors name them; a
+ * 128-bit result is read from its {@code Low} and {@code High} definitions.
  */
 class ExactDefinitionsTest {
 
@@ -128,7 +129,7 @@ class ExactDefinitionsTest {
       }
     }
     assertTrue(checked > 1800, "checked " + checked);
-    // INT128_MIN results that native rejects are answers (change 135.17, D11).
+    // INT128_MIN results that native rejects are answers.
     assertTrue(ExpressionCases.records("exact-arith-error-beyond-native").size() > 20);
   }
 
@@ -154,7 +155,7 @@ class ExactDefinitionsTest {
         assertOutcome(record[2], kind.endsWith("-error"), outcome, String.join(" ", record));
       }
     }
-    // Native wraps a non-zero UINT128; Ladybug4j fails as 0 - v (change 135.17, D10).
+    // Native wraps a non-zero UINT128; Ladybug4j fails as 0 - v.
     List<String[]> beyond = ExpressionCases.records("exact-negate-beyond-native");
     assertFalse(beyond.isEmpty());
     for (String[] record : beyond) {
@@ -193,8 +194,8 @@ class ExactDefinitionsTest {
   }
 
   /**
-   * Change 135.17 (D13): a product capped at precision 38 is exact below 10^38 and fails with the
-   * multiplication message at or above it, past the INT128 range included, in both operand orders.
+   * A product capped at precision 38 is exact below 10^38 and fails with the multiplication message
+   * at or above it, past the INT128 range included, in both operand orders.
    */
   @Test
   void cappedProductsAreChecked() {
@@ -657,7 +658,7 @@ class ExactDefinitionsTest {
 
   private static void assertOutcome(String expected, boolean error, Outcome outcome, String what) {
     if (error) {
-      assertEquals(expected, outcome.failure(), what);
+      assertSameOutcome(expected, outcome.failure(), what);
     } else {
       assertEquals(null, outcome.failure(), what);
       assertEquals(expected, outcome.text(), what);
@@ -784,8 +785,8 @@ class ExactDefinitionsTest {
   // References
 
   /**
-   * INT128 arithmetic: exact, null where it fails. INT128_MIN operands and results are exact
-   * (change 135.17, D11), where native fails.
+   * INT128 arithmetic: exact, null where it fails. INT128_MIN operands and results are exact where
+   * native fails.
    */
   private static BigInteger signedReference(String operator, BigInteger left, BigInteger right) {
     BigInteger result =

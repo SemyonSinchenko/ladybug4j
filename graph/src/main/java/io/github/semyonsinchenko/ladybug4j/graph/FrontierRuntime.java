@@ -73,8 +73,8 @@ public final class FrontierRuntime implements AutoCloseable {
 
   /**
    * The nodes a level above the sources may expand from, by graph node table, or {@code null} for
-   * every node (change 152): a shortest-path search with a node predicate reaches a failing node as
-   * a destination but never continues through it.
+   * every node: a shortest-path search with a node predicate reaches a failing node as a
+   * destination but never continues through it.
    */
   private io.github.semyonsinchenko.ladybug4j.storage.SemiMask[] expansionMask;
 

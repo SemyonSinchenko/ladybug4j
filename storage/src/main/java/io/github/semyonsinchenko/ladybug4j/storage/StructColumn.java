@@ -62,7 +62,7 @@ final class StructColumn {
   private final Part[] parts;
   private final DecodeScratch scratch;
   private final ScanMetrics metrics;
-  // The scan's page pins, which the shared row segments read through (change 130.1).
+  // The scan's page pins, which the shared row segments read through.
   private final PagePins frames;
   private int[] gather = HeapScratch.emptyInts();
   private final int[] starts;

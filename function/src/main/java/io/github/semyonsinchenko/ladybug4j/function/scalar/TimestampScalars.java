@@ -7,8 +7,8 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.TimestampDefinitions;
 
 /**
  * One cast among {@code DATE} and the timestamp types through the {@link TimestampDefinitions}
- * definitions, for bind-time folding of a constant (change 124). A {@code DATE} value is its day
- * count widened to {@code long}; a timestamp value its count in the type's unit.
+ * definitions, for bind-time folding of a constant. A {@code DATE} value is its day count widened
+ * to {@code long}; a timestamp value its count in the type's unit.
  */
 public final class TimestampScalars {
 
@@ -28,7 +28,7 @@ public final class TimestampScalars {
    * timestamp type.
    *
    * @throws FunctionValueException with native's checked multiplication message when a conversion
-   *     step leaves the {@code INT64} range (beyond native, which wraps; design I3)
+   *     step leaves the {@code INT64} range (beyond native, which wraps)
    * @throws IllegalArgumentException when a type is not temporal
    */
   public static long cast(LogicalTypeId source, LogicalTypeId target, long value) {

@@ -10,8 +10,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Opens the stage-17 optimizer fixture database ({@code tools/generate-optimizer-fixtures.py})
- * through the production read path after verifying it against its manifest.
+ * Opens the optimizer fixture database ({@code tools/generate-optimizer-fixtures.py}) through the
+ * production read path after verifying it against its manifest.
  */
 final class OptimizerFixtures {
 

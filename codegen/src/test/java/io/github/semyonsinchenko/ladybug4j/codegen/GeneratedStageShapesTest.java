@@ -41,10 +41,10 @@ import org.junit.jupiter.api.Test;
 /**
  * Generated stages of the CASE, two-word, string, internal-ID, word-filter, fallible-projection and
  * mixed flat-and-unflat shapes against the scalar evaluators, with dense loops and with the set-bit
- * loop only (change 151.1): outputs, validity, selection, the per-operator counters and the first
- * error (row and message) are equal. Half the batches keep extreme values, so the fallible nodes
- * fail. Also: a literal never enters the class bytes, and an unresolvable definition fails the
- * region with {@code EMIT_FAILED}.
+ * loop only: outputs, validity, selection, the per-operator counters and the first error (row and
+ * message) are equal. Half the batches keep extreme values, so the fallible nodes fail. Also: a
+ * literal never enters the class bytes, and an unresolvable definition fails the region with {@code
+ * EMIT_FAILED}.
  */
 class GeneratedStageShapesTest {
 
@@ -258,10 +258,10 @@ class GeneratedStageShapesTest {
   }
 
   /**
-   * Change 151.3, the compare-to-bitmask flavor: every signed comparison of an {@code INT64} or
-   * {@code INT32} column with a constant, either operand order, equals the scalar evaluators with
-   * the flavor and in the forced scalar mode, over every selection form, tails, word edges, sliced
-   * bases and nulls; the flavor evaluates whole words of {@code ALL} batches only.
+   * The compare-to-bitmask flavor: every signed comparison of an {@code INT64} or {@code INT32}
+   * column with a constant, either operand order, equals the scalar evaluators with the flavor and
+   * in the forced scalar mode, over every selection form, tails, word edges, sliced bases and
+   * nulls; the flavor evaluates whole words of {@code ALL} batches only.
    */
   @Test
   void compareFlavorEqualsScalarAndForcedScalar() {

@@ -499,9 +499,9 @@ final class GeneratedRegionState implements OperatorLocalState {
   }
 
   /**
-   * Raises the failure a fused aggregate update (change 136) recorded in the frame for the current
-   * batch, as {@link #evaluateBatch} raises a region failure: the lowest failing node at its lowest
-   * row, under the operator of its step. Returns normally when nothing failed.
+   * Raises the failure a fused aggregate update recorded in the frame for the current batch, as
+   * {@link #evaluateBatch} raises a region failure: the lowest failing node at its lowest row,
+   * under the operator of its step. Returns normally when nothing failed.
    */
   void raiseFusedFailure() {
     if (frame.failedNode < 0) {

@@ -68,7 +68,7 @@ class FormatReadOnlyArchitectureTest {
             "\"ftruncate\"",
             "\"unlink\"",
             "\"mmap\"",
-            // Record locks are shared only (change 131.1, exclusive reads): never a write lock.
+            // Record locks are shared only (exclusive reads): never a write lock.
             "F_WRLCK",
             "F_SETLKW",
             "address()",

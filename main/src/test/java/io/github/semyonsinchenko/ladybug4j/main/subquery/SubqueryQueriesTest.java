@@ -66,9 +66,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 117 execution: {@code EXISTS} and {@code COUNT} subqueries and pattern expressions over an
- * in-memory graph return hand-derived results with 1 and 3 workers in interpreted, eager and
- * adaptive execution.
+ * {@code EXISTS} and {@code COUNT} subqueries and pattern expressions over an in-memory graph
+ * return hand-derived results with 1 and 3 workers in interpreted, eager and adaptive execution.
  *
  * <p>Graph: {@code N} persons {@code P(id, grp = id % 4)}; person {@code i} knows {@code i + 1}
  * (mod {@code N}) unless {@code i % 3 == 2}, and {@code i + 1} knows {@code i} back when {@code i %
@@ -426,7 +425,7 @@ class SubqueryQueriesTest {
   }
 
   /**
-   * Native {@code appendMarkJoin} sets no SIP prohibition (I5): a mark join whose probe side is
+   * Native {@code appendMarkJoin} sets no SIP prohibition: a mark join whose probe side is
    * estimated far larger than its build side is not {@code PROHIBIT_PROBE_TO_BUILD}, while the same
    * estimate prohibits it for an inner join.
    */
@@ -485,7 +484,7 @@ class SubqueryQueriesTest {
     assertTrue(failure.getMessage().contains("a.grp"), failure.getMessage());
   }
 
-  /** Change 154: an uncorrelated subquery joins its keyless aggregate by a cross product. */
+  /** An uncorrelated subquery joins its keyless aggregate by a cross product. */
   @Test
   void uncorrelatedSubquery() {
     List<String> all = new ArrayList<>();
@@ -578,9 +577,9 @@ class SubqueryQueriesTest {
    * Scenario "Cancel in a correlated subquery", with a memory denial and an evaluation error in the
    * subquery's build side: each fails the query with its diagnostic and leaves native bytes, owners
    * and leases at their baseline, with 1 and 3 workers. The cancellation and the denial are aimed
-   * at the expressions-scan pipeline through memory, as for change 116's correlated optional leg:
-   * the bound lies above the peak of every earlier pipeline and below that pipeline's own peak,
-   * which adds the distinct over the outer node IDs.
+   * at the expressions-scan pipeline through memory, as for a correlated optional leg: the bound
+   * lies above the peak of every earlier pipeline and below that pipeline's own peak, which adds
+   * the distinct over the outer node IDs.
    */
   @Test
   void cancelInACorrelatedSubquery() throws Exception {

@@ -22,7 +22,7 @@ dependencies {
     testFixturesImplementation(project(":function"))
 }
 
-// Stage-16 page-access probe on the mid-scale fixture: a bounded local measurement, not in check.
+// Page-access probe on the mid-scale fixture: a bounded local measurement, not in check.
 tasks.register<JavaExec>("pageAccessProbe") {
     group = "verification"
     description = "Runs the bounded page-access mechanism probe on the mid-scale fixture."
@@ -33,8 +33,7 @@ tasks.register<JavaExec>("pageAccessProbe") {
     timeout.set(Duration.ofMinutes(10))
 }
 
-// Block bit-unpacking routines are generated at build time from one layout definition
-// (change 124.9, design D8).
+// Block bit-unpacking routines are generated at build time from one layout definition.
 val unpackGen: SourceSet = sourceSets.create("unpackGen")
 
 val generatedBlockUnpack = layout.buildDirectory.dir("generated/sources/unpack/java/main")

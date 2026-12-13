@@ -45,15 +45,15 @@ class JfrEventsTest {
       "MATCH (a:Person)-[:knows]->(b:Person) RETURN a.ID, b.ID";
 
   /**
-   * A distinct capped at one group (change 44): each worker stops after its first batch, inside an
-   * unfinished morsel, whose events must still be committed.
+   * A distinct capped at one group: each worker stops after its first batch, inside an unfinished
+   * morsel, whose events must still be committed.
    */
   private static final String CAPPED_DISTINCT =
       "MATCH (a:Person)-[:knows]->(b:Person) RETURN DISTINCT a.gender LIMIT 1";
 
   /**
-   * A top-k with limit 0 (change 45): each worker stops after its first batch, inside an unfinished
-   * morsel, whose events must still be committed.
+   * A top-k with limit 0: each worker stops after its first batch, inside an unfinished morsel,
+   * whose events must still be committed.
    */
   private static final String LIMIT_ZERO_TOP_K =
       "MATCH (a:Person)-[:knows]->(b:Person) RETURN a.ID ORDER BY a.ID LIMIT 0";

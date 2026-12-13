@@ -9,17 +9,17 @@ import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
 import java.util.List;
 
 /**
- * The worker-local state of one adaptive region (design D2): the region's scalar operator states
- * over a {@link HandOffTap}, the batch counting that feeds the adaptive trigger, and the switch to
- * an adopt-mode {@link GeneratedRegionState} at a morsel boundary.
+ * The worker-local state of one adaptive region: the region's scalar operator states over a {@link
+ * HandOffTap}, the batch counting that feeds the adaptive trigger, and the switch to an adopt-mode
+ * {@link GeneratedRegionState} at a morsel boundary.
  *
  * <p>The interpreted path counts each batch it evaluates and measures the time the region's own
  * operators spend on it: one clock read pair per batch around the scalar chain, minus the time the
- * tap spent pulling the input (change 151.2). It adds the unreported deltas to the region's shared
- * totals once per morsel or per 1 024 batches, so no shared write happens per batch, and requests
- * compilation once the time reaches the adaptive time budget. The switch happens at most once per
- * worker and region, never inside a morsel. In verification mode the scalar chain keeps driving and
- * a dry generated state is compared on every later batch.
+ * tap spent pulling the input. It adds the unreported deltas to the region's shared totals once per
+ * morsel or per 1 024 batches, so no shared write happens per batch, and requests compilation once
+ * the time reaches the adaptive time budget. The switch happens at most once per worker and region,
+ * never inside a morsel. In verification mode the scalar chain keeps driving and a dry generated
+ * state is compared on every later batch.
  *
  * <p>Lifetime: one worker of one task ({@code WORKER_LOCAL}); {@link #close()} closes the generated
  * states first, then the scalar states in reverse order, exactly once.
@@ -43,7 +43,7 @@ final class AdaptiveRegionState implements OperatorLocalState {
   private GeneratedRegionState generated;
   private GeneratedRegionState dry;
 
-  /** The fused update of the sink this region feeds (change 136), or {@code null}. */
+  /** The fused update of the sink this region feeds, or {@code null}. */
   private FusedAggregateUpdate fusedUpdate;
 
   private OperatorLocalState current;

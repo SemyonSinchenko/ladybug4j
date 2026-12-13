@@ -16,8 +16,8 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Change 137 task 1.4: writing and reading a spill batch allocates a plan-sized number of heap
- * objects that does not grow with its rows, and writing allocates no native memory at all.
+ * Writing and reading a spill batch allocates a plan-sized number of heap objects that does not
+ * grow with its rows, and writing allocates no native memory at all.
  */
 @Timeout(600)
 @Tag(AllocationBudget.TAG)
@@ -92,8 +92,8 @@ class SpillAllocationTest {
   }
 
   /**
-   * Change 137, pipeline-runtime "Spill checks stay off the per-batch path": a consumer within its
-   * grant checks it without allocating and without asking the planner.
+   * Pipeline-runtime "Spill checks stay off the per-batch path": a consumer within its grant checks
+   * it without allocating and without asking the planner.
    */
   @Test
   void aGrantCheckWithinTheGrantAllocatesNothing() {

@@ -34,7 +34,7 @@ class KeyShapeTest {
     assertEquals(KeyType.INT64, shape.scalar());
     assertTrue(shape.orderable());
     assertEquals(KeyType.DOUBLE, KeyShape.of(LogicalType.of(LogicalTypeId.DOUBLE)).scalar());
-    // Change 122: floating keys order.
+    // Floating keys order.
     assertTrue(KeyShape.of(LogicalType.of(LogicalTypeId.DOUBLE)).orderable());
     assertEquals(KeyType.STRING, KeyShape.scalar(PhysicalTypeId.STRING).scalar());
     assertThrows(IllegalArgumentException.class, () -> KeyShape.scalar(PhysicalTypeId.LIST));
@@ -67,9 +67,9 @@ class KeyShapeTest {
   }
 
   /**
-   * Change 123, spec scenario "Exact numeric key leaves": {@code STRUCT(a INT128, b DECIMAL(9,
-   * 2))[]} is admitted with an {@code INT128} and an {@code INT32} leaf, ordered, and distinct from
-   * the same shape at another scale.
+   * Spec scenario "Exact numeric key leaves": {@code STRUCT(a INT128, b DECIMAL(9, 2))[]} is
+   * admitted with an {@code INT128} and an {@code INT32} leaf, ordered, and distinct from the same
+   * shape at another scale.
    */
   @Test
   void exactNumericLeavesAreAdmitted() {
@@ -127,7 +127,7 @@ class KeyShapeTest {
     assertTrue(failure.getMessage().contains("POINTER"), failure.getMessage());
   }
 
-  /** Change 144: an interval is a key leaf at every depth, as its own key type. */
+  /** An interval is a key leaf at every depth, as its own key type. */
   @Test
   void intervalKeysAreAdmittedAtEveryDepth() {
     LogicalType interval = LogicalType.of(LogicalTypeId.INTERVAL);
@@ -159,7 +159,7 @@ class KeyShapeTest {
   void orderedComparisonAdmitsBoolIntegerDateStringAndIdLeaves() {
     assertTrue(KeyShape.of(LogicalType.list(LogicalType.DATE)).orderable());
     assertTrue(KeyShape.of(LogicalType.list(LogicalType.BOOL)).orderable());
-    // Change 121: every integer width and SERIAL orders.
+    // Every integer width and SERIAL orders.
     assertTrue(KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.INT32))).orderable());
     assertTrue(KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.UINT8))).orderable());
     assertTrue(KeyShape.of(LogicalType.list(LogicalType.of(LogicalTypeId.SERIAL))).orderable());
@@ -167,7 +167,7 @@ class KeyShapeTest {
     assertTrue(KeyShape.of(LogicalType.list(LogicalType.INTERNAL_ID)).orderable());
   }
 
-  /** Change 114: paths and graph lists are admitted values but never keys. */
+  /** Paths and graph lists are admitted values but never keys. */
   @Test
   void pathsAndGraphListsHaveNoKeyShape() {
     LogicalType node =

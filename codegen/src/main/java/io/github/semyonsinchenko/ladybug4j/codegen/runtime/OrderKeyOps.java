@@ -7,9 +7,9 @@ import java.nio.ByteOrder;
 
 /**
  * The big-endian loads and stores of order-key records at byte offsets, for generated top-k stages
- * (change 136): the byte movement around the order-key definitions, as {@link StateOps} is for
- * aggregate state. A string key's prefix assembly stays with its value-form owner, {@link
- * Utf8Values}, which these calls forward to, so it has one implementation.
+ * : the byte movement around the order-key definitions, as {@link StateOps} is for aggregate state.
+ * A string key's prefix assembly stays with its value-form owner, {@link Utf8Values}, which these
+ * calls forward to, so it has one implementation.
  *
  * <p>Lifetime: stateless.
  */

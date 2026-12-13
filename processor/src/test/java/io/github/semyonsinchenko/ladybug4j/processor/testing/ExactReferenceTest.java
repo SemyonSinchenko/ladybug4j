@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor.testing;
 
+import static io.github.semyonsinchenko.ladybug4j.common.testing.NativeErrors.assertSameOutcome;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -19,9 +20,9 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
- * The row oracle's exact numeric semantics (change 123, design D7) against every {@code exact-*}
- * arithmetic, negation and cast record of the native expression fixture: values, native messages,
- * and Ladybug4j's outcome where the record is beyond native.
+ * The row oracle's exact numeric semantics against every {@code exact-*} arithmetic, negation and
+ * cast record of the native expression fixture: values, native messages, and Ladybug4j's outcome
+ * where the record is beyond native.
  */
 class ExactReferenceTest {
 
@@ -68,8 +69,12 @@ class ExactReferenceTest {
         } catch (FunctionValueException e) {
           outcome = kind.endsWith("beyond-native") ? "fail" : e.nativeMessage();
         }
-        String expected = kind.endsWith("beyond-native") ? record[6] : record[5];
-        assertEquals(expected, outcome, String.join(" ", record));
+        if (kind.equals("exact-arith-error")) {
+          assertSameOutcome(record[5], outcome, String.join(" ", record));
+        } else {
+          String expected = kind.endsWith("beyond-native") ? record[6] : record[5];
+          assertEquals(expected, outcome, String.join(" ", record));
+        }
         checked++;
       }
     }
@@ -89,10 +94,14 @@ class ExactReferenceTest {
         } catch (FunctionValueException e) {
           outcome = e.nativeMessage();
         }
-        assertEquals(record[2], outcome, String.join(" ", record));
+        if (kind.equals("exact-negate-error")) {
+          assertSameOutcome(record[2], outcome, String.join(" ", record));
+        } else {
+          assertEquals(record[2], outcome, String.join(" ", record));
+        }
       }
     }
-    // Native wraps a non-zero UINT128; Ladybug4j fails as 0 - x (change 135.17, D10).
+    // Native wraps a non-zero UINT128; Ladybug4j fails as 0 - x.
     for (String[] record : ExpressionCases.records("exact-negate-beyond-native")) {
       FunctionValueException failure =
           assertThrows(
@@ -123,8 +132,12 @@ class ExactReferenceTest {
         } catch (FunctionValueException e) {
           outcome = kind.endsWith("beyond-native") ? "fail" : e.nativeMessage();
         }
-        String expected = kind.endsWith("beyond-native") ? record[4] : record[3];
-        assertEquals(expected, outcome, String.join(" ", record));
+        if (kind.equals("exact-cast-error")) {
+          assertSameOutcome(record[3], outcome, String.join(" ", record));
+        } else {
+          String expected = kind.endsWith("beyond-native") ? record[4] : record[3];
+          assertEquals(expected, outcome, String.join(" ", record));
+        }
         checked++;
       }
     }

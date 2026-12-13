@@ -4,14 +4,15 @@ import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import java.util.Objects;
 
 /**
- * A query that native Ladybug {@code v0.22.1} rejects. The message is the exact native client text,
- * including its exception-class prefix ({@code Binder exception: }, {@code Catalog exception: },
- * {@code Conversion exception: }, {@code Runtime exception: }, or none for native errors raised
- * without one); the span locates the offending parsed construct on the original query text.
+ * A query that fails to bind. The message starts with its error category ({@code Binder exception:
+ * }, {@code Catalog exception: }, {@code Conversion exception: }, {@code Runtime exception: }, or
+ * none) and names the offending variable, value or type; it follows native Ladybug's wording where
+ * one exists, which is not binding. The span locates the offending parsed construct on the original
+ * query text.
  *
  * <p>Native raises some of these after binding (invalid {@code SKIP}/{@code LIMIT} values during
  * planning, aggregates outside a projection during mapping); Ladybug4j raises them at the end of
- * binding with the same text, so planning never sees them.
+ * binding, so planning never sees them.
  */
 public final class BinderException extends RuntimeException {
 

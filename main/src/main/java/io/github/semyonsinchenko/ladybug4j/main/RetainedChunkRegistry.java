@@ -15,9 +15,9 @@ import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * The retained-chunk caches of one database's prepared statements (change 135.9): one cache per
- * statement that runs more than once, at most {@link #MAX_CACHES}, the least recently used released
- * beyond that, and the {@code DERIVED} evictor of their idle chunks.
+ * The retained-chunk caches of one database's prepared statements: one cache per statement that
+ * runs more than once, at most {@link #MAX_CACHES}, the least recently used released beyond that,
+ * and the {@code DERIVED} evictor of their idle chunks.
  *
  * <p>Lifetime: owned by the database; {@link #close} releases every cache. Thread safety: guarded
  * by one lock; {@link #evict}, which runs on a reserving thread, only tries it.

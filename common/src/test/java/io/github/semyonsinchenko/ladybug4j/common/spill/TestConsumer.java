@@ -14,10 +14,10 @@ import org.apache.arrow.vector.types.pojo.FieldType;
 import org.apache.arrow.vector.types.pojo.Schema;
 
 /**
- * A spillable consumer with the sealed-run shape of changes 43 and 45: the owner appends chunks of
- * spillable memory to an open run, seals it into an immutable {@link Run}, and checks its grant at
- * each "batch". Every chunk is filled with a value derived from its sequence number, so a run read
- * back from its spill file proves its exact contents.
+ * A spillable consumer with the sealed-run shape of the blocking operators: the owner appends
+ * chunks of spillable memory to an open run, seals it into an immutable {@link Run}, and checks its
+ * grant at each "batch". Every chunk is filled with a value derived from its sequence number, so a
+ * run read back from its spill file proves its exact contents.
  */
 final class TestConsumer extends SpillableConsumer {
 

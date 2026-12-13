@@ -15,7 +15,7 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
-/** Unsupported plans fail before any plan is produced (task 3.6). */
+/** Unsupported plans fail before any plan is produced. */
 class UnsupportedPlansTest {
 
   private static void assertUnsupported(String construct, Runnable planning) {
@@ -71,7 +71,7 @@ class UnsupportedPlansTest {
             one.parameterSignature(),
             one.valueDependent());
     assertEquals(2, Planner.referenceGraphPlans(union).size(), "both single queries plan");
-    // Change 154: UNION is a distinct over a union of the planned single queries.
+    // UNION is a distinct over a union of the planned single queries.
     var plan = Planner.plan(union);
     assertEquals(
         io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType.DISTINCT,

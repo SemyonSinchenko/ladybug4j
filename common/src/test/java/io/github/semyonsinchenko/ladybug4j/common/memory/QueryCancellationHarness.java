@@ -12,9 +12,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.apache.arrow.memory.BufferAllocator;
 
 /**
- * Test-side, query-shaped cancellation harness over the stage-05 memory primitives: sibling workers
- * hold input, output, and scratch retains inside their own {@code WORKER} and {@code SINK} scopes;
- * one worker fails; the harness records the FIRST failure, cancels and joins the siblings within a
+ * Test-side, query-shaped cancellation harness over the memory primitives: sibling workers hold
+ * input, output, and scratch retains inside their own {@code WORKER} and {@code SINK} scopes; one
+ * worker fails; the harness records the FIRST failure, cancels and joins the siblings within a
  * finite timeout, closes every untransferred retain, and discards local sink state. A result holder
  * exists only between {@link #publishResult(List)} and a failure cleanup, so no partial result
  * escapes.

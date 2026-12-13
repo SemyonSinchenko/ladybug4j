@@ -14,7 +14,7 @@ package io.github.semyonsinchenko.ladybug4j.function.scalar;
  *   <li>{@code pow}: {@code pow(x, ±0)} and {@code pow(1, y)} are 1 and {@code pow(-1, ±inf)} is 1,
  *       NaN operands included, as C99 defines; a NaN base with an odd integer exponent gives the
  *       NaN's positive form. Finite results come from {@code StrictMath.pow} (fdlibm), which may
- *       differ from glibc by an ulp (design P5).
+ *       differ from glibc by an ulp.
  * </ul>
  */
 public final class FloatingMath {

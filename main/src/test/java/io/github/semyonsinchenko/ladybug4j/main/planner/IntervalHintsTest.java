@@ -35,9 +35,9 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 144, optimizer delta "Interval predicates use no statistics": native stores placeholder
- * statistics for {@code INTERVAL}, so a comparison gets no pushed predicate and no range estimate,
- * and the filter applies it.
+ * Optimizer "Interval predicates use no statistics": native stores placeholder statistics for
+ * {@code INTERVAL}, so a comparison gets no pushed predicate and no range estimate, and the filter
+ * applies it.
  */
 class IntervalHintsTest {
 

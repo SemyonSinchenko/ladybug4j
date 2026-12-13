@@ -63,7 +63,7 @@ final class LimitPushDownOptimizer extends NativePass {
       case Projection ignored -> descend(operator, skip, limit, context);
       case Accumulate ignored -> descend(operator, skip, limit, context);
       case RecursiveExtend extend -> recursiveExtend(extend, skip, limit, context);
-      // One row in, one row out (change 114): a limit reaches the tracking extend below.
+      // One row in, one row out: a limit reaches the tracking extend below.
       case PathPropertyProbe ignored -> descend(operator, skip, limit, context);
       case HashJoin join -> hashJoin(join, skip, limit, context);
       case Distinct distinct -> {

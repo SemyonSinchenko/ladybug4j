@@ -28,7 +28,7 @@ import java.util.Map;
  * The two count-chain rewrites of native {@code CountRelTableOptimizer} ({@code
  * count_rel_table_optimizer.cpp}, {@code tryRewriteExtendChainCount} and {@code
  * tryRewriteAntiEdgeChainCount}) over a keyless non-distinct {@code COUNT(*)} aggregate's input.
- * Each returns the rewritten leaf or the condition that declined it (change 124.6, design D1).
+ * Each returns the rewritten leaf or the condition that declined it.
  *
  * <p>Three native behaviours are corrected in the anti-edge match: {@code n2} is the top-join key
  * node rather than the second mark key, every direction is read relative to a named node, and an
@@ -373,7 +373,7 @@ final class CountChains {
 
     // The suffix: the top join side without the mark, a stack of extensions over one node scan
     // that forms a path with n2 at one end. Native requires the scan to be n2's; the walk from n2
-    // is the same whichever end the planner scans (design D1).
+    // is the same whichever end the planner scans.
     LogicalOperator suffix = contains(top.probe(), mark) ? top.build() : top.probe();
     List<Extend> suffixExtensions = new ArrayList<>();
     LogicalOperator current = skipProjections(suffix);

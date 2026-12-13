@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.graph;
 
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.implemented;
-import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.placeholder;
 
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
@@ -13,15 +12,6 @@ import java.util.Set;
  * this module.
  */
 public final class GraphContracts {
-
-  /** Graph entry contract. */
-  public static final SupportEntry GRAPH_ENTRY =
-      placeholder(
-          "graph", "GraphEntry", "LBJ-graph-graph-entry", Set.of(StateOwnership.IMMUTABLE_PLAN));
-
-  /** Graph path contract. */
-  public static final SupportEntry GRAPH_PATH =
-      placeholder("graph", "GraphPath", "LBJ-graph-path", Set.of(StateOwnership.BATCH_LOCAL));
 
   /** Path semantics at enumeration. */
   public static final SupportEntry PATH_SEMANTIC =
@@ -42,7 +32,7 @@ public final class GraphContracts {
           "used by variable-length patterns, and by SHORTEST and ALL SHORTEST over first-visit"
               + " parent records, one path per destination for SHORTEST");
 
-  /** WeightedShortestSearch: the search of WSHORTEST and ALL WSHORTEST patterns (change 152). */
+  /** WeightedShortestSearch: the search of WSHORTEST and ALL WSHORTEST patterns. */
   public static final SupportEntry WEIGHTED_SHORTEST_SEARCH =
       implemented(
           "graph",
@@ -171,7 +161,7 @@ public final class GraphContracts {
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "used by the variable-length patterns of MATCH");
 
-  /** TimeRespectingSearch runtime contract (changes 150 and 150.1). */
+  /** TimeRespectingSearch runtime contract. */
   public static final SupportEntry TIME_RESPECTING_SEARCH =
       implemented(
           "graph",
@@ -199,8 +189,6 @@ public final class GraphContracts {
   /** Every {@code graph} support entry in catalog order. */
   public static List<SupportEntry> all() {
     return List.of(
-        GRAPH_ENTRY,
-        GRAPH_PATH,
         PATH_SEMANTIC,
         PATH_ENUMERATOR,
         RECURSIVE_GRAPH,

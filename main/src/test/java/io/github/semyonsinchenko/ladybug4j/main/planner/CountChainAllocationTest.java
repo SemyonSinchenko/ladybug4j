@@ -20,12 +20,13 @@ import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
 import java.util.Random;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 124.6 task 2.2: a warmed {@code COUNT_EXTEND_CHAIN} allocates no Java object per edge, and
- * every execution of one prepared plan leases the same count vectors and returns them.
+ * A warmed {@code COUNT_EXTEND_CHAIN} allocates no Java object per edge, and every execution of one
+ * prepared plan leases the same count vectors and returns them.
  *
  * <p>Two graphs have the same node tables, so the same count vectors and morsels, and differ only
  * in their edges, eight times as many in the second. The heap difference of a warmed execution is
@@ -100,6 +101,7 @@ class CountChainAllocationTest {
   }
 
   @Test
+  @Tag("allocation")
   void warmedExecutionsAllocateNothingPerEdgeAndLeaseTheSameVectors() {
     long[][] few;
     long[][] many;

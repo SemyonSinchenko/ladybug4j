@@ -34,7 +34,7 @@ import org.junit.jupiter.api.Timeout;
 /**
  * The shared page cache seen through the main API: later queries hit pages of earlier ones, workers
  * share frames, execution pressure evicts unpinned frames, a cancelled query keeps no pin, and
- * concurrent queries over the stage-07, stage-09, and stage-10 fixtures return their sequential
+ * concurrent queries over the node-scan, CSR-scan, and index fixtures return their sequential
  * results under a small PAGE_CACHE share.
  */
 class DatabasePageCacheTest {

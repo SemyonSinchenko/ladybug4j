@@ -31,9 +31,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The byte-comparable key records (change 45 task 2.2) and the sorted run's Arrow-shaped columns
- * (task 2.1): unsigned comparison of encoded records gives the specified order, and a sealed run's
- * payload and weight columns read as Arrow vectors without a copy.
+ * The byte-comparable key records and the sorted run's Arrow-shaped columns: unsigned comparison of
+ * encoded records gives the specified order, and a sealed run's payload and weight columns read as
+ * Arrow vectors without a copy.
  */
 @Timeout(60)
 class SortRunTest {

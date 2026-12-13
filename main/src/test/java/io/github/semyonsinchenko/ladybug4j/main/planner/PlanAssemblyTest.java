@@ -29,7 +29,7 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
-/** Public plan assembly and cost-based retention of complete plans (design D4, D5). */
+/** Public plan assembly and cost-based retention of complete plans. */
 class PlanAssemblyTest {
 
   /** The leaf reached through first children: the scan a left-deep plan starts from. */

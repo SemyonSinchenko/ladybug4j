@@ -21,8 +21,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Change 150, {@code graph/time-respecting-expansion}: the state-carrying search over hand-checked
- * graphs. A level lists (node, multiplicity, emits) entries; values are microseconds.
+ * {@code graph/time-respecting-expansion}: the state-carrying search over hand-checked graphs. A
+ * level lists (node, multiplicity, emits) entries; values are microseconds.
  */
 class TimeRespectingSearchTest {
 
@@ -353,7 +353,7 @@ class TimeRespectingSearchTest {
     }
   }
 
-  // Change 150.1, design D4: dominance.
+  // Dominance.
 
   private static IntervalBound hours(Comparison comparison, long hours) {
     return new IntervalBound(comparison, 0, hours * HOUR);
@@ -513,7 +513,7 @@ class TimeRespectingSearchTest {
     assertTrue(dominatedTotal > 0, "dominated entries");
   }
 
-  // Change 150.1, design D5: ordered steps.
+  // Ordered steps.
 
   /**
    * Increasing values near {@code Long.MAX_VALUE} and decreasing ones near {@code Long.MIN_VALUE}:

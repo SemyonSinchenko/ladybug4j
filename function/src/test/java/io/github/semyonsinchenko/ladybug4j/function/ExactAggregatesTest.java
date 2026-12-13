@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function;
 
+import static io.github.semyonsinchenko.ladybug4j.common.testing.NativeErrors.assertSameOutcome;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -29,10 +30,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 123, design D8: {@code SUM}, {@code AVG}, {@code MIN} and {@code MAX} over the unsigned
- * and 128-bit types through the vector update, merge, {@code DISTINCT} and write paths: native's
- * values for the typed lists of the pipeline fixture ({@code aggregateEdgeValues.typedValues}),
- * native's overflow messages in processing order, and the hash-aggregate delta scenarios.
+ * {@code SUM}, {@code AVG}, {@code MIN} and {@code MAX} over the unsigned and 128-bit types through
+ * the vector update, merge, {@code DISTINCT} and write paths: native's values for the typed lists
+ * of the pipeline fixture ({@code aggregateEdgeValues.typedValues}), native's overflow messages in
+ * processing order, and the hash-aggregate delta scenarios.
  */
 class ExactAggregatesTest {
 
@@ -103,7 +104,7 @@ class ExactAggregatesTest {
 
   /**
    * Native's overflow messages in processing order; native wraps {@code (2^128 − 1) + (2^128 − 1)},
-   * which Ladybug4j fails like every other {@code UINT128} overflow (I4's beyond-native rule).
+   * which Ladybug4j fails like every other {@code UINT128} overflow (the beyond-native rule).
    */
   @Test
   @SuppressWarnings("unchecked")
@@ -118,11 +119,12 @@ class ExactAggregatesTest {
       AggregateOverflowException failure =
           assertThrows(
               AggregateOverflowException.class, () -> run(AggregateKind.SUM, type, argument));
-      String expected =
-          entry.containsKey("error")
-              ? (String) entry.get("error")
-              : AggregateOverflowException.UINT128_ADD;
-      assertEquals(expected, failure.getMessage(), (String) entry.get("name"));
+      String name = (String) entry.get("name");
+      if (entry.containsKey("error")) {
+        assertSameOutcome((String) entry.get("error"), failure.getMessage(), name);
+      } else {
+        assertEquals(AggregateOverflowException.UINT128_ADD, failure.getMessage(), name);
+      }
     }
   }
 

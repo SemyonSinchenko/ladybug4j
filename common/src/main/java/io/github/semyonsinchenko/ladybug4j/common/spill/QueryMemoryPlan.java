@@ -11,10 +11,9 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
 
 /**
- * The memory planner's view of one query (change 137 design D2-D6): its governor, its spillable
- * consumers, its pinned bytes, and its spill directory. With spilling on it is the governor's
- * {@link SpillHook}: a denied reservation of the query frees spillable memory through {@link
- * #free(long)} on the denied thread.
+ * The memory planner's view of one query: its governor, its spillable consumers, its pinned bytes,
+ * and its spill directory. With spilling on it is the governor's {@link SpillHook}: a denied
+ * reservation of the query frees spillable memory through {@link #free(long)} on the denied thread.
  *
  * <p>The runtime reports events, never per batch: a pipeline is starting ({@link
  * #pipelineStarting}), a consumer registers or finishes, state is pinned or unpinned. Every event
@@ -26,7 +25,7 @@ import java.util.concurrent.locks.LockSupport;
  */
 public final class QueryMemoryPlan implements SpillHook, AutoCloseable {
 
-  /** The bytes of one query by class (design D1). */
+  /** The bytes of one query by class. */
   public record Classes(long spillable, long pinned, long working) {}
 
   private final MemoryPlanner planner;
@@ -36,7 +35,7 @@ public final class QueryMemoryPlan implements SpillHook, AutoCloseable {
   private final AtomicLong pinnedBytes = new AtomicLong();
   private final AtomicLong borrowRefusals = new AtomicLong();
   private final AtomicLong pipelineStartWaitNanos = new AtomicLong();
-  // Spills of this query's runs in progress on any thread (change 138).
+  // Spills of this query's runs in progress on any thread.
   private final java.util.concurrent.atomic.AtomicInteger spillsInFlight =
       new java.util.concurrent.atomic.AtomicInteger();
   private SpillDirectory directory;
@@ -155,8 +154,8 @@ public final class QueryMemoryPlan implements SpillHook, AutoCloseable {
   /**
    * The SpillHook of the query's governor: spills runs on the calling thread. When that frees less
    * than {@code bytes} while other threads are spilling this query's runs, it waits for those
-   * spills, under the memory wait timeout, since their bytes return to the governor when they end
-   * (change 138); the caller then retries its reservation.
+   * spills, under the memory wait timeout, since their bytes return to the governor when they end;
+   * the caller then retries its reservation.
    */
   @Override
   public long free(long bytes) {

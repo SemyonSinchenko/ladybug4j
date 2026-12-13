@@ -26,9 +26,9 @@ final class RegionCompilation {
   final String analysisDetail;
 
   /**
-   * The fused arguments of the aggregate sink the region feeds (change 136, design D5), or {@code
-   * null}: the region's class then also updates the sink. Set whenever the region's IR has fusable
-   * arguments, also for a region that falls back, whose fallback then covers the sink's stage.
+   * The fused arguments of the aggregate sink the region feeds, or {@code null}: the region's class
+   * then also updates the sink. Set whenever the region's IR has fusable arguments, also for a
+   * region that falls back, whose fallback then covers the sink's stage.
    */
   final FusedArguments fused;
 
@@ -69,7 +69,7 @@ final class RegionCompilation {
 
   /**
    * Lowers, classifies, and partitions {@code region}, with {@code fuse} the arguments of the
-   * aggregate sink it feeds (change 136); never compiles.
+   * aggregate sink it feeds; never compiles.
    */
   static RegionCompilation analyze(Pipeline pipeline, ExpressionStageRegion region, boolean fuse) {
     StageIR ir;

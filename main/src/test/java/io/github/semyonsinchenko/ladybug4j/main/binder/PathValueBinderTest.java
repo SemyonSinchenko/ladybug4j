@@ -20,9 +20,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 114 design D3: path values, recursive relationship values, path functions, graph lists and
- * quantifiers bind with complete native types over an in-memory catalog, and the uses the tranche
- * does not take fail before planning with their stable diagnostics.
+ * Path values, recursive relationship values, path functions, graph lists and quantifiers bind with
+ * complete native types over an in-memory catalog, and the unsupported uses fail before planning
+ * with their stable diagnostics.
  */
 class PathValueBinderTest {
 

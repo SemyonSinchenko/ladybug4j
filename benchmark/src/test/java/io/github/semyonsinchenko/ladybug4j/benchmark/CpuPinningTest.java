@@ -19,8 +19,8 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * CPU pinning and machine facts (task 6.3 of change 102). The pinned process is a small probe JVM,
- * not a runner worker, so no runner JVM is forked.
+ * CPU pinning and machine facts. The pinned process is a small probe JVM, not a runner worker, so
+ * no runner JVM is forked.
  */
 @Timeout(120)
 class CpuPinningTest {

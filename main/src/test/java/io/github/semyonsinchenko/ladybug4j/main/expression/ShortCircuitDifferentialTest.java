@@ -16,12 +16,12 @@ import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 135.15, design D2: {@code AND} and {@code OR} whose right operand may raise, with false,
- * true and null left operands, nested in each other, in {@code NOT} and around {@code CASE}, over
- * random batches of every selection form; the interpreted evaluators and the eager generated stages
- * agree with the row reference evaluator on values, nulls, filter selections and the first error. A
- * flat right operand that may raise keeps its region scalar and is covered by the generated-region
- * semantics tests.
+ * {@code AND} and {@code OR} whose right operand may raise, with false, true and null left
+ * operands, nested in each other, in {@code NOT} and around {@code CASE}, over random batches of
+ * every selection form; the interpreted evaluators and the eager generated stages agree with the
+ * row reference evaluator on values, nulls, filter selections and the first error. A flat right
+ * operand that may raise keeps its region scalar and is covered by the generated-region semantics
+ * tests.
  */
 @Timeout(600)
 class ShortCircuitDifferentialTest {

@@ -29,8 +29,8 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 161: the optimizer rule interface, the built-in opt-in registry, configured sequences,
- * their validation, the trace of configured rules, and rule failures, over the benchmark schema.
+ * The optimizer rule interface, the built-in opt-in registry, configured sequences, their
+ * validation, the trace of configured rules, and rule failures, over the benchmark schema.
  */
 class OptimizerRulesTest {
 
@@ -278,8 +278,8 @@ class OptimizerRulesTest {
   }
 
   /**
-   * Change 136, rule-plugins "Top-k marked": {@code GeneratedTopK} marks the top-k order-by and
-   * nothing else, and is traced as changed with a reason line; without a top-k it changes nothing.
+   * Rule-plugins "Top-k marked": {@code GeneratedTopK} marks the top-k order-by and nothing else,
+   * and is traced as changed with a reason line; without a top-k it changes nothing.
    */
   @Test
   void theGeneratedTopKRuleMarksTheTopKOrderBy() {

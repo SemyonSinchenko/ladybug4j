@@ -79,8 +79,8 @@ import java.util.TreeSet;
  * primary-key access mode the opened index store cannot provide, fails with its stable diagnostic
  * before anything is constructed. Every semi masker's targets are resolved from plan structure in
  * the same pass; the side of a join that receives masks is mapped first, as native does, so each
- * masker finds its targets' physical operators (design D14). Mapping holds no snapshot, allocates
- * no native memory, and schedules nothing, so a failure has no side effect.
+ * masker finds its targets' physical operators. Mapping holds no snapshot, allocates no native
+ * memory, and schedules nothing, so a failure has no side effect.
  *
  * <p>Lifetime: one mapping call; the produced plan is immutable ({@code IMMUTABLE_PLAN}).
  */
@@ -89,7 +89,7 @@ public final class PhysicalMapper {
   private static final String PRIMARY_KEY_INDEX = "_PK";
 
   private final StorageView storage;
-  // The optimized plan whose pass estimates order scan predicate stages (change 135.8); null when
+  // The optimized plan whose pass estimates order scan predicate stages; null when
   // a subtree is mapped without one, which keeps application order.
   private LogicalPlan plan;
   private final List<PhysicalOperator> operators = new ArrayList<>();
@@ -97,10 +97,10 @@ public final class PhysicalMapper {
   private final Map<LogicalOperator, List<LogicalOperator>> maskerTargets = new IdentityHashMap<>();
   private final Map<LogicalOperator, String> maskerDirections = new IdentityHashMap<>();
   private final Map<LogicalOperator, PhysicalOperator> mappedTargets = new IdentityHashMap<>();
-  // The scan predicates of each sequential node scan under a filter chain (change 126 D1).
+  // The scan predicates of each sequential node scan under a filter chain.
   private final Map<LogicalOperator, List<ScanPredicates.Candidate>> scanPredicates =
       new IdentityHashMap<>();
-  // The filter each scan-predicate candidate came from, and the filters an extend owns (135.2).
+  // The filter each scan-predicate candidate came from, and the filters an extend owns.
   private final Map<ScanPredicates.Candidate, LogicalOperator.Filter> candidateFilters =
       new IdentityHashMap<>();
   private final Set<LogicalOperator.Filter> ownedFilters =
@@ -110,7 +110,7 @@ public final class PhysicalMapper {
   private final Set<LogicalOperator> unreadIdScans =
       java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 
-  /** The accumulate each expressions scan reads (change 116), and each accumulate's collector. */
+  /** The accumulate each expressions scan reads, and each accumulate's collector. */
   private Map<LogicalOperator.ExpressionsScan, LogicalOperator.Accumulate> expressionsScanLinks =
       Map.of();
 
@@ -251,8 +251,8 @@ public final class PhysicalMapper {
   }
 
   private static void rejectHashJoin(LogicalOperator.HashJoin join) {
-    // An optional leg or a subquery correlated through a non-ID expression (design P2 of change
-    // 116, maintainer decision of change 117).
+    // An optional leg or a subquery correlated through a non-ID expression
+    // (a maintainer decision).
     if (!join.valueConditions().isEmpty()) {
       throw HashJoin.reject(
           "HASH_JOIN key "
@@ -305,7 +305,7 @@ public final class PhysicalMapper {
     for (AggregateFunctionExpression function : aggregate.aggregates()) {
       try {
         AggregateKind kind = AggregateKind.of(function.overload());
-        // A decimal argument's physical type comes from its precision (change 123).
+        // A decimal argument's physical type comes from its precision.
         LogicalType argument =
             function.children().isEmpty() ? null : function.children().getFirst().type();
         new AggregateFunction(kind, argument == null ? null : argument.physicalType(), 0);
@@ -345,9 +345,8 @@ public final class PhysicalMapper {
   }
 
   /**
-   * Checks what binding and planning already guarantee for an order-by (change 45 design D1): keys
-   * of the order-key types, payloads with a row-buffer layout, and flat keys when the input has
-   * several groups.
+   * Checks what binding and planning already guarantee for an order-by: keys of the order-key
+   * types, payloads with a row-buffer layout, and flat keys when the input has several groups.
    */
   private static void requireOrderBy(LogicalOperator.OrderBy orderBy) {
     Schema input = orderBy.child().schema();
@@ -461,9 +460,9 @@ public final class PhysicalMapper {
   }
 
   /**
-   * How a hash join's build schema splits into stored columns (design D10, D11): the keys, the flat
-   * payloads (of key groups and flat groups), the subset of those outside the key groups, and one
-   * list per unflat non-key group. Probe keys are excluded from the payloads as native {@code
+   * How a hash join's build schema splits into stored columns: the keys, the flat payloads (of key
+   * groups and flat groups), the subset of those outside the key groups, and one list per unflat
+   * non-key group. Probe keys are excluded from the payloads as native {@code
    * excludeExpressions(expressionsToMaterialize, probeKeys)} does; so is any other build expression
    * already in scope on the probe side: it belongs to a join-key node bound on both sides, so its
    * values are equal, and native would only overwrite the probe's vector with them.
@@ -779,8 +778,8 @@ public final class PhysicalMapper {
 
   /**
    * One recursive extend's storage and predicate mapping, prepared before any operator is
-   * constructed (design D7, D9). {@link #nodeTables} is in {@link #graph} node order, and {@code
-   * stepPredicates} has one entry per graph step, {@code null} for a step without a predicate.
+   * constructed. {@link #nodeTables} is in {@link #graph} node order, and {@code stepPredicates}
+   * has one entry per graph step, {@code null} for a step without a predicate.
    */
   private record PreparedRecursive(
       RecursiveGraph graph,
@@ -805,9 +804,9 @@ public final class PhysicalMapper {
   /**
    * Resolves a recursive extend's storage: the graph topology, its node extents, the relationship
    * steps with their projected columns, and one {@link ExpressionDescription} per step for the
-   * relationship predicate. A property a step's table lacks becomes a typed null literal (design
-   * D9). An empty recursive pattern (the binder emptied the relationship entries) maps to an empty
-   * graph and emits no row.
+   * relationship predicate. A property a step's table lacks becomes a typed null literal. An empty
+   * recursive pattern (the binder emptied the relationship entries) maps to an empty graph and
+   * emits no row.
    */
   private void prepareRecursive(LogicalOperator.RecursiveExtend recursive) {
     if (preparedRecursive.containsKey(recursive)) {
@@ -1013,7 +1012,7 @@ public final class PhysicalMapper {
         .append(info.nodePredicate().isPresent() ? " nodePredicate" : "")
         .append(recursive.inputNodeMasked() ? " inputMask" : "")
         .append(recursive.outputNodeMasked() ? " outputMask" : "");
-    // An applied condition shows its state tuple and tests; a declined one says why (change 150).
+    // An applied condition shows its state tuple and tests; a declined one says why.
     recursive
         .timeRespecting()
         .ifPresent(
@@ -1110,9 +1109,9 @@ public final class PhysicalMapper {
   }
 
   /**
-   * Whether an applied condition's steps may read through the temporal adjacency (change 150.1,
-   * design D5): the opt-in rule {@code TimeRespectingOrderedSteps} marked it (change 161), an order
-   * or a gap bounds every step after the first, and the store is enabled.
+   * Whether an applied condition's steps may read through the temporal adjacency: the opt-in rule
+   * {@code TimeRespectingOrderedSteps} marked it, an order or a gap bounds every step after the
+   * first, and the store is enabled.
    */
   private boolean orderedSteps(TimeRespectingCondition condition) {
     return condition.applied()
@@ -1132,9 +1131,9 @@ public final class PhysicalMapper {
   }
 
   /**
-   * The runtime form of an applied condition (change 150): comparisons and interval words, or a
-   * parameter slot per bound (change 150.1). A search from the pattern's right node walks the
-   * path's relationships in reverse order.
+   * The runtime form of an applied condition: comparisons and interval words, or a parameter slot
+   * per bound. A search from the pattern's right node walks the path's relationships in reverse
+   * order.
    */
   private static RecursiveExtend.PlannedCondition searchCondition(
       TimeRespectingCondition condition, boolean reversed) {
@@ -1275,7 +1274,7 @@ public final class PhysicalMapper {
   }
 
   private static void rejectAccumulate(LogicalOperator.Accumulate accumulate) {
-    // REGULAR and unmarked OPTIONAL_ map; a logical accumulate carries no mark (change 116).
+    // REGULAR and unmarked OPTIONAL_ map; a logical accumulate carries no mark.
     switch (accumulate.accumulateType()) {
       case REGULAR, OPTIONAL_ -> {}
     }
@@ -1348,7 +1347,7 @@ public final class PhysicalMapper {
         collectScanPredicates(filter, layout);
         PhysicalOperator child = build(filter.child(), layout);
         if (ownedFilters.contains(filter)) {
-          // The extend below applies this conjunct to every batch (change 135.2).
+          // The extend below applies this conjunct to every batch.
           yield child;
         }
         ExpressionDescription predicate =
@@ -1533,7 +1532,7 @@ public final class PhysicalMapper {
 
   private PhysicalOperator extend(LogicalOperator.Extend extend, PipelineLayout layout) {
     DataPos boundPos = layout.position(extend.boundNode().internalId());
-    // Change 135.1: a logical Flatten of the bound group directly below the extend is fused into
+    // A logical Flatten of the bound group directly below the extend is fused into
     // the extend, which flattens the group in place as native ScanRelTable does; its native
     // counterpart is that in-place flatten. The logical plan keeps the Flatten.
     boolean flattensBound =
@@ -1581,15 +1580,15 @@ public final class PhysicalMapper {
   }
 
   /**
-   * The largest estimated pass fraction of an owned window that plans a temporal adjacency (change
-   * 149, design D6), measured by the change's AWS gate: windows of 0.5 % of the edges win, windows
-   * of 10 % and more lose. It matches the per-node rule of {@code TemporalAdjacencyWindow}.
+   * The largest estimated pass fraction of an owned window that plans a temporal adjacency,
+   * measured by an AWS gate: windows of 0.5 % of the edges win, windows of 10 % and more lose. It
+   * matches the per-node rule of {@code TemporalAdjacencyWindow}.
    */
   static final double TEMPORAL_ADJACENCY_MAX_PASS_FRACTION = 1.0 / 32;
 
   /**
    * One owned ordered comparison of a relationship property with a literal or a parameter, the
-   * candidate it is, and its side of the window (change 149).
+   * candidate it is, and its side of the window.
    */
   private record WindowSide(
       PropertyExpression property,
@@ -1598,16 +1597,16 @@ public final class PhysicalMapper {
       ScanRelTable.ParameterBound parameter) {}
 
   /**
-   * {@code scans} with a temporal adjacency planned by design D6 of change 149: with temporal
-   * adjacency {@code AUTO} or {@code EAGER}, the owned conjuncts of the extend include an
-   * error-free ordered comparison of one relationship property of type {@code INT64}, {@code
-   * INT32}, {@code DATE} or a timestamp type with a literal or parameter of that type, and the
-   * estimated pass fraction of that property's conjuncts is at most {@link
-   * #TEMPORAL_ADJACENCY_MAX_PASS_FRACTION}, or a bound is a parameter, or no estimate exists. Every
-   * such conjunct of the chosen property narrows the window, which is the tightest of their bounds.
-   * Each scan of a table that stores the property with that type in its direction reads through the
-   * adjacency; the others read every edge. The conjuncts stay owned predicates, so no row changes.
-   * With several eligible properties, the one with the smallest estimate wins.
+   * {@code scans} with a temporal adjacency planned: with temporal adjacency {@code AUTO} or {@code
+   * EAGER}, the owned conjuncts of the extend include an error-free ordered comparison of one
+   * relationship property of type {@code INT64}, {@code INT32}, {@code DATE} or a timestamp type
+   * with a literal or parameter of that type, and the estimated pass fraction of that property's
+   * conjuncts is at most {@link #TEMPORAL_ADJACENCY_MAX_PASS_FRACTION}, or a bound is a parameter,
+   * or no estimate exists. Every such conjunct of the chosen property narrows the window, which is
+   * the tightest of their bounds. Each scan of a table that stores the property with that type in
+   * its direction reads through the adjacency; the others read every edge. The conjuncts stay owned
+   * predicates, so no row changes. With several eligible properties, the one with the smallest
+   * estimate wins.
    */
   private List<ScanRelTable.RelScan> withTemporalAdjacency(
       LogicalOperator.Extend extend,
@@ -2368,9 +2367,9 @@ public final class PhysicalMapper {
   }
 
   /**
-   * Native {@code mapUnionAll} (change 154): each arm's columns go into a collector of their own,
-   * whose rows a union scan reads in arm order. The arms' columns line up by position with the
-   * union's; an internal ID is nullable when it is nullable in any arm.
+   * Native {@code mapUnionAll}: each arm's columns go into a collector of their own, whose rows a
+   * union scan reads in arm order. The arms' columns line up by position with the union's; an
+   * internal ID is nullable when it is nullable in any arm.
    */
   private PhysicalOperator union(LogicalOperator.Union union, PipelineLayout layout) {
     // The union's columns, each once; an arm supplies, for each, its own column at the first
@@ -2450,9 +2449,9 @@ public final class PhysicalMapper {
   }
 
   /**
-   * Native {@code mapUnwind} (change 153): a list that is not already a column is computed first,
-   * into an operator-owned flat chunk, by a projection; the unwind then reads one list per input
-   * tuple and writes its elements into the alias's chunk.
+   * Native {@code mapUnwind}: a list that is not already a column is computed first, into an
+   * operator-owned flat chunk, by a projection; the unwind then reads one list per input tuple and
+   * writes its elements into the alias's chunk.
    */
   private PhysicalOperator unwind(LogicalOperator.Unwind unwind, PipelineLayout layout) {
     PhysicalOperator child = build(unwind.child(), layout);
@@ -2585,10 +2584,10 @@ public final class PhysicalMapper {
   }
 
   /**
-   * Native {@code mapCrossProduct} (change 154): the build side is mapped first into an accumulate
-   * collector over every expression in its scope, stored as factorized tuples when they lie in
-   * several groups; the probe side streams, and the cross product reads the build tuples back for
-   * every probe batch. An optional cross product yields a row of nulls over an empty build.
+   * Native {@code mapCrossProduct}: the build side is mapped first into an accumulate collector
+   * over every expression in its scope, stored as factorized tuples when they lie in several
+   * groups; the probe side streams, and the cross product reads the build tuples back for every
+   * probe batch. An optional cross product yields a row of nulls over an empty build.
    */
   private PhysicalOperator crossProduct(LogicalOperator.CrossProduct cross, PipelineLayout layout) {
     Schema buildSchema = cross.build().schema();
@@ -2688,7 +2687,7 @@ public final class PhysicalMapper {
    * accumulate collected, mapped before this scan because a correlated leg's probe side maps first
    * ({@code BUILD_DEPENDS_ON_PROBE}). The scan's pipeline therefore depends on the collector's.
    */
-  /** The source of an in-query {@code CALL} (change 157): output column {@code i} at slot i. */
+  /** The source of an in-query {@code CALL}: output column {@code i} at slot i. */
   private PhysicalOperator tableFunctionCall(
       LogicalOperator.TableFunctionCall call, PipelineLayout layout) {
     DataPos first = layout.position(call.columns().getFirst());
@@ -2724,7 +2723,7 @@ public final class PhysicalMapper {
             "EXPRESSIONS_SCAN reads " + expression.render() + ", which its accumulate lacks");
       }
       // A factorized accumulate stores its unflat payloads as lists; the planner flattens the
-      // correlated expressions before the accumulate, so a scan never reads one (change 142).
+      // correlated expressions before the accumulate, so a scan never reads one.
       columns[i] = collector.shape().tupleColumn(payload);
       if (columns[i] < 0) {
         throw new PlannerInvariantException(
@@ -2778,7 +2777,7 @@ public final class PhysicalMapper {
     PipelineLayout childLayout = new PipelineLayout(input);
     if (aggregate.child() instanceof LogicalOperator.ScanNodeTable scan
         && countsRowsOnly(aggregate)) {
-      // count(*) over a scan reads its row multiplicity only, never the node IDs (design D9).
+      // count(*) over a scan reads its row multiplicity only, never the node IDs.
       unreadIdScans.add(scan);
     }
     PhysicalOperator childTop = build(aggregate.child(), childLayout);
@@ -2952,13 +2951,13 @@ public final class PhysicalMapper {
   }
 
   /**
-   * Native {@code mapOrderBy} (change 45 design D1): an order-by sink ending a pipeline over the
-   * child's own layout, a top-k when a limit is present and {@code skip + limit} does not overflow,
-   * else a full sort, then its result scan, which takes the next ID and starts the current
-   * pipeline. The payloads are every expression in the child's scope. Without unflat payload groups
-   * they are one stored row per selected tuple; otherwise the flat-part payloads are one row per
-   * batch and each unflat group a factorized range. Each output group's payloads must fill its
-   * first slots in the parent layout; their stored columns follow those slots.
+   * Native {@code mapOrderBy}: an order-by sink ending a pipeline over the child's own layout, a
+   * top-k when a limit is present and {@code skip + limit} does not overflow, else a full sort,
+   * then its result scan, which takes the next ID and starts the current pipeline. The payloads are
+   * every expression in the child's scope. Without unflat payload groups they are one stored row
+   * per selected tuple; otherwise the flat-part payloads are one row per batch and each unflat
+   * group a factorized range. Each output group's payloads must fill its first slots in the parent
+   * layout; their stored columns follow those slots.
    */
   private PhysicalOperator orderBy(LogicalOperator.OrderBy orderBy, PipelineLayout layout) {
     Schema input = orderBy.child().schema();
@@ -3222,9 +3221,9 @@ public final class PhysicalMapper {
   /**
    * Cuts the tree at sinks, adds the mask edges (a target's pipeline depends on its masker's), and
    * orders the pipelines by a depth-first walk that visits mask producers first, then structural
-   * dependencies in native order (design D14). For probe-to-build SIP this schedules the probe
-   * side's accumulate collector before the build side's own dependencies, as native schedules the
-   * join's third child first.
+   * dependencies in native order. For probe-to-build SIP this schedules the probe side's accumulate
+   * collector before the build side's own dependencies, as native schedules the join's third child
+   * first.
    *
    * <p>A resolved masker's pipeline ends at its join's build sink or accumulate collector, and its
    * targets lie in the opposite subtree of that join, so a mask edge never joins a pipeline to
@@ -3605,18 +3604,16 @@ public final class PhysicalMapper {
   }
 
   /**
-   * Native has no counterpart (change 126 D1): when {@code top} heads a chain of filters over a
-   * sequential node scan or an extend, conjuncts that read only the scan's projection become the
-   * scan's predicates, in application order (nearest the scan first). Every error-free such
-   * conjunct is taken, and a conjunct that may raise only when every conjunct applied before it in
-   * the chain is taken too, so it stays behind its guards (change 135.15, D2.3; for extends change
-   * 135.16). Conjuncts applied below the scan's operator hold for every row it sees and guard
-   * nothing here. An extend also takes {@code CASE} conjuncts over its relationship properties (the
-   * scores of change 135.16) and, with them, bound-side values: properties of groups flat at the
-   * extend other than its own (change 145.1). An extend owns the conjuncts its scan takes, and
-   * their filters are not mapped (change 135.2). A node scan does not: its filters stay, so they
-   * remain fusable into generated stages, and the scan samples (change 135.15 keeps that default;
-   * {@link ScanNodeTable} can own them).
+   * Native has no counterpart: when {@code top} heads a chain of filters over a sequential node
+   * scan or an extend, conjuncts that read only the scan's projection become the scan's predicates,
+   * in application order (nearest the scan first). Every error-free such conjunct is taken, and a
+   * conjunct that may raise only when every conjunct applied before it in the chain is taken too,
+   * so it stays behind its guards. Conjuncts applied below the scan's operator hold for every row
+   * it sees and guard nothing here. An extend also takes {@code CASE} conjuncts over its
+   * relationship properties and, with them, bound-side values: properties of groups flat at the
+   * extend other than its own. An extend owns the conjuncts its scan takes, and their filters are
+   * not mapped. A node scan does not: its filters stay, so they remain fusable into generated
+   * stages, and the scan samples (that default is kept; {@link ScanNodeTable} can own them).
    */
   private void collectScanPredicates(LogicalOperator.Filter top, PipelineLayout layout) {
     List<LogicalOperator.Filter> chain = new ArrayList<>();
@@ -3675,8 +3672,8 @@ public final class PhysicalMapper {
   }
 
   /**
-   * The bound side of an extend (change 145.1): the groups of its schema other than its own that
-   * are flat or single-state there, whose values are one per served parent, and where they live.
+   * The bound side of an extend: the groups of its schema other than its own that are flat or
+   * single-state there, whose values are one per served parent, and where they live.
    */
   private record BoundSide(Schema schema, int ownGroup, PipelineLayout layout) {
 
@@ -3817,12 +3814,12 @@ public final class PhysicalMapper {
           when type == LogicalTypeId.STRING && code == ColumnPredicate.EQUALS ->
           Optional.of(ColumnPredicate.stringEquals(value.value().copyBytes()));
       // A timestamp property compared with a constant of its own type compares the stored INT64
-      // values (change 124, design D9). A cast property is no PropertyExpression and never
+      // values. A cast property is no PropertyExpression and never
       // reaches this point.
       case BoundValue.TimestampValue value when value.type() == type ->
           Optional.of(ColumnPredicate.compare(code, value.value()));
-      // Floating predicates are not pushed into zone maps (a design non-goal of change 122), and
-      // 16-byte statistics never feed the 64-bit bounds (change 123).
+      // Floating predicates are not pushed into zone maps (a design non-goal), and
+      // 16-byte statistics never feed the 64-bit bounds.
       case BoundValue.IntegerValue _,
           BoundValue.Int128Value _,
           BoundValue.Uint128Value _,

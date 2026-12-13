@@ -17,10 +17,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/**
- * Insert-or-find with the bounded worker directory, resets that seal runs, and run publication
- * (change 43 tasks 3.2 and 3.3).
- */
+/** Insert-or-find with the bounded worker directory, resets that seal runs, and run publication. */
 class HashTableFindOrAppendTest {
 
   private final MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
@@ -130,11 +127,10 @@ class HashTableFindOrAppendTest {
   }
 
   /**
-   * Change 135.3: integer-like keys of at most two words are compared through the directory's key
-   * words in calls whose key views hold no null. Calls with and without nulls alternate, so
-   * null-free calls meet entries (null keys included) that calls with nulls inserted, through
-   * directory growth and, with a constant hash, through long probe runs; a key of three words keeps
-   * the stored compare.
+   * Integer-like keys of at most two words are compared through the directory's key words in calls
+   * whose key views hold no null. Calls with and without nulls alternate, so null-free calls meet
+   * entries (null keys included) that calls with nulls inserted, through directory growth and, with
+   * a constant hash, through long probe runs; a key of three words keeps the stored compare.
    */
   @Test
   void keyWordsAgreeWithTheStoredCompareAcrossCallsWithAndWithoutNulls() {

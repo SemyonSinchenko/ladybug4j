@@ -5,9 +5,9 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 
 /**
  * The located physical contract of a relationship-table count: native {@code CountRelTable} ({@code
- * src/processor/operator/scan/count_rel_table.cpp}). Implemented by stage 22. Until then the mapper
- * rejects a plan containing it with this contract's stable diagnostic, before a snapshot is
- * acquired, a buffer is allocated, or a task is scheduled.
+ * src/processor/operator/scan/count_rel_table.cpp}). Not implemented yet: the mapper rejects a plan
+ * containing it with this contract's stable diagnostic, before a snapshot is acquired, a buffer is
+ * allocated, or a task is scheduled.
  *
  * <p>Lifetime: no instances; mapping-time diagnostic only.
  */

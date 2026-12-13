@@ -27,18 +27,19 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Change 140: a hash join whose build exceeds a small query limit with a spill directory spills
- * partition runs and returns the rows of the same query without spilling, for inner, left, mark and
- * count joins, with one and several workers; a probe below a sink runs in passes; a probe in the
- * root pipeline reads its table back or fails with the memory diagnostic; cancellation leaves no
- * spill file.
+ * A hash join whose build exceeds a small query limit with a spill directory spills partition runs
+ * and returns the rows of the same query without spilling, for inner, left, mark and count joins,
+ * with one and several workers; a probe below a sink runs in passes; a probe in the root pipeline
+ * reads its table back or fails with the memory diagnostic; cancellation leaves no spill file.
  */
 @Timeout(900)
+@Tag("slow")
 class JoinSpillQueriesTest {
 
   private static final int N = 200_000;

@@ -34,8 +34,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The drain of design D5 of change 102: a multi-batch engine result read to the end and released,
- * and the per-batch allocation of the drain over a long stream.
+ * The result drain: a multi-batch engine result read to the end and released, and the per-batch
+ * allocation of the drain over a long stream.
  */
 @Timeout(120)
 class ResultDrainTest {

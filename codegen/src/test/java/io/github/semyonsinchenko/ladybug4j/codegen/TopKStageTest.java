@@ -33,11 +33,11 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 136 task 6.1, order-by spec "Records equal the interpreted encoding": the generated top-k
- * stage writes, for one-, two- and three-key schemas over every order-key type, ascending,
- * descending and mixed, with nulls, ties, NaN, signed zeros and strings longer than the prefix,
- * exactly the records the interpreted value-form encoders write, and its leading-key pre-filter
- * keeps exactly the rows the interpreted pre-filter keeps.
+ * Order-by spec "Records equal the interpreted encoding": the generated top-k stage writes, for
+ * one-, two- and three-key schemas over every order-key type, ascending, descending and mixed, with
+ * nulls, ties, NaN, signed zeros and strings longer than the prefix, exactly the records the
+ * interpreted value-form encoders write, and its leading-key pre-filter keeps exactly the rows the
+ * interpreted pre-filter keeps.
  */
 class TopKStageTest {
 

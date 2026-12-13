@@ -10,7 +10,7 @@ import java.util.List;
  * The immutable decoded storage-metadata snapshot of one database: the ID-sorted node-table
  * section, the relationship-group section, and the consumed page-manager tail. Every record carries
  * the absolute source location ({@code page p offset o} inside the metadata page range) it was
- * decoded from, so stage-07+ readers navigate without re-deriving layout.
+ * decoded from, so the column and index readers navigate without re-deriving layout.
  *
  * <p>The page-manager tail is consumed and reported but never interpreted; index storage buffers
  * and HyperLogLog registers stay bounded opaque bytes. {@link #consumedBytes()} is the exact number

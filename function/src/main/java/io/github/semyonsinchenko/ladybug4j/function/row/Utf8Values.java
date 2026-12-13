@@ -272,7 +272,7 @@ public final class Utf8Values {
   /**
    * Encodes the UTF-8 order key of the {@code length} bytes at {@code start} of {@code data} at
    * {@code at} of {@code records}: the null byte, the 12-byte zero-padded prefix, the length byte.
-   * {@link #encodeOrderKeys} and the generated top-k stage (change 136) both call it.
+   * {@link #encodeOrderKeys} and the generated top-k stage both call it.
    */
   public static void encodeOrderKey(
       MemorySegment records, long at, MemorySegment data, long start, long length, boolean desc) {

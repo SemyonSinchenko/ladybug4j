@@ -42,8 +42,7 @@ public interface PhysicalOperator {
 
   /**
    * Whether a source produces the same tuples when its pipeline runs again with a fresh shared
-   * state: a storage scan within one snapshot does (change 140, design D4); a scan of an earlier
-   * pipeline's state need not.
+   * state: a storage scan within one snapshot does; a scan of an earlier pipeline's state need not.
    */
   default boolean repeatableSource() {
     return false;
@@ -66,8 +65,7 @@ public interface PhysicalOperator {
   /**
    * The exact work this source hands out in the execution of {@code context}: the rows its morsels
    * cover, read from its installed shared state before any worker starts, or -1 when the source
-   * cannot tell. It sets the pipeline's worker count (change 128, design D1), so it must be exact,
-   * never an estimate.
+   * cannot tell. It sets the pipeline's worker count, so it must be exact, never an estimate.
    */
   default long exactWork(ExecutionContext context) {
     return -1;
@@ -75,19 +73,17 @@ public interface PhysicalOperator {
 
   /**
    * The operators other than this one whose shared states this operator reads, such as a probe's
-   * build or a scan's producing sink (change 137 design D7). The execution closes a finished shared
-   * state after the last pipeline that reads it, so every such read must be declared here; the
-   * masks a target reads are known from the plan and need no declaration. Called once when the plan
-   * is built.
+   * build or a scan's producing sink. The execution closes a finished shared state after the last
+   * pipeline that reads it, so every such read must be declared here; the masks a target reads are
+   * known from the plan and need no declaration. Called once when the plan is built.
    */
   default int[] sharedStateReads() {
     return new int[0];
   }
 
   /**
-   * Whether this sink's worker states are spillable consumers (change 137): its pipeline then
-   * starts only when each worker's consumer can get the minimum run size. No sink is spillable
-   * before change 138.
+   * Whether this sink's worker states are spillable consumers: its pipeline then starts only when
+   * each worker's consumer can get the minimum run size.
    */
   default boolean spillable() {
     return false;

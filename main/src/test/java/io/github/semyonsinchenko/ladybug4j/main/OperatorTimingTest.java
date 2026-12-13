@@ -10,8 +10,8 @@ import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 129, design D5: an execution times its operators only when its profile was requested, as
- * native times them only under {@code PROFILE}; every other metric is recorded either way.
+ * An execution times its operators only when its profile was requested, as native times them only
+ * under {@code PROFILE}; every other metric is recorded either way.
  */
 class OperatorTimingTest {
 

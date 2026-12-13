@@ -238,7 +238,7 @@ public final class ValueWriter implements AutoCloseable {
     }
   }
 
-  // Incremental computed strings (change 156): a definition appends a value's bytes between
+  // Incremental computed strings: a definition appends a value's bytes between
   // beginText and endText, into the same accounted buffer writeText copies into.
 
   /** Starts the computed string of the next {@link #endText} at the buffer's end. */

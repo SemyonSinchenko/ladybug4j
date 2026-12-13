@@ -21,8 +21,8 @@ import java.util.function.IntFunction;
  * per-table index storage info whose storage buffer stays opaque), the relationship-group section
  * (per inner table the node pair plus its catalog-declared per-direction CSR node-group
  * collections), and the trailing page-manager section consumed as a validated bounded opaque tail.
- * Every record carries the absolute source page and offset it was decoded from, so reports and
- * stage-07+ readers can navigate without re-deriving layout.
+ * Every record carries the absolute source page and offset it was decoded from, so reports and the
+ * column and index readers can navigate without re-deriving layout.
  *
  * <p>Validation (before the snapshot publishes): every storage table ID exists in the decoded
  * catalog, every inner relationship info resolves to node tables, node-group and CSR page ranges

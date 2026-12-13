@@ -237,10 +237,9 @@ class MidScaleCsrTest {
   }
 
   /**
-   * Change 129.2: one-node bound batches of one CSR node group share one expansion window. Later
-   * nodes read no page the window holds again, and the window's pins return to the page cache at a
-   * node-group change, after {@link RelTableScanState#WINDOW_BATCHES} batches, on a failure, and on
-   * close.
+   * One-node bound batches of one CSR node group share one expansion window. Later nodes read no
+   * page the window holds again, and the window's pins return to the page cache at a node-group
+   * change, after {@link RelTableScanState#WINDOW_BATCHES} batches, on a failure, and on close.
    */
   @Test
   void consecutiveBoundNodesShareAnExpansionWindowUntilItsBounds() {

@@ -12,9 +12,9 @@ import java.util.List;
 
 /**
  * The shared test schemas, built in code in the DDL order of the native schema-only catalog
- * fixtures that binder, planner and optimizer tests bound against before (change 146). The storage
- * in-memory conformance test checks each against its native catalog, so table, property and column
- * IDs, which bound expressions and unique names carry, match native.
+ * fixtures that binder, planner and optimizer tests bound against before. The storage in-memory
+ * conformance test checks each against its native catalog, so table, property and column IDs, which
+ * bound expressions and unique names carry, match native.
  */
 public final class TestSchemas {
 

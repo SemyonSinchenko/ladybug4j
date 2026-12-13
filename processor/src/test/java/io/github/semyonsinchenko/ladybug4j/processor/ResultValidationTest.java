@@ -37,11 +37,11 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Checkpoint fingerprint validation of an execution (change 131.1): once, at snapshot acquisition,
- * counted in the profile; a published batch and end-of-stream validate nothing, so a change of the
- * file while a query streams does not fail it, and the next acquisition refuses the changed file
- * with {@code LBJ-storage-database-changed}. Each test runs over its own quiescent temp file, which
- * the test rewrites in place.
+ * Checkpoint fingerprint validation of an execution: once, at snapshot acquisition, counted in the
+ * profile; a published batch and end-of-stream validate nothing, so a change of the file while a
+ * query streams does not fail it, and the next acquisition refuses the changed file with {@code
+ * LBJ-storage-database-changed}. Each test runs over its own quiescent temp file, which the test
+ * rewrites in place.
  */
 @Timeout(60)
 class ResultValidationTest {

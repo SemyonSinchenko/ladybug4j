@@ -25,9 +25,9 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
- * The structure of change 149 (design D1): content and order per bound node (nulls last, ties in
- * native order), the per-node range search with inclusive and exclusive bounds on either side,
- * bound normalization, widened {@code INT32} and {@code DATE} values, and the in-place sort.
+ * The temporal adjacency structure: content and order per bound node (nulls last, ties in native
+ * order), the per-node range search with inclusive and exclusive bounds on either side, bound
+ * normalization, widened {@code INT32} and {@code DATE} values, and the in-place sort.
  */
 class TemporalAdjacencyTest {
 

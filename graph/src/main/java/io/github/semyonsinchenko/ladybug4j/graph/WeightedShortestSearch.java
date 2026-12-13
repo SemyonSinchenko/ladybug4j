@@ -23,10 +23,10 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * The search of a weighted shortest path (change 152): native {@code WSHORTEST} and {@code ALL
- * WSHORTEST} from one source at a time. A path's cost is the sum of its relationships' weights; the
- * result to each destination is the lowest cost over every path of at most {@code maxLevel} hops,
- * and with {@code allPaths} every path of that cost, otherwise the first one found.
+ * The search of a weighted shortest path: native {@code WSHORTEST} and {@code ALL WSHORTEST} from
+ * one source at a time. A path's cost is the sum of its relationships' weights; the result to each
+ * destination is the lowest cost over every path of at most {@code maxLevel} hops, and with {@code
+ * allPaths} every path of that cost, otherwise the first one found.
  *
  * <p>Native relaxes costs in place over at most {@code maxLevel} frontier rounds, so a cost can mix
  * paths of different rounds and its result depends on thread order. This search keeps a state per

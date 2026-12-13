@@ -39,7 +39,7 @@ import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 120 "Parameter binding", "Parameters are never constant", "Missing and unused parameters"
+ * Scenarios "Parameter binding", "Parameters are never constant", "Missing and unused parameters"
  * and parameter {@code SKIP}/{@code LIMIT} over an in-memory catalog.
  */
 class ParameterBindingTest {

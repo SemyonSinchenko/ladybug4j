@@ -39,7 +39,7 @@ public enum ScalarImplementation implements StableCode {
   MIN(63),
   MAX(64),
 
-  // List and array functions (change 109), over complete LIST/ARRAY operand types.
+  // List and array functions, over complete LIST/ARRAY operand types.
   /** {@code LIST_CREATION}: a list of its arguments, null elements kept. */
   LIST_CREATION(70),
   /** {@code ARRAY_VALUE}: a fixed-size array of its arguments. */
@@ -65,7 +65,7 @@ public enum ScalarImplementation implements StableCode {
   /** {@code LIST_FILTER}: the elements whose lambda body is a valid {@code true}. */
   LIST_FILTER(83),
 
-  // List quantifiers (change 114): list lambdas counting the elements whose predicate is a valid
+  // List quantifiers: list lambdas counting the elements whose predicate is a valid
   // true, mapped to BOOL by the quantifier's comparison with the list size.
   /** {@code ALL}: every element's predicate is true. */
   QUANTIFIER_ALL(84),
@@ -76,7 +76,7 @@ public enum ScalarImplementation implements StableCode {
   /** {@code SINGLE}: exactly one element's predicate is true. */
   QUANTIFIER_SINGLE(87),
 
-  // Struct, map and union functions (change 112), over complete STRUCT/MAP/UNION operand types.
+  // Struct, map and union functions, over complete STRUCT/MAP/UNION operand types.
   /** {@code STRUCT_PACK} and struct literals: a valid struct of its arguments, nulls kept. */
   STRUCT_PACK(90),
   /** {@code STRUCT_EXTRACT} and field access: the field named by the bound literal key. */
@@ -107,7 +107,7 @@ public enum ScalarImplementation implements StableCode {
    */
   PATTERN_PACK(102),
 
-  // Path values (change 114).
+  // Path values.
   /**
    * The path evaluator's assembly: a {@code RECURSIVE_REL} of its segments' node values,
    * relationship values and recursive relationship values. Registered as an internal descriptor
@@ -125,7 +125,7 @@ public enum ScalarImplementation implements StableCode {
   /** {@code PROPERTIES(list, key)}: the named field of every element of a graph list. */
   PROPERTIES(108),
 
-  // Checked INT64 arithmetic (change 119); every other arithmetic overload is UNIMPLEMENTED.
+  // Checked INT64 arithmetic; every other arithmetic overload is UNIMPLEMENTED.
   ADD(110),
   SUBTRACT(111),
   MULTIPLY(112),
@@ -135,7 +135,7 @@ public enum ScalarImplementation implements StableCode {
   MODULO(114),
   NEGATE(115),
 
-  // Integer casts (change 121), one per physical target width; a SERIAL target is the INT64 cast.
+  // Integer casts, one per physical target width; a SERIAL target is the INT64 cast.
   // A narrowing cast fails on a value outside the target range.
   CAST_TO_INT64(116),
   CAST_TO_INT32(117),
@@ -146,7 +146,7 @@ public enum ScalarImplementation implements StableCode {
   CAST_TO_UINT16(122),
   CAST_TO_UINT8(123),
 
-  // Floating types (change 122): ^ over DOUBLE (C pow), and the casts to the floating types.
+  // Floating types: ^ over DOUBLE (C pow), and the casts to the floating types.
   POWER(124),
   CAST_TO_DOUBLE(125),
   CAST_TO_FLOAT(126),
@@ -159,7 +159,7 @@ public enum ScalarImplementation implements StableCode {
   /**
    * Kernel refinements the expression mapper chooses for decimal operands from their bound types;
    * no registry overload names them. Each decimal kernel takes the result's precision bound and
-   * rescaling factor as constants (change 123).
+   * rescaling factor as constants.
    */
   DECIMAL_ADD(130),
   DECIMAL_SUBTRACT(131),
@@ -174,7 +174,7 @@ public enum ScalarImplementation implements StableCode {
   /**
    * The comparisons of two {@code INT128}-backed exact values at different scales (a decimal with a
    * decimal or an {@code INT128}), exact over the scaled integers where native compares {@code
-   * DOUBLE} casts (change 135.17, D5). Each takes both operands' rescaling factors as constants.
+   * DOUBLE} casts. Each takes both operands' rescaling factors as constants.
    */
   DECIMAL_EQUALS(142),
   DECIMAL_NOT_EQUALS(143),
@@ -184,11 +184,11 @@ public enum ScalarImplementation implements StableCode {
   DECIMAL_GREATER_THAN_EQUALS(147),
   /**
    * Decimal {@code *} whose result precision is capped at 38 below {@code p1 + p2 + 1} (an integer
-   * operand's {@code DECIMAL(d, 0)}, change 135.17, D13): checked against the result bound.
+   * operand's {@code DECIMAL(d, 0)}): checked against the result bound.
    */
   DECIMAL_MULTIPLY_CAPPED(148),
 
-  // Temporal casts (change 124), one per target among DATE and the timestamp types. The kernel is
+  // Temporal casts, one per target among DATE and the timestamp types. The kernel is
   // chosen by the source and target logical types, since every timestamp is physical INT64.
   CAST_TO_DATE(136),
   CAST_TO_TIMESTAMP(137),
@@ -205,7 +205,7 @@ public enum ScalarImplementation implements StableCode {
   DATE_DIFF(149),
   TIMESTAMP_DIFF(150),
 
-  // The temporal functions of change 145. A unit is a bound INT32 constant, the first argument.
+  // The temporal functions. A unit is a bound INT32 constant, the first argument.
   /** A calendar or time part of a {@code DATE} or {@code TIMESTAMP}. */
   TEMPORAL_PART(160),
   /** {@code date_part('SECOND', x)}: seconds with their fraction, as {@code DECIMAL(8,6)}. */
@@ -240,7 +240,7 @@ public enum ScalarImplementation implements StableCode {
   IS_NOT_FINITE(178),
   /** Fractional {@code DOUBLE} epoch seconds to a microsecond instant. */
   FROM_EPOCH_SECONDS(179),
-  // Computed strings and pattern parsing run interpreted (change 145, design D9).
+  // Computed strings and pattern parsing run interpreted.
   DAY_NAME(180),
   MONTH_NAME(181),
   INTERVAL_TO_TEXT(182),
@@ -257,7 +257,7 @@ public enum ScalarImplementation implements StableCode {
   PARSE_INSTANT_DEFAULT(189),
   /** A run-time cast of text to {@code TIMESTAMP}, by the parser constants fold with. */
   PARSE_TIMESTAMP_TEXT(190),
-  /** {@code STARTS_WITH} and {@code PREFIX}: a byte prefix (change 156). */
+  /** {@code STARTS_WITH} and {@code PREFIX}: a byte prefix. */
   STARTS_WITH(191),
   /** {@code ENDS_WITH} and {@code SUFFIX}: a byte suffix. */
   ENDS_WITH(192),
@@ -281,7 +281,7 @@ public enum ScalarImplementation implements StableCode {
   LPAD(201),
   /** {@code RPAD}. */
   RPAD(202),
-  /** {@code SUBSTRING} and {@code SUBSTR}: by grapheme cluster (change 156). */
+  /** {@code SUBSTRING} and {@code SUBSTR}: by grapheme cluster. */
   SUBSTRING(203),
   /** {@code LEFT}. */
   LEFT(204),
@@ -297,7 +297,7 @@ public enum ScalarImplementation implements StableCode {
   STRING_SIZE(209),
   /** {@code SPLIT_PART}. */
   SPLIT_PART(210),
-  /** {@code CAST(BLOB AS STRING)}: native's {@code Blob::toString} (change 158). */
+  /** {@code CAST(BLOB AS STRING)}: native's {@code Blob::toString}. */
   BLOB_TO_TEXT(211),
   /** {@code BLOB}, {@code TO_BLOB} and {@code CAST(STRING AS BLOB)}. */
   TEXT_TO_BLOB(212),
@@ -311,7 +311,7 @@ public enum ScalarImplementation implements StableCode {
   OCTET_LENGTH(216),
   /** {@code DECODE}. */
   DECODE(217),
-  /** {@code REGEXP_FULL_MATCH} and the {@code =~} operator (change 156.1). */
+  /** {@code REGEXP_FULL_MATCH} and the {@code =~} operator. */
   REGEXP_FULL_MATCH(218),
   /** {@code REGEXP_MATCHES}. */
   REGEXP_MATCHES(219),
@@ -327,7 +327,7 @@ public enum ScalarImplementation implements StableCode {
   REGEXP_EXTRACT_ALL(223),
   /** {@code REGEXP_SPLIT_TO_ARRAY}. */
   REGEXP_SPLIT_TO_ARRAY(224),
-  /** {@code CONCAT}: any number of strings, nulls skipped (change 156.2). */
+  /** {@code CONCAT}: any number of strings, nulls skipped. */
   CONCAT(225),
   /** {@code CONCAT_WS}: a separator and any number of strings, nulls skipped. */
   CONCAT_WS(226),
@@ -523,7 +523,7 @@ public enum ScalarImplementation implements StableCode {
     };
   }
 
-  /** Whether this is a list or array function of change 109, or a list quantifier. */
+  /** Whether this is a list or array function, or a list quantifier. */
   public boolean isList() {
     return switch (this) {
       case LIST_CREATION,
@@ -695,7 +695,7 @@ public enum ScalarImplementation implements StableCode {
     };
   }
 
-  /** Whether this is a struct, map or union function of change 112, or a path function. */
+  /** Whether this is a struct, map or union function, or a path function. */
   public boolean isNested() {
     return switch (this) {
       case LABEL,
@@ -868,9 +868,8 @@ public enum ScalarImplementation implements StableCode {
   }
 
   /**
-   * Whether this is a string function of change 156 or a text function of change 158. Its constants
-   * evaluate through the execution engine, the one definition of each function, instead of a binder
-   * folding rule.
+   * Whether this is a string function or a text function. Its constants evaluate through the
+   * execution engine, the one definition of each function, instead of a binder folding rule.
    */
   public boolean isText() {
     return this == STARTS_WITH
@@ -887,7 +886,7 @@ public enum ScalarImplementation implements StableCode {
         || computesText();
   }
 
-  /** Whether this is a string function of change 156 that computes a string. */
+  /** Whether this is a string function that computes a string. */
   public boolean computesText() {
     return this == LOWER
         || this == UPPER
@@ -918,7 +917,7 @@ public enum ScalarImplementation implements StableCode {
         || this == CONCAT_WS;
   }
 
-  /** Whether this is a regex function of change 156.1. */
+  /** Whether this is a regex function. */
   public boolean isRegex() {
     return this == REGEXP_FULL_MATCH
         || this == REGEXP_MATCHES
@@ -943,7 +942,7 @@ public enum ScalarImplementation implements StableCode {
   /**
    * Whether a kernel of this implementation evaluates an overload registered with {@code
    * registered}: the same implementation, or the decimal kernel the physical mapper chooses for it
-   * from the call's logical types (change 123, {@link KernelDescriptors#forTypes}).
+   * from the call's logical types ({@link KernelDescriptors#forTypes}).
    */
   public boolean evaluates(ScalarImplementation registered) {
     if (this == registered) {
@@ -1022,7 +1021,7 @@ public enum ScalarImplementation implements StableCode {
 
   /**
    * Whether this is a cast to {@code DATE} or a timestamp type, whose kernel depends on the source
-   * and target logical types (change 124, {@link KernelDescriptors#temporalCast}).
+   * and target logical types ({@link KernelDescriptors#temporalCast}).
    */
   public boolean isTemporalCast() {
     return this == CAST_TO_DATE

@@ -7,9 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 140, id-hash-join "Probe pass filter decides each tuple once": the partition and
- * sub-partition passes of a plan keep every hash in exactly one pass, and only the first pass
- * decides null keys.
+ * Id-hash-join "Probe pass filter decides each tuple once": the partition and sub-partition passes
+ * of a plan keep every hash in exactly one pass, and only the first pass decides null keys.
  */
 class PassFilterTest {
 

@@ -16,8 +16,8 @@ public enum KeyEquality {
   /**
    * Grouping equality of {@code GROUP BY}, {@code DISTINCT} and the {@code DISTINCT} aggregates: a
    * null equals a null, {@code -0.0} equals {@code 0.0}, and every NaN, of any sign and payload,
-   * equals every other NaN, so all NaNs form one group (change 135.17, D2; native {@code v0.22.1}
-   * makes one group per NaN row).
+   * equals every other NaN, so all NaNs form one group (native {@code v0.22.1} makes one group per
+   * NaN row).
    */
   GROUPING;
 

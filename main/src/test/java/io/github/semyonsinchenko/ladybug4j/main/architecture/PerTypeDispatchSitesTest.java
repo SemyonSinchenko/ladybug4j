@@ -24,15 +24,15 @@ import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 
 /**
- * Every per-type dispatch of the row-format consolidation is pinned by file and method (design D7,
- * hash-table scenario "New site fails the build"): a {@code switch} over {@link
+ * Every per-type dispatch of the row-format consolidation is pinned by file and method (hash-table
+ * scenario "New site fails the build"): a {@code switch} over {@link
  * io.github.semyonsinchenko.ladybug4j.function.row.ValueForm} or {@link
  * io.github.semyonsinchenko.ladybug4j.function.row.KeyType} anywhere in main sources, and, in the
  * touched files, a {@code switch} over {@code PhysicalTypeId}, {@code VectorLayout.Form} or an
  * {@code int} byte width. An unlisted site and a listed site that no longer exists both fail. The
- * nested-value sites of change 108 are deliberate: one structural owner, {@code
- * function.row.NestedValues}, dispatches once per schema node and batch, and is the only row-format
- * file besides {@code ValueForm.of} that switches over a vector layout form.
+ * nested-value sites are deliberate: one structural owner, {@code function.row.NestedValues},
+ * dispatches once per schema node and batch, and is the only row-format file besides {@code
+ * ValueForm.of} that switches over a vector layout form.
  */
 class PerTypeDispatchSitesTest {
 
@@ -50,7 +50,7 @@ class PerTypeDispatchSitesTest {
   private static final String FUNCTION =
       "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/";
 
-  /** The touched files of design D7 besides every file of {@code function.row}. */
+  /** The touched files besides every file of {@code function.row}. */
   private static final Set<String> TOUCHED =
       Set.of(
           PROCESSOR + "HashTable.java",
@@ -75,7 +75,7 @@ class PerTypeDispatchSitesTest {
   /** The inspected sites, as {@code path:method [selector]} with an occurrence suffix. */
   private static final List<String> PINNED =
       List.of(
-          // Change 136: emitted or chosen once per stage class or per failure, never per row.
+          // Emitted or chosen once per stage class or per failure, never per row.
           "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/AggregateUpdateEmitter.java:definitionType"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/AggregateUpdateEmitter.java:of"
@@ -244,9 +244,9 @@ class PerTypeDispatchSitesTest {
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]");
 
   /**
-   * The structural owner of nested values (change 108): within the row-format files, the only
-   * dispatch over a vector layout form besides {@code ValueForm.of} lives in {@code NestedValues},
-   * so no operator or row owner grows a second nested traversal or copy loop.
+   * The structural owner of nested values: within the row-format files, the only dispatch over a
+   * vector layout form besides {@code ValueForm.of} lives in {@code NestedValues}, so no operator
+   * or row owner grows a second nested traversal or copy loop.
    */
   private static final String NESTED_OWNER = FUNCTION + "row/NestedValues.java:";
 
@@ -277,7 +277,7 @@ class PerTypeDispatchSitesTest {
    */
   private static final List<String> LOOP_ALLOWED =
       List.of(
-          // Change 136: a loop over the aggregates of a schema, not over rows.
+          // A loop over the aggregates of a schema, not over rows.
           "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/AggregateUpdateIR.java:unsupported"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/TopKIR.java:unsupported"

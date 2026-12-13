@@ -37,10 +37,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 124.13: a one-worker dependency pipeline runs on its coordinator (design D1) with the
- * results, first error, cancellation, deadline, interrupt, and cleanup of a scheduler job; worker
- * counts follow the source's exact work (change 128 D1). The spin before park (D3) lost its gate
- * and was removed.
+ * A one-worker dependency pipeline runs on its coordinator with the results, first error,
+ * cancellation, deadline, interrupt, and cleanup of a scheduler job; worker counts follow the
+ * source's exact work. The spin before park lost its gate and was removed.
  */
 @Timeout(60)
 class SchedulerHandOffsTest {
@@ -143,7 +142,7 @@ class SchedulerHandOffsTest {
     return probe.threads;
   }
 
-  // ---- D1: caller-runs ----
+  // ---- Caller-runs ----
 
   @Test
   void aOneWorkerDependencyPipelineRunsOnItsCoordinatorWithTheSameResult() {
@@ -298,7 +297,7 @@ class SchedulerHandOffsTest {
     assertBalanced(governor);
   }
 
-  // ---- Change 128 D1: worker count from the source's exact work ----
+  // ---- Worker count from the source's exact work ----
 
   private static Pipeline pipelineOf(PhysicalOperator source) {
     return new Pipeline(0, List.of(source), List.of(), TestPlans.descriptor(1), List.of());

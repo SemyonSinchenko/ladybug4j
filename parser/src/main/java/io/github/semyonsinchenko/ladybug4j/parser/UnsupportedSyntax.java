@@ -34,9 +34,7 @@ public enum UnsupportedSyntax implements StableCode {
   EXPLAIN(22, Category.STATEMENT),
   PROFILE(23, Category.STATEMENT),
 
-  // Code 40 (UNION) is retired: change 154 transforms it.
-  // Code 43 (UNWIND) is retired: change 153 transforms it.
-  // Code 44 (IN_QUERY_CALL) is retired: change 157 transforms it.
+  // Codes 40 (UNION), 43 (UNWIND) and 44 (IN_QUERY_CALL) are retired: they transform.
   LOAD_FROM(45, Category.CLAUSE),
   CREATE_CLAUSE(46, Category.CLAUSE),
   MERGE_CLAUSE(47, Category.CLAUSE),
@@ -44,14 +42,12 @@ public enum UnsupportedSyntax implements StableCode {
   DELETE_CLAUSE(49, Category.CLAUSE),
   JOIN_HINT(50, Category.CLAUSE),
 
-  // Code 61 (RECURSIVE_RELATIONSHIP, the shortest-path kinds) is retired: change 152 transforms
-  // them.
+  // Code 61 (RECURSIVE_RELATIONSHIP, the shortest-path kinds) is retired: they transform.
 
   /** Factorial; a unary minus is transformed into {@code NEGATE}. */
   UNARY_OPERATOR(81, Category.EXPRESSION),
   BITWISE_OPERATOR(82, Category.EXPRESSION),
-  // Code 83 (REGEX_MATCH) is retired: change 156.1 transforms it.
-  // Code 88 (CAST) is retired: change 121 transforms casts.
+  // Codes 83 (REGEX_MATCH) and 88 (CAST) are retired: they transform.
   STAR_PROPERTY_LOOKUP(95, Category.EXPRESSION),
   /**
    * A {@code \\u}/{@code \\U} string escape that is not a Unicode scalar value. Native emits CESU-8

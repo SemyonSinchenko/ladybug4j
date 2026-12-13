@@ -7,10 +7,10 @@ import io.github.semyonsinchenko.ladybug4j.processor.TopKStage;
 import java.lang.foreign.MemorySegment;
 
 /**
- * One worker's generated top-k stage (change 136): it refreshes its {@link OperatorFrame} from the
- * sink's key views and run records once per batch, after checking that every row it will read lies
- * inside its view and every byte it will write inside the records, and runs the compiled class's
- * pre-filter or encode over it.
+ * One worker's generated top-k stage: it refreshes its {@link OperatorFrame} from the sink's key
+ * views and run records once per batch, after checking that every row it will read lies inside its
+ * view and every byte it will write inside the records, and runs the compiled class's pre-filter or
+ * encode over it.
  *
  * <p>Lifetime: worker-local ({@code WORKER_LOCAL}); the frame borrows the views' segments and the
  * records for one call. It owns no native memory, so closing releases nothing.

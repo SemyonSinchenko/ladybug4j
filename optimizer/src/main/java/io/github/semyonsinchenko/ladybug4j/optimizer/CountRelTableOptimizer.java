@@ -27,11 +27,11 @@ import java.util.Optional;
  * native sees only plain scans.
  *
  * <p>Before the basic rewrite, a keyless {@code COUNT(*)} is tried, in native order, as the
- * anti-edge chain and the extend chain ({@link CountChains}, change 124.6). When the aggregate
- * stays, the trace names the condition that declined each chain rewrite the plan's shape reaches:
- * the extend chain over two or more extensions, the anti-edge chain over a negated mark join. The
- * reachable, active-bound, and sorted-offset count variants and the constant-{@code SUM} form are
- * placeholder sub-rules.
+ * anti-edge chain and the extend chain ({@link CountChains}). When the aggregate stays, the trace
+ * names the condition that declined each chain rewrite the plan's shape reaches: the extend chain
+ * over two or more extensions, the anti-edge chain over a negated mark join. The reachable,
+ * active-bound, and sorted-offset count variants and the constant-{@code SUM} form are placeholder
+ * sub-rules.
  */
 final class CountRelTableOptimizer extends NativePass {
 

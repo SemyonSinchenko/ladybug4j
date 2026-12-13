@@ -16,9 +16,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The session zone and per-execution current time of change 145 through the {@code Connection} and
- * {@code PreparedStatement} API; expected values were observed on Spark 4.0.1. Constant temporal
- * functions are in {@link TemporalFunctionsQueryTest}.
+ * The session zone and per-execution current time through the {@code Connection} and {@code
+ * PreparedStatement} API; expected values were observed on Spark 4.0.1. Constant temporal functions
+ * are in {@link TemporalFunctionsQueryTest}.
  */
 @Timeout(120)
 class TemporalSessionZoneTest {

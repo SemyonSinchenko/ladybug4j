@@ -8,12 +8,11 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * The built-in opt-in rule of ordered steps (change 161, design D5; the mechanism is change 150.1's
- * D): it marks every time-respecting extend whose applied condition has an order or a gap, so the
- * physical mapper lets its steps read each bound node's edges inside its range of the temporal
- * adjacency, when that adjacency is available. Off by default: it lost change 150.1's gate on short
- * adjacency lists and pays on dense and hub-heavy graphs. The mark changes which edges are read,
- * never which rows pass, so the rule preserves results.
+ * The built-in opt-in rule of ordered steps: it marks every time-respecting extend whose applied
+ * condition has an order or a gap, so the physical mapper lets its steps read each bound node's
+ * edges inside its range of the temporal adjacency, when that adjacency is available. Off by
+ * default: it lost its gate on short adjacency lists and pays on dense and hub-heavy graphs. The
+ * mark changes which edges are read, never which rows pass, so the rule preserves results.
  */
 final class TimeRespectingOrderedSteps implements OptimizerRule {
 

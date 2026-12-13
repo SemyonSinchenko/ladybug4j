@@ -9,9 +9,9 @@ import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
 
 /**
- * {@link RelTable#valueRange} (change 135.8, design D1): the union of the column chunks' statistics
- * over both stored directions. The fixture's {@code knows} rows carry {@code w = 1000 + index} for
- * 6159 rows and {@code ts} from {@code 2020-01-01 00:00:00} to {@code 2020-01-28 00:00:59}
+ * {@link RelTable#valueRange}: the union of the column chunks' statistics over both stored
+ * directions. The fixture's {@code knows} rows carry {@code w = 1000 + index} for 6159 rows and
+ * {@code ts} from {@code 2020-01-01 00:00:00} to {@code 2020-01-28 00:00:59}
  * (tools/generate-csr-scan-fixtures.py, {@code build_knows_edges}).
  */
 class RelTableValueRangeTest {

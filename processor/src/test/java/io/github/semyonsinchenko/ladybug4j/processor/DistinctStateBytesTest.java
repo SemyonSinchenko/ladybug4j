@@ -19,9 +19,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 124.7 "Distinct state bytes per entry": a distinct over an INT64, a TIMESTAMP, and an
- * INTERNAL_ID key, 32 bytes, keeps at most twice its key width plus 16 bytes per distinct entry
- * when its sink finalizes, duplicates from resets and workers included.
+ * "Distinct state bytes per entry": a distinct over an INT64, a TIMESTAMP, and an INTERNAL_ID key,
+ * 32 bytes, keeps at most twice its key width plus 16 bytes per distinct entry when its sink
+ * finalizes, duplicates from resets and workers included.
  */
 @Timeout(300)
 class DistinctStateBytesTest {

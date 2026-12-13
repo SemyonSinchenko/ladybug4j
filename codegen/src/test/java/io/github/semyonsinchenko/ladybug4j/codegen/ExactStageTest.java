@@ -30,9 +30,9 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 123, design D6: decimals in generated stages run in their physical integer with the
- * precision bound and rescaling factor compiled in, 128-bit values as two words in slots of their
- * own, and exact numeric constants live in typed slots, never in the source.
+ * Decimals in generated stages run in their physical integer with the precision bound and rescaling
+ * factor compiled in, 128-bit values as two words in slots of their own, and exact numeric
+ * constants live in typed slots, never in the source.
  */
 class ExactStageTest {
 

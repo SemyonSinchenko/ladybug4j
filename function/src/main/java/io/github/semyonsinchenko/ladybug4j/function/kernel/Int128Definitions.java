@@ -13,16 +13,15 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueExceptio
  * failing row's words are unspecified, and a zero divisor is replaced before dividing, so no
  * definition traps.
  *
- * <p>Results are exact where native fails or wraps (change 135.17, D10 and D11): native's {@code
- * INT128} {@code *}, {@code /} and {@code %} negate negative operands first, so an {@code
- * INT128_MIN} operand always fails there, and its subtraction fails whenever the exact result is
- * {@code INT128_MIN}; here an {@code INT128_MIN} operand or result fails only when the exact result
- * is outside the range, keeping native's message for that operation. {@code UINT128} negation of a
- * non-zero value fails with the subtraction message, where native wraps. {@code UINT128} addition
- * fails on every overflow, where native misses one carry (change 123, design P5). A floating source
- * rounds half to even and fails when the rounded value is outside the target range or on NaN, where
- * native ignores its own range check; for {@code UINT128} a value from -0.5 to 0 gives 0 (change
- * 135.17, D11).
+ * <p>Results are exact where native fails or wraps: native's {@code INT128} {@code *}, {@code /}
+ * and {@code %} negate negative operands first, so an {@code INT128_MIN} operand always fails
+ * there, and its subtraction fails whenever the exact result is {@code INT128_MIN}; here an {@code
+ * INT128_MIN} operand or result fails only when the exact result is outside the range, keeping
+ * native's message for that operation. {@code UINT128} negation of a non-zero value fails with the
+ * subtraction message, where native wraps. {@code UINT128} addition fails on every overflow, where
+ * native misses one carry. A floating source rounds half to even and fails when the rounded value
+ * is outside the target range or on NaN, where native ignores its own range check; for {@code
+ * UINT128} a value from -0.5 to 0 gives 0.
  *
  * <p>Shape rule: see {@link ComparisonDefinitions}.
  */
@@ -81,7 +80,7 @@ public final class Int128Definitions {
     return Int128Math.compareUnsigned(leftLow, leftHigh, rightLow, rightHigh) >= 0;
   }
 
-  // Exact comparisons between INT128 and UINT128 operands (change 135.17, D5), where native
+  // Exact comparisons between INT128 and UINT128 operands, where native
   // compares DOUBLE casts. The signed operand may be a decimal's scaled integer: the unsigned
   // operand is then scaled by 10^s, the decimal's scale, through the factor constant (1 for an
   // INT128). See Int128Math.compareScaled.
@@ -559,7 +558,7 @@ public final class Int128Definitions {
     return Int128Math.negateHigh(operandLow, operandHigh);
   }
 
-  /** The message of {@code 0 - operand}, which negation equals (change 135.17, D10). */
+  /** The message of {@code 0 - operand}, which negation equals. */
   public static FunctionValueException negateUInt128HighFailure(long operandLow, long operandHigh) {
     return FunctionValueException.overflow("UINT128 is out of range: cannot subtract.");
   }

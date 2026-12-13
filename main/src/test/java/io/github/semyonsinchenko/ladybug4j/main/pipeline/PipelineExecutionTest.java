@@ -39,10 +39,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /**
- * Stage-19 execution over native fixture databases: exact-once node-scan morsel coverage with 1, 2,
- * and 8 workers (tasks 4.1), CSR continuation in adjacency order and both directions (4.2),
- * primary-key scans (4.1), single-worker determinism, result transfer, and governor denial (5.1),
- * profile counters (5.4), and steady-state allocation budgets of whole pipelines (4.1-4.4, 5.4).
+ * Execution over native fixture databases: exact-once node-scan morsel coverage with 1, 2, and 8
+ * workers, CSR continuation in adjacency order and both directions, primary-key scans,
+ * single-worker determinism, result transfer, and governor denial, profile counters, and
+ * steady-state allocation budgets of whole pipelines.
  */
 class PipelineExecutionTest {
 
@@ -238,7 +238,7 @@ class PipelineExecutionTest {
         creators.add(row.getFirst());
       }
       assertTrue(creators.size() < 250, "some persons have no comments: " + creators.size());
-      // The extend flattens the bound group in place (change 135.1): every person is exposed once,
+      // The extend flattens the bound group in place: every person is exposed once,
       // every person's comments fit one batch, so an extend batch per person with neighbours and
       // none for the others.
       assertEquals(
@@ -252,10 +252,10 @@ class PipelineExecutionTest {
   }
 
   /**
-   * Over the native benchmark database (change 145.1): an extend that owns a conjunct over the
-   * bound node's property and its relationship's evaluates it per served parent inside the native
-   * relationship scan, and returns, in every mode, the rows of the same conjunct kept in a filter
-   * above the extend (a CASE over the IDs the extend cannot own).
+   * Over the native benchmark database: an extend that owns a conjunct over the bound node's
+   * property and its relationship's evaluates it per served parent inside the native relationship
+   * scan, and returns, in every mode, the rows of the same conjunct kept in a filter above the
+   * extend (a CASE over the IDs the extend cannot own).
    */
   @Test
   void anOwnedBoundSideConjunctReturnsTheRowsOfItsFilter() {
@@ -395,7 +395,7 @@ class PipelineExecutionTest {
   }
 
   /**
-   * Change 44 "Early stop releases its resources": a distinct capped at one group stops each worker
+   * Scenario "Early stop releases its resources": a distinct capped at one group stops each worker
    * after its first batch, over a node scan and over a CSR extend, with the scan morsel unfinished.
    * The stopped workers end through the ordinary sink path: every page pin, lease, owner, and
    * governor byte returns, and the query scope closes without a leak report.
@@ -436,10 +436,10 @@ class PipelineExecutionTest {
   }
 
   /**
-   * Change 46 task 4.1: an existence check {@code COUNT(*) > 0} maps to {@code LIMIT 1} below the
-   * simple aggregate and returns the same Boolean with any worker count. A match completes the
-   * pipeline early once; no match reads the whole input, counts no completion, and still returns
-   * one row {@code false}. Either way the aggregate finalizes once into exactly one row.
+   * An existence check {@code COUNT(*) > 0} maps to {@code LIMIT 1} below the simple aggregate and
+   * returns the same Boolean with any worker count. A match completes the pipeline early once; no
+   * match reads the whole input, counts no completion, and still returns one row {@code false}.
+   * Either way the aggregate finalizes once into exactly one row.
    */
   @Test
   void anExistenceCheckReturnsTheSameBooleanWithAndWithoutAMatch() {
@@ -477,8 +477,8 @@ class PipelineExecutionTest {
   }
 
   /**
-   * Change 46 task 4.3: a filter below a limit, as an existence check and as a plain {@code LIMIT},
-   * runs on generated stages with the scalar rows and early-completion counts.
+   * A filter below a limit, as an existence check and as a plain {@code LIMIT}, runs on generated
+   * stages with the scalar rows and early-completion counts.
    */
   @Test
   void generatedFiltersBelowALimitCompleteLikeTheScalarPath() {
@@ -513,10 +513,10 @@ class PipelineExecutionTest {
   }
 
   /**
-   * Change 46 task 4.2: {@code LIMIT 1} over a multi-group scan with 4 workers completes its
-   * pipeline while other workers hold open storage ranges. Every governor byte, owner, lease, and
-   * page pin returns to its baseline, the query scope closes without a leak report, and the scan
-   * claims fewer morsels than the table has.
+   * {@code LIMIT 1} over a multi-group scan with 4 workers completes its pipeline while other
+   * workers hold open storage ranges. Every governor byte, owner, lease, and page pin returns to
+   * its baseline, the query scope closes without a leak report, and the scan claims fewer morsels
+   * than the table has.
    */
   @Test
   void aCompletedLimitReleasesEveryWorkersResources() {
@@ -555,8 +555,8 @@ class PipelineExecutionTest {
   }
 
   /**
-   * Change 46 task 4.2: a streamed root pipeline with {@code LIMIT 10} and 4 workers delivers
-   * exactly 10 rows through its {@link ResultStream} and then ends normally.
+   * A streamed root pipeline with {@code LIMIT 10} and 4 workers delivers exactly 10 rows through
+   * its {@link ResultStream} and then ends normally.
    */
   @Test
   void aStreamedLimitEndsItsStreamNormally() {
@@ -597,10 +597,10 @@ class PipelineExecutionTest {
   }
 
   /**
-   * Change 45 task 4.2: a top-k with limit 0 stores nothing and stops each worker after its first
-   * batch, over a node scan and over a CSR extend, with the scan morsel unfinished. The workers end
-   * through the ordinary sink path: every page pin, lease, owner, and governor byte returns, and
-   * the query scope closes without a leak report.
+   * A top-k with limit 0 stores nothing and stops each worker after its first batch, over a node
+   * scan and over a CSR extend, with the scan morsel unfinished. The workers end through the
+   * ordinary sink path: every page pin, lease, owner, and governor byte returns, and the query
+   * scope closes without a leak report.
    */
   @Test
   void aLimitZeroTopKStopsAfterItsFirstBatchAndReleasesItsInputsResources() {
@@ -654,7 +654,7 @@ class PipelineExecutionTest {
   @ParameterizedTest
   @CsvSource({
     // `n.id + 1` may overflow; the conjuncts keep every row, so a node scan that also takes them
-    // (change 135.15) stops sampling them and every batch reaches the fallible filters.
+    // stops sampling them and every batch reaches the fallible filters.
     "'MATCH (n:%s) WHERE n.id + 1 > n.id RETURN n.id', 4",
     "'MATCH (n:%s) WHERE n.id + 1 >= n.id AND n.id + 1 > n.id RETURN n.id', 4",
     "'MATCH (n:%s) RETURN n.id SKIP 1000000 LIMIT 1', 6"
@@ -690,10 +690,10 @@ class PipelineExecutionTest {
   }
 
   /**
-   * Scan-predicate steady state (change 126): a scan whose predicate rejects every row emits no
-   * batch, so the per-batch heap allocation is differenced over the scanned 2048-row batches of a
-   * small and a large table; it stays within the scan's shell constant, and no native buffer is
-   * allocated per batch.
+   * Scan-predicate steady state: a scan whose predicate rejects every row emits no batch, so the
+   * per-batch heap allocation is differenced over the scanned 2048-row batches of a small and a
+   * large table; it stays within the scan's shell constant, and no native buffer is allocated per
+   * batch.
    */
   @Test
   void scanPredicateBatchesStayWithinTheShellBudget() {
@@ -734,8 +734,8 @@ class PipelineExecutionTest {
    * Extend steady state: every flattened bound row re-initializes the CSR scan and pulls one
    * neighbor batch; differenced between {@code person}/{@code knows} (3,100 bound rows) and {@code
    * bulk}/{@code bulkrel} (131,080 bound rows), the heap allocated per bound batch stays within the
-   * extend (which flattens the bound group in place, change 135.1), projection, reducer, and skip
-   * shell constants, with no native allocation.
+   * extend (which flattens the bound group in place), projection, reducer, and skip shell
+   * constants, with no native allocation.
    */
   @Test
   void extendBatchesStayWithinTheShellBudget() {

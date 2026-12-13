@@ -11,11 +11,11 @@ import java.math.BigInteger;
 import java.math.RoundingMode;
 
 /**
- * The row oracle's {@code INT128}, {@code UINT128} and {@code DECIMAL} semantics (change 123),
- * computed with {@link BigInteger} and {@link BigDecimal}, independent of the kernel definitions:
- * native's result types come from the bound expression, results are exact and range-checked, and
- * failures carry native's messages, including those native raises from its 128-bit intermediates.
- * Where native wraps or rounds twice, the oracle returns Ladybug4j's exact result (design P5).
+ * The row oracle's {@code INT128}, {@code UINT128} and {@code DECIMAL} semantics, computed with
+ * {@link BigInteger} and {@link BigDecimal}, independent of the kernel definitions: native's result
+ * types come from the bound expression, results are exact and range-checked, and failures carry
+ * native's messages, including those native raises from its 128-bit intermediates. Where native
+ * wraps or rounds twice, the oracle returns Ladybug4j's exact result.
  */
 final class ExactReference {
 
@@ -36,7 +36,7 @@ final class ExactReference {
     String name = signed ? "INT128" : "UINT128";
     BigInteger l = left.value();
     BigInteger r = right.value();
-    // INT128_MIN operands and results are exact (change 135.17, D11); a failing operation with an
+    // INT128_MIN operands and results are exact; a failing operation with an
     // INT128_MIN operand keeps native's negation message, which native raises for any of them.
     boolean minimum = signed && (l.equals(INT128_MIN) || r.equals(INT128_MIN));
     BigInteger result;
@@ -83,7 +83,7 @@ final class ExactReference {
     }
     Int integer = (Int) operand;
     if (integer.type() == LogicalTypeId.UINT128) {
-      // Negation of a non-zero value fails as 0 - x does (change 135.17, D10); native wraps.
+      // Negation of a non-zero value fails as 0 - x does; native wraps.
       if (integer.value().signum() != 0) {
         throw FunctionValueException.overflow("UINT128 is out of range: cannot subtract.");
       }
@@ -152,7 +152,7 @@ final class ExactReference {
     if (operand instanceof Double || operand instanceof Float) {
       double value = ((Number) operand).doubleValue();
       boolean signed = target == LogicalTypeId.INT128;
-      // The rounded value is range-checked (change 135.17, D11).
+      // The rounded value is range-checked.
       double rounded = Math.rint(value);
       boolean inRange =
           signed ? rounded >= -0x1p127 && rounded < 0x1p127 : rounded >= 0 && rounded < 0x1p128;
@@ -312,8 +312,8 @@ final class ExactReference {
             : (float) unscaled.longValueExact() / (float) power.longValueExact();
       }
       case UINT128 -> {
-        // A negative decimal fails before rounding; an INT128-backed one casts (change 135.17,
-        // D11), where native fails.
+        // A negative decimal fails before rounding; an INT128-backed one casts where
+        // native fails.
         if (value.signum() < 0) {
           throw FunctionValueException.overflow("Cannot cast negative value to UINT128.");
         }

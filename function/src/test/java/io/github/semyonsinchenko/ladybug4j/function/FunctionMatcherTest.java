@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.function;
 
 import static io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId.*;
+import static io.github.semyonsinchenko.ladybug4j.common.testing.NativeErrors.assertSameOutcome;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -9,7 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** Overload matching, cast rules, and the native mismatch message (task 3.5). */
+/** Overload matching, cast rules, and the native mismatch message. */
 class FunctionMatcherTest {
 
   private static final String BINDER_PREFIX = "Binder exception: ";
@@ -38,15 +39,15 @@ class FunctionMatcherTest {
                 descriptor.matchAggregate(inputs, aggregateDistinct);
               }
             });
-    assertEquals(
+    assertSameOutcome(
         withDecimalCount(BinderOracleRecords.entry(id).message()),
         BINDER_PREFIX + failure.getMessage(),
         id);
   }
 
   /**
-   * Native's message with Ladybug4j's two COUNT-over-decimal overloads (change 123, I14), which the
-   * "Expected:" list of a COUNT mismatch names after native's overloads.
+   * Native's message with Ladybug4j's two COUNT-over-decimal overloads, which the "Expected:" list
+   * of a COUNT mismatch names after native's overloads.
    */
   static String withDecimalCount(String nativeMessage) {
     if (!nativeMessage.startsWith(BINDER_PREFIX + "Function COUNT did not receive")) {

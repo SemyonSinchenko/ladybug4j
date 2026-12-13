@@ -21,12 +21,12 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Change 124.9 design D10, the phase-gated Vector API kernel: {@code INT64 < constant} over 2048
- * rows into a bitmask, ANDed with the selection and validity words. {@code scalarWordLoop} is the
- * D2 dense-loop shape the generated interpreter kernels run; {@code vectorCompare} compares a
- * species-width lane group at a time and ORs {@code VectorMask.toLong()} into the word. The kernel
- * stays a benchmark prototype until its decision record in {@code
- * docs/not-for-humans/kernel-decisions.md} shows the required win on the gate machine.
+ * The phase-gated Vector API kernel: {@code INT64 < constant} over 2048 rows into a bitmask, ANDed
+ * with the selection and validity words. {@code scalarWordLoop} is the dense-loop shape the
+ * generated interpreter kernels run; {@code vectorCompare} compares a species-width lane group at a
+ * time and ORs {@code VectorMask.toLong()} into the word. The kernel stays a benchmark prototype
+ * until its decision record in {@code docs/not-for-humans/kernel-decisions.md} shows the required
+ * win on the gate machine.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)

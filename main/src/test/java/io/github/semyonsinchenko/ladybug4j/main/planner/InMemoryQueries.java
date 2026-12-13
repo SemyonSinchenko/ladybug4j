@@ -385,10 +385,10 @@ public final class InMemoryQueries {
   }
 
   /**
-   * The spill setup of one execution (change 138): a memory manager whose budget is the query limit
-   * plus {@code headroomBytes}, a spill manager in {@code directory} with {@code quotaBytes} (0 for
-   * none), the database planner over both, and a query governor of {@code limitBytes}, in the
-   * execution-region mode when {@code region} is set.
+   * The spill setup of one execution: a memory manager whose budget is the query limit plus {@code
+   * headroomBytes}, a spill manager in {@code directory} with {@code quotaBytes} (0 for none), the
+   * database planner over both, and a query governor of {@code limitBytes}, in the execution-region
+   * mode when {@code region} is set.
    */
   public record Spilling(
       java.nio.file.Path directory,

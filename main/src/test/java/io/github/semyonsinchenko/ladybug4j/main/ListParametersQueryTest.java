@@ -21,10 +21,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * List query parameters (change 156.3) end to end: native's typing of a list parameter (captured
- * from the native library through {@code lbug_value_create_list}), {@code UNWIND $p}, {@code x IN
- * $p} and list functions over a parameter, in every codegen mode with 1 and 4 workers, and the
- * rebinding of a statement whose list parameter changes its element type.
+ * List query parameters end to end: native's typing of a list parameter (captured from the native
+ * library through {@code lbug_value_create_list}), {@code UNWIND $p}, {@code x IN $p} and list
+ * functions over a parameter, in every codegen mode with 1 and 4 workers, and the rebinding of a
+ * statement whose list parameter changes its element type.
  */
 @Timeout(600)
 class ListParametersQueryTest {

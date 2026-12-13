@@ -21,14 +21,16 @@ import java.util.Map;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 120 D4: query parameters in filters, projections, CASE and lambda bodies through the
- * vector evaluators and the generated stages, against the row oracle reading the same values.
+ * Query parameters in filters, projections, CASE and lambda bodies through the vector evaluators
+ * and the generated stages, against the row oracle reading the same values.
  */
 @Timeout(600)
+@Tag("slow")
 class ParameterDifferentialTest {
 
   private static final Utf8ConstantPool STRINGS = new Utf8ConstantPool();
@@ -69,7 +71,7 @@ class ParameterDifferentialTest {
           new Case(
               "MATCH (p:Person) RETURN CASE WHEN p.ID > $min THEN $a ELSE p.ID END",
               values("min", 10L, "a", -1L)),
-          // Change 124: timestamp parameters, compared with a column of their type, and cast to
+          // Timestamp parameters, compared with a column of their type, and cast to
           // native's common type with a DATE column or a column of another unit.
           new Case(
               "MATCH (p:Person) WHERE p.creationDate > $t RETURN p.ID",

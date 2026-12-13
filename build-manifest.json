@@ -101,16 +101,12 @@
     },
     "provenance": "benchmark/harness/workload/provenance.yaml"
   },
-  "spike": {
+  "address-smoke": {
     "status": "passing",
     "adapter": "common/src/main/java/io/github/semyonsinchenko/ladybug4j/common/memory/internal/ArrowSegments.java",
     "address-mechanism": "ArrowBuf.memoryAddress() is called once inside the audited common.memory.internal package (ArrowSegments); each retained lease receives a bounded MemorySegment whose arena closes before its Arrow reference. Source and bytecode checks reject address extraction everywhere else, and generated code must not reference the package.",
     "ownership": "MemoryOwner/BufferLease in common.memory: owner close rejects new leases and releases the root reference; physical release waits for the final retained lease; scopes report escaped non-result leases",
     "acceptance-tests": [
-      "spike/src/test/java/io/github/semyonsinchenko/ladybug4j/spike/ArrowSegmentAdapterTest.java",
-      "spike/src/test/java/io/github/semyonsinchenko/ladybug4j/spike/ArrowInteropRoundTripTest.java",
-      "spike/src/test/java/io/github/semyonsinchenko/ladybug4j/spike/ClassFileEmittedStageTest.java",
-      "spike/src/test/java/io/github/semyonsinchenko/ladybug4j/spike/SanctionedBoundaryTest.java",
       "common/src/test/java/io/github/semyonsinchenko/ladybug4j/common/memory/",
       "common/src/test/java/io/github/semyonsinchenko/ladybug4j/common/vector/ArrowVectorViewTest.java"
     ],
@@ -157,7 +153,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-binder-binder",
         "ownership": [],
-        "supportedScope": "v0.22.1 binding of MATCH and OPTIONAL MATCH ... [WHERE] queries (an optional clause binds like MATCH, blocks match merging in its part, skips label pruning and makes its new variables nullable) with WITH parts (native projection checks and messages, star expansion, the scope reset to the projected names, WITH ... WHERE, fresh names for colliding aggregates, each item's own alias where items project one expression (beyond native), and the WITH projection rewrite of carried nodes and relationships) closed by RETURN, over NODE, REL, INTERNAL_ID, BOOL, the integers INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL, INT128 and UINT128, DECIMAL(p, s) with native's decimal arithmetic, comparison and cast rules (comparisons of two exact types whose native common type is DOUBLE are exact, and decimal + and - add an integer digit, at most precision 18 over two INT64-backed operands, with an integer column typed DECIMAL(digits, 0), an integer constant by its value's digits, and products past precision 38 capped and checked, beyond native), the floating types DOUBLE and FLOAT, STRING, DATE, the timestamp types TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS and TIMESTAMP_TZ with native's temporal common types, casts among DATE and the timestamp types, and TIMESTAMP(), CAST and comparison STRING constants folded by native's timestamp parser (overflowing temporal casts fail beyond native), INTERVAL with interval() and duration(), CAST and comparison STRING constants folded by native's interval parser, native's operators over DATE, TIMESTAMP and INTERVAL, and INTERVAL * INT64 in both orders beyond native, BLOB, UUID and JSON with native's casts to and from STRING, BLOB(), UUID(), OCTET_LENGTH, ENCODE and DECODE (change 158), and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, node and relationship values of directed patterns with the native field order and the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and grouping, RECURSIVE_REL values of named paths and recursive relationships over directed segments (comprehension projection lists, the native field union, intermediate nodes only for a recursive relationship), the path functions nodes, rels/relationships, is_trail, is_acyclic and two-argument properties, graph lists through size, extraction, slices, list_reverse, list_transform, list_filter and the quantifiers all, any, none and single, field access on node and relationship values that are not pattern variables, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, three-valued NOT and OR, IS NULL, native simplification of NOT, AND, OR, CASE and the arithmetic identities before folding (a simplification that would drop an aggregate keeps the expression, beyond native; folding errors fail binding with native's message), + - * / % ^ and NEGATE over every native overload with the INT64 overloads bound and the rest failing with stable diagnostics, simple and searched CASE with native result types and unique names (a null WHEN value of a simple CASE matches no row, where native matches every row), EXISTS and COUNT subqueries and pattern expressions (native binding order, saved scope, unique names, the COUNT_STAR projection; excluded in an OPTIONAL MATCH WHERE, a lambda or quantifier body, an unprojected ORDER BY key, and with recursive relationships or named paths inside), constant folding (nested constants through the caller's constant evaluator), query parameters ($name and $<n>) typed by their BOOL, integer of any width from INT8 to UINT64, DATE, timestamp, STRING or untyped-null value with native names, an untyped null retyped by its context, never folded or simplified, native's missing parameter error, and parameter SKIP/LIMIT read at binding, variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite with its + chain, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; node and relationship values of undirected patterns, inside other values or list functions, or with a property that is unreadable, has no common type, or is declared with a different type by one bound table fail with the unsupported-types diagnostic; COLLECT and the user functions label() and labels(), the one-argument properties() and the named-path cost() stay unsupported built-ins; path values over undirected segments or with conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates over paths, graph lists and graph values that are not pattern variables fail with the unsupported-types diagnostic; quantifier predicates that do not use their variable fail with the unsupported-expressions diagnostic; recursive relationships and named paths carried through WITH fail with the unsupported-expressions diagnostic and undirected carried relationships with the unsupported-types diagnostic; other valid constructs fail with stable diagnostics"
+        "supportedScope": "v0.22.1 binding of MATCH and OPTIONAL MATCH ... [WHERE] queries (an optional clause binds like MATCH, blocks match merging in its part, skips label pruning and makes its new variables nullable) with WITH parts (native projection checks and messages, star expansion, the scope reset to the projected names, WITH ... WHERE, fresh names for colliding aggregates, each item's own alias where items project one expression (beyond native), and the WITH projection rewrite of carried nodes and relationships) closed by RETURN, over NODE, REL, INTERNAL_ID, BOOL, the integers INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, SERIAL, INT128 and UINT128, DECIMAL(p, s) with native's decimal arithmetic, comparison and cast rules (comparisons of two exact types whose native common type is DOUBLE are exact, and decimal + and - add an integer digit, at most precision 18 over two INT64-backed operands, with an integer column typed DECIMAL(digits, 0), an integer constant by its value's digits, and products past precision 38 capped and checked, beyond native), the floating types DOUBLE and FLOAT, STRING, DATE, the timestamp types TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS and TIMESTAMP_TZ with native's temporal common types, casts among DATE and the timestamp types, and TIMESTAMP(), CAST and comparison STRING constants folded by native's timestamp parser (overflowing temporal casts fail beyond native), INTERVAL with interval() and duration(), CAST and comparison STRING constants folded by native's interval parser, native's operators over DATE, TIMESTAMP and INTERVAL, and INTERVAL * INT64 in both orders beyond native, BLOB, UUID and JSON with native's casts to and from STRING, BLOB(), UUID(), OCTET_LENGTH, ENCODE and DECODE, and LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted, node and relationship values of directed patterns with the native field order and the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and grouping, RECURSIVE_REL values of named paths and recursive relationships over directed segments (comprehension projection lists, the native field union, intermediate nodes only for a recursive relationship), the path functions nodes, rels/relationships, is_trail, is_acyclic and two-argument properties, graph lists through size, extraction, slices, list_reverse, list_transform, list_filter and the quantifiers all, any, none and single, field access on node and relationship values that are not pattern variables, with struct literals, named arguments, struct field access and id() over structs, the list functions and lambdas, the struct, map and union functions (STRUCT_PACK, STRUCT_EXTRACT, MAP, MAP_EXTRACT/ELEMENT_AT, MAP_KEYS, MAP_VALUES, SIZE/CARDINALITY over MAP, UNION_VALUE, UNION_TAG, UNION_EXTRACT) with native bind errors, the six comparisons over nested values (native's name-sensitive struct equality when two struct or union types differ only in their own names; names differing below the top level are unsupported), grouping, DISTINCT and COUNT keys, native unique names, scoping, label pruning, three-valued NOT and OR, IS NULL, native simplification of NOT, AND, OR, CASE and the arithmetic identities before folding (a simplification that would drop an aggregate keeps the expression, beyond native; folding errors fail binding with native's message), + - * / % ^ and NEGATE over every native overload with the INT64 overloads bound and the rest failing with stable diagnostics, simple and searched CASE with native result types and unique names (a null WHEN value of a simple CASE matches no row, where native matches every row), EXISTS and COUNT subqueries and pattern expressions (native binding order, saved scope, unique names, the COUNT_STAR projection; excluded in an OPTIONAL MATCH WHERE, a lambda or quantifier body, an unprojected ORDER BY key, and with recursive relationships or named paths inside), constant folding (nested constants through the caller's constant evaluator), query parameters ($name and $<n>) typed by their BOOL, integer of any width from INT8 to UINT64, DATE, timestamp, STRING or untyped-null value with native names, an untyped null retyped by its context, never folded or simplified, native's missing parameter error, and parameter SKIP/LIMIT read at binding, variable-length patterns with native bounds, TRAIL and ACYCLIC semantics, comprehension predicates and the length rewrite with its + chain, and error text; nested runtime casts and field-name relabeling fail with the unsupported-cast diagnostic, untyped NULL struct, map and union arguments native cannot bind with the unsupported-types diagnostic; node and relationship values of undirected patterns, inside other values or list functions, or with a property that is unreadable, has no common type, or is declared with a different type by one bound table fail with the unsupported-types diagnostic; COLLECT and the user functions label() and labels(), the one-argument properties() and the named-path cost() stay unsupported built-ins; path values over undirected segments or with conflicting field types, and comparisons, keys, DISTINCT, grouping and aggregates over paths, graph lists and graph values that are not pattern variables fail with the unsupported-types diagnostic; quantifier predicates that do not use their variable fail with the unsupported-expressions diagnostic; recursive relationships and named paths carried through WITH fail with the unsupported-expressions diagnostic and undirected carried relationships with the unsupported-types diagnostic; other valid constructs fail with stable diagnostics"
       },
       {
         "area": "binder",
@@ -323,7 +319,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "parameter values by name: untyped null (ANY), BOOL, every integer width from INT8 to UINT64, INT128, DECIMAL(p, s) with its precision and scale in the signature, DOUBLE, FLOAT, DATE, STRING, BLOB, UUID, and lists of BOOL, INT64, DOUBLE or STRING at any depth typed as native types a list parameter (change 156.3)"
+        "supportedScope": "parameter values by name: untyped null (ANY), BOOL, every integer width from INT8 to UINT64, INT128, DECIMAL(p, s) with its precision and scale in the signature, DOUBLE, FLOAT, DATE, STRING, BLOB, UUID, and lists of BOOL, INT64, DOUBLE or STRING at any depth typed as native types a list parameter"
       },
       {
         "area": "binder",
@@ -996,7 +992,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "max-min fair grants per spillable consumer from measured bytes only (budget minus client results, pinned, working and one batch's growth per consumer), borrowing with revocation, denied reservations that spill sealed runs on their own thread, and a pipeline-start minimum; the grouped aggregate, DISTINCT, the full sort and the hash-join build register consumers (changes 138-140)"
+        "supportedScope": "max-min fair grants per spillable consumer from measured bytes only (budget minus client results, pinned, working and one batch's growth per consumer), borrowing with revocation, denied reservations that spill sealed runs on their own thread, and a pipeline-start minimum; the grouped aggregate, DISTINCT, the full sort and the hash-join build register consumers"
       },
       {
         "area": "common",
@@ -1591,7 +1587,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-expression-evaluation-exception",
         "ownership": [],
-        "supportedScope": "unchanged v0.22.1 conversion message with the failing expression's span, rendering, and row position"
+        "supportedScope": "the evaluation error's category and message, with the failing expression's span, rendering, and row position"
       },
       {
         "area": "expression",
@@ -1601,7 +1597,7 @@
         "ownership": [
           "WORKER_LOCAL"
         ],
-        "supportedScope": "literal, reference, function, CASE, lambda parameter, and list lambda evaluators for the implemented overloads (the six comparisons over BOOL, every integer width, DATE, STRING, INTERNAL_ID, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION values, three-valued AND, OR and NOT with short-circuit (a right operand that may raise runs only on the rows the left leaves undecided, a recorded divergence from native, which evaluates both), IS NULL, IS NOT NULL, CONTAINS, checked +, -, *, /, % and negation and the casts of every integer width, INT128, UINT128 and DECIMAL(p, s) comparisons, arithmetic and casts, INTERVAL comparisons by the normalized rule and its field-wise, date and timestamp operators with checked errors, string-to-date conversion, the list functions of change 109, and the struct, map and union functions of change 112, where map keys and values keep fixed-width nulls, extracting an inactive union member is null, and a null map key never matches MAP_EXTRACT, three recorded divergences from native's lost information) over all, indexed, and bitmask selections with v0.22.1 results, nulls, filter selections, and error messages"
+        "supportedScope": "literal, reference, function, CASE, lambda parameter, and list lambda evaluators for the implemented overloads (the six comparisons over BOOL, every integer width, DATE, STRING, INTERNAL_ID, and query-admitted LIST, ARRAY, STRUCT, MAP and UNION values, three-valued AND, OR and NOT with short-circuit (a right operand that may raise runs only on the rows the left leaves undecided, a recorded divergence from native, which evaluates both), IS NULL, IS NOT NULL, CONTAINS, checked +, -, *, /, % and negation and the casts of every integer width, INT128, UINT128 and DECIMAL(p, s) comparisons, arithmetic and casts, INTERVAL comparisons by the normalized rule and its field-wise, date and timestamp operators with checked errors, string-to-date conversion, the list functions, and the struct, map and union functions, where map keys and values keep fixed-width nulls, extracting an inactive union member is null, and a null map key never matches MAP_EXTRACT, three recorded divergences from native's lost information) over all, indexed, and bitmask selections with v0.22.1 results, nulls, filter selections, and error messages"
       },
       {
         "area": "expression",
@@ -2097,7 +2093,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-text-functions",
         "ownership": [],
-        "supportedScope": "v0.22.1 STARTS_WITH, ENDS_WITH, LOWER, UPPER, INITCAP, TRIM, LTRIM, RTRIM, REPEAT, REPLACE, LPAD, RPAD, SPLIT_PART, SUBSTR, LEFT, RIGHT, REVERSE, ARRAY_EXTRACT, and SIZE and LIST_EXTRACT over STRING; invalid UTF-8 fails case mapping for every invalid sequence and segments as one cluster per byte; CONCAT and CONCAT_WS skip null arguments, STRING_SPLIT (STR_SPLIT, STRING_TO_ARRAY) splits as SPLIT_PART, and LEVENSHTEIN counts bytes (change 156.2)"
+        "supportedScope": "v0.22.1 STARTS_WITH, ENDS_WITH, LOWER, UPPER, INITCAP, TRIM, LTRIM, RTRIM, REPEAT, REPLACE, LPAD, RPAD, SPLIT_PART, SUBSTR, LEFT, RIGHT, REVERSE, ARRAY_EXTRACT, and SIZE and LIST_EXTRACT over STRING; invalid UTF-8 fails case mapping for every invalid sequence and segments as one cluster per byte; CONCAT and CONCAT_WS skip null arguments, STRING_SPLIT (STR_SPLIT, STRING_TO_ARRAY) splits as SPLIT_PART, and LEVENSHTEIN counts bytes"
       },
       {
         "area": "function",
@@ -2247,16 +2243,6 @@
       },
       {
         "area": "graph",
-        "contract": "GraphEntry",
-        "status": "PLACEHOLDER",
-        "diagnosticId": "LBJ-graph-graph-entry",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
-        "supportedScope": ""
-      },
-      {
-        "area": "graph",
         "contract": "IterationControl",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-graph-iteration-control",
@@ -2302,16 +2288,6 @@
         "diagnosticId": "LBJ-graph-multiplicity-overflow",
         "ownership": [],
         "supportedScope": "checked signed 64-bit recursive multiplicity"
-      },
-      {
-        "area": "graph",
-        "contract": "GraphPath",
-        "status": "PLACEHOLDER",
-        "diagnosticId": "LBJ-graph-path",
-        "ownership": [
-          "BATCH_LOCAL"
-        ],
-        "supportedScope": ""
       },
       {
         "area": "graph",
@@ -2463,7 +2439,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "prepare through parse, bind, optimize with statistics, physical mapping, and code generation lowering, with typed query parameter values bound at prepare when complete; execute with values overriding the prepare-time ones in a fresh read-only transaction with one fixed stage binding per execution; interrupt; read-only, streaming operators and inner internal-ID hash joins; other joins and blocking operators unsupported"
+        "supportedScope": "prepare through parse, bind, optimize with statistics, physical mapping, and code generation lowering, with typed query parameter values bound at prepare when complete; execute with values overriding the prepare-time ones in a fresh read-only transaction with one fixed stage binding per execution; interrupt; read-only, with the operators the processor entries list"
       },
       {
         "area": "main",
@@ -2474,7 +2450,7 @@
           "DURABLE",
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "read-only open behind the pending-artifact gate with catalog, storage, index store, statistics, a bounded worker pool, and the code generation backend with its bounded stage cache; streaming operators and inner internal-ID hash joins with semi masks; other joins and blocking operators unsupported"
+        "supportedScope": "read-only open behind the pending-artifact gate with catalog, storage, index store, statistics, a bounded worker pool, and the code generation backend with its bounded stage cache; executes the operators the processor entries list"
       },
       {
         "area": "main",
@@ -2520,7 +2496,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "physical plan executable repeatedly, also from several connections, with its generated-stage state and explainCodegen report; one newest plan per parameter signature, reused for values of the same types and planned again for other types or a parameter SKIP/LIMIT, deferred until the first execution with every value; read-only, streaming operators and inner internal-ID hash joins; other joins and blocking operators unsupported"
+        "supportedScope": "physical plan executable repeatedly, also from several connections, with its generated-stage state and explainCodegen report; one newest plan per parameter signature, reused for values of the same types and planned again for other types or a parameter SKIP/LIMIT, deferred until the first execution with every value; read-only, with the operators the processor entries list"
       },
       {
         "area": "main",
@@ -3600,7 +3576,7 @@
           "IMMUTABLE_PLAN",
           "WORKER_LOCAL"
         ],
-        "supportedScope": "grouped (HashAggregate, HashAggregateScan) and ungrouped (SimpleAggregate, SimpleAggregateScan) COUNT (DECIMAL included), COUNT(*), SUM over every integer width, INT128, UINT128 and SERIAL (unsigned inputs as a checked UINT128 sum), AVG over every integer width, INT128, UINT128 and SERIAL, SUM and AVG over FLOAT and DOUBLE, MIN and MAX over BOOL, every integer width, INT128, UINT128, SERIAL, FLOAT, DOUBLE, DATE, and STRING, and the DISTINCT form of each, with native result types, null and empty-input semantics, and multiplicity over factorized input; group keys of the QUERY types with null as one group; a node or relationship value grouped by its internal ID is a payload stored once per group, at its first insert, through the nested payload store (SCAN-only property leaves included) and emitted next to the keys; per-worker bounded pre-aggregation directories whose resets seal runs; finalize publishes per-partition runs and the result scan merges, emits, and releases one partition per morsel; Arrow-layout state columns leased from EXECUTION; SUM overflow fails with LBJ-processor-aggregate-overflow; with a spill directory each worker's partitions are a spillable consumer whose sealed runs (DISTINCT tables included) are written as Arrow IPC and read back at the merge, and a partition larger than the merge room merges in passes over sub-partitions of up to 7 levels of 4 hash bits (change 138); without one, or past the deepest level, memory denial fails with LBJ-processor-memory-limit"
+        "supportedScope": "grouped (HashAggregate, HashAggregateScan) and ungrouped (SimpleAggregate, SimpleAggregateScan) COUNT (DECIMAL included), COUNT(*), SUM over every integer width, INT128, UINT128 and SERIAL (unsigned inputs as a checked UINT128 sum), AVG over every integer width, INT128, UINT128 and SERIAL, SUM and AVG over FLOAT and DOUBLE, MIN and MAX over BOOL, every integer width, INT128, UINT128, SERIAL, FLOAT, DOUBLE, DATE, and STRING, and the DISTINCT form of each, with native result types, null and empty-input semantics, and multiplicity over factorized input; group keys of the QUERY types with null as one group; a node or relationship value grouped by its internal ID is a payload stored once per group, at its first insert, through the nested payload store (SCAN-only property leaves included) and emitted next to the keys; per-worker bounded pre-aggregation directories whose resets seal runs; finalize publishes per-partition runs and the result scan merges, emits, and releases one partition per morsel; Arrow-layout state columns leased from EXECUTION; SUM overflow fails with LBJ-processor-aggregate-overflow; with a spill directory each worker's partitions are a spillable consumer whose sealed runs (DISTINCT tables included) are written as Arrow IPC and read back at the merge, and a partition larger than the merge room merges in passes over sub-partitions of up to 7 levels of 4 hash bits; without one, or past the deepest level, memory denial fails with LBJ-processor-memory-limit"
       },
       {
         "area": "processor",
@@ -3683,7 +3659,7 @@
           "IMMUTABLE_PLAN",
           "WORKER_LOCAL"
         ],
-        "supportedScope": "RETURN DISTINCT as a hash aggregate (HashAggregate, HashAggregateScan) with the distinct keys and no aggregates; keys of the QUERY types, single or multi-column, with null equal to null; a node or relationship value keys on its internal ID and is carried as that key's payload; multiplicity ignored over factorized input; a pushed-down SKIP/LIMIT caps each worker at skip + limit distinct entries since its directory's last reset, after which that worker completes the pipeline and every worker stops pulling its input at its next batch or morsel, and the limit above selects the rows; limit 0 records no cap; with a spill directory its state spills and merges as the grouped aggregate's does (change 138); without one, memory denial fails with LBJ-processor-memory-limit"
+        "supportedScope": "RETURN DISTINCT as a hash aggregate (HashAggregate, HashAggregateScan) with the distinct keys and no aggregates; keys of the QUERY types, single or multi-column, with null equal to null; a node or relationship value keys on its internal ID and is carried as that key's payload; multiplicity ignored over factorized input; a pushed-down SKIP/LIMIT caps each worker at skip + limit distinct entries since its directory's last reset, after which that worker completes the pipeline and every worker stops pulling its input at its next batch or morsel, and the limit above selects the rows; limit 0 records no cap; with a spill directory its state spills and merges as the grouped aggregate's does; without one, memory denial fails with LBJ-processor-memory-limit"
       },
       {
         "area": "processor",
@@ -3809,7 +3785,7 @@
           "IMMUTABLE_PLAN",
           "WORKER_LOCAL"
         ],
-        "supportedScope": "inner, left, mark and count equi-joins on node internal-ID keys over the shared hash table: a hash-partitioned build merged per partition without copies, 64-bit entry references, a direct-address or per-partition tag-filtered chained table chosen once from exact build facts, first-match unflat and one-match-per-batch flat probes, list payload groups restored unflat, and a flat left probe that null-extends unmatched, null-keyed and empty-build probe tuples, a mark probe writing a non-null BOOL mark per flat tuple or per selected unflat position (false for a null key), and a flat count probe writing 0 for an unmatched tuple; with a spill directory each build worker's partitions are a spillable consumer whose sealed runs (list payload groups included, chain links rebuilt) spill as Arrow IPC, and the probe plans passes from measured run bytes: below a sink over a repeatable source with no LIMIT or SKIP under the probe the pipeline runs once per group of partitions or sub-partition, each probe tuple decided in one pass and null keys in the first (change 140); any other probe, including one in the root pipeline, reads its whole table back and fails with LBJ-processor-memory-limit when it does not fit; joins on other keys, including optional legs and subqueries correlated through a property, are not mapped"
+        "supportedScope": "inner, left, mark and count equi-joins on node internal-ID keys over the shared hash table: a hash-partitioned build merged per partition without copies, 64-bit entry references, a direct-address or per-partition tag-filtered chained table chosen once from exact build facts, first-match unflat and one-match-per-batch flat probes, list payload groups restored unflat, and a flat left probe that null-extends unmatched, null-keyed and empty-build probe tuples, a mark probe writing a non-null BOOL mark per flat tuple or per selected unflat position (false for a null key), and a flat count probe writing 0 for an unmatched tuple; with a spill directory each build worker's partitions are a spillable consumer whose sealed runs (list payload groups included, chain links rebuilt) spill as Arrow IPC, and the probe plans passes from measured run bytes: below a sink over a repeatable source with no LIMIT or SKIP under the probe the pipeline runs once per group of partitions or sub-partition, each probe tuple decided in one pass and null keys in the first; any other probe, including one in the root pipeline, reads its whole table back and fails with LBJ-processor-memory-limit when it does not fit; joins on other keys, including optional legs and subqueries correlated through a property, are not mapped"
       },
       {
         "area": "processor",
@@ -3946,7 +3922,7 @@
           "IMMUTABLE_PLAN",
           "WORKER_LOCAL"
         ],
-        "supportedScope": "ORDER BY without a limit as a full sort (ORDER_BY, ORDER_BY_SCAN) and with one as a top-k (TOP_K, TOP_K_SCAN); keys of BOOL, every integer width, INT128 and UINT128 (17-byte keys, high word first), DECIMAL (as the integer of its physical width), SERIAL, FLOAT and DOUBLE (the Double.compare total order: -0.0 before 0.0, every NaN after +inf; beyond native), DATE, and STRING, ascending or descending, in byte-comparable records with native null placement (last ascending, first descending) and full comparison of strings longer than 12 bytes; ties in any order, deterministic with one worker; SKIP and LIMIT count result rows after factorization and multiplicity, at the top-k or, when skip + limit overflows, at the full sort's scan; unflat payload groups stay factorized and multiplicity is a row weight; nested list, fixed-size list, struct, map, and dense-union payloads move through the shared nested storage while nested keys fail at bind with native's Cannot order by message; per-worker sorted runs in Arrow-layout columns leased from EXECUTION, LSD radix sorted, merged by a single-threaded scan; top-k state bounded by max(10240, 2 x (skip + limit)) rows per worker with a boundary filter; LIMIT 0 stores nothing; with a spill directory a full sort's workers seal sorted runs into physically sorted blocks written as Arrow IPC, and the scan merges them block by block, in passes when their blocks do not fit, while a top-k never spills (change 139); without one, memory denial fails with LBJ-processor-memory-limit"
+        "supportedScope": "ORDER BY without a limit as a full sort (ORDER_BY, ORDER_BY_SCAN) and with one as a top-k (TOP_K, TOP_K_SCAN); keys of BOOL, every integer width, INT128 and UINT128 (17-byte keys, high word first), DECIMAL (as the integer of its physical width), SERIAL, FLOAT and DOUBLE (the Double.compare total order: -0.0 before 0.0, every NaN after +inf; beyond native), DATE, and STRING, ascending or descending, in byte-comparable records with native null placement (last ascending, first descending) and full comparison of strings longer than 12 bytes; ties in any order, deterministic with one worker; SKIP and LIMIT count result rows after factorization and multiplicity, at the top-k or, when skip + limit overflows, at the full sort's scan; unflat payload groups stay factorized and multiplicity is a row weight; nested list, fixed-size list, struct, map, and dense-union payloads move through the shared nested storage while nested keys fail at bind with native's Cannot order by message; per-worker sorted runs in Arrow-layout columns leased from EXECUTION, LSD radix sorted, merged by a single-threaded scan; top-k state bounded by max(10240, 2 x (skip + limit)) rows per worker with a boundary filter; LIMIT 0 stores nothing; with a spill directory a full sort's workers seal sorted runs into physically sorted blocks written as Arrow IPC, and the scan merges them block by block, in passes when their blocks do not fit, while a top-k never spills; without one, memory denial fails with LBJ-processor-memory-limit"
       },
       {
         "area": "processor",
@@ -4251,7 +4227,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "one-morsel single-table equality scan of a non-primary ART index, native SECONDARY_INDEX_SCAN, emitting every visible row with the key in ascending offset order and reporting the NATIVE or REBUILT mode; range scans and other index types are not mapped (change 129.3)"
+        "supportedScope": "one-morsel single-table equality scan of a non-primary ART index, native SECONDARY_INDEX_SCAN, emitting every visible row with the key in ascending offset order and reporting the NATIVE or REBUILT mode; range scans and other index types are not mapped"
       },
       {
         "area": "processor",
@@ -4751,7 +4727,7 @@
         "ownership": [
           "WORKER_LOCAL"
         ],
-        "supportedScope": "single-worker morsel iteration across node-group, chunked-group, and vector boundaries into dense stage-05 DataChunks of at most the execution vector capacity, inside a read snapshot, over worker-local pins of the database's shared page cache (read-only pinned pages, pins returned after every batch) and reusable decode scratch; values, validity, internal IDs, and dictionary strings decode directly into vector memory with no per-row objects"
+        "supportedScope": "single-worker morsel iteration across node-group, chunked-group, and vector boundaries into dense DataChunks of at most the execution vector capacity, inside a read snapshot, over worker-local pins of the database's shared page cache (read-only pinned pages, pins returned after every batch) and reusable decode scratch; values, validity, internal IDs, and dictionary strings decode directly into vector memory with no per-row objects"
       },
       {
         "area": "storage",
@@ -4944,16 +4920,6 @@
           "WORKER_LOCAL"
         ],
         "supportedScope": "the runs of one predicate stage's rows per served parent, for stages over an extend's bound-side values"
-      },
-      {
-        "area": "storage",
-        "contract": "Spilling",
-        "status": "PLACEHOLDER",
-        "diagnosticId": "LBJ-storage-spilling",
-        "ownership": [
-          "WORKER_LOCAL"
-        ],
-        "supportedScope": ""
       },
       {
         "area": "storage",

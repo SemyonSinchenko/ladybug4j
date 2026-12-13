@@ -25,10 +25,9 @@ import java.util.List;
  * longer value gets a buffer of its own), and never move, so stored views stay valid until the
  * partition is released.
  *
- * <p>Spilling (change 138): a store is written as its own stream of the run it belongs to, one
- * record batch per buffer holding the buffer's used bytes as {@code uint8} values ({@link
- * #SPILL_SCHEMA}), so the buffer indexes and offsets in the stored views stay valid when it is
- * restored ({@link #restore}).
+ * <p>Spilling: a store is written as its own stream of the run it belongs to, one record batch per
+ * buffer holding the buffer's used bytes as {@code uint8} values ({@link #SPILL_SCHEMA}), so the
+ * buffer indexes and offsets in the stored views stay valid when it is restored ({@link #restore}).
  *
  * <p>Lifetime: owned by its worker partition and released with it, or by the sealed run it belongs
  * to; used by one thread at a time (the worker while it aggregates, then the thread that spills it,
@@ -40,8 +39,8 @@ final class PartitionStrings implements ByteStore, AutoCloseable {
   static final long MAX_BUFFER_BYTES = 1L << 24;
 
   /**
-   * The largest buffer of a spillable store (change 138): a run's store doubles up to here, so one
-   * buffer never takes a large share of a small grant.
+   * The largest buffer of a spillable store: a run's store doubles up to here, so one buffer never
+   * takes a large share of a small grant.
    */
   static final long MAX_SPILLABLE_BUFFER_BYTES = 1L << 20;
 

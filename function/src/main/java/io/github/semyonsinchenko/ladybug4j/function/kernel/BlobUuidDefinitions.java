@@ -5,9 +5,9 @@ import io.github.semyonsinchenko.ladybug4j.function.string.BlobUuidText;
 import java.lang.foreign.MemorySegment;
 
 /**
- * The per-value definitions of change 158: the casts between {@code STRING} and {@code BLOB},
- * {@code UUID} and {@code JSON}, and native's {@code OCTET_LENGTH}, {@code ENCODE} and {@code
- * DECODE}. A {@code UUID} operand is its stored {@code INT128} as low and high words.
+ * The per-value definitions of the casts between {@code STRING} and {@code BLOB}, {@code UUID} and
+ * {@code JSON}, and native's {@code OCTET_LENGTH}, {@code ENCODE} and {@code DECODE}. A {@code
+ * UUID} operand is its stored {@code INT128} as low and high words.
  */
 public final class BlobUuidDefinitions {
 

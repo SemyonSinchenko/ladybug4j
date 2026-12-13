@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
-/** Built-in registry lookup, metadata, native names, and placeholders (task 3.2). */
+/** Built-in registry lookup, metadata, native names, and placeholders. */
 class FunctionRegistryTest {
 
   private static final List<LogicalTypeId> TIMESTAMPS =
@@ -177,7 +177,7 @@ class FunctionRegistryTest {
             "UPPER",
             "UUID",
             "^"),
-        // The underscore names are change 145's internal kernels, which no query can call.
+        // The underscore names are internal kernels, which no query can call.
         registry.descriptors().stream()
             .map(FunctionDescriptor::name)
             .filter(name -> !name.startsWith("_"))
@@ -286,7 +286,7 @@ class FunctionRegistryTest {
   void countRegistersEveryNativeTypeTimesDistinct() {
     FunctionDescriptor count = registry.lookup("COUNT").orElseThrow();
     assertEquals(FunctionKind.AGGREGATE, count.kind());
-    // Every native type, then COUNT over DECIMAL beyond native (change 123, I14).
+    // Every native type, then COUNT over DECIMAL beyond native.
     assertEquals(2 * LogicalTypeUtils.ALL_VALID.size() + 2, count.overloads().size());
     assertEquals("(DECIMAL) -> INT64", count.overloads().getLast().signature());
     assertTrue(count.matchAggregate(List.of(LogicalTypeId.DECIMAL), true).isImplemented());
@@ -294,7 +294,7 @@ class FunctionRegistryTest {
     assertTrue(distinctInt64.distinct());
     assertEquals(ScalarImplementation.COUNT, distinctInt64.scalarImplementation());
     assertEquals(NullRule.IGNORE_NULLS, distinctInt64.nullRule());
-    // Change 158: UUID is a QUERY type.
+    // UUID is a QUERY type.
     assertTrue(count.matchAggregate(List.of(LogicalTypeId.UUID), false).isImplemented());
     FunctionOverload star =
         registry.lookup("COUNT_STAR").orElseThrow().matchAggregate(List.of(), false);
@@ -304,7 +304,7 @@ class FunctionRegistryTest {
 
   /**
    * Native {@code appendSumOrAvgFuncs} and {@code getMinMaxFunction} order and result types; only
-   * the proposal's argument types are implemented (change 43 design D7).
+   * the proposal's argument types are implemented.
    */
   @Test
   void sumAvgMinMaxRegisterEveryNativeOverloadAndImplementTheProposalTypes() {
@@ -324,7 +324,7 @@ class FunctionRegistryTest {
         LogicalTypeId.DOUBLE, sum.matchAggregate(List.of(LogicalTypeId.FLOAT), true).returnType());
     assertEquals(
         LogicalTypeId.INT128, sum.matchAggregate(List.of(LogicalTypeId.SERIAL), true).returnType());
-    // Change 123: SUM is implemented over every integer width; an unsigned one sums to UINT128.
+    // SUM is implemented over every integer width; an unsigned one sums to UINT128.
     assertTrue(sum.matchAggregate(List.of(LogicalTypeId.INT32), false).isImplemented());
     assertTrue(sum.matchAggregate(List.of(LogicalTypeId.SERIAL), false).isImplemented());
     assertTrue(sum.matchAggregate(List.of(LogicalTypeId.UINT8), false).isImplemented());
@@ -372,7 +372,7 @@ class FunctionRegistryTest {
                 || TIMESTAMPS.contains(type)
                 || type == LogicalTypeId.INTERVAL
                 || type == LogicalTypeId.STRING
-                // Change 158: BLOB and UUID through the STRING and INT128 kernels.
+                // BLOB and UUID through the STRING and INT128 kernels.
                 || type == LogicalTypeId.BLOB
                 || type == LogicalTypeId.UUID,
             overload.isImplemented(),
@@ -386,9 +386,9 @@ class FunctionRegistryTest {
   }
 
   /**
-   * Change 124: the QUERY gate opens the same-type timestamp comparisons, MIN, MAX and COUNT with
-   * native's result types; SUM and AVG have no timestamp overload; TIMESTAMP(STRING) is native's
-   * cast function, folded at binding only; and the CAST table holds every cast among DATE and the
+   * The QUERY gate opens the same-type timestamp comparisons, MIN, MAX and COUNT with native's
+   * result types; SUM and AVG have no timestamp overload; TIMESTAMP(STRING) is native's cast
+   * function, folded at binding only; and the CAST table holds every cast among DATE and the
    * timestamp types, failing exactly where a multiplication can overflow.
    */
   @Test
@@ -465,7 +465,7 @@ class FunctionRegistryTest {
   void comparisonsImplementOnlyTheBenchmarkTypes() {
     FunctionDescriptor equals = registry.lookup("EQUALS").orElseThrow();
     // One overload per type, the decimal overload, and the six exact comparisons between
-    // mismatched exact types (change 135.17, D5).
+    // mismatched exact types.
     assertEquals(LogicalTypeUtils.ALL_VALID.size() + 7, equals.overloads().size());
     for (int i = 0; i < LogicalTypeUtils.ALL_VALID.size(); i++) {
       LogicalTypeId type = LogicalTypeUtils.ALL_VALID.get(i);
@@ -571,8 +571,8 @@ class FunctionRegistryTest {
   }
 
   /**
-   * Change 114: RECURSIVE_REL is a QUERY row, but a path has no comparison and no COUNT input; the
-   * overloads stay registered for native matching and messages.
+   * RECURSIVE_REL is a QUERY row, but a path has no comparison and no COUNT input; the overloads
+   * stay registered for native matching and messages.
    */
   @Test
   void pathComparisonsAndCountsStayUnimplemented() {

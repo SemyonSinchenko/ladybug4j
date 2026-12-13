@@ -5,10 +5,10 @@ import jdk.jfr.Label;
 import jdk.jfr.Name;
 
 /**
- * The decoded windows one worker's scan handed to one scan predicate stage during one execution
- * (change 135.16): how many calls, how many input and kept rows, and the calls by window size in
- * power-of-two buckets. Committed once per worker, scan and stage when the scan closes, and only
- * while the event is enabled; a disabled event costs one null check per call.
+ * The decoded windows one worker's scan handed to one scan predicate stage during one execution:
+ * how many calls, how many input and kept rows, and the calls by window size in power-of-two
+ * buckets. Committed once per worker, scan and stage when the scan closes, and only while the event
+ * is enabled; a disabled event costs one null check per call.
  *
  * <p>{@code histogram} lists {@code <low>:<calls>} for every non-empty bucket, where bucket {@code
  * <low>} counts windows of {@code [low, 2 * low)} rows ({@code 0:} counts empty windows).

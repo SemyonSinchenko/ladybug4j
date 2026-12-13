@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function;
 
+import static io.github.semyonsinchenko.ladybug4j.common.testing.NativeErrors.assertSameOutcome;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -18,10 +19,10 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 43 task 2.3: every aggregate edge value native {@code v0.22.1} returned for an {@code
- * INT64} literal list ({@code aggregateEdgeValues} of the pipeline fixture manifest) is reproduced
- * bit for bit: the {@code INT128} sum, the count, and the {@code AVG} double through {@link X87}.
- * The overflow message is native's.
+ * Every aggregate edge value native {@code v0.22.1} returned for an {@code INT64} literal list
+ * ({@code aggregateEdgeValues} of the pipeline fixture manifest) is reproduced bit for bit: the
+ * {@code INT128} sum, the count, and the {@code AVG} double through {@link X87}. The overflow
+ * message is native's.
  */
 class AggregateEdgeValuesTest {
 
@@ -94,6 +95,6 @@ class AggregateEdgeValuesTest {
   @SuppressWarnings("unchecked")
   void theOverflowMessageIsNatives() {
     Map<String, Object> overflow = (Map<String, Object>) edges().get("overflow");
-    assertEquals(AggregateOverflowException.INT128_ADD, overflow.get("error"));
+    assertSameOutcome((String) overflow.get("error"), AggregateOverflowException.INT128_ADD);
   }
 }

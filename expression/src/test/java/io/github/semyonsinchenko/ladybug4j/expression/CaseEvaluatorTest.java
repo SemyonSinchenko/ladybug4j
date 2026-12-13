@@ -184,7 +184,7 @@ class CaseEvaluatorTest {
 
   /**
    * The first alternative's THEN fails at row 9; the ELSE would fail at row 2. The row reference
-   * evaluates the THEN's rows before the ELSE's, so row 9 is reported (change 135.15, design D2).
+   * evaluates the THEN's rows before the ELSE's, so row 9 is reported.
    */
   @Test
   void anEarlierBranchWinsOverAnEarlierRow() {

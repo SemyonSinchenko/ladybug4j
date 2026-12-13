@@ -21,8 +21,9 @@ import org.junit.jupiter.api.TestFactory;
 
 /**
  * Differential test against the v0.22.1 liblbug oracle record: every corpus entry is accepted or
- * rejected as native does, native diagnostics match byte for byte, and accepted-but-unsupported
- * entries name their feature and exact span.
+ * rejected as native does, diagnostics have native's category and quoted fragments, syntax errors
+ * name native's line and point at native's offending token, and accepted-but-unsupported entries
+ * name their feature and exact span.
  */
 class OracleCorpusTest {
 
@@ -54,14 +55,14 @@ class OracleCorpusTest {
       case "parser-error" -> {
         ParserException failure =
             assertThrows(ParserException.class, () -> Parser.parseQuery(entry.query()));
-        assertEquals(entry.message(), failure.getMessage());
+        OracleCorpus.assertSameOutcome(entry.message(), failure.getMessage(), entry.id());
         assertEquals(entry.line(), failure.line());
-        assertEquals(entry.offset(), failure.offset());
+        OracleCorpus.assertOffsetOnOffendingToken(entry, failure.offset());
       }
       case "conversion-error" -> {
         ConversionException failure =
             assertThrows(ConversionException.class, () -> Parser.parseQuery(entry.query()));
-        assertEquals(entry.message(), failure.getMessage());
+        OracleCorpus.assertSameOutcome(entry.message(), failure.getMessage(), entry.id());
       }
       // Ladybug4j reports a native internal assertion as unsupported syntax at the construct.
       case "unsupported", "native-assertion" -> {

@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 121 primary keys of the native {@code index-int-keys-db}: a SERIAL key's equality filter
+ * Integer primary keys of the native {@code index-int-keys-db}: a SERIAL key's equality filter
  * reads the native primary-key index, and a narrow key without a readable index scans and returns
  * native's row, in every mode and worker count of {@link IntegerWidthQueriesTest}.
  */

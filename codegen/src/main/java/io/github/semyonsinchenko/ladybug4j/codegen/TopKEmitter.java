@@ -17,8 +17,8 @@ import java.lang.constant.MethodTypeDesc;
 import java.lang.foreign.MemorySegment;
 
 /**
- * The part of the stage emitter that emits top-k stages (change 136): one class per {@link TopKIR},
- * implementing {@link CompiledOperatorStage}.
+ * The part of the stage emitter that emits top-k stages: one class per {@link TopKIR}, implementing
+ * {@link CompiledOperatorStage}.
  *
  * <ul>
  *   <li>{@code encodeKeys}: one counted loop over the batch's kept rows that calls, per key, its

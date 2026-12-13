@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
+import static io.github.semyonsinchenko.ladybug4j.common.testing.NativeErrors.assertSameOutcome;
 import static io.github.semyonsinchenko.ladybug4j.expression.Descriptions.call;
 import static io.github.semyonsinchenko.ladybug4j.expression.Descriptions.ref;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -76,7 +77,7 @@ class ArithmeticKernelsTest {
       }
       for (String[] pair : pairs) {
         if (pair[0].equals("arith-error")) {
-          assertEquals(pair[3], failureOf(operator, pair[1], pair[2]).nativeMessage());
+          assertSameOutcome(pair[3], failureOf(operator, pair[1], pair[2]).nativeMessage());
         }
       }
     }
@@ -106,7 +107,7 @@ class ArithmeticKernelsTest {
         batch.chunk(chunk).selectAll(1);
         ExpressionEvaluator negate =
             batch.evaluator(call("NEGATE", ref(LogicalTypeId.INT64, chunk, 0)));
-        assertEquals(
+        assertSameOutcome(
             record[1],
             assertThrows(ExpressionEvaluationException.class, negate::evaluate).nativeMessage());
       }
@@ -161,7 +162,7 @@ class ArithmeticKernelsTest {
                 call("/", ref(LogicalTypeId.INT64, chunk, 0), ref(LogicalTypeId.INT64, chunk, 1)));
         ExpressionEvaluationException failure =
             assertThrows(ExpressionEvaluationException.class, divide::evaluate);
-        assertEquals(
+        assertSameOutcome(
             ExpressionCases.records("arith-first-error").get(0)[0], failure.nativeMessage());
         assertEquals(firstError, failure.row(), form.name());
       }

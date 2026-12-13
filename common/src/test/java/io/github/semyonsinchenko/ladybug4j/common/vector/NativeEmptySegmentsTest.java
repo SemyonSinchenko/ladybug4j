@@ -12,8 +12,8 @@ import java.lang.foreign.MemorySegment;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 124.9 "Empty views are native": absent and zero-length components of vector and selection
- * views are native segments of length zero, so kernel call sites never see a heap segment.
+ * "Empty views are native": absent and zero-length components of vector and selection views are
+ * native segments of length zero, so kernel call sites never see a heap segment.
  */
 class NativeEmptySegmentsTest {
 

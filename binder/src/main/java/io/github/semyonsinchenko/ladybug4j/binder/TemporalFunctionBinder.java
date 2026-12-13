@@ -24,9 +24,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Binds the temporal functions of change 145. A unit is resolved here from its constant and becomes
- * a typed {@code INT32} literal argument of an internal kernel function, so no tier parses it per
- * row. The call keeps the name the query wrote.
+ * Binds the temporal functions. A unit is resolved here from its constant and becomes a typed
+ * {@code INT32} literal argument of an internal kernel function, so no tier parses it per row. The
+ * call keeps the name the query wrote.
  */
 final class TemporalFunctionBinder {
 

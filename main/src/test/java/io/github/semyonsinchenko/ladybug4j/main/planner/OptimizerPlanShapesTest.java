@@ -26,8 +26,8 @@ import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 
 /**
- * The stage-17 plan vocabulary additions (design D7, D8): a distinct capped by a pushed skip and
- * limit, the direct relationship count, and early exit of the pull-based interpreter.
+ * The optimizer plan vocabulary additions: a distinct capped by a pushed skip and limit, the direct
+ * relationship count, and early exit of the pull-based interpreter.
  */
 class OptimizerPlanShapesTest {
 

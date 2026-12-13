@@ -134,9 +134,9 @@ class KeyHashTest {
   }
 
   /**
-   * Change 135.17 (D2): grouping equality makes every NaN, of any sign and payload, equal, and
-   * every NaN hashes as the canonical NaN, so equal grouping keys hash alike; signed zeros stay
-   * equal and hash as {@code murmurhash64(0)}.
+   * Grouping equality makes every NaN, of any sign and payload, equal, and every NaN hashes as the
+   * canonical NaN, so equal grouping keys hash alike; signed zeros stay equal and hash as {@code
+   * murmurhash64(0)}.
    */
   @Test
   void everyNaNIsOneGroupingKeyWithOneHash() {

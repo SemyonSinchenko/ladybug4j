@@ -8,9 +8,9 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 156.4: the word-wise ASCII case mapping and ASCII run scan agree with the byte-wise rules
- * for every ASCII byte, every length and every offset of a word, and the run stops at the first
- * non-ASCII byte wherever it lies in a word.
+ * The word-wise ASCII case mapping and ASCII run scan agree with the byte-wise rules for every
+ * ASCII byte, every length and every offset of a word, and the run stops at the first non-ASCII
+ * byte wherever it lies in a word.
  */
 class AsciiCaseTest {
 

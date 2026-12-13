@@ -59,8 +59,8 @@ final class HashAggregate implements PhysicalOperator {
   /**
    * @param keys the group keys' data positions; at most one lies in an unflat group
    * @param payloads the data positions of the node and relationship values carried with their
-   *     internal-ID keys (change 113, D5): stored once, at the first insert of a group, never
-   *     hashed or compared; each lies in a flat group or in the unflat key group
+   *     internal-ID keys: stored once, at the first insert of a group, never hashed or compared;
+   *     each lies in a flat group or in the unflat key group
    * @param payloadLayouts the payloads' layouts, in payload order
    * @param aggregates the aggregates, with state offsets assigned in order
    * @param inputScope the chunk positions of the input's groups in scope
@@ -170,7 +170,7 @@ final class HashAggregate implements PhysicalOperator {
     return aggregates.clone();
   }
 
-  /** Per aggregate, its argument position when a region may compute it fused (change 136). */
+  /** Per aggregate, its argument position when a region may compute it fused. */
   List<DataPos> fusableArguments() {
     List<DataPos> reads = new ArrayList<>(keys);
     reads.addAll(payloads);
@@ -250,7 +250,7 @@ final class HashAggregate implements PhysicalOperator {
     return new Tables(id, context, main, distinct, aggregates.length == 0, spill);
   }
 
-  /** The widths of the main table's state columns in entry order (change 138). */
+  /** The widths of the main table's state columns in entry order. */
   static int[] stateWidths(AggregateSpec[] aggregates) {
     int count = 0;
     for (AggregateSpec aggregate : aggregates) {
@@ -270,7 +270,7 @@ final class HashAggregate implements PhysicalOperator {
     return widths;
   }
 
-  /** Grouped aggregates and distincts spill their state (change 138). */
+  /** Grouped aggregates and distincts spill their state. */
   @Override
   public boolean spillable() {
     return true;
@@ -306,7 +306,7 @@ final class HashAggregate implements PhysicalOperator {
       this.spill = spill;
     }
 
-    /** The finished workers' runs move to one archive consumer (change 140). */
+    /** The finished workers' runs move to one archive consumer. */
     @Override
     public void passEnded() {
       if (spill != null) {
@@ -406,7 +406,7 @@ final class HashAggregate implements PhysicalOperator {
     private final long cap;
     private final OperatorStageTap tap;
     private HashTable.WorkerPartitions partitions;
-    // Change 138: the worker's spillable consumer while the sink runs; null without spilling.
+    // The worker's spillable consumer while the sink runs; null without spilling.
     private HashTableConsumer consumer;
 
     LocalState(WorkerContext worker, OperatorLocalState input) {
@@ -548,7 +548,7 @@ final class HashAggregate implements PhysicalOperator {
     public void combine() {
       if (consumer != null) {
         // The rest of the worker's state becomes runs; the consumer stays registered until the
-        // shared state drops them (design D1).
+        // shared state drops them.
         consumer.finishSink();
         consumer = null;
       }

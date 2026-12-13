@@ -46,22 +46,21 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * The physical mapper over real optimized plans (stage 19 tasks 1.2, 3.2, and 3.3, stage 20 task
- * 1.3): the benchmark operator variants against the design D3 table, including the hash-join key
- * count, probe-key flatness, build uniqueness, and SIP direction, and the semi-masker key and
- * target types, deterministic IDs and explanations, the root result collector, descriptors equal to
- * the logical schema groups, distinct boundary kinds, the accumulate dependency pipeline, and the
- * aggregate pipeline cut (change 43), over the in-memory {@link BenchmarkData} with its exact
- * statistics. The refusals without side effects on the native file are in {@link
- * PhysicalMappingSideEffectsTest}.
+ * The physical mapper over real optimized plans: the benchmark operator variants against the
+ * variant table ({@link #VARIANT_TABLE}), including the hash-join key count, probe-key flatness,
+ * build uniqueness, and SIP direction, and the semi-masker key and target types, deterministic IDs
+ * and explanations, the root result collector, descriptors equal to the logical schema groups,
+ * distinct boundary kinds, the accumulate dependency pipeline, and the aggregate pipeline cut, over
+ * the in-memory {@link BenchmarkData} with its exact statistics. The refusals without side effects
+ * on the native file are in {@link PhysicalMappingSideEffectsTest}.
  */
 class PhysicalMappingTest {
 
   static final Path VARIANTS =
       Path.of("src/test/resources/golden/pipeline/benchmark-operator-variants.txt");
 
-  /** Design D3: each logical variant, mapped as implemented or with its placeholder diagnostic. */
-  static final Map<String, String> D3_TABLE =
+  /** Each logical variant, mapped as implemented or with its placeholder diagnostic. */
+  static final Map<String, String> VARIANT_TABLE =
       Map.ofEntries(
           Map.entry("SCAN_NODE_TABLE(SCAN)", "implemented"),
           Map.entry("SCAN_NODE_TABLE(PRIMARY_KEY_SCAN)", "implemented"),
@@ -205,8 +204,8 @@ class PhysicalMappingTest {
     }
     StringBuilder listing = new StringBuilder();
     for (Map.Entry<String, TreeSet<Integer>> entry : seen.entrySet()) {
-      String mapping = D3_TABLE.get(entry.getKey());
-      assertNotNull(mapping, "variant " + entry.getKey() + " is missing from the design D3 table");
+      String mapping = VARIANT_TABLE.get(entry.getKey());
+      assertNotNull(mapping, "variant " + entry.getKey() + " is missing from the variant table");
       listing
           .append(entry.getKey())
           .append(" -> ")
@@ -291,7 +290,7 @@ class PhysicalMappingTest {
     throw new AssertionError("no pipeline ends at " + sink + "\n" + plan.explain());
   }
 
-  /** Change 43 "Grouped aggregate pipelines" and "Ungrouped aggregate pipelines". */
+  /** Scenarios "Grouped aggregate pipelines" and "Ungrouped aggregate pipelines". */
   @Test
   void anAggregateEndsAChildPipelineAndItsScanStartsTheDependentOne() {
     for (String[] query :
@@ -314,7 +313,7 @@ class PhysicalMappingTest {
     }
   }
 
-  /** Change 44 "Distinct pipelines": a hash aggregate without aggregates, then its scan. */
+  /** Scenario "Distinct pipelines": a hash aggregate without aggregates, then its scan. */
   @Test
   void aDistinctEndsAChildPipelineInAHashAggregateWithoutAggregates() {
     String query = "MATCH (p:Person) RETURN DISTINCT p.gender";
@@ -340,7 +339,7 @@ class PhysicalMappingTest {
     return types;
   }
 
-  /** Change 45 "Full-sort pipelines" and native {@code OrderByPrintInfo}. */
+  /** Scenario "Full-sort pipelines" and native {@code OrderByPrintInfo}. */
   @Test
   void aFullSortEndsAChildPipelineAndItsScanStartsTheOneWorkerRoot() {
     PhysicalPlan plan =
@@ -361,7 +360,7 @@ class PhysicalMappingTest {
     assertEquals(2, plan.pipelines().size(), plan.explain());
   }
 
-  /** Change 45 "Top-k explanation": native {@code TopKPrintInfo} above the aggregate scan. */
+  /** Scenario "Top-k explanation": native {@code TopKPrintInfo} above the aggregate scan. */
   @Test
   void aTopKShowsKeySkipAndLimitAboveTheAggregateScan() {
     PhysicalPlan plan =
@@ -376,7 +375,7 @@ class PhysicalMappingTest {
     assertEquals(3, plan.pipelines().size(), plan.explain());
   }
 
-  /** Change 45 "Skip without limit": the full sort, and the skip operator above its scan. */
+  /** Scenario "Skip without limit": the full sort, and the skip operator above its scan. */
   @Test
   void aSkipWithoutALimitKeepsItsSkipOperatorAboveTheFullSort() {
     PhysicalPlan plan = fixture.map("MATCH (p:Person) RETURN p.ID ORDER BY p.ID SKIP 3");
@@ -388,7 +387,7 @@ class PhysicalMappingTest {
     assertFalse(root.source().describe().contains("Skip:"), root.source().describe());
   }
 
-  /** Change 45 "Overflowing window": a full sort whose scan applies the window. */
+  /** Scenario "Overflowing window": a full sort whose scan applies the window. */
   @Test
   void anOverflowingWindowRunsAsAFullSortWithTheWindowAtItsScan() {
     long half = 1L << 62;
@@ -412,7 +411,7 @@ class PhysicalMappingTest {
   }
 
   /**
-   * Change 44 "Capped distinct explanation", "Limit 0 records no cap", a limit without a skip, and
+   * Scenarios "Capped distinct explanation", "Limit 0 records no cap", a limit without a skip, and
    * an aggregate, which never has a cap.
    */
   @Test
@@ -462,10 +461,10 @@ class PhysicalMappingTest {
   }
 
   /**
-   * Change 113, design D5: the planner keys a distinct or an aggregate on a value's internal ID and
-   * carries the value as a payload. The mapper rejects, before any side effect, a node value as a
-   * key, a payload that is not a node or relationship value, and a value payload whose layout
-   * execution cannot hold; an aggregate with payloads but no key cannot be built.
+   * The planner keys a distinct or an aggregate on a value's internal ID and carries the value as a
+   * payload. The mapper rejects, before any side effect, a node value as a key, a payload that is
+   * not a node or relationship value, and a value payload whose layout execution cannot hold; an
+   * aggregate with payloads but no key cannot be built.
    */
   @Test
   void graphValueKeysAndPayloadsOutsideTheirPlannedFormAreRejected() {
@@ -587,7 +586,7 @@ class PhysicalMappingTest {
         List.of(
             PhysicalOperatorType.SCAN_NODE_TABLE,
             PhysicalOperatorType.FILTER,
-            // The extend flattens its bound group in place (change 135.1): no FLATTEN below it.
+            // The extend flattens its bound group in place: no FLATTEN below it.
             PhysicalOperatorType.SCAN_REL_TABLE,
             PhysicalOperatorType.FILTER,
             PhysicalOperatorType.PROJECTION,
@@ -627,7 +626,7 @@ class PhysicalMappingTest {
             "MATCH (a:Person)-[s:studyAt]->(o:Organisation) "
                 + "WHERE s.classYear > 2000 AND s.classYear / 0 > 1 RETURN a.ID");
     String explain = plan.explain();
-    // Change 135.16: the guard written first applies first and the extend takes it, so the
+    // The guard written first applies first and the extend takes it, so the
     // division that may raise is owned too and evaluated after it.
     assertFalse(explain.contains("FILTER"), explain);
     assertTrue(
@@ -759,8 +758,8 @@ class PhysicalMappingTest {
 
   /**
    * "Optional accumulate stays deferred" and "Accumulate carries no mark": a logical accumulate has
-   * only its type, its flat expressions (change 142), child and schema, so a marked accumulate
-   * never reaches mapping and needs no rejection (change 116).
+   * only its type, its flat expressions, child and schema, so a marked accumulate never reaches
+   * mapping and needs no rejection.
    */
   @Test
   void accumulateCarriesNoMark() {
@@ -772,9 +771,9 @@ class PhysicalMappingTest {
   }
 
   /**
-   * Scenario "Left probe keys are flat", and design D6 of change 117: a left or count join whose
-   * probe key is unflat, or a mark join that needs flat probe keys over an unflat one, is a planner
-   * invariant violation, never a user diagnostic, and the mapper rejects it before it allocates.
+   * Scenario "Left probe keys are flat": a left or count join whose probe key is unflat, or a mark
+   * join that needs flat probe keys over an unflat one, is a planner invariant violation, never a
+   * user diagnostic, and the mapper rejects it before it allocates.
    */
   @ParameterizedTest
   @EnumSource(

@@ -30,11 +30,11 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Lifetime of temporal adjacencies (change 149, design D3, D4, D5): builds over in-memory tables
- * and native CSR fixtures in both directions with deleted edges, validation before publication,
- * cancellation mid-build with no bytes left, eviction under {@code DERIVED} pressure with and
- * without pins and the rebuild after it, two concurrent first users, memory denial, a disabled
- * store, an unsupported property type, and a malformed native adjacency.
+ * Lifetime of temporal adjacencies: builds over in-memory tables and native CSR fixtures in both
+ * directions with deleted edges, validation before publication, cancellation mid-build with no
+ * bytes left, eviction under {@code DERIVED} pressure with and without pins and the rebuild after
+ * it, two concurrent first users, memory denial, a disabled store, an unsupported property type,
+ * and a malformed native adjacency.
  */
 class TemporalAdjacencyStoreTest {
 
@@ -562,9 +562,8 @@ class TemporalAdjacencyStoreTest {
   }
 
   /**
-   * Change 150.1, design D5: one bound batch whose nodes each read their own range, one of them
-   * empty; every node's rows equal its plain rows filtered by that range, every requested column
-   * included, in native order.
+   * One bound batch whose nodes each read their own range, one of them empty; every node's rows
+   * equal its plain rows filtered by that range, every requested column included, in native order.
    */
   @Test
   void eachBoundNodeReadsItsOwnRange() {

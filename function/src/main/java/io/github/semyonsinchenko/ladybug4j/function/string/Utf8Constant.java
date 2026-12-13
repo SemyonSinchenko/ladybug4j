@@ -7,10 +7,10 @@ import java.nio.charset.StandardCharsets;
 /**
  * One immutable UTF-8 literal encoding suitable for a typed generated-code constant slot.
  *
- * <p>The bytes are held off-heap (change 132), so the string kernels that compare column values
- * with a literal see one segment implementation at each call site, never a heap segment beside the
- * native column data; a mixed site profiles bimorphic and deoptimizes. The literal is plan-sized,
- * not data-sized, and its arena is released by the garbage collector with the plan.
+ * <p>The bytes are held off-heap, so the string kernels that compare column values with a literal
+ * see one segment implementation at each call site, never a heap segment beside the native column
+ * data; a mixed site profiles bimorphic and deoptimizes. The literal is plan-sized, not data-sized,
+ * and its arena is released by the garbage collector with the plan.
  */
 public final class Utf8Constant {
   private final byte[] bytes;
@@ -21,7 +21,7 @@ public final class Utf8Constant {
     this(literal.getBytes(StandardCharsets.UTF_8));
   }
 
-  /** A constant of arbitrary bytes: a {@code BLOB} constant (change 158) need not be UTF-8. */
+  /** A constant of arbitrary bytes: a {@code BLOB} constant need not be UTF-8. */
   Utf8Constant(byte[] value) {
     bytes = value.clone();
     MemorySegment mutable = Arena.ofAuto().allocate(bytes.length);

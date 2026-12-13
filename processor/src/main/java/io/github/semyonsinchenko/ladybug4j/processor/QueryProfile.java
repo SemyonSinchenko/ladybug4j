@@ -16,9 +16,9 @@ import java.util.Locale;
  * <p>Native counterpart: the {@code Profiler} summary of {@code PROFILE} ({@code
  * src/include/common/profiler.h}, {@code src/common/metric.cpp}): {@code TotalTime}, {@code
  * ExecutionTime} (self time: the operator's time minus its pipeline input's), and {@code
- * NumOutputTuples}. Ladybug4j reports the full stage-19 metric set and exposes it as a Java API
- * value, not as a Cypher statement. A generated region keeps the per-operator scalar, selected, and
- * output rows of the operators it stands for, so profiles compare across backends, and adds its
+ * NumOutputTuples}. Ladybug4j reports the full metric set and exposes it as a Java API value, not
+ * as a Cypher statement. A generated region keeps the per-operator scalar, selected, and output
+ * rows of the operators it stands for, so profiles compare across backends, and adds its
  * generated-row and batch counters under its first operator. Every region's code generation status
  * and its statement's compile time are recorded under its first operator, so a compile failure is
  * visible in the profile as well as in the code generation report.
@@ -64,11 +64,11 @@ public final class QueryProfile {
     INTERPRETED_BATCHES,
     /**
      * Nanoseconds an adaptive region's own scalar operators spent on its interpreted batches,
-     * without the input they pulled; the adaptive trigger's measured time (change 151.2).
+     * without the input they pulled; the adaptive trigger's measured time.
      */
     /**
-     * Rows a compiled stage evaluated with its Vector API compare-to-bitmask flavor (change 151.3);
-     * the other generated rows ran the stage's scalar loops.
+     * Rows a compiled stage evaluated with its Vector API compare-to-bitmask flavor; the other
+     * generated rows ran the stage's scalar loops.
      */
     VECTOR_FLAVOR_ROWS,
     INTERPRETED_REGION_NANOS,
@@ -112,10 +112,10 @@ public final class QueryProfile {
     PREDICATE_ROWS_DROPPED,
     /**
      * Committed edges of served bound nodes an extend never read because a temporal adjacency
-     * proved them outside its owned window (change 149).
+     * proved them outside its owned window.
      */
     ADJACENCY_EDGES_SKIPPED,
-    /** Nanoseconds an extend spent building a temporal adjacency on first use (change 149). */
+    /** Nanoseconds an extend spent building a temporal adjacency on first use. */
     ADJACENCY_BUILD_NANOS,
     /** Factorized tuples an aggregate sink consumed, multiplicity included. */
     AGGREGATE_INPUT_ROWS,
@@ -140,7 +140,7 @@ public final class QueryProfile {
     AGGREGATE_GROUPS,
     /** Workers of a capped distinct sink that stopped pulling their input at the cap. */
     AGGREGATE_LIMIT_STOPS,
-    /** Memory bytes of an operator's runs written to spill files (change 138). */
+    /** Memory bytes of an operator's runs written to spill files. */
     SPILLED_BYTES,
     /** Runs of an operator written to spill files. */
     SPILLED_RUNS,
@@ -151,8 +151,8 @@ public final class QueryProfile {
     /** Merge passes over sub-partitions of partitions larger than the reader's room. */
     SPILL_MERGE_PASSES,
     /**
-     * Probe passes of a spilled hash join's table (change 140), on its build: one when the table
-     * was loaded whole.
+     * Probe passes of a spilled hash join's table, on its build: one when the table was loaded
+     * whole.
      */
     SPILL_PROBE_PASSES,
     /** Result rows an order-by sink was offered, factorization and multiplicity expanded. */
@@ -211,15 +211,15 @@ public final class QueryProfile {
     RECURSIVE_PATHS_EMITTED,
     /**
      * Frontier entries a time-respecting search folded into an entry of equal node and state by
-     * adding multiplicities (change 150).
+     * adding multiplicities.
      */
     TIME_RESPECTING_MERGED_ENTRIES,
     /**
      * Entry-edge steps a time-respecting search rejected by its condition: walks that were never
-     * extended (change 150).
+     * extended.
      */
     TIME_RESPECTING_REJECTED_STEPS,
-    /** Source batches a time-respecting search ran (change 150.1). */
+    /** Source batches a time-respecting search ran. */
     TIME_RESPECTING_SOURCE_BATCHES,
     /** Batches after which a time-respecting search halved its batch size by the entry cap. */
     TIME_RESPECTING_BATCH_SPLITS,
@@ -415,10 +415,10 @@ public final class QueryProfile {
   }
 
   /**
-   * The adjacency access paths an extend's workers used (change 149): {@code REBUILT} when it read
-   * through a temporal adjacency, {@code SCAN(<reason>)} when it read every edge, several of them
-   * separated by {@code |} when its morsels differed; null for an extend without a planned temporal
-   * adjacency and for every other operator. Never {@code NATIVE}.
+   * The adjacency access paths an extend's workers used: {@code REBUILT} when it read through a
+   * temporal adjacency, {@code SCAN(<reason>)} when it read every edge, several of them separated
+   * by {@code |} when its morsels differed; null for an extend without a planned temporal adjacency
+   * and for every other operator. Never {@code NATIVE}.
    */
   public String adjacencyMode(int operatorId) {
     return adjacencyModes[operatorId];

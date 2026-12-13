@@ -29,10 +29,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Change 138, hash-table "Worker partitions seal, spill and restore": a worker's sealed runs are
- * written from their own buffers, return their bytes when written, and restore to equal hashes,
- * keys, payloads and states; a corrupted run file fails its read-back with a spill error and leaves
- * nothing leased.
+ * Hash-table "Worker partitions seal, spill and restore": a worker's sealed runs are written from
+ * their own buffers, return their bytes when written, and restore to equal hashes, keys, payloads
+ * and states; a corrupted run file fails its read-back with a spill error and leaves nothing
+ * leased.
  */
 class HashTableSpillTest {
 

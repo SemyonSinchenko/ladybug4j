@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The retained reference decoder reproduces the native oracle captures for every fixed-width and
- * boolean column of the stage-07 fixture tables, so it is a valid oracle for the production codecs.
+ * boolean column of the scan fixture tables, so it is a valid oracle for the production codecs.
  */
 class CodecReferenceTest {
 

@@ -16,8 +16,8 @@ import java.util.Optional;
  * NEGATE}; {@code CONTAINS}; string-to-date conversion; and the aggregate inputs of {@code COUNT}
  * and {@code COUNT_STAR}, {@code SUM} and {@code AVG} over {@code INT64}, and {@code MIN} and
  * {@code MAX} over {@code BOOL}, {@code INT64}, {@code DATE} ({@code INT32}), and {@code STRING};
- * then the kernels of the later changes, last the casts among {@code DATE} and the timestamp types
- * (change 124), whose comparisons, hashes and aggregates are the {@code INT64} kernels.
+ * then the later kernels, last the casts among {@code DATE} and the timestamp types, whose
+ * comparisons, hashes and aggregates are the {@code INT64} kernels.
  *
  * <p>Lifetime: immutable registry metadata ({@code IMMUTABLE_PLAN}); safe to share.
  */
@@ -35,7 +35,7 @@ public final class KernelDescriptors {
           PhysicalTypeId.UINT16,
           PhysicalTypeId.UINT8);
 
-  /** The widths change 121 adds to the original {@code INT64} and {@code INT32} kernels. */
+  /** The widths added to the original {@code INT64} and {@code INT32} kernels. */
   private static final List<PhysicalTypeId> NARROW_AND_UNSIGNED =
       List.of(
           PhysicalTypeId.INT16,
@@ -45,7 +45,7 @@ public final class KernelDescriptors {
           PhysicalTypeId.UINT16,
           PhysicalTypeId.UINT8);
 
-  /** The widths whose ranges change 121 adds next to the original {@code INT64} range. */
+  /** The widths whose ranges are added next to the original {@code INT64} range. */
   private static final List<PhysicalTypeId> NARROW_AND_UNSIGNED_AND_INT32 =
       List.of(
           PhysicalTypeId.INT32,
@@ -144,7 +144,7 @@ public final class KernelDescriptors {
     return type.physicalType() == PhysicalTypeId.JSON ? PhysicalTypeId.STRING : type.physicalType();
   }
 
-  /** {@code types} with physical {@code JSON} read as {@code STRING} (change 158). */
+  /** {@code types} with physical {@code JSON} read as {@code STRING}. */
   private static List<PhysicalTypeId> asKernelTypes(List<PhysicalTypeId> types) {
     if (!types.contains(PhysicalTypeId.JSON)) {
       return types;
@@ -242,7 +242,7 @@ public final class KernelDescriptors {
             VectorCapability.PRIMITIVE_LANES,
             1,
             "src/include/function/null/null_functions.h"));
-    // Version 2: every value contains the empty needle (change 135.17, D4).
+    // Version 2: every value contains the empty needle.
     table.add(
         descriptor(
             ScalarImplementation.CONTAINS,
@@ -266,8 +266,8 @@ public final class KernelDescriptors {
             VectorCapability.SCALAR_ONLY,
             16,
             "src/common/types/date_t.cpp"));
-    // The integer widths of change 121 follow the original compared types, so earlier descriptors
-    // keep their table positions.
+    // The narrower and unsigned integer widths follow the original compared types, so earlier
+    // descriptors keep their table positions.
     for (ScalarImplementation comparison : comparisons) {
       for (PhysicalTypeId type : NARROW_AND_UNSIGNED) {
         table.add(
@@ -325,7 +325,7 @@ public final class KernelDescriptors {
         table.add(aggregate(minOrMax, List.of(type), type, "min_max"));
       }
     }
-    // Change 121: a signed width sums to INT128; an unsigned one's UINT128 sum is not a query type.
+    // A signed width sums to INT128; an unsigned one's UINT128 sum is not a query type.
     for (PhysicalTypeId type :
         List.of(PhysicalTypeId.INT32, PhysicalTypeId.INT16, PhysicalTypeId.INT8)) {
       table.add(aggregate(ScalarImplementation.SUM, List.of(type), PhysicalTypeId.INT128, "sum"));
@@ -356,13 +356,13 @@ public final class KernelDescriptors {
   }
 
   /**
-   * The casts among {@code DATE} and the timestamp types of change 124, after every earlier
-   * descriptor: one per pair of different types, the target's cast implementation over the source's
-   * physical type and the {@code TimestampDefinitions} definition of the source and target units.
-   * {@code TIMESTAMP} and {@code TIMESTAMP_TZ} are both µs, so a cast from either to another unit
-   * is one descriptor, and the cast between them is the {@code INT64} identity. Several descriptors
-   * of one implementation share their physical input type; {@link #temporalCast} tells them apart
-   * by the logical types.
+   * The casts among {@code DATE} and the timestamp types, after every earlier descriptor: one per
+   * pair of different types, the target's cast implementation over the source's physical type and
+   * the {@code TimestampDefinitions} definition of the source and target units. {@code TIMESTAMP}
+   * and {@code TIMESTAMP_TZ} are both µs, so a cast from either to another unit is one descriptor,
+   * and the cast between them is the {@code INT64} identity. Several descriptors of one
+   * implementation share their physical input type; {@link #temporalCast} tells them apart by the
+   * logical types.
    */
   private static void temporalDescriptors(List<KernelDescriptor> table) {
     for (LogicalTypeId source : TEMPORAL) {
@@ -391,11 +391,11 @@ public final class KernelDescriptors {
   }
 
   /**
-   * The {@code INTERVAL} kernels of change 144, after every earlier descriptor: the normalized
-   * comparisons and the field-wise, date and timestamp operators over {@code IntervalDefinitions}.
-   * The physical inputs tell the overloads of one operator apart: a {@code DATE} operand is {@code
-   * INT32}, a {@code TIMESTAMP} is {@code INT64}, and {@code *} and {@code /} take an {@code INT64}
-   * factor. The two differences have their own implementations.
+   * The {@code INTERVAL} kernels, after every earlier descriptor: the normalized comparisons and
+   * the field-wise, date and timestamp operators over {@code IntervalDefinitions}. The physical
+   * inputs tell the overloads of one operator apart: a {@code DATE} operand is {@code INT32}, a
+   * {@code TIMESTAMP} is {@code INT64}, and {@code *} and {@code /} take an {@code INT64} factor.
+   * The two differences have their own implementations.
    */
   private static void intervalDescriptors(
       List<KernelDescriptor> table, List<ScalarImplementation> comparisons) {
@@ -520,7 +520,7 @@ public final class KernelDescriptors {
             timestamp,
             interval,
             ErrorBehavior.NEVER));
-    // The aggregate states of change 144: COUNT, and MIN and MAX with the normalized order.
+    // The aggregate states: COUNT, and MIN and MAX with the normalized order.
     table.add(
         aggregate(ScalarImplementation.COUNT, List.of(interval), PhysicalTypeId.INT64, "count"));
     table.add(aggregate(ScalarImplementation.MIN, List.of(interval), interval, "min_max"));
@@ -553,7 +553,7 @@ public final class KernelDescriptors {
             "src/include/function/map/functions/map_extract_function.h"));
   }
 
-  /** The fixed-width temporal functions of change 145 and {@code DATE} with {@code INT64} days. */
+  /** The fixed-width temporal functions and {@code DATE} with {@code INT64} days. */
   private static void temporalFunctionDescriptors(List<KernelDescriptor> table) {
     PhysicalTypeId i32 = PhysicalTypeId.INT32;
     PhysicalTypeId i64 = PhysicalTypeId.INT64;
@@ -690,7 +690,7 @@ public final class KernelDescriptors {
             overflow));
   }
 
-  /** The kernels of design D9: a computed string or a compiled pattern, never fused. */
+  /** The temporal text kernels: a computed string or a compiled pattern, never fused. */
   private static void temporalTextDescriptors(List<KernelDescriptor> table) {
     PhysicalTypeId i32 = PhysicalTypeId.INT32;
     PhysicalTypeId i64 = PhysicalTypeId.INT64;
@@ -786,7 +786,7 @@ public final class KernelDescriptors {
             runtime));
   }
 
-  /** The string functions of change 156: computed strings, never fused. */
+  /** The string functions: computed strings, never fused. */
   private static void stringDescriptors(List<KernelDescriptor> table) {
     PhysicalTypeId text = PhysicalTypeId.STRING;
     PhysicalTypeId i64 = PhysicalTypeId.INT64;
@@ -920,7 +920,7 @@ public final class KernelDescriptors {
             List.of(text, text, i64),
             ErrorBehavior.NEVER,
             computed));
-    // Change 156.2: the variable-arity concatenations, the list-output split, and the distance.
+    // The variable-arity concatenations, the list-output split, and the distance.
     table.add(
         string(
             ScalarImplementation.CONCAT,
@@ -980,7 +980,7 @@ public final class KernelDescriptors {
         List.of());
   }
 
-  /** The casts and functions of {@code BLOB}, {@code UUID} and {@code JSON} (change 158). */
+  /** The casts and functions of {@code BLOB}, {@code UUID} and {@code JSON}. */
   private static void blobUuidDescriptors(List<KernelDescriptor> table) {
     PhysicalTypeId text = PhysicalTypeId.STRING;
     PhysicalTypeId wide = PhysicalTypeId.INT128;
@@ -1044,7 +1044,7 @@ public final class KernelDescriptors {
             computed));
   }
 
-  /** The regex functions of change 156.1, over the vendored RE2/J. */
+  /** The regex functions, over the vendored RE2/J. */
   private static void regexDescriptors(List<KernelDescriptor> table) {
     PhysicalTypeId text = PhysicalTypeId.STRING;
     PhysicalTypeId i64 = PhysicalTypeId.INT64;
@@ -1351,11 +1351,11 @@ public final class KernelDescriptors {
   }
 
   /**
-   * The {@code INT128}, {@code UINT128} and decimal kernels of change 123, after every earlier
-   * descriptor: the 128-bit comparisons, checked arithmetic and casts over {@link
-   * Int128Definitions}, the decimal kernels over {@code DecimalDefinitions}, and the 128-bit
-   * aggregate inputs. A decimal's comparison, {@code %} and negation are the kernels of its
-   * physical integer type, so they have no descriptor of their own.
+   * The {@code INT128}, {@code UINT128} and decimal kernels, after every earlier descriptor: the
+   * 128-bit comparisons, checked arithmetic and casts over {@link Int128Definitions}, the decimal
+   * kernels over {@code DecimalDefinitions}, and the 128-bit aggregate inputs. A decimal's
+   * comparison, {@code %} and negation are the kernels of its physical integer type, so they have
+   * no descriptor of their own.
    */
   private static void exactDescriptors(
       List<KernelDescriptor> table, List<ScalarImplementation> comparisons) {
@@ -1388,8 +1388,7 @@ public final class KernelDescriptors {
         boolean divides =
             arithmetic.implementation() == ScalarImplementation.DIVIDE
                 || arithmetic.implementation() == ScalarImplementation.MODULO;
-        // Version 2: INT128_MIN operands and results are exact where representable (change
-        // 135.17, D11).
+        // Version 2: INT128_MIN operands and results are exact where representable.
         boolean exactMinimum =
             type == PhysicalTypeId.INT128
                 && arithmetic.implementation() != ScalarImplementation.ADD;
@@ -1406,7 +1405,7 @@ public final class KernelDescriptors {
                 exactMinimum ? 2 : 1,
                 type == PhysicalTypeId.INT128 ? int128Source : "src/common/types/uint128_t.cpp"));
       }
-      // UINT128 version 2: negation is checked (change 135.17, D10).
+      // UINT128 version 2: negation is checked.
       table.add(
           descriptor(
               ScalarImplementation.NEGATE,
@@ -1442,7 +1441,7 @@ public final class KernelDescriptors {
                 wideCastFails(source, target) ? ErrorBehavior.OVERFLOW : ErrorBehavior.NEVER,
                 VectorCapability.PRIMITIVE_LANES,
                 2,
-                // Version 2: a floating source rounds before the range check (change 135.17, D11).
+                // Version 2: a floating source rounds before the range check.
                 target == PhysicalTypeId.UINT128 && FLOATING.contains(source) ? 2 : 1,
                 castSource));
       }
@@ -1547,7 +1546,7 @@ public final class KernelDescriptors {
         }
       }
     }
-    // Products capped at precision 38 (change 135.17, D13): one narrow and one 128-bit operand,
+    // Products capped at precision 38: one narrow and one 128-bit operand,
     // checked against the result bound.
     for (PhysicalTypeId narrow :
         List.of(PhysicalTypeId.INT16, PhysicalTypeId.INT32, PhysicalTypeId.INT64)) {
@@ -1607,7 +1606,7 @@ public final class KernelDescriptors {
             !FLOATING.contains(to)
                 && to != PhysicalTypeId.INT128
                 && !(to == PhysicalTypeId.INT64 && from != PhysicalTypeId.INT128);
-        // Version 2: an INT128-backed decimal casts to UINT128 (change 135.17, D11).
+        // Version 2: an INT128-backed decimal casts to UINT128.
         table.add(
             decimalDescriptor(
                 ScalarImplementation.CAST_FROM_DECIMAL,
@@ -1623,12 +1622,12 @@ public final class KernelDescriptors {
   }
 
   /**
-   * The exact comparisons between mismatched exact types (change 135.17, D5), where native compares
-   * {@code DOUBLE} casts: per comparison, {@code INT128} with {@code UINT128} and {@code UINT128}
-   * with {@code INT128}, the unsigned operand scaled by the signed one's decimal scale, and the
-   * {@code DECIMAL_*} refinements over two {@code INT128}-backed values at different scales, each
-   * operand scaled to the other's scale. The signed operand of a mixed pair is an {@code INT128} or
-   * a decimal of precision above 18, as the binder casts it.
+   * The exact comparisons between mismatched exact types, where native compares {@code DOUBLE}
+   * casts: per comparison, {@code INT128} with {@code UINT128} and {@code UINT128} with {@code
+   * INT128}, the unsigned operand scaled by the signed one's decimal scale, and the {@code
+   * DECIMAL_*} refinements over two {@code INT128}-backed values at different scales, each operand
+   * scaled to the other's scale. The signed operand of a mixed pair is an {@code INT128} or a
+   * decimal of precision above 18, as the binder casts it.
    */
   private static void exactComparisonDescriptors(
       List<KernelDescriptor> table, List<ScalarImplementation> comparisons) {
@@ -1875,7 +1874,7 @@ public final class KernelDescriptors {
 
   /**
    * Whether a decimal product's precision is capped below {@code p1 + p2 + 1}, which the {@code
-   * DECIMAL_MULTIPLY_CAPPED} kernels check (change 135.17, D13).
+   * DECIMAL_MULTIPLY_CAPPED} kernels check.
    */
   private static boolean isCappedProduct(List<LogicalType> inputs, LogicalType output) {
     return inputs.size() == 2
@@ -1886,7 +1885,7 @@ public final class KernelDescriptors {
 
   /**
    * Whether a comparison compares two {@code INT128}-backed values at different scales, which the
-   * {@code DECIMAL_*} comparisons refine (change 135.17, D5).
+   * {@code DECIMAL_*} comparisons refine.
    */
   private static boolean isScaledComparison(
       ScalarImplementation implementation, List<LogicalType> inputs) {
@@ -1978,10 +1977,10 @@ public final class KernelDescriptors {
   }
 
   /**
-   * The {@code FLOAT} and {@code DOUBLE} kernels of change 122, after every earlier descriptor: the
-   * six comparisons, the unchecked arithmetic and {@code ^}, the casts between integer and floating
+   * The {@code FLOAT} and {@code DOUBLE} kernels, after every earlier descriptor: the six
+   * comparisons, the unchecked arithmetic and {@code ^}, the casts between integer and floating
    * types, and the aggregate inputs. A float to integer cast fails as {@code OVERFLOW}. {@code <}
-   * and {@code <=} are version 2: IEEE instead of native's negations (change 135.17, D1).
+   * and {@code <=} are version 2: IEEE instead of native's negations.
    */
   private static void floatingDescriptors(
       List<KernelDescriptor> table, List<ScalarImplementation> comparisons) {
@@ -2091,7 +2090,7 @@ public final class KernelDescriptors {
                 ErrorBehavior.OVERFLOW,
                 VectorCapability.PRIMITIVE_LANES,
                 1,
-                // Version 2: the rounded value is range-checked (change 135.17, D11).
+                // Version 2: the rounded value is range-checked.
                 2,
                 casts));
       }
@@ -2126,11 +2125,11 @@ public final class KernelDescriptors {
           + " domains";
 
   /**
-   * The list and array kernels of change 109 ({@code src/function/list}, {@code
-   * src/function/array}): one descriptor per overload and physical element type, each naming one
-   * {@code ListDefinitions} method and the reason the fused stage ABI cannot inline it. List
-   * operands are {@code LIST} or {@code ARRAY}; an element operand a list receives whole is {@code
-   * ANY}. The lambda functions run through the list lambda evaluator and name no definition.
+   * The list and array kernels ({@code src/function/list}, {@code src/function/array}): one
+   * descriptor per overload and physical element type, each naming one {@code ListDefinitions}
+   * method and the reason the fused stage ABI cannot inline it. List operands are {@code LIST} or
+   * {@code ARRAY}; an element operand a list receives whole is {@code ANY}. The lambda functions
+   * run through the list lambda evaluator and name no definition.
    */
   private static void listDescriptors(
       List<KernelDescriptor> table, List<ScalarImplementation> comparisons) {
@@ -2370,12 +2369,12 @@ public final class KernelDescriptors {
           + " borrowed structural operand nor a child-domain output cursor";
 
   /**
-   * The struct, map and union kernels of change 112 ({@code src/function/struct}, {@code
-   * src/function/map}, {@code src/function/union}): one descriptor per overload and physical key
-   * type, each naming one {@code NestedDefinitions} method and the reason the fused stage ABI
-   * cannot inline it. A {@code UNION}'s physical type is {@code STRUCT} and a {@code MAP}'s is
-   * {@code LIST}, so map size and map comparisons are the list kernels; struct and union
-   * comparisons compose native {@code Equals} and {@code GreaterThan}.
+   * The struct, map and union kernels ({@code src/function/struct}, {@code src/function/map},
+   * {@code src/function/union}): one descriptor per overload and physical key type, each naming one
+   * {@code NestedDefinitions} method and the reason the fused stage ABI cannot inline it. A {@code
+   * UNION}'s physical type is {@code STRUCT} and a {@code MAP}'s is {@code LIST}, so map size and
+   * map comparisons are the list kernels; struct and union comparisons compose native {@code
+   * Equals} and {@code GreaterThan}.
    */
   private static void nestedDescriptors(
       List<KernelDescriptor> table, List<ScalarImplementation> comparisons) {
@@ -2531,9 +2530,9 @@ public final class KernelDescriptors {
           + " borrowed structural operand nor a child-domain output cursor";
 
   /**
-   * The path functions of change 114 ({@code src/function/path}): the {@code NODES} and {@code
-   * RELS} struct extracts, {@code IS_TRAIL} and {@code IS_ACYCLIC}, and the two-argument {@code
-   * PROPERTIES}, each naming one {@code NestedDefinitions} method.
+   * The path functions ({@code src/function/path}): the {@code NODES} and {@code RELS} struct
+   * extracts, {@code IS_TRAIL} and {@code IS_ACYCLIC}, and the two-argument {@code PROPERTIES},
+   * each naming one {@code NestedDefinitions} method.
    */
   private static void pathDescriptors(List<KernelDescriptor> table) {
     PhysicalTypeId struct = PhysicalTypeId.STRUCT;
@@ -2818,9 +2817,8 @@ public final class KernelDescriptors {
   }
 
   /**
-   * The checked arithmetic of every integer width other than {@code INT64} (change 121), over the
-   * width's own definitions. Unsigned negation fails for every non-zero operand (change 135.17,
-   * D10, version 2).
+   * The checked arithmetic of every integer width other than {@code INT64}, over the width's own
+   * definitions. Unsigned negation fails for every non-zero operand (version 2).
    */
   private static void integerArithmeticDescriptors(List<KernelDescriptor> table) {
     record Arithmetic(ScalarImplementation implementation, String method, String source) {}
@@ -2872,10 +2870,10 @@ public final class KernelDescriptors {
   }
 
   /**
-   * The casts between integer widths (change 121): one descriptor per source and target width, the
-   * target's cast implementation over the source's physical type. A narrowing cast fails as {@code
-   * OVERFLOW}. A same-width descriptor is the identity of {@code TO_<T>} over a {@code T} argument,
-   * and of the cast between {@code SERIAL} and {@code INT64}.
+   * The casts between integer widths: one descriptor per source and target width, the target's cast
+   * implementation over the source's physical type. A narrowing cast fails as {@code OVERFLOW}. A
+   * same-width descriptor is the identity of {@code TO_<T>} over a {@code T} argument, and of the
+   * cast between {@code SERIAL} and {@code INT64}.
    */
   private static void castDescriptors(List<KernelDescriptor> table) {
     for (PhysicalTypeId target : INTEGER_WIDTHS) {

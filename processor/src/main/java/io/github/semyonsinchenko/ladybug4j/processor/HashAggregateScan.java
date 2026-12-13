@@ -25,8 +25,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * The grouped-aggregate result source: native {@code HashAggregateScan} ({@code
  * src/processor/operator/aggregate/hash_aggregate_scan.cpp}) over the runs its {@link
- * HashAggregate} sink published, merging one partition per morsel (change 43 design D5). A worker
- * takes the next non-empty partition from an atomic cursor, then:
+ * HashAggregate} sink published, merging one partition per morsel. A worker takes the next
+ * non-empty partition from an atomic cursor, then:
  *
  * <ol>
  *   <li>leases a merge directory sized to the partition's entries;
@@ -43,7 +43,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 final class HashAggregateScan implements PhysicalOperator {
 
-  /** Hash bits a merge pass level adds (change 138, design D5); at most 16 sub-partitions. */
+  /** Hash bits a merge pass level adds; at most 16 sub-partitions. */
   static final int PASS_BITS = 4;
 
   static final long PASS_FAN_OUT = 1L << PASS_BITS;
@@ -238,7 +238,7 @@ final class HashAggregateScan implements PhysicalOperator {
 
     private int partition = -1;
     private AggregateMerge merge;
-    // Change 138: the spill state, the runs of the partition being merged with their consumers and
+    // The spill state, the runs of the partition being merged with their consumers and
     // whether each was read back, and the scope read-back state is leased in.
     private final OperatorSpill spill;
     private final List<HashTableRun> pinnedRuns = new ArrayList<>();
@@ -251,7 +251,7 @@ final class HashAggregateScan implements PhysicalOperator {
     private HashTable curMain;
     private HashTable[] curDistinct;
     private int curPartition;
-    // Design D5: the queued sub-partitions of the claimed partition, each {bits, value}, and the
+    // The queued sub-partitions of the claimed partition, each {bits, value}, and the
     // current pass's tables; null outside passes.
     private ArrayDeque<long[]> passes;
     private long passRoom;
@@ -295,7 +295,7 @@ final class HashAggregateScan implements PhysicalOperator {
       this.vectors = vectors;
       this.chunks = worker.chunks().toArray(DataChunk[]::new);
       // Grown per batch to the emitted rows: a DISTINCT scan with few groups never pays for the
-      // full-capacity entry arrays (change 131.1).
+      // full-capacity entry arrays.
       this.output = AggregateEntries.growable(chunk.capacity());
       this.emitted = new long[chunk.capacity()];
       this.positions = new int[chunk.capacity()];
@@ -348,7 +348,7 @@ final class HashAggregateScan implements PhysicalOperator {
 
     /**
      * Pins every run of partition {@code p} of every table, reading spilled runs back, and reads
-     * the partition's chunk buffers (change 138, design D4).
+     * the partition's chunk buffers.
      */
     private void pinPartition(int p) {
       for (SpillableConsumer consumer : spill.consumers()) {
@@ -479,7 +479,7 @@ final class HashAggregateScan implements PhysicalOperator {
       AggregateMerge[] distinctMerges = new AggregateMerge[aggregates.length];
       if (spill != null) {
         // With spilling, every directory is leased before any state is combined, so a denial
-        // leaves the runs unchanged and the partition can merge in passes instead (design D5).
+        // leaves the runs unchanged and the partition can merge in passes instead.
         try {
           for (int a = 0; a < aggregates.length; a++) {
             distinctMerges[a] = distinctMerge(distinctTables, p, a);
@@ -576,8 +576,8 @@ final class HashAggregateScan implements PhysicalOperator {
     }
 
     /**
-     * The room of one partition's merge (change 138, design D5): the operator's grants over the
-     * partitions this source may merge at once.
+     * The room of one partition's merge: the operator's grants over the partitions this source may
+     * merge at once.
      */
     private long room() {
       long grants = spill.grants();
@@ -863,7 +863,7 @@ final class HashAggregateScan implements PhysicalOperator {
     /**
      * The scope of merge directories: with spilling on, the spillable read scope, so a released
      * directory returns its bytes at once instead of staying reserved in the execution region until
-     * the execution ends (design D6).
+     * the execution ends.
      */
     private MemoryScope mergeScope() {
       return spill == null ? worker.scope() : readScope();

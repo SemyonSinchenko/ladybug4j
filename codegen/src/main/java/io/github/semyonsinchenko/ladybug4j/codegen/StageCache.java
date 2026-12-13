@@ -10,12 +10,12 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 
 /**
- * The database's bounded LRU cache of compiled stage factories (design D8). It holds compilation
- * outcomes only, never constants, frames, or buffers. Concurrent misses on one key compile once:
- * the first caller compiles while later callers wait on the entry for at most the compile timeout.
- * An evicted entry is dropped from the map; statements holding its factory keep it alive until they
- * are gone, and then its class loader is collectable. A lookup never throws for a failed
- * compilation: it returns a failed outcome, so the region falls back to scalar.
+ * The database's bounded LRU cache of compiled stage factories. It holds compilation outcomes only,
+ * never constants, frames, or buffers. Concurrent misses on one key compile once: the first caller
+ * compiles while later callers wait on the entry for at most the compile timeout. An evicted entry
+ * is dropped from the map; statements holding its factory keep it alive until they are gone, and
+ * then its class loader is collectable. A lookup never throws for a failed compilation: it returns
+ * a failed outcome, so the region falls back to scalar.
  *
  * <p>Lifetime: one database; thread-safe.
  */

@@ -13,8 +13,8 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
  * <p>Every cast goes through µs as native's does. The unit steps are definitions of their own, and
  * each {@code cast<From>To<To>} definition composes them. Divisions truncate toward zero, and µs →
  * {@code DATE} floors by day. Native's multiplications wrap silently at {@code v0.22.1}; here each
- * one that leaves the {@code INT64} range fails with native's checked multiplication message
- * (change 124, design I3). A composite's failure method names the first step that overflows.
+ * one that leaves the {@code INT64} range fails with native's checked multiplication message. A
+ * composite's failure method names the first step that overflows.
  *
  * <p>Comparisons, hashes and order keys of the timestamp types are the {@code INT64} definitions,
  * because native compares, hashes and orders the stored value.

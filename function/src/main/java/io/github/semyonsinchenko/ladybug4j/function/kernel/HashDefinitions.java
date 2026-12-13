@@ -37,8 +37,8 @@ public final class HashDefinitions {
   /**
    * {@code -0.0} and {@code 0.0} hash alike, every NaN hashes as the canonical NaN {@code
    * 0x7ff8000000000000}, and every other value by its bits. Native hashes a NaN by its raw bits;
-   * the canonical NaN hash lets grouping equality make all NaNs one key (change 135.17, D2), and
-   * join equality, under which a NaN matches nothing, does not depend on it.
+   * the canonical NaN hash lets grouping equality make all NaNs one key, and join equality, under
+   * which a NaN matches nothing, does not depend on it.
    */
   public static long hashDouble(double value) {
     return StringKernels.murmurHash64(value == 0 ? 0 : Double.doubleToLongBits(value));

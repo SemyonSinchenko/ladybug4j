@@ -33,11 +33,11 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Change 137, memory-manager "Memory classes", "Fair grants from measured bytes", "A consumer at
- * its grant spills itself", "Denied reservations free spillable memory themselves" and "Pipeline
- * start reserves each consumer's minimum", and common/spill "Spilled runs return their memory",
- * with test consumers of the sealed-run shape. Every concurrent scenario runs under a hard timeout:
- * a hang fails the test.
+ * Memory-manager "Memory classes", "Fair grants from measured bytes", "A consumer at its grant
+ * spills itself", "Denied reservations free spillable memory themselves" and "Pipeline start
+ * reserves each consumer's minimum", and common/spill "Spilled runs return their memory", with test
+ * consumers of the sealed-run shape. Every concurrent scenario runs under a hard timeout: a hang
+ * fails the test.
  */
 @Timeout(300)
 class MemoryPlannerTest {

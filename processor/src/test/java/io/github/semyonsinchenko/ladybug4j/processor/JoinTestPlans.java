@@ -816,11 +816,10 @@ final class JoinTestPlans {
   }
 
   /**
-   * A single-key mark or count join (change 117) over {@code buildChain}, laid out as {@link
-   * #singleKey}. A mark join stores no payload and writes its {@code BOOL} mark at slot 1 of the
-   * key chunk. A count join stores the build source's number column (slot 1) as its count and
-   * writes it at slot 1 of the key chunk, or {@code 0} for an unmatched probe tuple; its probe key
-   * is flat.
+   * A single-key mark or count join over {@code buildChain}, laid out as {@link #singleKey}. A mark
+   * join stores no payload and writes its {@code BOOL} mark at slot 1 of the key chunk. A count
+   * join stores the build source's number column (slot 1) as its count and writes it at slot 1 of
+   * the key chunk, or {@code 0} for an unmatched probe tuple; its probe key is flat.
    */
   static PhysicalPlan singleKeyMarkOrCount(
       List<PhysicalOperator> buildChain,

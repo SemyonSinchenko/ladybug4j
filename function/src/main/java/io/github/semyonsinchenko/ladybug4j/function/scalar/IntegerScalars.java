@@ -599,7 +599,7 @@ public final class IntegerScalars {
 
   /**
    * The negation of a widened value of the integer type, checked: a signed minimum and a non-zero
-   * unsigned value fail (change 135.17, D10).
+   * unsigned value fail.
    *
    * @throws FunctionValueException with native's message on overflow
    */

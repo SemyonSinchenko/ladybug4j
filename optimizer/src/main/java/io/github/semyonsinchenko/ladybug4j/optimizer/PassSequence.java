@@ -16,7 +16,7 @@ import java.util.Optional;
  *
  * <p>Checkpoints belong to positions of the sequence, not to pass objects, so a replaced or
  * inserted pass cannot move or drop them. {@link OptimizerRules#sequence()} adds configured rules
- * to this sequence at their anchors (change 161).
+ * to this sequence at their anchors.
  *
  * <p>Lifetime: immutable configuration ({@code IMMUTABLE_PLAN}).
  */
@@ -155,10 +155,10 @@ public final class PassSequence {
   }
 
   /**
-   * This pipeline with the configured rule {@code rule} at its placement (change 161, design D2):
-   * right before its anchor, or after its anchor and the rules already placed after it, so rules at
-   * one anchor run in the order they are added. A checkpoint after the anchor moves behind the
-   * rule, as {@link #insertAfter} moves it.
+   * This pipeline with the configured rule {@code rule} at its placement: right before its anchor,
+   * or after its anchor and the rules already placed after it, so rules at one anchor run in the
+   * order they are added. A checkpoint after the anchor moves behind the rule, as {@link
+   * #insertAfter} moves it.
    *
    * @throws IllegalArgumentException when no pass has the anchor's name
    */

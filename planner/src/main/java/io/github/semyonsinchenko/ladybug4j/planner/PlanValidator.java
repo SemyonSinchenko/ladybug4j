@@ -57,9 +57,9 @@ import java.util.SortedSet;
 import java.util.TreeSet;
 
 /**
- * Plan validation at named checkpoints (design D1). Operators derive their schemas without checks,
- * so every producer of a plan validates it here: the planner at {@link Checkpoint#PLANNER_OUTPUT},
- * an optimizer after each phase.
+ * Plan validation at named checkpoints. Operators derive their schemas without checks, so every
+ * producer of a plan validates it here: the planner at {@link Checkpoint#PLANNER_OUTPUT}, an
+ * optimizer after each phase.
  *
  * <p>Every checkpoint walks each operator (scope, arity, redundant flattens, and the rules of the
  * rewrite-only fields) and runs the whole-plan checks: every relationship of the query graphs is
@@ -153,7 +153,7 @@ public final class PlanValidator {
       validate(plan, singles.getFirst(), checkpoint);
       return;
     }
-    // A union (change 154): the operators of the whole plan, then each arm against its single
+    // A union: the operators of the whole plan, then each arm against its single
     // query.
     validateOperators(plan, checkpoint);
     LogicalOperator.Union union = findUnion(plan.root());
@@ -220,7 +220,7 @@ public final class PlanValidator {
         }
         expectedConjuncts.addAll(clauseConjuncts);
       }
-      // A CALL clause's predicate is applied as its conjuncts (change 157).
+      // A CALL clause's predicate is applied as its conjuncts.
       for (NormalizedQueryPart part : single.queryParts()) {
         for (BoundReadingClause reading : part.readingClauses()) {
           if (reading instanceof BoundCallClause call && call.predicate().isPresent()) {
@@ -405,7 +405,7 @@ public final class PlanValidator {
       throw UnsupportedPlans.reject(Planner.construct(operator.type()));
     }
     switch (operator) {
-      // Every native join type is supported (changes 116 and 117).
+      // Every native join type is supported.
       case HashJoin join -> {
         if (!join.valueConditions().isEmpty() && join.joinType() == JoinType.INNER) {
           throw new PlannerInvariantException(
@@ -415,7 +415,7 @@ public final class PlanValidator {
       }
       case Intersect intersect -> requireSupportedSip(intersect.sipInfo());
       // A logical accumulate carries no mark, so the marked accumulates native MERGE plans are
-      // unrepresentable; REGULAR and OPTIONAL_ are both supported (change 116).
+      // unrepresentable; REGULAR and OPTIONAL_ are both supported.
       case Accumulate _ -> {}
       case SemiMasker masker -> {
         if (masker.keyType() != SemiMaskKeyType.NODE) {
@@ -611,7 +611,7 @@ public final class PlanValidator {
     }
   }
 
-  /** The fields and operators only a rewrite introduces (design D6). */
+  /** The fields and operators only a rewrite introduces. */
   private static boolean rewriteShape(LogicalOperator operator) {
     return switch (operator) {
       // The node-predicate masker is part of the planner's recursive-extend plan; every other
@@ -654,8 +654,8 @@ public final class PlanValidator {
   /**
    * Native {@code LogicalRecursiveExtend}: its only child is the node-predicate semi-mask plan,
    * rooted at the {@code RECURSIVE_EXTEND_PATH_NODE} masker over a scan and filter of the recursive
-   * node's tables. An applied time-respecting condition (change 150) replaces path tracking: its
-   * extend is a walk without a node predicate that tracks no path.
+   * node's tables. An applied time-respecting condition replaces path tracking: its extend is a
+   * walk without a node predicate that tracks no path.
    */
   private static void checkRecursiveExtend(RecursiveExtend extend) {
     if (extend.timeRespectingApplied()
@@ -951,7 +951,7 @@ public final class PlanValidator {
       throw new PlannerInvariantException(primaryKey.scanType() + " of a multi-table node");
     }
     if (primaryKey.secondary()) {
-      // Change 129.3: a secondary index covers a stored non-primary-key property of the node.
+      // A secondary index covers a stored non-primary-key property of the node.
       if (!key.variableUniqueName().equals(scan.node().uniqueName())
           || key.infos().isEmpty()
           || key.infos().getFirst().primaryKey()) {

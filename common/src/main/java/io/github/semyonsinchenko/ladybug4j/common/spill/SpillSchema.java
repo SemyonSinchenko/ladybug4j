@@ -12,8 +12,8 @@ import org.apache.arrow.vector.types.pojo.Schema;
 
 /**
  * The schema of a spill file, built column by column in the physical forms of {@link SpillVectors}
- * so operators describe their state without Arrow types (change 138). Each field may carry
- * metadata, such as its execution layout and logical type.
+ * so operators describe their state without Arrow types. Each field may carry metadata, such as its
+ * execution layout and logical type.
  *
  * <p>Lifetime: immutable once built; plan-sized.
  */
@@ -93,7 +93,7 @@ public final class SpillSchema {
 
     /**
      * A non-null {@code large_list} column over {@code int64} offsets whose item is a non-null
-     * struct of {@code children}'s fields (change 139: an unflat payload group of a sort block).
+     * struct of {@code children}'s fields (an unflat payload group of a sort block).
      */
     public Builder largeListOfStruct(String name, SpillSchema children) {
       Field item =

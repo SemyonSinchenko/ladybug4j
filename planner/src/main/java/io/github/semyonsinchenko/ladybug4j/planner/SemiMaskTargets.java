@@ -32,7 +32,7 @@ import java.util.List;
 
 /**
  * The operators a semi masker filters, derived from plan structure instead of native raw target
- * pointers (design D6), so a rewrite that rebuilds operators cannot leave a target stale.
+ * pointers, so a rewrite that rebuilds operators cannot leave a target stale.
  *
  * <p>The owning join is the nearest {@code HashJoin} or {@code Intersect} reached from the masker
  * through a chain of maskers: directly from the build root for {@code ON_BUILD}, or through an

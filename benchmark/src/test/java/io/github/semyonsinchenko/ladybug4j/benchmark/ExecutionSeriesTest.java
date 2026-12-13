@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** The execution series of change 124.10 (design D4): order, warm-up marking, and sampling. */
+/** The execution series: order, warm-up marking, and sampling. */
 class ExecutionSeriesTest {
 
   @Test

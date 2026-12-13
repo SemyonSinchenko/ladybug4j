@@ -13,8 +13,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Copies into layouts without a validity bitmap: a list lambda captures a non-nullable internal-ID
- * column of its input (found by change 150's differential test), and a copied valid value then has
- * no validity bit to set.
+ * column of its input (found by a differential test), and a copied valid value then has no validity
+ * bit to set.
  */
 class ValueWriterTest {
 

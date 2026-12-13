@@ -27,10 +27,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 141, intersect "Galloping intersection over sorted lists": a warmed execution of an
- * intersection plan allocates at most the batch-shell budget of worker heap per extra intersect
- * output batch, between two graphs of the same shape that differ only in node count. The larger
- * graph's builds lease more table chunks, so native owners are not compared.
+ * Intersect "Galloping intersection over sorted lists": a warmed execution of an intersection plan
+ * allocates at most the batch-shell budget of worker heap per extra intersect output batch, between
+ * two graphs of the same shape that differ only in node count. The larger graph's builds lease more
+ * table chunks, so native owners are not compared.
  */
 @Tag("allocation")
 @Timeout(300)

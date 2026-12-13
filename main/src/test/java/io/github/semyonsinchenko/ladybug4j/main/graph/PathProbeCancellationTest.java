@@ -35,11 +35,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 114 scenario "Cancellation during probe", between probe batches: a path query over an
- * in-memory graph with about a hundred thousand paths is cancelled after its first result batch was
- * taken, while its path-property probe still has batches to process. With 1 and 3 workers the next
- * request fails with the cancellation diagnostic, the probe processes fewer batches than an
- * uncancelled run, and the query's governor, owners and leases return to baseline.
+ * Scenario "Cancellation during probe", between probe batches: a path query over an in-memory graph
+ * with about a hundred thousand paths is cancelled after its first result batch was taken, while
+ * its path-property probe still has batches to process. With 1 and 3 workers the next request fails
+ * with the cancellation diagnostic, the probe processes fewer batches than an uncancelled run, and
+ * the query's governor, owners and leases return to baseline.
  */
 @Timeout(120)
 class PathProbeCancellationTest {

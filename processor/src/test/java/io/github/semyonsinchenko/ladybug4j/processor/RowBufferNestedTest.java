@@ -27,9 +27,8 @@ import org.junit.jupiter.api.Timeout;
 /**
  * Nested row-buffer columns beside scalar ones: selected append across growth, range copy, gather
  * in a different order with repeats, the sort compaction move, canonical base-zero output offsets,
- * descendant copy counts, out-of-range rows, memory denial, and cleanup (change 108 task 3.2). The
- * scalar byte layouts stay pinned by {@code HashTableStoredRowBytesTest} and the other row-buffer
- * tests.
+ * descendant copy counts, out-of-range rows, memory denial, and cleanup. The scalar byte layouts
+ * stay pinned by {@code HashTableStoredRowBytesTest} and the other row-buffer tests.
  */
 class RowBufferNestedTest {
 

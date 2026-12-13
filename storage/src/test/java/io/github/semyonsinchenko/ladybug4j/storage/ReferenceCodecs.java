@@ -5,7 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
 
 /**
- * The stage-07 {@code byte[]}-page, {@code long[]}-destination codec decoders, kept verbatim as the
+ * The original {@code byte[]}-page, {@code long[]}-destination codec decoders, kept verbatim as the
  * permanent test oracle for the segment-to-segment production codecs. Values decode one at a time
  * into 64-bit slots exactly as the original scan path did: uncompressed and constant values
  * zero-extend from their physical width, integer bit-packing applies the frame of reference and

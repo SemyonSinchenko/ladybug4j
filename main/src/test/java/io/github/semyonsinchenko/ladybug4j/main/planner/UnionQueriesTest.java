@@ -15,8 +15,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 154: {@code UNION ALL}, {@code UNION}, and disconnected patterns through a cross product,
- * end to end through {@link InMemoryQueries} with 1 and 3 workers, against hand-derived rows.
+ * {@code UNION ALL}, {@code UNION}, and disconnected patterns through a cross product, end to end
+ * through {@link InMemoryQueries} with 1 and 3 workers, against hand-derived rows.
  */
 class UnionQueriesTest {
 

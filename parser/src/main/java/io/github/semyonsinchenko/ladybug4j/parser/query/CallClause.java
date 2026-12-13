@@ -8,7 +8,7 @@ import java.util.Optional;
 
 /**
  * Native {@code InQueryCallClause}: {@code CALL function(arguments) [WHERE predicate] [YIELD
- * items]} (change 157). The grammar puts {@code WHERE} before {@code YIELD}.
+ * items]}. The grammar puts {@code WHERE} before {@code YIELD}.
  *
  * <p>Lifetime: immutable parse tree ({@code IMMUTABLE_PLAN}).
  */

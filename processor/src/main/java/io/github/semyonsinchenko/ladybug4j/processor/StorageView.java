@@ -13,9 +13,9 @@ import java.util.Map;
 /**
  * The opened storage a physical plan reads: the catalog, the node tables by table ID, the inner
  * relationship tables of each relationship group by group ID, in catalog order, and the database's
- * temporal adjacencies (change 149), or {@code null} when the storage has none. The physical mapper
- * plans a temporal adjacency only when the store exists and is enabled (temporal adjacency {@code
- * AUTO} or {@code EAGER}).
+ * temporal adjacencies, or {@code null} when the storage has none. The physical mapper plans a
+ * temporal adjacency only when the store exists and is enabled (temporal adjacency {@code AUTO} or
+ * {@code EAGER}).
  *
  * <p>Native counterpart: the storage manager and catalog the native mapper resolves tables through.
  *

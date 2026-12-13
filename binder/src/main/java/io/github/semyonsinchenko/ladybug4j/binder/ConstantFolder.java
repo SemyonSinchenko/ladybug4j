@@ -322,7 +322,7 @@ final class ConstantFolder {
     }
   }
 
-  /** Whether an arithmetic overload is one of the {@code INTERVAL} overloads of change 144. */
+  /** Whether an arithmetic overload is one of the {@code INTERVAL} overloads. */
   private static boolean isIntervalArithmetic(BoundValue left, BoundValue right) {
     return left instanceof BoundValue.IntervalValue || right instanceof BoundValue.IntervalValue;
   }
@@ -528,7 +528,7 @@ final class ConstantFolder {
   /**
    * A cast between integer, 128-bit, decimal and floating types, through the cast definitions; an
    * out-of-range value fails binding. A 128-bit or decimal constant folds to a floating target with
-   * native's conversion (design P4).
+   * native's conversion.
    */
   private static BoundValue cast(ScalarFunctionExpression function, BoundValue operand) {
     LogicalTypeId target = function.overload().returnType();
@@ -581,7 +581,7 @@ final class ConstantFolder {
   /**
    * A cast among {@code DATE} and the timestamp types through the cast definitions; an overflowing
    * conversion fails binding with native's checked multiplication message, beyond native, which
-   * wraps (change 124, design I3).
+   * wraps.
    */
   private static BoundValue temporalCast(ScalarFunctionExpression function, BoundValue operand) {
     LogicalTypeId target = function.overload().returnType();
@@ -707,14 +707,14 @@ final class ConstantFolder {
               operator, l.value(), ((BoundValue.FloatValue) right).value());
       case BoundValue.DateValue l ->
           ScalarFunctions.compareDate(operator, l.days(), ((BoundValue.DateValue) right).days());
-      // A timestamp compares as its stored INT64 value (change 124, design D5).
+      // A timestamp compares as its stored INT64 value.
       case BoundValue.TimestampValue l ->
           IntegerScalars.compare(
               operator,
               LogicalTypeId.INT64,
               l.value(),
               ((BoundValue.TimestampValue) right).value());
-      // The normalized order of change 144, design D1.
+      // The normalized order.
       case BoundValue.IntervalValue l -> {
         BoundValue.IntervalValue r = (BoundValue.IntervalValue) right;
         yield IntegerScalars.compare(
@@ -732,7 +732,7 @@ final class ConstantFolder {
       case BoundValue.NullValue ignored -> throw new IllegalStateException("null operand");
       case BoundValue.Int128Value _, BoundValue.Uint128Value _, BoundValue.DecimalValue _ ->
           throw new IllegalStateException("exact operand outside the exact comparison");
-      // BLOB compares as unsigned bytes and UUID as its stored signed INT128 (change 158).
+      // BLOB compares as unsigned bytes and UUID as its stored signed INT128.
       case BoundValue.BlobValue l ->
           ScalarFunctions.compareStrings(
               operator, l.value(), ((BoundValue.BlobValue) right).value());

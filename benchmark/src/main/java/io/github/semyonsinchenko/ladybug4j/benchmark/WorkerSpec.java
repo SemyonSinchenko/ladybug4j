@@ -8,8 +8,8 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * What one worker JVM measures: one query in one mode, as fork {@code fork} (design D3 of change
- * 102). The controller writes it as a JSON file the worker reads.
+ * What one worker JVM measures: one query in one mode, as fork {@code fork}. The controller writes
+ * it as a JSON file the worker reads.
  *
  * @param queryIndex the query's position in the query file
  * @param name the query's entry name

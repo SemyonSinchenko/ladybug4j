@@ -12,9 +12,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * The bind rules of the length-changing list functions over {@code ARRAY} arguments (change 135.17,
- * D8). Query binding rejects an {@code ARRAY} operand of these functions afterwards as an
- * unsupported runtime cast, so the rule is pinned here directly.
+ * The bind rules of the length-changing list functions over {@code ARRAY} arguments. Query binding
+ * rejects an {@code ARRAY} operand of these functions afterwards as an unsupported runtime cast, so
+ * the rule is pinned here directly.
  */
 class ListFunctionBinderTest {
 

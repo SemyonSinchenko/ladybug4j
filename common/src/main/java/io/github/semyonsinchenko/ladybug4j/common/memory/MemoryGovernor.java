@@ -306,7 +306,7 @@ public final class MemoryGovernor {
 
   /**
    * Installs the hook a denied reservation calls to spill before it fails at the limit or waits for
-   * the budget (change 137); {@code null} removes it.
+   * the budget; {@code null} removes it.
    */
   public void spillHook(SpillHook hook) {
     this.spillHook = hook;

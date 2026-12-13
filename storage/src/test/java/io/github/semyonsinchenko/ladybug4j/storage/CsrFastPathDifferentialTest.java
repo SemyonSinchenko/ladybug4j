@@ -21,9 +21,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The per-edge fast path of {@code RelTableScanState.expandRun} (no visibility tracking, no
- * neighbor mask; change 135.1 E5) emits exactly what the general path emits: the same graph scanned
- * without a mask and with an enabled mask that admits every neighbor gives equal neighbor IDs, rel
- * IDs, served parents, prefix offsets and counters.
+ * neighbor mask) emits exactly what the general path emits: the same graph scanned without a mask
+ * and with an enabled mask that admits every neighbor gives equal neighbor IDs, rel IDs, served
+ * parents, prefix offsets and counters.
  */
 class CsrFastPathDifferentialTest {
 

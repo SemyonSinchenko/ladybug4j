@@ -36,7 +36,7 @@ public final class ChunkedNodeGroup {
   private final long numRows;
   private final List<ColumnChunk> chunks;
 
-  /** The shared decoded segments of this group's flat column chunks (change 130.1). */
+  /** The shared decoded segments of this group's flat column chunks. */
   private final SegmentCache segments;
 
   private final CommittedVisibility visibility;

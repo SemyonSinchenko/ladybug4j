@@ -23,9 +23,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 114, design D4: a recursive extend whose value is used tracks its path and gets a
- * path-property probe with the build sides its values need; a length-only or unused path plans
- * exactly as before.
+ * A recursive extend whose value is used tracks its path and gets a path-property probe with the
+ * build sides its values need; a length-only or unused path plans exactly as before.
  */
 class PathValuePlanTest {
 

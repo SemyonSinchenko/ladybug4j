@@ -5,11 +5,11 @@ import io.github.semyonsinchenko.ladybug4j.function.string.RegexFunctions;
 import java.lang.foreign.MemorySegment;
 
 /**
- * The per-value definitions of native's regex functions (change 156.1) through {@link
- * RegexFunctions}. Each reads its pattern through the evaluator's {@link RegexCache}; a string
- * result is appended to the batch's {@link ValueWriter}, a list result to its {@link ListWriter}.
- * The {@code Raw} replacements compile a pattern that is not a {@code STRING} literal as given, as
- * native does; the four-argument replacements take the option the binder checked and ignore it.
+ * The per-value definitions of native's regex functions through {@link RegexFunctions}. Each reads
+ * its pattern through the evaluator's {@link RegexCache}; a string result is appended to the
+ * batch's {@link ValueWriter}, a list result to its {@link ListWriter}. The {@code Raw}
+ * replacements compile a pattern that is not a {@code STRING} literal as given, as native does; the
+ * four-argument replacements take the option the binder checked and ignore it.
  */
 public final class RegexDefinitions {
 

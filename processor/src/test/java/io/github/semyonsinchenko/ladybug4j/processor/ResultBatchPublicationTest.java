@@ -66,7 +66,7 @@ class ResultBatchPublicationTest {
     for (PublicationRetain retain : published.retains()) {
       retain.close();
     }
-    // Change 135.20: the last retain marks the batch's slices closed; their chunk bytes return
+    // The last retain marks the batch's slices closed; their chunk bytes return
     // when the result's stream region closes with the holder.
     assertEquals(0, holder.governor().resultRegion().openMemberBytes(), "every slice released");
     // The batch's buffers plus the replaced buffers of its growth.

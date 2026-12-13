@@ -252,7 +252,7 @@ class ClientSessionOpenOptionsTest {
     assertFalse(Files.exists(missing));
   }
 
-  /** Change 137, client-session "Spill options are applied" and "Invalid spill options". */
+  /** Client-session "Spill options are applied" and "Invalid spill options". */
   @Test
   void spillOptionsAreApplied(@TempDir Path temp) {
     Path spill = temp.resolve("spill");

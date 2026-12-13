@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Timeout;
 
 /**
  * {@link DataChunk#selectRange}: an {@code ALL(start, count)} selection on the chunk's own scratch,
- * the form a decoded relationship batch uses to serve one bound node's children (change 135.1).
+ * the form a decoded relationship batch uses to serve one bound node's children.
  */
 class RangeSelectionTest {
 

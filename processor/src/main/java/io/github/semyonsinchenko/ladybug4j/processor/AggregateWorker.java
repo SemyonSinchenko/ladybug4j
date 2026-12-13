@@ -24,7 +24,7 @@ import java.util.List;
 /**
  * The per-worker input side shared by the hash-aggregate and simple-aggregate sinks: native {@code
  * HashAggregate::executeInternal} and {@code SimpleAggregate::executeInternal} with {@code
- * updateAggState} (change 43 design D6).
+ * updateAggState}.
  *
  * <p>Per batch, {@link #prepare} reads the key views, the tuples (each selected position of the
  * unflat key chunk, or one tuple when every key is flat or there is no key), and their combined key
@@ -72,19 +72,19 @@ final class AggregateWorker implements AutoCloseable {
   private final NestedValues[] nestedArguments;
   private final DataChunk[][] multiplicityChunks;
   private int[] argumentPositions = HeapScratch.emptyInts();
-  // The per-aggregate arguments of a generated update (change 136); reused every batch.
+  // The per-aggregate arguments of a generated update; reused every batch.
   private final VectorView[] stageArguments;
   private final int[][] stagePositions;
   private final long[] stageMultiplicities;
   private final boolean[] stagePerTuple;
   private final int[] stageSelected;
   private final int[][] flatPositions;
-  // Verification mode's state snapshots (change 136): before, after the generated update, after the
+  // Verification mode's state snapshots: before, after the generated update, after the
   // interpreted one; grown when a batch needs more.
   private byte[] verifyBefore = new byte[0];
   private byte[] verifyGenerated = new byte[0];
   private byte[] verifyInterpreted = new byte[0];
-  // The fused update of the region feeding the sink (change 136), or null.
+  // The fused update of the region feeding the sink, or null.
   private final FusedUpdate fused;
 
   private final DataChunk scratch;

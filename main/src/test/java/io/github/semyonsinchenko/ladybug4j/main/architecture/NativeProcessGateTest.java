@@ -34,11 +34,11 @@ import org.junit.jupiter.api.io.TempDir;
  * instructions and method references (bootstrap method-handle arguments) are both checked. {@code
  * Linker.nativeLinker().defaultLookup()} is allowed: it loads nothing beyond the JDK. The
  * sanctioned process starts are {@code ForkedJvm.run} in the client tests and in the common test
- * fixtures (the JIT guards of change 124.11), which fork the running JDK's own {@code java} under a
- * bounded wait, and the benchmark runner's worker launcher and pinning probe (change 102), which
- * start only the running JDK's {@code java}, optionally under {@code taskset}, and {@code taskset}
- * itself, and its page-cache drop (change 150-0), which starts only {@code sync} and {@code sudo -n
- * tee} under a bounded wait; every other call site still fails.
+ * fixtures (the JIT guards), which fork the running JDK's own {@code java} under a bounded wait,
+ * and the benchmark runner's worker launcher and pinning probe, which start only the running JDK's
+ * {@code java}, optionally under {@code taskset}, and {@code taskset} itself, and its page-cache
+ * drop, which starts only {@code sync} and {@code sudo -n tee} under a bounded wait; every other
+ * call site still fails.
  */
 class NativeProcessGateTest {
 

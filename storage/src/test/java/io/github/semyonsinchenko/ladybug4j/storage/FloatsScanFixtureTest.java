@@ -26,11 +26,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Change 122: {@code floats-db} holds {@code FLOAT} and {@code DOUBLE} columns in every form native
- * writes: uncompressed, constant, and ALP with a bit-packed or constant child, without exceptions
- * and with exceptions on several pages, with nulls. The expected values are raw IEEE bits the
- * generator verified against native's liblbug rows and its own ALP reference decoder. Derived
- * negative cases mutate a copy of the database at offsets the manifest records.
+ * {@code floats-db} holds {@code FLOAT} and {@code DOUBLE} columns in every form native writes:
+ * uncompressed, constant, and ALP with a bit-packed or constant child, without exceptions and with
+ * exceptions on several pages, with nulls. The expected values are raw IEEE bits the generator
+ * verified against native's liblbug rows and its own ALP reference decoder. Derived negative cases
+ * mutate a copy of the database at offsets the manifest records.
  */
 class FloatsScanFixtureTest {
 

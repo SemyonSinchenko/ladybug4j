@@ -22,10 +22,10 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
- * The top-k boundary pre-filter of change 135.13 against the encoded keys it stands in for: for
- * every fixed-width key form, signedness, floating flag and direction, with nulls, ties, NaN,
- * signed zeros and extremes, over a sliced view and gapped positions, the filter keeps exactly the
- * rows whose encoded first key is at most the boundary's, in their order.
+ * The top-k boundary pre-filter against the encoded keys it stands in for: for every fixed-width
+ * key form, signedness, floating flag and direction, with nulls, ties, NaN, signed zeros and
+ * extremes, over a sliced view and gapped positions, the filter keeps exactly the rows whose
+ * encoded first key is at most the boundary's, in their order.
  */
 class OrderKeysPrefilterTest {
 

@@ -8,11 +8,11 @@ import java.util.Map;
 
 /**
  * The link from every expressions scan to the accumulate it reads, as native {@code
- * CorrelatedSubqueryUnnestSolver} sets it (changes 116 and 117). A correlated leg, of an optional
- * match or of a subquery, is a hash join of any type whose probe side, below its flattens, is an
- * accumulate: every expressions scan of its build side reads that accumulate, and the accumulate's
- * own input links to the enclosing one. Operators are keyed by identity, because equal records may
- * stand at different places in a plan.
+ * CorrelatedSubqueryUnnestSolver} sets it. A correlated leg, of an optional match or of a subquery,
+ * is a hash join of any type whose probe side, below its flattens, is an accumulate: every
+ * expressions scan of its build side reads that accumulate, and the accumulate's own input links to
+ * the enclosing one. Operators are keyed by identity, because equal records may stand at different
+ * places in a plan.
  */
 public final class CorrelatedScans {
 

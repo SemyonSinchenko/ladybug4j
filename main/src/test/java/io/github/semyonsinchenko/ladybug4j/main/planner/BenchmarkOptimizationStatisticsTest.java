@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Every benchmark query optimizes with the statistics collected from the native optimizer fixture
- * database, a native default guard (change 135.15), and releases every page pin.
+ * database, a native default guard, and releases every page pin.
  */
 class BenchmarkOptimizationStatisticsTest {
 

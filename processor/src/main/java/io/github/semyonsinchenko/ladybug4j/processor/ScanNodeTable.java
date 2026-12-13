@@ -19,17 +19,16 @@ import java.util.Map;
  * k)} of the node's chunk; committed visibility and pushed column predicates are applied by the
  * storage scan state.
  *
- * <p>A scan targeted by semi maskers reads, per table, their merged mask (design D13): a morsel
- * whose offset range holds no masked offset is skipped before its storage range opens, and the
- * storage scan state skips empty 2048-row ranges and intersects rows with the mask before decoding
- * any column.
+ * <p>A scan targeted by semi maskers reads, per table, their merged mask: a morsel whose offset
+ * range holds no masked offset is skipped before its storage range opens, and the storage scan
+ * state skips empty 2048-row ranges and intersects rows with the mask before decoding any column.
  *
  * <p>Pushed predicates are zone-map hints: the planner keeps a filter applying the same conjunct,
  * so a predicate storage cannot take is simply not pushed.
  *
- * <p>Scan predicates (change 126) are error-free conjuncts of the filters directly above the scan,
- * in cost order: the storage scan decodes the slots they read, evaluates them, and decodes the rest
- * of the projection only for the rows that pass. The filters above still apply every one.
+ * <p>Scan predicates are error-free conjuncts of the filters directly above the scan, in cost
+ * order: the storage scan decodes the slots they read, evaluates them, and decodes the rest of the
+ * projection only for the rows that pass. The filters above still apply every one.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); each worker opens one storage scan
  * state per table lazily and reuses it for every later morsel of that table.

@@ -12,11 +12,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * The left hash-join probe (change 116): native {@code getLeftJoinResult} null-extends every probe
- * tuple without a match, including null keys and an empty build side, keeps the probe multiplicity,
- * and needs both keys of a two-key join to match, over both table variants, 1 and 3 workers, and
- * one and the default number of hash partitions; mapping one with an unflat probe key is a planner
- * invariant violation. Every run checks that native bytes return to the governor's baseline.
+ * The left hash-join probe: native {@code getLeftJoinResult} null-extends every probe tuple without
+ * a match, including null keys and an empty build side, keeps the probe multiplicity, and needs
+ * both keys of a two-key join to match, over both table variants, 1 and 3 workers, and one and the
+ * default number of hash partitions; mapping one with an unflat probe key is a planner invariant
+ * violation. Every run checks that native bytes return to the governor's baseline.
  */
 class LeftHashJoinTest {
 

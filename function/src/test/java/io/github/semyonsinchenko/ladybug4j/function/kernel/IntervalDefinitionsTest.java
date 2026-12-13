@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
+import static io.github.semyonsinchenko.ladybug4j.common.testing.NativeErrors.assertSameOutcome;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -198,7 +199,7 @@ class IntervalDefinitionsTest {
     for (String[] r : ExpressionCases.records("interval-op-error")) {
       Outcome outcome = run(r[0], r[1], r[2], r[3], r[4]);
       assertNotNull(outcome.failure(), String.join(" ", r));
-      assertEquals(r[5], outcome.failure().nativeMessage(), String.join(" ", r));
+      assertSameOutcome(r[5], outcome.failure().nativeMessage(), String.join(" ", r));
     }
     int failing = 0;
     for (String[] r : ExpressionCases.records("interval-op-beyond-native")) {

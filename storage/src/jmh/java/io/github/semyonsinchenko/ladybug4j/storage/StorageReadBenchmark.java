@@ -36,7 +36,7 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Stage-16 native read-path smoke cases over the mid-scale fixture, one output batch per operation:
+ * Native read-path smoke cases over the mid-scale fixture, one output batch per operation:
  * node-column scans of a bit-packed INT64, a nullable DATE, and a dictionary STRING column; CSR
  * expansion of a batch-spanning hub and of a sparse bound set; and a range count over one bound
  * batch; and a warm shared-cache case in which two scan states, as two queries would, alternate
@@ -45,9 +45,9 @@ import org.openjdk.jmh.annotations.TearDown;
  * operations for the iteration, so per-operation values are the counter divided by {@code ops}; the
  * GC profiler reports B/op.
  *
- * <p>The rebuilt-lookup cases open the stage-10 index fixture with the native index gates closed,
- * warm its rebuilt {@code _PK} indexes, and then perform one primary-key lookup per operation
- * through one read context, cycling over every key of the table.
+ * <p>The rebuilt-lookup cases open the index fixture with the native index gates closed, warm its
+ * rebuilt {@code _PK} indexes, and then perform one primary-key lookup per operation through one
+ * read context, cycling over every key of the table.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)

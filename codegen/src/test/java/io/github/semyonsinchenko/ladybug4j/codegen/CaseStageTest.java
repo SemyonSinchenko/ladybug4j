@@ -155,8 +155,7 @@ class CaseStageTest {
 
   /**
    * The first alternative's THEN fails at row 9 (10 / 0); the ELSE overflows at row 2. The row
-   * reference evaluates the THEN's rows before the ELSE's, so row 9 is the error of every backend
-   * (change 135.15, design D2).
+   * reference evaluates the THEN's rows before the ELSE's, so row 9 is the error of every backend.
    */
   @Test
   void fusedCaseErrorsFollowTheRowReference() {

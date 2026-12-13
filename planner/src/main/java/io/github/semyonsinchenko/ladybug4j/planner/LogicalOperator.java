@@ -62,9 +62,9 @@ public sealed interface LogicalOperator {
   }
 
   /**
-   * Appends {@code , Payload [p1, p2, ]} for the payloads of an aggregate or distinct (change 113,
-   * D5), each followed by a separator as in native's aggregate sections; nothing when there are
-   * none, so plans without payloads print as native.
+   * Appends {@code , Payload [p1, p2, ]} for the payloads of an aggregate or distinct, each
+   * followed by a separator as in native's aggregate sections; nothing when there are none, so
+   * plans without payloads print as native.
    */
   private static void appendPayloads(StringBuilder out, List<BoundExpression> payloads) {
     if (payloads.isEmpty()) {
@@ -387,9 +387,9 @@ public sealed interface LogicalOperator {
     }
 
     /**
-     * This extend with the time-respecting condition of its path (change 150), when present. An
-     * applied condition replaces the conjuncts it stands for: the extend follows only the edges
-     * that keep its walks passing, and emits only the walks that pass.
+     * This extend with the time-respecting condition of its path, when present. An applied
+     * condition replaces the conjuncts it stands for: the extend follows only the edges that keep
+     * its walks passing, and emits only the walks that pass.
      */
     public RecursiveExtend withTimeRespecting(
         Optional<io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition> condition) {
@@ -509,15 +509,15 @@ public sealed interface LogicalOperator {
   }
 
   /**
-   * Native {@code LogicalPathPropertyProbe} with {@code TRACK_PATH} (change 114): above a tracking
-   * recursive extend, it turns each row's intermediate node IDs and relationship IDs into the
-   * recursive relationship's {@code RECURSIVE_REL} value, with element properties read from its
-   * build sides keyed by {@code _ID}: {@code nodeBuild}, a scan of the intermediate node tables
-   * with the node value's properties, present exactly when the node value has a property field, and
-   * {@code relBuild}, a scan and extension with the relationship value's properties, present
-   * exactly when the relationship value has a field beyond its base fields. {@code extendFromLeft}
-   * is whether the extend's bound node is the pattern's left node; elements are reported left to
-   * right, so a right-bound extend's elements are reversed.
+   * Native {@code LogicalPathPropertyProbe} with {@code TRACK_PATH}: above a tracking recursive
+   * extend, it turns each row's intermediate node IDs and relationship IDs into the recursive
+   * relationship's {@code RECURSIVE_REL} value, with element properties read from its build sides
+   * keyed by {@code _ID}: {@code nodeBuild}, a scan of the intermediate node tables with the node
+   * value's properties, present exactly when the node value has a property field, and {@code
+   * relBuild}, a scan and extension with the relationship value's properties, present exactly when
+   * the relationship value has a field beyond its base fields. {@code extendFromLeft} is whether
+   * the extend's bound node is the pattern's left node; elements are reported left to right, so a
+   * right-bound extend's elements are reversed.
    */
   record PathPropertyProbe(
       RelExpression rel,
@@ -692,8 +692,8 @@ public sealed interface LogicalOperator {
   }
 
   /**
-   * Native {@code LogicalUnwind} (change 153): every element of the list {@code in}, read from a
-   * flat input, bound to {@code out} in a new unflat group; a null or empty list yields no row.
+   * Native {@code LogicalUnwind}: every element of the list {@code in}, read from a flat input,
+   * bound to {@code out} in a new unflat group; a null or empty list yields no row.
    */
   record Unwind(
       BoundExpression in,
@@ -741,10 +741,10 @@ public sealed interface LogicalOperator {
   }
 
   /**
-   * Native {@code LogicalUnion} ({@code UNION_ALL}, change 154): every row of each child, the
-   * single queries of a {@code UNION}, under the first child's columns {@code expressions}. Each
-   * child is materialized whole, so the output is one unflat group of the expressions; the arms'
-   * own groups need no flattening.
+   * Native {@code LogicalUnion} ({@code UNION_ALL}): every row of each child, the single queries of
+   * a {@code UNION}, under the first child's columns {@code expressions}. Each child is
+   * materialized whole, so the output is one unflat group of the expressions; the arms' own groups
+   * need no flattening.
    */
   record Union(List<BoundExpression> expressions, List<LogicalOperator> children, Schema schema)
       implements LogicalOperator {
@@ -868,7 +868,7 @@ public sealed interface LogicalOperator {
   /**
    * Native {@code LogicalAggregate}: grouping keys, payloads and aggregates in one output group. A
    * payload is native's dependent key: a node or relationship value carried with its internal-ID
-   * key, stored once per group and never hashed or compared (change 113, D5).
+   * key, stored once per group and never hashed or compared.
    */
   record Aggregate(
       List<BoundExpression> keys,
@@ -955,10 +955,9 @@ public sealed interface LogicalOperator {
 
   /**
    * Native {@code LogicalDistinct} over keys, with the payloads native's dependent keys carry: a
-   * node or relationship value stored with its internal-ID key (change 113, D5). A skip and limit
-   * (native {@code skipNum}/{@code limitNum}) are a limit-pushdown rewrite that caps the distinct
-   * at {@code skip + limit} groups; the planner emits neither, and the limit operator above still
-   * applies them.
+   * node or relationship value stored with its internal-ID key. A skip and limit (native {@code
+   * skipNum}/{@code limitNum}) are a limit-pushdown rewrite that caps the distinct at {@code skip +
+   * limit} groups; the planner emits neither, and the limit operator above still applies them.
    */
   record Distinct(
       List<BoundExpression> keys,
@@ -1045,7 +1044,7 @@ public sealed interface LogicalOperator {
    */
   /**
    * {@code generatedStage}: the opt-in rule {@code GeneratedTopK} marked this top-k for the
-   * generated top-k stage of change 136; it chooses the backend, never the rows.
+   * generated top-k stage; it chooses the backend, never the rows.
    */
   record OrderBy(
       List<BoundExpression> keys,
@@ -1214,9 +1213,9 @@ public sealed interface LogicalOperator {
    * Native {@code LogicalHashJoin}; probe is the first child. Its join conditions are {@link
    * #valueConditions} followed by one {@code (id, id)} condition per {@link #joinNodeIds} entry, in
    * native order. Several keys close a cycle. Value conditions come only from an optional leg
-   * correlated through a non-ID expression (changes 116 and 117); no such join is mapped. Every
-   * native join type is supported. A {@code MARK} join carries its {@link #mark}, the {@code
-   * EXISTS} subquery whose {@code BOOL} column it produces; every other join carries none.
+   * correlated through a non-ID expression; no such join is mapped. Every native join type is
+   * supported. A {@code MARK} join carries its {@link #mark}, the {@code EXISTS} subquery whose
+   * {@code BOOL} column it produces; every other join carries none.
    */
   record HashJoin(
       List<PropertyExpression> joinNodeIds,
@@ -1464,8 +1463,7 @@ public sealed interface LogicalOperator {
 
   /**
    * Native {@code LogicalCrossProduct} of two disconnected subplans. An {@code OPTIONAL_} cross
-   * product joins an uncorrelated optional leg (change 116): its build side null-extends when
-   * empty.
+   * product joins an uncorrelated optional leg: its build side null-extends when empty.
    */
   record CrossProduct(
       AccumulateType accumulateType, LogicalOperator probe, LogicalOperator build, Schema schema)
@@ -2037,8 +2035,8 @@ public sealed interface LogicalOperator {
   }
 
   /**
-   * Native {@code LogicalTableFunctionCall} of an in-query {@code CALL} (change 157): a leaf whose
-   * rows the binder computed, one unflat group of the output variables in column order.
+   * Native {@code LogicalTableFunctionCall} of an in-query {@code CALL}: a leaf whose rows the
+   * binder computed, one unflat group of the output variables in column order.
    */
   record TableFunctionCall(
       String functionName,
@@ -2123,10 +2121,9 @@ public sealed interface LogicalOperator {
 
   /**
    * Native {@code LogicalExpressionsScan}: the leaf of a correlated optional leg's build side that
-   * reads {@code expressions} back from the outer accumulate (change 116), one unflat group. The
-   * accumulate it reads is the one the {@code CorrelatedSubqueryUnnestSolver} links it to, found by
-   * {@link CorrelatedScans}; the operator itself holds no reference to it, so the plan stays a
-   * tree.
+   * reads {@code expressions} back from the outer accumulate, one unflat group. The accumulate it
+   * reads is the one the {@code CorrelatedSubqueryUnnestSolver} links it to, found by {@link
+   * CorrelatedScans}; the operator itself holds no reference to it, so the plan stays a tree.
    */
   record ExpressionsScan(List<BoundExpression> expressions, Schema schema)
       implements LogicalOperator {

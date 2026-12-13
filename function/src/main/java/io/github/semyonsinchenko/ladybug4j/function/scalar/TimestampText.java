@@ -9,17 +9,16 @@ import java.nio.charset.StandardCharsets;
  * Native timestamp text of Ladybug {@code v0.22.1}: the string parsers {@code
  * Timestamp::fromCStringLocal} (TIMESTAMP) and {@code Timestamp::tryConvertTimestamp} (the other
  * four types), and the value text of {@code TypeUtils::toString}. Every type applies a UTC offset
- * in the text; native's TIMESTAMP parser ignores it, a recorded divergence (change 135.17, D14), so
- * the parsers differ only in TIMESTAMP's acceptance of a date followed by a lone separator. A
- * timestamp value is a signed count since 1970-01-01 00:00:00 UTC in its type's unit: µs for
- * TIMESTAMP and TIMESTAMP_TZ, s, ms or ns for the others.
+ * in the text; native's TIMESTAMP parser ignores it, a recorded divergence, so the parsers differ
+ * only in TIMESTAMP's acceptance of a date followed by a lone separator. A timestamp value is a
+ * signed count since 1970-01-01 00:00:00 UTC in its type's unit: µs for TIMESTAMP and TIMESTAMP_TZ,
+ * s, ms or ns for the others.
  *
  * <p>The date part is {@link DateParser}'s. Parsing works on the UTF-8 bytes native receives and
  * allocates nothing on success. Native wraps where a parsed value leaves the {@code INT64} range;
  * here such a string fails with native's parse message, and a TIMESTAMP_NS value whose scaling
- * overflows fails with the multiplication message (change 124, design I3 and I4). Formatting
- * converts to µs with native's wrapping multiplication, so every stored value prints as native
- * prints it.
+ * overflows fails with the multiplication message. Formatting converts to µs with native's wrapping
+ * multiplication, so every stored value prints as native prints it.
  */
 public final class TimestampText {
 
@@ -262,7 +261,7 @@ public final class TimestampText {
       }
     }
     // Late dates of year 294247, the time and the offset can leave the INT64 range; native wraps,
-    // Ladybug4j rejects (design I4).
+    // Ladybug4j rejects.
     long micros = days * MICROS_PER_DAY;
     if (Math.multiplyHigh(days, MICROS_PER_DAY) != (micros >> 63)) {
       return INVALID;

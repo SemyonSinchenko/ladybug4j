@@ -78,7 +78,7 @@ class BooleanKernelsTest {
   @Test
   void trueOrSkipsAFailingRightOperand() {
     // true OR (1 / 0 = 1): the true left decides the row, so the division is not evaluated there;
-    // native evaluates both children and fails (change 135.15, D2).
+    // native evaluates both children and fails.
     try (Batch batch = new Batch()) {
       int chunk = batch.addChunk(2);
       var state = batch.chunk(chunk).state();

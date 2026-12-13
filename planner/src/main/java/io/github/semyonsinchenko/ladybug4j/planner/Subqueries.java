@@ -20,10 +20,10 @@ import java.util.Set;
 
 /**
  * Native {@code Planner::planSubqueryIfNecessary} and {@code planSubquery} of {@code v0.22.1}
- * without join hints (change 117, design D4). A subquery is planned over the plan that evaluates
- * it, before a filter or projection reads it, and is then a column of that plan: the mark of a
- * {@code MARK} join for {@code EXISTS}, the {@code COUNT_STAR} of a {@code COUNT} join for {@code
- * COUNT}, or the keyless aggregate of an uncorrelated subquery joined by a cross product.
+ * without join hints. A subquery is planned over the plan that evaluates it, before a filter or
+ * projection reads it, and is then a column of that plan: the mark of a {@code MARK} join for
+ * {@code EXISTS}, the {@code COUNT_STAR} of a {@code COUNT} join for {@code COUNT}, or the keyless
+ * aggregate of an uncorrelated subquery joined by a cross product.
  */
 final class Subqueries {
 

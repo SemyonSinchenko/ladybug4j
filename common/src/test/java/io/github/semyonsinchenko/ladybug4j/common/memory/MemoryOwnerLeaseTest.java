@@ -84,7 +84,7 @@ class MemoryOwnerLeaseTest {
       assertEquals(0, owner.size());
       assertNotNull(lease.segment());
       assertEquals(0, lease.segment().byteSize());
-      // Change 124.9: empty segments are native, so kernel call sites see one segment class.
+      // Empty segments are native, so kernel call sites see one segment class.
       assertTrue(lease.segment().isNative());
       assertThrows(IndexOutOfBoundsException.class, () -> lease.slice(0, 1));
       assertEquals(0, lease.slice(0, 0).byteSize());

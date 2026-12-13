@@ -197,7 +197,7 @@ public final class ResultSet implements AutoCloseable {
 
   /**
    * Closes the result set and every chunk but those of {@code kept}, which stay open for their
-   * owner, a statement's retained chunk set (change 135.9). Idempotent.
+   * owner, a statement's retained chunk set. Idempotent.
    */
   void closeExcept(java.util.Collection<DataChunk> kept) {
     if (closed) {

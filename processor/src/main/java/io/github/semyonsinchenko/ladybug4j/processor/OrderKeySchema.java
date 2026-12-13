@@ -5,9 +5,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The order-key schema of one top-k sink (change 136), read after physical mapping by a code
- * generation backend that lowers a {@link TopKStage} for it. A full sort has none: it is not a
- * top-k and keeps its interpreted encoding.
+ * The order-key schema of one top-k sink, read after physical mapping by a code generation backend
+ * that lowers a {@link TopKStage} for it. A full sort has none: it is not a top-k and keeps its
+ * interpreted encoding.
  *
  * <p>Native counterpart: JVM-specific (no native counterpart).
  *

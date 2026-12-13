@@ -9,12 +9,13 @@ import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Scenario "Compiled size guard" (change 135.6). Change 135 found slow forks in which C2 compiled
- * {@code HashTable$WorkerPartitions.appendEntries} and {@code Column.resolveDenseRanges} on stack
+ * Scenario "Compiled size guard". Earlier measurements found slow forks in which C2 compiled {@code
+ * HashTable$WorkerPartitions.appendEntries} and {@code Column.resolveDenseRanges} on stack
  * replacement into 62-94 KB of code shaped by the early profile. Their per-entry loops are now
  * methods of their own. In a fresh JVM that runs the guard's small and large input profiles,
  * neither method is compiled on stack replacement, and every C2 version of a loop method stays
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.Timeout;
  * replaces when the profile changes. The tree before the change fails here: {@code appendEntries}
  * C2 OSR 58-65 KB, {@code resolveDenseRanges} OSR versions.
  */
+@Tag("slow")
 class HotLoopJitTest {
 
   /** The restructured methods, which keep no per-entry loop and must never be compiled OSR. */

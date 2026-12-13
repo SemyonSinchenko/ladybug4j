@@ -15,10 +15,9 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Change 124.9 Phase 1 (design D9): the two loop shapes of the node scan's internal-ID fill over a
- * 2048-row contiguous run - the former one-pass fill with two stores per row through the positions,
- * and the table-ID pass plus the {@code start + i} offset run. A smoke measurement of loop shapes,
- * not a benchmark conclusion.
+ * The two loop shapes of the node scan's internal-ID fill over a 2048-row contiguous run - the
+ * former one-pass fill with two stores per row through the positions, and the table-ID pass plus
+ * the {@code start + i} offset run. A smoke measurement of loop shapes, not a benchmark conclusion.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)

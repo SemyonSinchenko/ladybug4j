@@ -14,9 +14,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Change 131.1: with {@code exclusiveReads} a query holds a read lock on the data file while it
- * runs; without it no lock is taken. Either way the query validates the checkpoint fingerprint
- * once, at snapshot acquisition, and the results are the same.
+ * With {@code exclusiveReads} a query holds a read lock on the data file while it runs; without it
+ * no lock is taken. Either way the query validates the checkpoint fingerprint once, at snapshot
+ * acquisition, and the results are the same.
  */
 class ExclusiveReadsTest {
 

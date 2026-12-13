@@ -6,11 +6,11 @@ import java.util.SplittableRandom;
 import org.junit.jupiter.api.Test;
 
 /**
- * The branch-free floating order-key normalization (change 135.13) equals its rule written with
- * branches (change 135.17 D3): every NaN as the canonical NaN, then all bits inverted when the sign
- * bit is set, otherwise the sign bit flipped. Its unsigned order equals {@link Double#compare} and
- * {@link Float#compare}, reversed by the descending mask. Checked over every special value and
- * random bit patterns of both signs, NaN payloads included, in both directions.
+ * The branch-free floating order-key normalization equals its rule written with branches: every NaN
+ * as the canonical NaN, then all bits inverted when the sign bit is set, otherwise the sign bit
+ * flipped. Its unsigned order equals {@link Double#compare} and {@link Float#compare}, reversed by
+ * the descending mask. Checked over every special value and random bit patterns of both signs, NaN
+ * payloads included, in both directions.
  */
 class FloatingOrderKeyNormalizationTest {
 

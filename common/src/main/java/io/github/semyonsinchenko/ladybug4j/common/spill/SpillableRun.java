@@ -6,8 +6,8 @@ import java.util.concurrent.locks.LockSupport;
 
 /**
  * One sealed, immutable piece of a consumer's state that any thread may write to a spill file and
- * release (change 137 design D3). The owning worker never touches a sealed run's bytes again except
- * through {@link #pin()}, so the owner and a thread spilling on its behalf never race.
+ * release. The owning worker never touches a sealed run's bytes again except through {@link
+ * #pin()}, so the owner and a thread spilling on its behalf never race.
  *
  * <p>State, changed only by compare-and-set: in memory with a pin count of zero or more, spilling
  * (claimed by exactly one thread), spilled, or dropped. A pinned run cannot be claimed; a claimed
@@ -65,7 +65,7 @@ public abstract class SpillableRun {
 
   /**
    * Makes this new run one that was written straight to {@code written} and never held in memory,
-   * such as the output of a merge pass (change 139); called once, before the run is shared.
+   * such as the output of a merge pass; called once, before the run is shared.
    *
    * @throws IllegalStateException if the run was pinned, spilled or dropped before
    */

@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor.testing;
 
+import static io.github.semyonsinchenko.ladybug4j.common.testing.NativeErrors.assertSameOutcome;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -44,7 +45,7 @@ class IntervalReferenceTest {
       checked++;
     }
     for (String[] r : ExpressionCases.records("interval-op-error")) {
-      assertEquals(
+      assertSameOutcome(
           r[5],
           assertThrows(FunctionValueException.class, () -> run(r), String.join(" ", r))
               .nativeMessage());

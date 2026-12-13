@@ -100,8 +100,8 @@ public final class StageFrame {
   public int droppedStep;
 
   /**
-   * Rows the compare-to-bitmask flavor evaluated since the region last reported them (change
-   * 151.3); the generated region state adds them to the profile and resets the count.
+   * Rows the compare-to-bitmask flavor evaluated since the region last reported them; the generated
+   * region state adds them to the profile and resets the count.
    */
   public long flavorRows;
 

@@ -13,13 +13,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Scenarios "Same lookup at two scales" and "Wider scan" (change 135.5). The same one-row
- * primary-key lookup with one hop and string outputs, which claims the same morsels at both scales,
- * creates the same number of memory owners per execution over the 250-person benchmark-small
- * fixture and the 300 000-person mid-scale fixture. Thread hand-offs are operating-system context
- * switches, which a unit test cannot count deterministically; the benchmark runner reports them per
- * execution ({@code contextSwitchesPerExecution}). The same scan over 250 and over 300 000 persons
- * grows its owners per execution no faster than the morsels it claims.
+ * Scenarios "Same lookup at two scales" and "Wider scan". The same one-row primary-key lookup with
+ * one hop and string outputs, which claims the same morsels at both scales, creates the same number
+ * of memory owners per execution over the 250-person benchmark-small fixture and the 300 000-person
+ * mid-scale fixture. Thread hand-offs are operating-system context switches, which a unit test
+ * cannot count deterministically; the benchmark runner reports them per execution ({@code
+ * contextSwitchesPerExecution}). The same scan over 250 and over 300 000 persons grows its owners
+ * per execution no faster than the morsels it claims.
  */
 class PerExecutionSetupTest {
 

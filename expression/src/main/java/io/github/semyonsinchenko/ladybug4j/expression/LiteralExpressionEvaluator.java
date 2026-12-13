@@ -121,8 +121,8 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
   }
 
   /**
-   * Writes one list row from a list parameter's value (change 156.3): each level's offsets and
-   * validity, then the leaves, strings with one reservation and one commit.
+   * Writes one list row from a list parameter's value: each level's offsets and validity, then the
+   * leaves, strings with one reservation and one commit.
    */
   private static void fillListConstant(ValueVector vector, ListConstant list) {
     vector.setListOffset(0, 0);

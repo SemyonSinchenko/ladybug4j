@@ -6,9 +6,9 @@ import java.util.List;
 /**
  * Native {@code CountExtendChain} ({@code src/processor/operator/scan/count_extend_chain.cpp}): the
  * keyless {@code COUNT(*)} over a linear chain of extensions, counted per node offset instead of
- * enumerated (change 124.6, design D3). The count is {@link CountChainRuntime#pathCount} over the
- * hops, which reads every edge once, parallel by from-table offsets, where native runs one thread
- * forward. The result is one non-null row, {@code 0} for an empty chain.
+ * enumerated. The count is {@link CountChainRuntime#pathCount} over the hops, which reads every
+ * edge once, parallel by from-table offsets, where native runs one thread forward. The result is
+ * one non-null row, {@code 0} for an empty chain.
  *
  * <p>It is an {@link IterativeSink}: the coordinator drives one level per hop, then writes the
  * count into a {@link CountRow} that a {@link FactorizedTableScan} feeds to the next pipeline.

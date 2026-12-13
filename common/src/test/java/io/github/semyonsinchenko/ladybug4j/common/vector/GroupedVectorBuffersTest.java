@@ -26,8 +26,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * Vector buffers grouped where rounding costs nothing (change 104.5 design D3): which buffers share
- * an owner, that grouped buffers read as fresh ones, and that UTF-8 data growth leaves the group.
+ * Vector buffers grouped where rounding costs nothing: which buffers share an owner, that grouped
+ * buffers read as fresh ones, and that UTF-8 data growth leaves the group.
  */
 class GroupedVectorBuffersTest {
 
@@ -59,7 +59,7 @@ class GroupedVectorBuffersTest {
   private static long[] expectedMainBytes(VectorLayout layout, int capacity) {
     return switch (layout.form()) {
       case FIXED_WIDTH -> new long[] {VectorAllocators.allocationBytes(layout.dataBytes(capacity))};
-      // Bitmaps carry readable padding past their last bit (change 124.11, design D1).
+      // Bitmaps carry readable padding past their last bit.
       case BOOLEAN -> new long[] {VectorAllocators.allocationBytes(Validity.paddedBytes(capacity))};
       case UTF8 -> new long[] {VectorAllocators.allocationBytes(layout.offsetBytes(capacity))};
       case INTERNAL_ID ->
@@ -246,7 +246,7 @@ class GroupedVectorBuffersTest {
       assertTrue(vector.valueBufferForPublication().owner().isRegionMember());
       long halfChunk = region.region().settings().chunkBytes() / 2;
       vector.appendUtf8(1, new byte[(int) halfChunk]);
-      // Change 135.20: growth stays in the region below its cap.
+      // Growth stays in the region below its cap.
       assertTrue(vector.valueBufferForPublication().owner().isRegionMember());
       assertEquals(0, metrics.regionSnapshot().fallbacks(RegionFallback.CAP));
       vector.close();

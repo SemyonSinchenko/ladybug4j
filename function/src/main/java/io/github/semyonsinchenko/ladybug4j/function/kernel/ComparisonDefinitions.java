@@ -10,7 +10,7 @@ import java.lang.foreign.MemorySegment;
  * same-width Java primitive and compare unsigned. Floating comparisons are IEEE: an ordered
  * comparison or {@code =} with a NaN operand is false and {@code <>} is true. Native writes {@code
  * <} and {@code <=} in a negated form ({@code comparison_functions.h}) that makes them true for
- * NaN; Ladybug4j does not copy that (change 135.17, D1).
+ * NaN; Ladybug4j does not copy that.
  *
  * <p>Shape rule (checked by the kernel body extractor): every {@code public static} method of a
  * {@code *Definitions} class is a definition unless its name ends in {@code Failure}. A definition
@@ -106,8 +106,8 @@ public final class ComparisonDefinitions {
   }
 
   /**
-   * Grouping equality (change 135.17, D2): IEEE {@code ==}, except that every NaN equals every
-   * other NaN, so {@code -0.0} equals {@code 0.0} and all NaNs are one group key.
+   * Grouping equality: IEEE {@code ==}, except that every NaN equals every other NaN, so {@code
+   * -0.0} equals {@code 0.0} and all NaNs are one group key.
    */
   public static boolean groupingEqualsFloat(float left, float right) {
     return left == right || (left != left && right != right);
@@ -146,8 +146,8 @@ public final class ComparisonDefinitions {
 
   /**
    * The total order of {@link Float#compare} (numeric, -0.0 before 0.0, every NaN after +inf and
-   * equal to every other NaN), which {@code MIN} and {@code MAX} use (change 135.15, N2); native's
-   * IEEE {@code <} makes a NaN's effect depend on the processing order.
+   * equal to every other NaN), which {@code MIN} and {@code MAX} use; native's IEEE {@code <} makes
+   * a NaN's effect depend on the processing order.
    */
   public static boolean totalLessThanFloat(float left, float right) {
     return Float.compare(left, right) < 0;

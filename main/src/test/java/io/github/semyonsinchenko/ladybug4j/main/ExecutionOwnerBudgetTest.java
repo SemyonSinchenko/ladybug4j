@@ -26,13 +26,13 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Scenario "Owners per execution" (change 104.5): a warm prepared two-hop query returning a few
- * rows, and a warm grouped aggregate over a few groups, create at most {@link
+ * Scenario "Owners per execution": a warm prepared two-hop query returning a few rows, and a warm
+ * grouped aggregate over a few groups, create at most {@link
  * Connection#EXECUTION_OWNERS_PER_OPERATOR} native memory owners per plan operator per execution.
- * In the default execution-region mode (change 124.8) they are counted by the owner allocations the
- * profile records, and the execution creates and closes one arena plus one per owner excluded from
- * the region. With one arena per owner they are counted by the arena creations of the query
- * governor that the {@code ladybug4j.Query} event records.
+ * In the default execution-region mode they are counted by the owner allocations the profile
+ * records, and the execution creates and closes one arena plus one per owner excluded from the
+ * region. With one arena per owner they are counted by the arena creations of the query governor
+ * that the {@code ladybug4j.Query} event records.
  */
 class ExecutionOwnerBudgetTest {
 

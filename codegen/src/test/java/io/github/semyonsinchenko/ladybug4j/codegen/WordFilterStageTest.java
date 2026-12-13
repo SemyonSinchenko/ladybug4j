@@ -22,12 +22,11 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
- * The word form of a filter run (change 135.16 cut 1): a filter over error-free, null-propagating
- * fixed-width nodes computes every row of a dense word without a validity or result branch and
- * applies the inputs' validity words once. Against the scalar operators over seeded batches of
- * every selection form, with nulls over garbage values, buffer bases that are not word-aligned,
- * partial tail words, a null constant and a second filter in the same run (which keeps the per-row
- * form).
+ * The word form of a filter run: a filter over error-free, null-propagating fixed-width nodes
+ * computes every row of a dense word without a validity or result branch and applies the inputs'
+ * validity words once. Against the scalar operators over seeded batches of every selection form,
+ * with nulls over garbage values, buffer bases that are not word-aligned, partial tail words, a
+ * null constant and a second filter in the same run (which keeps the per-row form).
  */
 class WordFilterStageTest {
 

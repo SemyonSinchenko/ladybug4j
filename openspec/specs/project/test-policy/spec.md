@@ -209,11 +209,11 @@ An allocation-budget test SHALL, after a fixed warm-up, run rounds over two size
 - **THEN** it measures the same warm-up and at most the same number of rounds as on a fast one, its outcome does not depend on elapsed time, and the worker threads' allocation is counted
 
 ### Requirement: Allocation tests run serially after the module tests
-Every test that asserts an allocation budget SHALL carry the JUnit tag `allocation`, which each module's `test` task excludes. A dedicated `allocationTest` task per module SHALL run the tagged tests with the classpath, JVM arguments, system properties, and inputs of the module's `test` task, after that task, one test JVM at a time across the build. `check` SHALL depend on every `allocationTest` task, and the `Makefile` SHALL provide `make allocation-test`.
+Every test that asserts an allocation budget SHALL carry the JUnit tag `allocation`, which each module's `test` task excludes. A dedicated `allocationTest` task per module SHALL run the tagged tests with the classpath, JVM arguments, system properties, and inputs of the module's `test` task, after that task, one test JVM at a time across the build. `slowCheck` SHALL depend on every `allocationTest` task, and the `Makefile` SHALL provide `make allocation-test`.
 
 #### Scenario: Serial after the module tests and part of the gate
-- **WHEN** `check` runs with parallel project execution and an allocation-budget test fails
-- **THEN** no module `test` task runs a test tagged `allocation`, each `allocationTest` task starts after its module's `test` task with no two running at once, and `check` fails
+- **WHEN** `slowCheck` runs with parallel project execution and an allocation-budget test fails
+- **THEN** no module `test` task runs a test tagged `allocation`, each `allocationTest` task starts after its module's `test` task with no two running at once, and `slowCheck` fails
 
 ### Requirement: Repeated test runs
 The build SHALL provide a per-module task that runs one selected test class, optionally one method, a given number of times, each repetition in a fresh JVM with the module's test classpath and JVM options, several at once to load the machine, each under a timeout. It SHALL report every failed repetition and fail if any did. `check`, `build`, `test`, and `integrationTest` SHALL NOT depend on it.
@@ -266,3 +266,13 @@ The unit suites of WITH (multi-part), optional-match, and subquery queries SHALL
 - **WHEN** the WITH, optional-match, and subquery unit suites run
 - **THEN** every query runs in all six combinations of 1 or 3 workers and interpreted, eager, or adaptive execution, and each result equals its hand-derived expectation
 
+### Requirement: Fast and full test gates
+Tests whose cost comes from volume or repetition, such as seeded differential suites, spill-volume suites and JIT-stability child JVMs, SHALL carry the JUnit tag `slow`, which each module's `test` task excludes; a `slowTest` task per module SHALL run them like `allocationTest` copies `test`. `slowCheck` SHALL run `check`, every `slowTest` and `allocationTest` task, and the pytest tests marked `slow`. `check` SHALL run none of them. The `Makefile` SHALL provide `make check` and `make slow-check`.
+
+#### Scenario: Slow tests stay out of check
+- **WHEN** the task graphs of `check` and `slowCheck` are computed
+- **THEN** `check` contains no `slowTest`, `allocationTest` or slow pytest task, and `slowCheck` contains `check` and all of them
+
+#### Scenario: A failing slow test fails the full gate
+- **WHEN** a test tagged `slow` fails
+- **THEN** `check` passes without running it and `slowCheck` fails naming it

@@ -19,12 +19,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The code generation state of one operator's stages in one prepared statement (change 136): the
- * lowered {@link OperatorStageIR} of its keys and, for an aggregate sink, of each {@code DISTINCT}
- * argument, or for a top-k sink its {@link TopKIR}, and once compiled their cache status, sizes,
- * times and the worker stage factory. Each part is a small class of its own in the stage cache, so
- * equal key schemas share one class across operators and statements. Any failure leaves the
- * operator interpreted with the reason recorded; it never fails the statement.
+ * The code generation state of one operator's stages in one prepared statement: the lowered {@link
+ * OperatorStageIR} of its keys and, for an aggregate sink, of each {@code DISTINCT} argument, or
+ * for a top-k sink its {@link TopKIR}, and once compiled their cache status, sizes, times and the
+ * worker stage factory. Each part is a small class of its own in the stage cache, so equal key
+ * schemas share one class across operators and statements. Any failure leaves the operator
+ * interpreted with the reason recorded; it never fails the statement.
  *
  * <p>Lifetime: one prepared statement; written under the statement's lock and read after the
  * bindings that publish it ({@code IMMUTABLE_PLAN} once compiled).
@@ -55,8 +55,8 @@ final class OperatorCompilation {
   AggregateUpdateIR update;
 
   /**
-   * The region whose class computes this sink's fused arguments and updates it (change 136, design
-   * D5), or {@code null}; its fallback is the sink's.
+   * The region whose class computes this sink's fused arguments and updates it, or {@code null};
+   * its fallback is the sink's.
    */
   RegionCompilation fusedRegion;
 
@@ -117,7 +117,7 @@ final class OperatorCompilation {
     }
     this.arguments = argumentStages;
     // An ungrouped aggregate (no keys) updates one entry per batch, which the interpreted batch
-    // totals and vectorized extremes do faster than a per-row loop (change 136 gate); it runs
+    // totals and vectorized extremes do faster than a per-row loop (measured); it runs
     // generated only inside a fused region's class, which computes its arguments.
     this.update =
         schema.kind() == KeyHashSchema.Kind.GROUP_KEYS
@@ -366,7 +366,7 @@ final class OperatorCompilation {
 
   /** The worker factory over the compiled parts. */
   private OperatorStage.Factory bind() {
-    // Verification mode and the injected wrong result wrap each part (design D7).
+    // Verification mode and the injected wrong result wrap each part.
     boolean verify = options != null && options.verify();
     boolean fault =
         options != null && options.fault() == CodegenOptions.Fault.WRONG_OPERATOR_RESULT;

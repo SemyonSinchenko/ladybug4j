@@ -25,14 +25,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 135.20 "Shared-arena closes per execution bounded by plan and morsels", extended to client
+ * Requirement "Shared-arena closes per execution bounded by plan and morsels", extended to client
  * results: a result stream's batches are slices of one result-stream region, so the shared arenas
  * the {@code CLIENT_RESULTS} lifetime of one execution opens and closes do not grow with its rows
  * or batches. A one-row lookup and a 100 000-row export with a string column, through the Arrow C
  * stream (whose importer releases every array, as pyarrow does) and through the Java result, close
  * exactly one result arena per execution at 1 and 4 workers, and no result buffer takes an arena of
- * its own. Before the change, each batch closed one arena per buffer group and string column plus
- * one per growth step: 1 for the lookup, 48 to 90 for the export (census of change 135.20).
+ * its own. Without the result-stream region, each batch closed one arena per buffer group and
+ * string column plus one per growth step: 1 for the lookup, 48 to 90 for the export (measured
+ * census).
  */
 class ClientResultArenaClosesTest {
 

@@ -17,7 +17,7 @@ class StringKernelsTest {
     assertTrue(
         equalsBytes("漢字".getBytes(StandardCharsets.UTF_8), "漢字".getBytes(StandardCharsets.UTF_8)));
     assertFalse(equalsBytes(new byte[] {(byte) 0xff}, new byte[] {(byte) 0xfe}));
-    // Every value contains the empty needle, beyond native (change 135.17, D4).
+    // Every value contains the empty needle, beyond native.
     assertTrue(contains("".getBytes(StandardCharsets.UTF_8), new byte[] {}));
     assertTrue(contains("abc".getBytes(StandardCharsets.UTF_8), new byte[] {}));
     assertTrue(contains("漢字".getBytes(StandardCharsets.UTF_8), new byte[] {}));

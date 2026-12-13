@@ -13,12 +13,11 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Test-only order-by plans (change 45): {@code source (0) -> OrderBySink (1)} then {@code
- * OrderByScan (2) -> root collector (3)} over an {@link AggregateTestPlans.Source}, with every
- * source column a payload, shaped as the mapper shapes it: one stored row per selected tuple
- * without unflat groups or with a single unflat chunk, else the flat chunks' columns one row per
- * batch and each unflat chunk a factorized group. An executor returns the rendered rows in result
- * order.
+ * Test-only order-by plans: {@code source (0) -> OrderBySink (1)} then {@code OrderByScan (2) ->
+ * root collector (3)} over an {@link AggregateTestPlans.Source}, with every source column a
+ * payload, shaped as the mapper shapes it: one stored row per selected tuple without unflat groups
+ * or with a single unflat chunk, else the flat chunks' columns one row per batch and each unflat
+ * chunk a factorized group. An executor returns the rendered rows in result order.
  */
 final class OrderByTestPlans {
 

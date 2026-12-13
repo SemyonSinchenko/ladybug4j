@@ -20,12 +20,12 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Change 136 task 8.1: one whole single-worker execution per operation of one query per operator
- * family on {@code benchmark-small-db}, in the interpreted and eager code generation modes, so the
- * generated hash, aggregate and top-k stages are measured against the interpreted operators on the
- * same plan: a grouped aggregate with fused arguments, a {@code DISTINCT}, an ungrouped aggregate,
- * a top-k and a hash join with a grouped count. The GC profiler reports B/op. The gate (design D10)
- * reads it next to the query cells; a smoke run is not a benchmark conclusion.
+ * One whole single-worker execution per operation of one query per operator family on {@code
+ * benchmark-small-db}, in the interpreted and eager code generation modes, so the generated hash,
+ * aggregate and top-k stages are measured against the interpreted operators on the same plan: a
+ * grouped aggregate with fused arguments, a {@code DISTINCT}, an ungrouped aggregate, a top-k and a
+ * hash join with a grouped count. The GC profiler reports B/op. The gate reads it next to the query
+ * cells; a smoke run is not a benchmark conclusion.
  */
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)

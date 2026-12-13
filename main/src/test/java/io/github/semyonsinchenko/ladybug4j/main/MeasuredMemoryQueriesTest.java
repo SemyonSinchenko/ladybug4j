@@ -27,10 +27,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 137, pipeline-runtime "Shared state ends with its last reader" and "Memory decisions use
- * measured sizes": a join table is released when its last reading pipeline ends, every pipeline's
- * failure still closes every state once, and a plan whose estimates are far above the actual state
- * runs within a limit the estimates would not fit.
+ * Pipeline-runtime "Shared state ends with its last reader" and "Memory decisions use measured
+ * sizes": a join table is released when its last reading pipeline ends, every pipeline's failure
+ * still closes every state once, and a plan whose estimates are far above the actual state runs
+ * within a limit the estimates would not fit.
  */
 @Timeout(600)
 class MeasuredMemoryQueriesTest {

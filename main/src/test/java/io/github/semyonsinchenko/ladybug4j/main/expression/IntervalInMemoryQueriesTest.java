@@ -57,8 +57,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 144 end to end over in-memory tables of seeded values: every interval operator and sign
- * through binding, planning and execution, with 1 and 3 workers in interpreted, eager and adaptive
+ * End to end over in-memory tables of seeded values: every interval operator and sign through
+ * binding, planning and execution, with 1 and 3 workers in interpreted, eager and adaptive
  * execution, against the independent row oracle. Table {@code T} holds values on which every
  * operator succeeds; table {@code X} holds field extremes, on which they fail with their errors.
  */
@@ -290,7 +290,7 @@ class IntervalInMemoryQueriesTest {
     MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
     try (TaskScheduler scheduler = TaskScheduler.create(threads);
         Transaction transaction = storage.transaction()) {
-      MemoryScope scope = MemoryScope.create("change 144 queries", ScopeRole.QUERY);
+      MemoryScope scope = MemoryScope.create("interval queries", ScopeRole.QUERY);
       ExecutionContext context =
           ExecutionContext.create(
               transaction,

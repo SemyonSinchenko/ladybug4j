@@ -4,7 +4,7 @@ package io.github.semyonsinchenko.ladybug4j.binder;
  * Native {@code QueryRelTypeUtils::getPathSemantic} for the recursive pattern kinds this stage
  * binds: walk keeps every path, trail rejects a repeated relationship, and acyclic rejects a
  * repeated node except between the last two positions. Every shortest-path kind is acyclic, as
- * native maps it (change 152).
+ * native maps it.
  *
  * <p>{@code graph} has its own {@link io.github.semyonsinchenko.ladybug4j.graph.PathSemantic}
  * because it cannot depend on the binder; the physical mapper converts with an exhaustive switch.

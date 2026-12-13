@@ -35,11 +35,10 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Change 45 smoke case (design D12): one single-worker execution per operation of {@code source ->
- * order-by sink} then {@code scan -> counting sink} over 1 048 576 pseudo-random {@code INT64}
- * values in 512 batches, as a full sort and as a top-10. The source writes precomputed values; the
- * counting sink reads nothing. The GC profiler reports B/op. A smoke measurement, not a benchmark
- * conclusion.
+ * Smoke case: one single-worker execution per operation of {@code source -> order-by sink} then
+ * {@code scan -> counting sink} over 1 048 576 pseudo-random {@code INT64} values in 512 batches,
+ * as a full sort and as a top-10. The source writes precomputed values; the counting sink reads
+ * nothing. The GC profiler reports B/op. A smoke measurement, not a benchmark conclusion.
  */
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)

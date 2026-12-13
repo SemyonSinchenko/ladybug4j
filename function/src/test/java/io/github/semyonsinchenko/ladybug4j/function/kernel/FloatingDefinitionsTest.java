@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function.kernel;
 
+import static io.github.semyonsinchenko.ladybug4j.common.testing.NativeErrors.assertSameOutcome;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -19,9 +20,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The {@code FLOAT} and {@code DOUBLE} comparison, arithmetic, {@code ^}, cast and order-key
- * definitions (change 122), against the native expression fixture (raw IEEE bits) and against
- * independent {@link BigDecimal} and IEEE references at the extremes. Definitions are reached by
- * name.
+ * definitions, against the native expression fixture (raw IEEE bits) and against independent {@link
+ * BigDecimal} and IEEE references at the extremes. Definitions are reached by name.
  */
 class FloatingDefinitionsTest {
 
@@ -58,7 +58,7 @@ class FloatingDefinitionsTest {
 
   /**
    * Native results where they are IEEE, and the IEEE result where native's negated {@code <} and
-   * {@code <=} make a NaN operand true (the {@code beyond-native} records, change 135.17 D1).
+   * {@code <=} make a NaN operand true (the {@code beyond-native} records).
    */
   @Test
   void comparisonsEqualTheNativeFixtureOrItsIeeeDivergence() throws Exception {
@@ -147,7 +147,7 @@ class FloatingDefinitionsTest {
   /**
    * {@code ^} equals glibc's {@code pow} bit for bit on every special case and NaN of the fixture.
    * Finite results come from {@code StrictMath.pow}, which differs from glibc by one ulp on exactly
-   * these fixture pairs (design P5, implementation note I3); every other pair is bit-exact.
+   * these fixture pairs; every other pair is bit-exact.
    */
   @Test
   void powerEqualsTheNativeBits() {
@@ -222,7 +222,7 @@ class FloatingDefinitionsTest {
             assertFalse(sink.takeFailure(), what);
             assertEquals(new BigInteger(record[3]), unsigned(width, result), what);
           } else if (kind.equals("float-cast-error-beyond-native")) {
-            // Native fails before rounding; the rounded value fits (change 135.17, D11).
+            // Native fails before rounding; the rounded value fits.
             assertFalse(sink.takeFailure(), what);
             assertEquals(new BigInteger(record[4]), unsigned(width, result), what);
           } else {
@@ -235,15 +235,17 @@ class FloatingDefinitionsTest {
                             "cast" + suffix(source) + "To" + width.suffix() + "Failure",
                             primitive(source))
                         .invoke(null, input);
-            String expected =
-                kind.equals("float-cast-error")
-                    ? record[3]
-                    : "Overflow exception: Value "
-                        + FloatingText.fixed(asDouble(source, record[2]))
-                        + " is not within "
-                        + (target.equals("SERIAL") ? "INT64" : target)
-                        + " range";
-            assertEquals(expected, failure.nativeMessage(), what);
+            if (kind.equals("float-cast-error")) {
+              assertSameOutcome(record[3], failure.nativeMessage(), what);
+            } else {
+              String expected =
+                  "Overflow exception: Value "
+                      + FloatingText.fixed(asDouble(source, record[2]))
+                      + " is not within "
+                      + (target.equals("SERIAL") ? "INT64" : target)
+                      + " range";
+              assertEquals(expected, failure.nativeMessage(), what);
+            }
           }
         }
         checked++;
@@ -271,8 +273,8 @@ class FloatingDefinitionsTest {
   }
 
   /**
-   * Half-even rounding, then the range check of the rounded value (change 135.17, D11; native
-   * checks the unrounded value first).
+   * Half-even rounding, then the range check of the rounded value (native checks the unrounded
+   * value first).
    */
   @Test
   void floatingToIntegerCastsMatchABigDecimalReference() throws Exception {
@@ -339,7 +341,7 @@ class FloatingDefinitionsTest {
 
   @Test
   void specialValuesFollowIeee() {
-    // IEEE, not native's negated < and <= (change 135.17, D1).
+    // IEEE, not native's negated < and <=.
     assertFalse(ComparisonDefinitions.lessThanDouble(Double.NaN, 1.0));
     assertFalse(ComparisonDefinitions.lessThanDouble(1.0, Double.NaN));
     assertFalse(ComparisonDefinitions.lessThanEqualsDouble(Double.NaN, Double.NaN));
@@ -367,9 +369,9 @@ class FloatingDefinitionsTest {
   }
 
   /**
-   * The order key sorts in the total order of {@link Double#compare} (change 135.17 D3, {@code
-   * beyond-native}): -inf, negatives, -0.0, 0.0, positives, +inf, then every NaN as one value.
-   * Native's key put -0.0 first and -NaN among the negatives.
+   * The order key sorts in the total order of {@link Double#compare} ({@code beyond-native}): -inf,
+   * negatives, -0.0, 0.0, positives, +inf, then every NaN as one value. Native's key put -0.0 first
+   * and -NaN among the negatives.
    */
   @Test
   void orderKeysSortInTheTotalOrder() {

@@ -6,23 +6,23 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Change 150: the recognized time-respecting conjuncts over the path of one recursive relationship,
- * {@code rel}. The binder never creates one; the planner's rewrite does, and attaches it to the
- * match clause. {@code order} relates each relationship's {@code property} value to the previous
- * one's ({@code next <order> previous}), {@code gap} bounds {@code next - previous}, and {@code
- * window} bounds {@code last - first}; at least one is present. {@code conjuncts} are the bound
- * conjuncts the condition stands for, in predicate order.
+ * The recognized time-respecting conjuncts over the path of one recursive relationship, {@code
+ * rel}. The binder never creates one; the planner's rewrite does, and attaches it to the match
+ * clause. {@code order} relates each relationship's {@code property} value to the previous one's
+ * ({@code next <order> previous}), {@code gap} bounds {@code next - previous}, and {@code window}
+ * bounds {@code last - first}; at least one is present. {@code conjuncts} are the bound conjuncts
+ * the condition stands for, in predicate order.
  *
  * <p>{@code declined}, when present, says why the conjuncts were not rewritten: they then stay in
  * the predicate, and the condition is kept only so {@code EXPLAIN} can say why.
  *
- * <p>{@code form} is what the extend's consumers read (change 150.1): the planner creates every
- * condition with {@link ResultForm#WALKS}, and the optimizer's result-form pass marks it once it
- * has proven the consumers insensitive to row multiplicity.
+ * <p>{@code form} is what the extend's consumers read: the planner creates every condition with
+ * {@link ResultForm#WALKS}, and the optimizer's result-form pass marks it once it has proven the
+ * consumers insensitive to row multiplicity.
  *
  * <p>{@code orderedSteps} is set only by the opt-in optimizer rule {@code
- * TimeRespectingOrderedSteps} (change 161): the extend's steps may then read each bound node's
- * edges inside its range of the temporal adjacency.
+ * TimeRespectingOrderedSteps}: the extend's steps may then read each bound node's edges inside its
+ * range of the temporal adjacency.
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */
@@ -89,9 +89,9 @@ public record TimeRespectingCondition(
   }
 
   /**
-   * {@code difference <comparison> bound}. {@code bound} is a literal or a query parameter (change
-   * 150.1) of the difference's type: an {@code INTERVAL} for {@code TIMESTAMP} values, an {@code
-   * INT64} day count for {@code DATE} values. A parameter is read once per execution.
+   * {@code difference <comparison> bound}. {@code bound} is a literal or a query parameter of the
+   * difference's type: an {@code INTERVAL} for {@code TIMESTAMP} values, an {@code INT64} day count
+   * for {@code DATE} values. A parameter is read once per execution.
    */
   public record IntervalBound(Comparison comparison, BoundExpression bound) {
     public IntervalBound {
@@ -168,7 +168,7 @@ public record TimeRespectingCondition(
         rel, property, valueType, order, gap, window, conjuncts, declined, marked, orderedSteps);
   }
 
-  /** This condition marked for ordered steps (change 161). */
+  /** This condition marked for ordered steps. */
   public TimeRespectingCondition withOrderedSteps() {
     return new TimeRespectingCondition(
         rel, property, valueType, order, gap, window, conjuncts, declined, form, true);

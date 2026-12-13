@@ -15,8 +15,8 @@ import java.util.TreeSet;
 import java.util.stream.Stream;
 
 /**
- * Default-deny dependency scanner over compiled module outputs (design D5). Uses the JDK Class-File
- * API so the checked-in edge table governs bytecode reality, not just build files.
+ * Default-deny dependency scanner over compiled module outputs. Uses the JDK Class-File API so the
+ * checked-in edge table governs bytecode reality, not just build files.
  *
  * <p>Rules: every runtime-module reference must follow the allowed edge table; storage code does
  * not reference Arrow; parser does not reference processor or codegen; generated-code packages do

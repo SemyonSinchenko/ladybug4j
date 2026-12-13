@@ -47,9 +47,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 124: the five timestamp types export as native's Arrow timestamps of their unit, as views
- * of the result batch's own values, at the top level and as nested leaves; {@link ResultBatch}
- * reads them back as raw counts and as {@link LocalDateTime} or {@link Instant}.
+ * The five timestamp types export as native's Arrow timestamps of their unit, as views of the
+ * result batch's own values, at the top level and as nested leaves; {@link ResultBatch} reads them
+ * back as raw counts and as {@link LocalDateTime} or {@link Instant}.
  */
 class ArrowTimestampExportTest {
 

@@ -153,10 +153,10 @@ final class ExpressionBinder {
   }
 
   /**
-   * The subquery shapes and positions this change does not plan (design P4 of change 117), checked
-   * after the subquery binds so a native error inside it takes precedence: a recursive relationship
-   * or a named path inside it, and a subquery in an {@code OPTIONAL MATCH} WHERE, a lambda or
-   * quantifier body, or an {@code ORDER BY} key that is not a projected column.
+   * The subquery shapes and positions Ladybug4j does not plan, checked after the subquery binds so
+   * a native error inside it takes precedence: a recursive relationship or a named path inside it,
+   * and a subquery in an {@code OPTIONAL MATCH} WHERE, a lambda or quantifier body, or an {@code
+   * ORDER BY} key that is not a projected column.
    */
   private static void requireSupportedSubquery(
       ParsedSubqueryExpression parsed, QueryGraphState.Collection collection, String exclusion) {
@@ -216,8 +216,7 @@ final class ExpressionBinder {
    *
    * <p>A simple CASE compares the operand with each WHEN value through {@code EQUALS}, a null WHEN
    * value too, so its alternative matches no row. Native rewrites a null WHEN value as {@code
-   * IS_NULL(NULL)}, which selects every row: a native defect, fixed upstream after the tag (change
-   * 135.15, N1).
+   * IS_NULL(NULL)}, which selects every row: a native defect, fixed upstream after the tag.
    */
   private BoundExpression bindCase(ParsedCaseExpression parsed) {
     List<BoundExpression> results = new ArrayList<>();
@@ -438,13 +437,13 @@ final class ExpressionBinder {
 
   /**
    * A comparison of two exact numeric operands whose native common type is {@code DOUBLE}, which
-   * Ladybug4j compares exactly instead (change 135.17, D5, beyond native): an {@code INT128} or
-   * {@code UINT128} with the other, either with a signed integer of at most 64 bits, or a decimal
-   * with a decimal, an integer or a 128-bit operand whose digits exceed precision 38. An integer of
-   * at most 64 bits is cast to {@code INT128} and a decimal of precision at most 18 to {@code
-   * DECIMAL(38, s)}, both exact, and the exact comparison overload compares the scaled integers
-   * without rounding. Each operand consumes the expression ID native's {@code DOUBLE} cast takes,
-   * so later unique names do not change; the column name shows the exact casts.
+   * Ladybug4j compares exactly instead (beyond native): an {@code INT128} or {@code UINT128} with
+   * the other, either with a signed integer of at most 64 bits, or a decimal with a decimal, an
+   * integer or a 128-bit operand whose digits exceed precision 38. An integer of at most 64 bits is
+   * cast to {@code INT128} and a decimal of precision at most 18 to {@code DECIMAL(38, s)}, both
+   * exact, and the exact comparison overload compares the scaled integers without rounding. Each
+   * operand consumes the expression ID native's {@code DOUBLE} cast takes, so later unique names do
+   * not change; the column name shows the exact casts.
    */
   private BoundExpression bindExactComparison(
       ExpressionType type, List<BoundExpression> children, SourceSpan span) {
@@ -683,8 +682,8 @@ final class ExpressionBinder {
 
   /**
    * Native {@code CostFunction::rewriteFunc}: a weighted shortest path's cost is its virtual {@code
-   * _COST} property (change 152); any other recursive relationship gets native's message. A named
-   * path argument reaches an unchecked cast natively and is unsupported.
+   * _COST} property; any other recursive relationship gets native's message. A named path argument
+   * reaches an unchecked cast natively and is unsupported.
    */
   private BoundExpression bindCostRewrite(BoundExpression child, ParsedFunctionExpression parsed) {
     if (child instanceof RelExpression rel && rel.isRecursive()) {
@@ -958,12 +957,12 @@ final class ExpressionBinder {
   }
 
   /**
-   * Native's regex functions (change 156.1) and the variable-arity and list-output string functions
-   * (change 156.2). {@code REGEXP_REPLACE}'s option is checked as native {@code getExecFunc} does,
-   * before the arguments are cast; a pattern that is not a {@code STRING} literal compiles as
-   * given, through the internal {@code _REGEXP_REPLACE_RAW} under the call's own name. Every
-   * argument of {@code CONCAT} and {@code CONCAT_WS} is cast to {@code STRING}; the list functions
-   * return {@code LIST(STRING)}; {@code CONCAT_WS} is null exactly when its separator is.
+   * Native's regex functions and the variable-arity and list-output string functions. {@code
+   * REGEXP_REPLACE}'s option is checked as native {@code getExecFunc} does, before the arguments
+   * are cast; a pattern that is not a {@code STRING} literal compiles as given, through the
+   * internal {@code _REGEXP_REPLACE_RAW} under the call's own name. Every argument of {@code
+   * CONCAT} and {@code CONCAT_WS} is cast to {@code STRING}; the list functions return {@code
+   * LIST(STRING)}; {@code CONCAT_WS} is null exactly when its separator is.
    */
   private BoundExpression bindTextFunction(
       FunctionOverload overload, List<BoundExpression> children, ParsedFunctionExpression parsed) {
@@ -1060,9 +1059,9 @@ final class ExpressionBinder {
 
   /**
    * Native's cast function {@code TIMESTAMP(STRING)}: a STRING constant folds at bind time through
-   * native's parser, with a UTC offset applied (native ignores it for {@code TIMESTAMP}; change
-   * 135.17, D14), into a literal named by the call; a null constant folds to a null {@code
-   * TIMESTAMP}. Any other argument is a run-time string cast, which change 145 owns.
+   * native's parser, with a UTC offset applied (native ignores it for {@code TIMESTAMP}), into a
+   * literal named by the call; a null constant folds to a null {@code TIMESTAMP}. Any other
+   * argument is a run-time string cast.
    */
   private BoundExpression bindTimestampFunction(
       FunctionOverload overload, List<BoundExpression> children, ParsedFunctionExpression parsed) {
@@ -1092,7 +1091,7 @@ final class ExpressionBinder {
    * Native's cast function {@code TO_INTERVAL(STRING)}, with the aliases {@code INTERVAL} and
    * {@code DURATION}: a STRING constant folds at bind time through native's parser into a literal
    * named by the call, and a null constant folds to a null {@code INTERVAL}. Any other argument is
-   * a run-time string cast, which change 145 owns.
+   * a run-time string cast.
    */
   private BoundExpression bindIntervalFunction(
       FunctionOverload overload, List<BoundExpression> children, ParsedFunctionExpression parsed) {
@@ -1121,18 +1120,18 @@ final class ExpressionBinder {
 
   /**
    * Native {@code genericBinaryArithmeticFunc} and {@code genericUnaryArithmeticFunc} over the
-   * decimal overloads, with divergences (change 135.17, D13, decided by the maintainer and the
-   * coordinator). An integer operand takes {@code DECIMAL(d, 0)}, {@code d} its type's digit count,
-   * or a constant's own value's digit count ({@link #integerDecimal}), where native gives it the
-   * other operand's decimal type; any other non-decimal operand (an untyped null) still takes it. A
-   * product with an integer operand whose precision passes 38 is capped at 38 (checked at run time)
-   * when native binds it. {@code +} and {@code -} give {@code DECIMAL(min(cap, i + s + 1), s)} with
-   * {@code i = max(p1 - s1, p2 - s2)} and {@code s = max(s1, s2)}: the added digit is an integer
-   * digit, where native adds it to the scale, and {@code cap} is 18 when both operands have
-   * precision at most 18, so the result stays {@code INT64}-backed and overflow at the cap is a
-   * checked error, else 38. {@code *} and {@code %} keep native's result types. {@code +}, {@code
-   * -}, {@code %} and {@code NEGATE} cast their operands to the result type while {@code *} keeps
-   * them. Fills {@code parameterTypes} and returns the result type.
+   * decimal overloads, with divergences decided by the maintainer. An integer operand takes {@code
+   * DECIMAL(d, 0)}, {@code d} its type's digit count, or a constant's own value's digit count
+   * ({@link #integerDecimal}), where native gives it the other operand's decimal type; any other
+   * non-decimal operand (an untyped null) still takes it. A product with an integer operand whose
+   * precision passes 38 is capped at 38 (checked at run time) when native binds it. {@code +} and
+   * {@code -} give {@code DECIMAL(min(cap, i + s + 1), s)} with {@code i = max(p1 - s1, p2 - s2)}
+   * and {@code s = max(s1, s2)}: the added digit is an integer digit, where native adds it to the
+   * scale, and {@code cap} is 18 when both operands have precision at most 18, so the result stays
+   * {@code INT64}-backed and overflow at the cap is a checked error, else 38. {@code *} and {@code
+   * %} keep native's result types. {@code +}, {@code -}, {@code %} and {@code NEGATE} cast their
+   * operands to the result type while {@code *} keeps them. Fills {@code parameterTypes} and
+   * returns the result type.
    */
   private static LogicalType decimalArithmetic(
       FunctionOverload overload,
@@ -1173,7 +1172,7 @@ final class ExpressionBinder {
     } else if (overload.scalarImplementation() == ScalarImplementation.MULTIPLY) {
       // Native casts an integer operand to the decimal's type, so it binds when twice the
       // decimal's precision plus one fits; such a product is capped at 38 and checked at run time
-      // instead of failing at binding (change 135.17, D13).
+      // instead of failing at binding.
       int decimalPrecision = children.get(0).type().id() == LogicalTypeId.DECIMAL ? p1 : p2;
       if (p1 + p2 + 1 > limit && integerOperand && 2 * decimalPrecision + 1 <= limit) {
         result = LogicalType.decimal(limit, s1 + s2);
@@ -1206,8 +1205,7 @@ final class ExpressionBinder {
    * integer, {@code d} the type's digit count as native's {@code NumericLimits::maxNumDigits}
    * counts it (3, 5, 10 and 19 for the signed widths and {@code SERIAL}, 3, 5, 10 and 20 for the
    * unsigned ones), capped at precision 38 for {@code INT128} and {@code UINT128} (39 digits),
-   * whose values beyond it fail the cast (change 135.17, D13); the other operand's type for
-   * anything else.
+   * whose values beyond it fail the cast; the other operand's type for anything else.
    */
   private static LogicalType integerDecimal(BoundExpression operand, LogicalType decimal) {
     Integer digits = INTEGER_DIGITS.get(operand.type().id());
@@ -1218,7 +1216,7 @@ final class ExpressionBinder {
       BigInteger value = integerValue(literal.value());
       if (value != null) {
         // A constant takes its own value's digits, at least one, so `n.dec + 1` stays as narrow
-        // as the decimal (change 135.17, D13).
+        // as the decimal.
         digits = Math.min(LogicalType.MAX_DECIMAL_PRECISION, value.abs().toString().length());
       }
     }
@@ -1350,9 +1348,9 @@ final class ExpressionBinder {
   }
 
   /**
-   * The list functions that take a graph list operand (design D3 of change 114): size, element
-   * extraction, slices, reversal, the lambdas and the quantifiers. Every other list function would
-   * compare, combine or construct graph values inside another value.
+   * The list functions that take a graph list operand: size, element extraction, slices, reversal,
+   * the lambdas and the quantifiers. Every other list function would compare, combine or construct
+   * graph values inside another value.
    */
   private static boolean takesGraphLists(FunctionOverload overload) {
     ScalarImplementation implementation = overload.scalarImplementation();
@@ -1374,11 +1372,11 @@ final class ExpressionBinder {
   }
 
   /**
-   * The path functions of change 114 after matching: {@code NODES} and {@code RELS} return the
-   * path's field types, as native binds their struct extracts; {@code IS_TRAIL} and {@code
-   * IS_ACYCLIC} return {@code BOOL}; {@code PROPERTIES(list, key)} needs a literal key naming a
-   * field of the graph list's element, matched case-insensitively, and returns a list of that
-   * field's type ({@code src/function/path/properties_function.cpp}).
+   * The path functions after matching: {@code NODES} and {@code RELS} return the path's field
+   * types, as native binds their struct extracts; {@code IS_TRAIL} and {@code IS_ACYCLIC} return
+   * {@code BOOL}; {@code PROPERTIES(list, key)} needs a literal key naming a field of the graph
+   * list's element, matched case-insensitively, and returns a list of that field's type ({@code
+   * src/function/path/properties_function.cpp}).
    */
   private BoundExpression bindPathFunction(
       ParsedFunctionExpression parsed, FunctionOverload overload, List<BoundExpression> children) {
@@ -1509,7 +1507,7 @@ final class ExpressionBinder {
   /**
    * A quantifier predicate that does not read its variable is evaluated by native {@code
    * execQuantifierFunc} from its first row only, a row-independent shortcut whose result depends on
-   * batch layout, so it is unsupported (design D2).
+   * batch layout, so it is unsupported.
    */
   private static void requireParameterUse(
       LambdaExpression lambda, ParsedFunctionExpression parsed) {
@@ -1555,9 +1553,9 @@ final class ExpressionBinder {
     for (BoundExpression child : children) {
       LogicalTypeId type = child.type().id();
       // A pattern node or relationship is counted by its internal ID; a graph value that is not a
-      // pattern variable, a graph list and a path have no aggregate input (change 114). Checked
-      // before
-      // overload matching, so MIN/MAX over them fail as unsupported types, not as a mismatch.
+      // pattern variable, a graph list and a path have no aggregate input. Checked
+      // before overload matching, so MIN/MAX over them fail as unsupported types, not as a
+      // mismatch.
       boolean graphValue = type == LogicalTypeId.NODE || type == LogicalTypeId.REL;
       if (graphValue && !isPattern(child)
           || type == LogicalTypeId.RECURSIVE_REL
@@ -2143,7 +2141,7 @@ final class ExpressionBinder {
         && literal.value() instanceof BoundValue.StringValue string
         && TimestampText.isTimestamp(target.id())) {
       // Native keeps a comparison's cast of a STRING constant at run time; folding it here gives
-      // the same value and name, and fails earlier on invalid text (change 124, design I3(b)).
+      // the same value and name, and fails earlier on invalid text.
       BoundValue.TimestampValue timestamp = parseTimestamp(target.id(), string, span);
       return literal(timestamp, target, expression.span())
           .withAlias("CAST(" + expression.render() + ", " + target + ")");
@@ -2428,14 +2426,14 @@ final class ExpressionBinder {
   }
 
   /**
-   * {@code x CONTAINS ''}: every value contains the empty needle, beyond native (change 135.17,
-   * D4), so a constant empty needle is decided here, once, as {@code IS_NOT_NULL(x) OR NULL}: true
-   * for a non-null {@code x} and null for a null one, as the call is. The haystack is still
-   * evaluated, so its errors stay. The rewrite keeps the call's unique name, nullability, alias and
-   * rendering (as a fixed rendering, not an alias, so an unaliased {@code WITH} item still fails
-   * the alias check), so column names and expression identity do not change, and its null literal
-   * reuses the needle's unique name, so no unique-name ID is consumed. A constant haystack folds
-   * instead, and a parameter needle is never read (its empty value is tested per row).
+   * {@code x CONTAINS ''}: every value contains the empty needle, beyond native, so a constant
+   * empty needle is decided here, once, as {@code IS_NOT_NULL(x) OR NULL}: true for a non-null
+   * {@code x} and null for a null one, as the call is. The haystack is still evaluated, so its
+   * errors stay. The rewrite keeps the call's unique name, nullability, alias and rendering (as a
+   * fixed rendering, not an alias, so an unaliased {@code WITH} item still fails the alias check),
+   * so column names and expression identity do not change, and its null literal reuses the needle's
+   * unique name, so no unique-name ID is consumed. A constant haystack folds instead, and a
+   * parameter needle is never read (its empty value is tested per row).
    */
   private BoundExpression simplifyEmptyNeedle(ScalarFunctionExpression function) {
     BoundExpression haystack = function.children().get(0);
@@ -2521,8 +2519,8 @@ final class ExpressionBinder {
    * {@code simplified}, unless simplifying {@code original} to it would drop an aggregate: then
    * {@code original}, so {@code CASE WHEN true THEN 0 ELSE count(*) END} or {@code false AND
    * count(*) > 0} still aggregates its input to one row. Native {@code v0.22.1} drops it and
-   * returns a row per input; beyond native (change 135.17, D7), as upstream {@code 7896b8c5d}
-   * fixed. Scope expressions are not aggregates of this clause, as for {@code aggregatesOf}.
+   * returns a row per input; beyond native, as upstream {@code 7896b8c5d} fixed. Scope expressions
+   * are not aggregates of this clause, as for {@code aggregatesOf}.
    */
   private BoundExpression keepingAggregates(BoundExpression original, BoundExpression simplified) {
     return containsAggregate(original) && !containsAggregate(simplified) ? original : simplified;
@@ -2696,7 +2694,7 @@ final class ExpressionBinder {
 
   /**
    * Whether a constant evaluates through the execution engine: it involves a nested value (a list,
-   * struct, map, or union function or a nested-typed node) or a string function of change 156.
+   * struct, map, or union function or a nested-typed node) or a string function.
    */
   private static boolean involvesLists(BoundExpression expression) {
     if (isNested(expression.type())
@@ -2741,7 +2739,7 @@ final class ExpressionBinder {
 
   /**
    * A STRING constant converted to the timestamp {@code type} by native's parser, with the UTC
-   * offset applied for every type ({@code TIMESTAMP} beyond native, change 135.17 D14).
+   * offset applied for every type ({@code TIMESTAMP} beyond native).
    */
   static BoundValue.TimestampValue parseTimestamp(
       LogicalTypeId type, BoundValue.StringValue value, SourceSpan span) {

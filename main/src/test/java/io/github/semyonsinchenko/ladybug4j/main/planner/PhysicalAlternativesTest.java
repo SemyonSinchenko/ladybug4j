@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** Physical alternatives are recorded, never chosen (task 3.5). */
+/** Physical alternatives are recorded, never chosen. */
 class PhysicalAlternativesTest {
 
   private static List<String> primaryKeyCandidates(LogicalPlan plan) {

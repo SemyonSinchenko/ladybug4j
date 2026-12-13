@@ -26,11 +26,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 150, the {@code graph/time-respecting-expansion} requirements: every recognized
- * time-respecting form returns the rows of enumerate-then-filter in every code generation mode,
- * with one worker (in order where the query orders) and four (as a multiset). The oracle is the
- * same query with the always-true conjunct {@code size(nodes(p)) >= 0}, which reads the path value
- * and so keeps path tracking and the post-filter.
+ * The {@code graph/time-respecting-expansion} requirements: every recognized time-respecting form
+ * returns the rows of enumerate-then-filter in every code generation mode, with one worker (in
+ * order where the query orders) and four (as a multiset). The oracle is the same query with the
+ * always-true conjunct {@code size(nodes(p)) >= 0}, which reads the path value and so keeps path
+ * tracking and the post-filter.
  *
  * <p>Data: seeded random graphs of {@code N(id)} and {@code T(ts TIMESTAMP, w INT64, d DATE)} with
  * self-loops, cycles, parallel edges, equal timestamps from a small set of hours, and nulls in
@@ -70,7 +70,7 @@ class TimeRespectingPathsTest {
               + " properties(rels(p), 'ts')[1]",
           "all(i IN range(1, length(p) - 1) WHERE properties(rels(p), 'w')[i + 1] >="
               + " properties(rels(p), 'w')[i])",
-          // Change 150.1: the index form from 2, INT32 and DATE orders, DATE gaps and windows.
+          // The index form from 2, INT32 and DATE orders, DATE gaps and windows.
           "all(i IN range(2, length(p)) WHERE properties(rels(p), 'ts')[i] >"
               + " properties(rels(p), 'ts')[i - 1])",
           "all(i IN range(1, length(p) - 1) WHERE properties(rels(p), 'n')[i + 1] >"
@@ -129,7 +129,7 @@ class TimeRespectingPathsTest {
         Object ts = random.nextInt(7) == 0 ? null : EPOCH_2024 + random.nextInt(12) * HOUR;
         Object w = random.nextInt(9) == 0 ? null : (long) random.nextInt(5);
         Object d = random.nextInt(9) == 0 ? null : java.time.LocalDate.of(2024, 1, 1);
-        // Derived without further draws, so the seeded graphs stay those of change 150.
+        // Derived without further draws, so the other seeded values stay unchanged.
         Object day =
             ts == null
                 ? null
@@ -318,7 +318,7 @@ class TimeRespectingPathsTest {
     }
   }
 
-  // Change 150.1: wider forms.
+  // Wider forms.
 
   @Test
   void theIndexFormFromTwoIsTheSameCondition() {
@@ -477,7 +477,7 @@ class TimeRespectingPathsTest {
     PassSequence plain = PassSequence.nativeOrder();
     List<Mechanism> settings =
         List.of(
-            new Mechanism(ExecutionOptions.TimeRespectingSettings.CHANGE_150, plain),
+            new Mechanism(ExecutionOptions.TimeRespectingSettings.SINGLE_SOURCE_PER_WALK, plain),
             new Mechanism(all, plain),
             new Mechanism(all, ORDERED),
             new Mechanism(all.withSourceBatch(3).withDominance(false), plain),
@@ -534,8 +534,8 @@ class TimeRespectingPathsTest {
   }
 
   /**
-   * Change 150.1 task 7.3 built no generated step kernel (design "Step-kernel decision"): the
-   * time-respecting step runs the build-time kernels in every mode, with equal results.
+   * There is no generated step kernel: the time-respecting step runs the build-time kernels in
+   * every mode, with equal results.
    */
   @Test
   void theStepRunsBuildTimeKernelsInEveryMode() {
@@ -566,7 +566,7 @@ class TimeRespectingPathsTest {
     }
   }
 
-  // Change 150.1: source batches.
+  // Source batches.
 
   private static ExecutionOptions batched(int sources) {
     return ExecutionOptions.withThreads(1)
@@ -693,7 +693,7 @@ class TimeRespectingPathsTest {
     }
   }
 
-  // Change 150.1: result forms.
+  // Result forms.
 
   @Test
   void theResultFormFollowsTheConsumers() {
@@ -826,7 +826,7 @@ class TimeRespectingPathsTest {
     }
   }
 
-  // Change 150.1: ordered steps through the temporal adjacency, opt-in rule since change 161.
+  // Ordered steps through the temporal adjacency, an opt-in rule.
 
   /** The default sequence with the opt-in rule {@code TimeRespectingOrderedSteps}. */
   private static final PassSequence ORDERED =

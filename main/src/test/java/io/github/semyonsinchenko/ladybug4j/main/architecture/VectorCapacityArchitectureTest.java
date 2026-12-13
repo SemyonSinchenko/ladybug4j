@@ -17,10 +17,10 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * The execution vector capacity is an execution parameter (change 135.23): main code reads it from
- * {@code ExecutionOptions.vectorCapacity()} or from the capacity of the chunk it was handed, never
- * from the contract constant {@code Limits.DEFAULT_VECTOR_CAPACITY}. Only the options default may
- * read the constant, plus the allowlisted files below. The constant is a compile-time constant that
+ * The execution vector capacity is an execution parameter: main code reads it from {@code
+ * ExecutionOptions.vectorCapacity()} or from the capacity of the chunk it was handed, never from
+ * the contract constant {@code Limits.DEFAULT_VECTOR_CAPACITY}. Only the options default may read
+ * the constant, plus the allowlisted files below. The constant is a compile-time constant that
  * javac inlines, so no class file names it; the gate scans the hand-written main sources of every
  * subproject (the roots come from {@code main/build.gradle.kts} through {@code
  * ladybug4j.scanSourceRoots}), with comments removed.

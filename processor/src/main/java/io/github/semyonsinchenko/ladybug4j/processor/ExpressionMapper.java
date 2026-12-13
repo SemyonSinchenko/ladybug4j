@@ -192,7 +192,7 @@ public final class ExpressionMapper {
   /**
    * {@link #map} for an operator that reads a chunk whose properties may be absent, such as a
    * recursive extend's relationship step: a property the caller resolves to no input position
-   * becomes a typed null literal, and its kernels' null semantics apply (design D9).
+   * becomes a typed null literal, and its kernels' null semantics apply.
    */
   static ExpressionDescription mapEdgePredicate(
       BoundExpression expression, Function<String, Optional<DataPos>> inputs) {
@@ -298,7 +298,7 @@ public final class ExpressionMapper {
 
   /**
    * The kernel of a call: by the physical input types, except that an exact numeric operation whose
-   * operand or result is a decimal takes the decimal kernel of the logical types (design D5).
+   * operand or result is a decimal takes the decimal kernel of the logical types.
    */
   private static Optional<KernelDescriptor> kernel(
       ScalarFunctionExpression function,
@@ -310,7 +310,7 @@ public final class ExpressionMapper {
       decimal |= child.type().id() == LogicalTypeId.DECIMAL;
     }
     // A temporal cast's kernel depends on the logical source and target, since every timestamp is
-    // physical INT64 (change 124).
+    // physical INT64.
     if ((!decimal || implementation.isVarLength()) && !implementation.isTemporalCast()) {
       return KernelDescriptors.lookup(implementation, kernelInputTypes(overload, children));
     }

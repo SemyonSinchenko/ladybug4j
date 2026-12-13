@@ -14,7 +14,7 @@ import java.util.Objects;
  * <p>Delivered scope: every internal-category type decodes, including the parameterized {@code
  * DECIMAL}, {@code LIST}, {@code ARRAY}, {@code STRUCT}, {@code MAP}, and {@code UNION}
  * declarations, recursively. Columns of parameterized types stay unsupported for scanning and
- * binding. Value-level decoding (including {@code DATE} literals) stays with the shared stage-04
+ * binding. Value-level decoding (including {@code DATE} literals) stays with the shared
  * serialized-type vocabulary ({@link SerializedLogicalType#decodableValueBody()}), so {@link
  * #isValueSupported()} reports the frame-level truth. User-defined and extension categories never
  * decode: the reader rejects them through the stable placeholder with the entry name and a bounded

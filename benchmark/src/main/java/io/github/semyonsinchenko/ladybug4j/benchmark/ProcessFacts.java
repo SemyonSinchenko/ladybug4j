@@ -9,11 +9,11 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 /**
- * The scheduling facts of this process from Linux {@code procfs} (change 124.10, design D4; change
- * 124.11, design D5): voluntary and involuntary context switches summed over every thread in {@code
- * /proc/self/task/<tid>/status}, and minor and major page faults from {@code /proc/self/stat}. A
- * fact whose source is missing or unreadable is null, never zero. A thread that ends between the
- * listing and the read of its status is skipped, and {@code threadsRead} says how many were read.
+ * The scheduling facts of this process from Linux {@code procfs}: voluntary and involuntary context
+ * switches summed over every thread in {@code /proc/self/task/<tid>/status}, and minor and major
+ * page faults from {@code /proc/self/stat}. A fact whose source is missing or unreadable is null,
+ * never zero. A thread that ends between the listing and the read of its status is skipped, and
+ * {@code threadsRead} says how many were read.
  */
 final class ProcessFacts {
 

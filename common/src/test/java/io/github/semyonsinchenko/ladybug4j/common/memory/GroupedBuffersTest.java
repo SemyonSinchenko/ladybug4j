@@ -17,8 +17,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * Buffer groups (change 104.5): members laid out at 64-byte offsets in one owner, bounded member
- * segments, release and publication of the whole group, and result transfer as one owner.
+ * Buffer groups: members laid out at 64-byte offsets in one owner, bounded member segments, release
+ * and publication of the whole group, and result transfer as one owner.
  */
 class GroupedBuffersTest {
 

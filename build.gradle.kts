@@ -322,7 +322,7 @@ val checkDependencyEdges = tasks.register("checkDependencyEdges") {
     }
 }
 
-// Design D11 of change 101 and design D1/D6 of change 146: semantic-module tests read native
+// Semantic-module tests read native
 // fixtures only as listed exceptions with their open-question categories, and main tests only as
 // listed readers with their permanent-suite area or storage reason.
 val checkSemanticFixtureReaders = tasks.register("checkSemanticFixtureReaders") {
@@ -506,7 +506,7 @@ val checkNoDynamicVersions = tasks.register("checkNoDynamicVersions") {
     }
 }
 
-// The companion Python package under python/ (change 39, design D2). python/ is not a Gradle
+// The companion Python package under python/. python/ is not a Gradle
 // subproject: these tasks vendor the fat jar into it, build its wheel, and run its pytest suite in
 // a virtual environment installed from the hash-checked lockfiles. They are not Exec tasks: they
 // are not fixture verifiers, and the suite's own conftest guard keeps it hermetic.
@@ -621,7 +621,7 @@ val pythonJdk = provider {
 }
 
 // Java test-support classes that only the Python suite loads, next to the vendored jar and never
-// inside it: the nested result stream producer of the bridge stress tests (change 108). The suite
+// inside it: the nested result stream producer of the bridge stress tests. The suite
 // appends this directory to the embedded JVM's class path through LADYBUG4J_TEST_CLASSES.
 val pythonTestClasses = tasks.register<Sync>("pythonTestClasses") {
     group = "verification"
@@ -632,9 +632,11 @@ val pythonTestClasses = tasks.register<Sync>("pythonTestClasses") {
     into(pythonBuildDir.map { it.dir("test-classes") })
 }
 
-val pythonTest = tasks.register("pythonTest") {
+// `pythonTest` runs the pytest tests not marked slow and is part of `check`; `pythonSlowTest` runs
+// the slow ones and is part of `slowCheck`.
+fun registerPytest(name: String, what: String, markers: String, reportName: String) = tasks.register(name) {
     group = "verification"
-    description = "Runs the Python package's pytest suite against the JDK 25 toolchain (skipped without CPython 3.11+)."
+    description = "Runs $what of the Python package against the JDK 25 toolchain (skipped without CPython 3.11+)."
     timeout = java.time.Duration.ofMinutes(10)
     dependsOn(vendorPythonJar, pythonTestClasses, checkPythonLockfiles)
     onlyIf("a CPython 3.11 or newer interpreter is available") { pythonAvailable(it) }
@@ -646,7 +648,7 @@ val pythonTest = tasks.register("pythonTest") {
     inputs.file(pythonDir.file("pyproject.toml"))
     inputs.dir(layout.projectDirectory.dir("fixtures/native-v49/optimizer")).withPropertyName("optimizerFixtures")
     inputs.dir(layout.projectDirectory.dir("fixtures/native-v49/csr-scan")).withPropertyName("csrFixtures")
-    val report = pythonBuildDir.map { it.file("pytest-report.xml") }
+    val report = pythonBuildDir.map { it.file(reportName) }
     outputs.file(report)
     outputs.cacheIf { false }
     doLast {
@@ -659,7 +661,7 @@ val pythonTest = tasks.register("pythonTest") {
             environment("LADYBUG4J_TEST_CLASSES", pythonBuildDir.get().dir("test-classes").asFile.path)
             // Ends before the task timeout, which would not kill the child process.
             commandLine("timeout", "--kill-after=10", "570", venv.resolve("bin/python").path, "-m", "pytest",
-                "-q", "-ra", "--junitxml=${report.get().asFile.path}")
+                "-q", "-ra", "-m", markers, "--junitxml=${report.get().asFile.path}")
             isIgnoreExitValue = true
         }
         val exit = outcome.result.get().exitValue
@@ -676,6 +678,9 @@ val pythonTest = tasks.register("pythonTest") {
         }
     }
 }
+
+val pythonTest = registerPytest("pythonTest", "the pytest suite except slow tests", "not slow", "pytest-report.xml")
+val pythonSlowTest = registerPytest("pythonSlowTest", "the slow pytest tests", "slow", "pytest-slow-report.xml")
 
 tasks.register("pythonWheel") {
     group = "build"
@@ -763,6 +768,14 @@ gradle.taskGraph.whenReady {
         throw GradleException("check would reach native processes:\n  " + offenders.joinToString("\n  "))
     }
     guardedVerifierCount = guarded
+}
+
+// `slowCheck` is `check` plus the slow and allocation-budget tests of every module (registered by
+// the JVM convention plugin) and the slow pytest tests.
+tasks.register("slowCheck") {
+    group = "verification"
+    description = "Runs check, the slow tests, and the allocation-budget tests."
+    dependsOn("check", pythonSlowTest)
 }
 
 tasks.named("check") {

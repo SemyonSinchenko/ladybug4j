@@ -1,7 +1,8 @@
 # Change history index
 
-Every change archived before the 2026-12 reset, one row each. The archive directories and their
-documents were removed from the tree; `decisions.md` keeps the decisions that still explain the code,
+Every archived change, one row each: the 182 changes before the 2026-12 reset (legacy ids) and the
+changes archived after it (three-digit ids). The change directories and their documents were removed from
+the tree; `decisions.md` keeps the decisions that still explain the code,
 and `measurements.md` keeps the measurement tables worth having. Contract rows (`Types.java`,
 `NativeFormat.java`) name the change that introduced them by its `id`; a test checks that every such
 id resolves to exactly one `directory` here or to an active change directory.
@@ -190,3 +191,6 @@ id resolves to exactly one `directory` here or to an active change directory.
 | 2026-12-10-156-add-remaining-string-functions | 156 | 2026-12-10 | Case, trim, pad, substring and grapheme string functions: one static definition, incremental ValueWriter text output, utf8proc 2.4.0 tables, invalid UTF-8 fails. |
 | 2026-12-10-157-add-table-functions | 157 | 2026-12-10 | First CALL path: read-only table functions computed at bind time from the catalog, rows in catalog-ID order; others fail with a stable diagnostic. |
 | 2026-12-10-158-add-blob-uuid-and-json-types | 158 | 2026-12-10 | BLOB/JSON over STRING paths, UUID over INT128; JSON exported as arrow.json; UUID exported as arrow.uuid via counted copy; GEN_RANDOM_UUID unsupported. |
+| 2026-12-13-001-reset-roadmap-and-compact-specs | 001 | 2026-12-13 | Direction reset: new AGENTS.md purpose and rules, roadmap rewritten (order 001-028), main specs restructured into 48 capabilities (1,394 -> 880 requirements, native error text unbound, x87 AVG relaxed, SPI discovery allowed), archive replaced by `openspec/history/`, v47-to-v49 source audit and native defect table committed. |
+| 2026-12-13-002-split-test-tiers-and-fix-flaky-tests | 002 | 2026-12-13 | Fast `check` and full `slowCheck` (JUnit tag `slow`, serial `allocationTest` and slow pytest tests moved out of `check`, `main:test` on two forks); production releases its result-holder token before the stream's end becomes visible (the release-window defect behind the export flakes); LSQB license pin restored (CRLF); native-captured error text and parser positions asserted by outcome; `spike` retired into `common` smoke tests; drafts 030 and 031. |
+| 2026-12-13-003-strip-narration-and-restructure-packages | 003 | 2026-12-13 | Change, stage and design numbers removed from about 1,800 comment lines (comment-only, checked token by token) and kept out by `ChangeNarrationArchitectureTest`; stale support text and placeholders removed (storage `Spilling`, `GraphEntry`, `GraphPath`, two CSR refusals); module boundaries handed to 010, class splits and hot-method rules to draft 032. |

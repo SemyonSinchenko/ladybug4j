@@ -103,7 +103,7 @@ public final class ArrowExport {
     /**
      * {@code UUID} values converted from the stored little-endian {@code INT128}, top bit flipped,
      * to the 16 big-endian bytes of {@code arrow.uuid} in an export-owned buffer, one copy per
-     * exported batch, counted as {@code CopyReason.UUID_BYTES} (change 158).
+     * exported batch, counted as {@code CopyReason.UUID_BYTES}.
      */
     UUID_BYTES
   }
@@ -166,7 +166,7 @@ public final class ArrowExport {
               "tin", new ArrowType.Interval(IntervalUnit.MONTH_DAY_NANO), Copy.INTERVAL_NANOS);
       case BOOL -> new Mapping("b", ArrowType.Bool.INSTANCE, Copy.INTEROP);
       case STRING -> new Mapping("U", ArrowType.LargeUtf8.INSTANCE, Copy.ZERO_COPY);
-      // Native exports BLOB as binary over the string buffers (change 158), and refuses JSON,
+      // Native exports BLOB as binary over the string buffers, and refuses JSON,
       // whose values are UTF-8 text by construction, exported here as a string beyond native.
       case BLOB -> new Mapping("Z", ArrowType.LargeBinary.INSTANCE, Copy.ZERO_COPY);
       case JSON -> new Mapping("U", ArrowType.LargeUtf8.INSTANCE, Copy.ZERO_COPY);
@@ -581,7 +581,7 @@ public final class ArrowExport {
     private final List<List<int[]>> mapKeyPaths;
     // Per column, the same form of path for its INTERVAL leaves; empty for a scalar column.
     private final List<List<int[]>> intervalPaths;
-    // Per column, the same form of path for its UUID leaves (change 158).
+    // Per column, the same form of path for its UUID leaves.
     private final List<List<int[]>> uuidPaths;
     // Whether any column has an INTERVAL or UUID leaf to convert.
     private final boolean hasIntervalLeaves;

@@ -17,13 +17,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Verification mode (design D10): every batch runs through the region's scalar operators, which
- * publish and drive the pipeline, and through the generated stage into separate outputs, which
- * publish nothing. A tap between the region's input and its scalar operators evaluates the
- * generated stage on each batch the scalar operators pull; when the scalar operators produce, drop,
- * or fail a batch, the generated outcome must agree on survival, every refined domain's selected
- * positions and form, every projected value and validity at the selected rows, and the first error.
- * A disagreement fails the query with {@link CodegenVerificationException}.
+ * Verification mode: every batch runs through the region's scalar operators, which publish and
+ * drive the pipeline, and through the generated stage into separate outputs, which publish nothing.
+ * A tap between the region's input and its scalar operators evaluates the generated stage on each
+ * batch the scalar operators pull; when the scalar operators produce, drop, or fail a batch, the
+ * generated outcome must agree on survival, every refined domain's selected positions and form,
+ * every projected value and validity at the selected rows, and the first error. A disagreement
+ * fails the query with {@link CodegenVerificationException}.
  *
  * <p>Test and debug infrastructure; part of the cache key.
  *

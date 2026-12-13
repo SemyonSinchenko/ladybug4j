@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The scheduler's guarantees that change 124.14 checked for both implementations it measured, kept
+ * The scheduler's guarantees that were checked for both measured scheduler implementations, kept
  * for the executor: a fixed number of named daemon worker threads that never grows while every
  * thread is blocked, queued jobs in submission order, queued jobs cancelled on the closing thread,
  * and jobs rejected once closed.

@@ -17,11 +17,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Statement-retained worker chunks (change 135.9, option V): a prepared statement that runs more
- * than once keeps its workers' result-set and lookup chunks between executions. Every reused
- * execution returns what a fresh statement returns, also after a failed execution and when string
- * outputs outgrow the presized data; retained chunks cut the owners an execution creates, are
- * released by the database's DERIVED evictor without waiting, and are released with the database.
+ * Statement-retained worker chunks: a prepared statement that runs more than once keeps its
+ * workers' result-set and lookup chunks between executions. Every reused execution returns what a
+ * fresh statement returns, also after a failed execution and when string outputs outgrow the
+ * presized data; retained chunks cut the owners an execution creates, are released by the
+ * database's DERIVED evictor without waiting, and are released with the database.
  */
 class RetainedChunksTest {
 

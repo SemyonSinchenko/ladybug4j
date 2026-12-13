@@ -17,12 +17,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 157: in-query {@code CALL} of the catalog table functions, over the native-decoded
- * benchmark catalog ({@code bench-schema-only-db}) with empty tables. The expected rows were
- * captured from the released {@code liblbug} {@code v0.22.1} on the same schema ({@code
+ * In-query {@code CALL} of the catalog table functions, over the native-decoded benchmark catalog
+ * ({@code bench-schema-only-db}) with empty tables. The expected rows were captured from the
+ * released {@code liblbug} {@code v0.22.1} on the same schema ({@code
  * tools/generate-binder-fixtures.py}'s oracle; the binder corpus entries {@code call-*} pin the
  * columns and errors). Native lists rows in hash-map order; these rows are in catalog ID order, so
- * the comparisons sort or order explicitly (design D3).
+ * the comparisons sort or order explicitly.
  */
 @Timeout(120)
 class TableFunctionQueriesTest {

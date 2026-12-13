@@ -24,8 +24,8 @@ import java.util.List;
  *     kind, reason, and owner purpose; only non-zero entries
  * @param jvm the JVM's own memory regions; never part of the budget, the pools, or {@link
  *     #totalBytes()}
- * @param spill the database's spill directory, quota and spill bytes on disk (change 137)
- * @param queries each running query's execution bytes by memory class (change 137)
+ * @param spill the database's spill directory, quota and spill bytes on disk
+ * @param queries each running query's execution bytes by memory class
  */
 public record MemoryStatus(
     long budgetBytes,

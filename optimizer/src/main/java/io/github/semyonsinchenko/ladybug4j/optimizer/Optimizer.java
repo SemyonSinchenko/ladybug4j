@@ -11,10 +11,10 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * The optimizer entry point (design D1, D3): plans one bound statement, or takes its already
- * planned reference plan, then runs {@link PassSequence#nativeOrder()}, or a sequence configured
- * with {@link OptimizerRules}, over it. The returned plan passed the before-physical-mapping
- * checkpoint, and it carries an estimate per operator when the statistics were usable.
+ * The optimizer entry point: plans one bound statement, or takes its already planned reference
+ * plan, then runs {@link PassSequence#nativeOrder()}, or a sequence configured with {@link
+ * OptimizerRules}, over it. The returned plan passed the before-physical-mapping checkpoint, and it
+ * carries an estimate per operator when the statistics were usable.
  *
  * <p>The optimizer reads statistics only from the immutable snapshot it is given; it reads no
  * storage, allocates no native memory, and mutates neither the statement, the statistics, nor any
@@ -116,7 +116,7 @@ public final class Optimizer {
           lastChanged + ": changed the plan after estimate attach, so its estimates would be lost");
     }
     if (context.planningEstimator().isPresent()) {
-      // Change 135.8: the order of each scan's predicate stages, from native's selectivities.
+      // The order of each scan's predicate stages, from native's selectivities.
       plan = ScanPredicateEstimates.attach(plan, context.planningEstimator().get());
     }
     validate(plan, statement, PlanValidator.Checkpoint.PHYSICAL_MAPPING, lastChanged);

@@ -12,10 +12,10 @@ import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * The data chunks one prepared statement's workers keep between executions (change 135.9, option
- * V): per pipeline and worker, the result-set chunks with the vectors installed into them, and the
- * chunks adopting operators own. An execution takes a worker's set, resets it, and gives it back
- * after a normal end; every other end discards it.
+ * The data chunks one prepared statement's workers keep between executions: per pipeline and
+ * worker, the result-set chunks with the vectors installed into them, and the chunks adopting
+ * operators own. An execution takes a worker's set, resets it, and gives it back after a normal
+ * end; every other end discards it.
  *
  * <p>Memory: every retained byte is reserved under {@link #governor()}, a child of the database
  * budget in the {@code DERIVED} pool, and registered in a child of the cache's scope, one per set.

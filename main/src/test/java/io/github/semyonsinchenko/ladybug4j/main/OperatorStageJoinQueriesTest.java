@@ -26,10 +26,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 136 task 3.3, id-hash-join spec "Every join mode and variant": queries whose plans hold
- * inner, left, mark and count hash joins return the interpreted rows in eager mode with 1 and 4
- * workers; every build reports a generated key hash stage, every unflat-key probe one too, and each
- * generated operator counts its generated rows.
+ * The id-hash-join spec "Every join mode and variant": queries whose plans hold inner, left, mark
+ * and count hash joins return the interpreted rows in eager mode with 1 and 4 workers; every build
+ * reports a generated key hash stage, every unflat-key probe one too, and each generated operator
+ * counts its generated rows.
  */
 @Timeout(900)
 class OperatorStageJoinQueriesTest {
@@ -104,10 +104,10 @@ class OperatorStageJoinQueriesTest {
   }
 
   /**
-   * Task 4.3, hash-aggregate spec "Factorized count and sum generated": aggregates over a
-   * factorized neighbour group, grouped by a flat key and ungrouped, return the interpreted rows in
-   * eager mode; the grouped sink runs generated and copies no more bytes than the interpreted sink,
-   * and the ungrouped one, with no computed argument to fuse, keeps its interpreted update.
+   * The hash-aggregate spec "Factorized count and sum generated": aggregates over a factorized
+   * neighbour group, grouped by a flat key and ungrouped, return the interpreted rows in eager
+   * mode; the grouped sink runs generated and copies no more bytes than the interpreted sink, and
+   * the ungrouped one, with no computed argument to fuse, keeps its interpreted update.
    */
   @Test
   void factorizedAggregatesFoldTheMultiplicityWithoutFlattening() {

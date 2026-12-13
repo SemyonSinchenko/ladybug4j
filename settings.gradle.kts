@@ -14,16 +14,12 @@ dependencyResolutionManagement {
     }
 }
 
-// Stage-01 subprojects (design D1): the feasibility spike, the grammar home,
-// and the Python benchmark harness packaging.
-include("spike")
 include("parser")
 include("benchmark")
 
-// Stage-02 subprojects (design D1 of 02-mirror-ladybug-contracts): one
-// subproject and root package per native layer, plus the JVM-specific
+// One subproject and root package per native layer, plus the JVM-specific
 // codegen execution backend. The layer order here mirrors the native
-// dependency direction recorded in the design's default-deny edge table.
+// dependency direction.
 include("common")
 include("binder")
 include("catalog")

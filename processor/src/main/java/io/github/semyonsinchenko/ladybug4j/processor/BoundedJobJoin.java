@@ -15,8 +15,8 @@ final class BoundedJobJoin implements AutoCloseable {
   private static final long POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(Limits.TASK_POLL_MILLIS);
 
   /**
-   * An inline worker reads the clock for the query deadline at every this many cancellation checks
-   * (change 129, design D5): a clock read per operator call was 16 % of a one-row batch's time.
+   * An inline worker reads the clock for the query deadline at every this many cancellation checks:
+   * a clock read per operator call was 16 % of a one-row batch's time.
    */
   static final int INLINE_DEADLINE_INTERVAL = 64;
 
@@ -88,11 +88,10 @@ final class BoundedJobJoin implements AutoCloseable {
   }
 
   /**
-   * What {@link #await} watches, for a coordinator that runs its pipeline's only worker itself
-   * (change 124.13, design D1), called at each of the worker's cancellation checks: a passed query
-   * deadline, read at every {@value #INLINE_DEADLINE_INTERVAL}th check, records the timeout, and an
-   * interrupt of the coordinator records a cancellation and is restored when the task returns, as
-   * for a join.
+   * What {@link #await} watches, for a coordinator that runs its pipeline's only worker itself,
+   * called at each of the worker's cancellation checks: a passed query deadline, read at every
+   * {@value #INLINE_DEADLINE_INTERVAL}th check, records the timeout, and an interrupt of the
+   * coordinator records a cancellation and is restored when the task returns, as for a join.
    */
   void checkInline() {
     if (Thread.interrupted()) {

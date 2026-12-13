@@ -259,8 +259,8 @@ class VectorHashFunctionsTest {
    * over a slice starting at row one; unselected hash rows keep the sentinel.
    */
   /**
-   * Change 121: every integer width hashes as native's {@code murmurhash64} of the value widened to
-   * 64 bits, sign-extended for signed types and zero-extended for unsigned ones.
+   * Every integer width hashes as native's {@code murmurhash64} of the value widened to 64 bits,
+   * sign-extended for signed types and zero-extended for unsigned ones.
    */
   @Test
   void integerWidthHashesEqualTheSourceDerivedManifestValues() {
@@ -285,11 +285,11 @@ class VectorHashFunctionsTest {
   }
 
   /**
-   * Change 122: a floating key equal to 0 (either sign) hashes as {@code murmurhash64(0)}, any
-   * other as {@code murmurhash64} of its bits zero-extended; the fixture's {@code float-hash}
-   * records are derived from the cited native formula. Change 135.17 (D2): a NaN hashes as the
-   * canonical NaN, so the {@code float-hash-beyond-native} records of the non-canonical NaNs carry
-   * native's raw-bits hash and the canonical NaN's hash that Ladybug4j computes.
+   * A floating key equal to 0 (either sign) hashes as {@code murmurhash64(0)}, any other as {@code
+   * murmurhash64} of its bits zero-extended; the fixture's {@code float-hash} records are derived
+   * from the cited native formula. A NaN hashes as the canonical NaN, so the {@code
+   * float-hash-beyond-native} records of the non-canonical NaNs carry native's raw-bits hash and
+   * the canonical NaN's hash that Ladybug4j computes.
    */
   @Test
   void floatingHashesEqualTheSourceDerivedManifestValues() {
@@ -320,10 +320,10 @@ class VectorHashFunctionsTest {
   }
 
   /**
-   * Change 123, spec scenario "Exact numeric hash values": a 128-bit key hashes both words, and a
-   * decimal key as the integer of its physical width, through the vector kernel and the row hashing
-   * of {@link KeyHashing}; the {@code exact-hash} records are derived from the cited native
-   * formula. A {@code DECIMAL(4, 2)} -0.01 hashes as the {@code INT16} -1.
+   * Spec scenario "Exact numeric hash values": a 128-bit key hashes both words, and a decimal key
+   * as the integer of its physical width, through the vector kernel and the row hashing of {@link
+   * KeyHashing}; the {@code exact-hash} records are derived from the cited native formula. A {@code
+   * DECIMAL(4, 2)} -0.01 hashes as the {@code INT16} -1.
    */
   @Test
   void exactNumericHashesEqualTheSourceDerivedManifestValues() {
@@ -387,10 +387,10 @@ class VectorHashFunctionsTest {
   }
 
   /**
-   * Change 124, spec scenario "Timestamp hash values": a timestamp key's shape selects the {@code
-   * INT64} key type, and every {@code temporal-hash} record (each unit's limits, -1, 0 and
-   * 1577836800) hashes as native's {@code murmurhash64} of the stored value, through the vector
-   * kernel and the row hashing; each equals the hash of the same {@code INT64} key.
+   * Spec scenario "Timestamp hash values": a timestamp key's shape selects the {@code INT64} key
+   * type, and every {@code temporal-hash} record (each unit's limits, -1, 0 and 1577836800) hashes
+   * as native's {@code murmurhash64} of the stored value, through the vector kernel and the row
+   * hashing; each equals the hash of the same {@code INT64} key.
    */
   @Test
   void timestampHashesEqualTheNativeHashOfTheStoredInt64() {

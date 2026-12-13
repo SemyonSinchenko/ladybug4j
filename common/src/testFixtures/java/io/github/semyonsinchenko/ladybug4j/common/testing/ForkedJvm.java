@@ -10,9 +10,9 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * A child of the running JDK's own {@code java} with this test's class path, under a bounded wait,
- * for the JIT guard tests of change 124.11 (design D6): compiler behaviour such as a recompilation
- * storm or a failed tier only shows in a fresh JVM. It never starts a native oracle; the
- * native-process gate allows {@code ProcessBuilder.start} here only in {@link #run}.
+ * for the JIT guard tests: compiler behaviour such as a recompilation storm or a failed tier only
+ * shows in a fresh JVM. It never starts a native oracle; the native-process gate allows {@code
+ * ProcessBuilder.start} here only in {@link #run}.
  */
 public final class ForkedJvm {
 

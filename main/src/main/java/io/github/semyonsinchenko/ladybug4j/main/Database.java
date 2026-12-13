@@ -79,13 +79,12 @@ import java.util.concurrent.locks.LockSupport;
  * cache holds the {@code PAGE_CACHE} pool under the {@code page cache} holder and is that pool's
  * evictor. Rebuilt indexes reserve from its {@code DERIVED} pool under the {@code rebuilt indexes}
  * holder, and the index store is that pool's evictor; planner statistics state reserves under its
- * own {@code planner statistics} {@code DERIVED} holder. Temporal adjacencies (change 149) reserve
- * under the {@code temporal adjacency} {@code DERIVED} holder, and their store is a second evictor
- * of that pool; the eager ones of {@link DatabaseOptions#temporalAdjacency()} are validated and
- * built during open. Each query's governor is an {@code EXECUTION} child created by its connection;
- * a query's result batches are reserved from the start under its {@code result <executionId>}
- * holder in {@code CLIENT_RESULTS}, which closes once the result and every batch taken from it
- * closed.
+ * own {@code planner statistics} {@code DERIVED} holder. Temporal adjacencies reserve under the
+ * {@code temporal adjacency} {@code DERIVED} holder, and their store is a second evictor of that
+ * pool; the eager ones of {@link DatabaseOptions#temporalAdjacency()} are validated and built
+ * during open. Each query's governor is an {@code EXECUTION} child created by its connection; a
+ * query's result batches are reserved from the start under its {@code result <executionId>} holder
+ * in {@code CLIENT_RESULTS}, which closes once the result and every batch taken from it closed.
  */
 public final class Database implements AutoCloseable {
 
@@ -153,17 +152,17 @@ public final class Database implements AutoCloseable {
     memory.registerEvictor(MemoryPool.DERIVED, retainedChunks);
   }
 
-  /** The memory planner of this database's spillable state (change 137). */
+  /** The memory planner of this database's spillable state. */
   MemoryPlanner planner() {
     return planner;
   }
 
-  /** The spill root of this database (change 137). */
+  /** The spill root of this database. */
   SpillManager spill() {
     return spill;
   }
 
-  /** The retained-chunk caches of this database's prepared statements (change 135.9). */
+  /** The retained-chunk caches of this database's prepared statements. */
   RetainedChunkRegistry retainedChunks() {
     return retainedChunks;
   }
@@ -219,9 +218,9 @@ public final class Database implements AutoCloseable {
     TemporalAdjacencyStore temporalAdjacency = null;
     SpillManager spill = null;
     try {
-      // Change 161: the configured rules are validated before any file is read.
+      // The configured rules are validated before any file is read.
       PassSequence optimizerSequence = options.optimizerRules().sequence();
-      // Change 137: the spill directory is checked, and created when missing, before any file is
+      // The spill directory is checked, and created when missing, before any file is
       // read; with spilling off nothing is touched.
       spill = SpillManager.open(options.spill());
       file = PageFile.open(path);
@@ -433,8 +432,8 @@ public final class Database implements AutoCloseable {
   }
 
   /**
-   * The optimizer pass sequence of this database (change 161): the default sequence with the rules
-   * of {@link DatabaseOptions#optimizerRules()} at their anchors. Immutable.
+   * The optimizer pass sequence of this database: the default sequence with the rules of {@link
+   * DatabaseOptions#optimizerRules()} at their anchors. Immutable.
    */
   public PassSequence optimizerSequence() {
     return optimizerSequence;
@@ -501,7 +500,7 @@ public final class Database implements AutoCloseable {
     return statistics;
   }
 
-  /** The temporal adjacencies of this database (change 149); disabled under {@code OFF}. */
+  /** The temporal adjacencies of this database; disabled under {@code OFF}. */
   TemporalAdjacencyStore temporalAdjacency() {
     return temporalAdjacency;
   }

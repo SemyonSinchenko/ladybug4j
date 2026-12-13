@@ -5,13 +5,14 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PathExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 
 /**
- * Path-value admission (change 114): the checks a named path or a recursive relationship variable
- * must pass where its value is used, run after every native binder check of the expression.
+ * Path-value admission: the checks a named path or a recursive relationship variable must pass
+ * where its value is used, run after every native binder check of the expression.
  *
  * <p>Native counterpart: the recursive pattern surface of {@code src/include/binder}. A path value
  * is admitted only over directed segments, without a field two segments declare with different
- * types, and with every node and relationship value inside it evaluable by change 113's value rule.
- * {@code length} rewrites to the path length before these checks run, so it needs no value.
+ * types, and with every node and relationship value inside it evaluable by the node and
+ * relationship value rule. {@code length} rewrites to the path length before these checks run, so
+ * it needs no value.
  */
 public final class RecursivePath {
 
@@ -20,7 +21,7 @@ public final class RecursivePath {
   /**
    * Rejects every path value in {@code expression} that the declared tranche does not admit, with
    * {@code LBJ-binder-unsupported-types}. Node and relationship pattern values outside a path are
-   * left to change 113's checks.
+   * left to the node and relationship value checks.
    */
   static void requireEvaluable(BoundExpression expression, String use) {
     if (expression instanceof PathExpression path) {

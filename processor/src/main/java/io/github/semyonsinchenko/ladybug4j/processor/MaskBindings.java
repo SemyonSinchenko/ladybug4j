@@ -5,10 +5,10 @@ import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
 
 /**
  * The semi masks one mask target reads, one per node table it scans or reaches, resolved once per
- * execution when the target's pipeline starts, after every masker naming it was finalized (design
- * D13). A table no masker names has no mask. When several maskers name one table, the target reads
- * their union, as native maskers all write into the target's single mask; the union's words are
- * governed off-heap scratch in the query scope, closed when the bindings close.
+ * execution when the target's pipeline starts, after every masker naming it was finalized. A table
+ * no masker names has no mask. When several maskers name one table, the target reads their union,
+ * as native maskers all write into the target's single mask; the union's words are governed
+ * off-heap scratch in the query scope, closed when the bindings close.
  *
  * <p>Lifetime: one execution of the target's pipeline ({@code EXECUTION_GLOBAL}); scan states
  * borrow the masks read-only.

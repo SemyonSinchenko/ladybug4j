@@ -484,9 +484,9 @@ class PlanValidatorTest {
   }
 
   /**
-   * Change 129.3: a secondary index scan of a non-primary-key property and a constant passes every
-   * checkpoint that admits rewrite shapes; a primary-key property, a non-constant value, several
-   * tables, and a scan type without its index scan are rejected.
+   * A secondary index scan of a non-primary-key property and a constant passes every checkpoint
+   * that admits rewrite shapes; a primary-key property, a non-constant value, several tables, and a
+   * scan type without its index scan are rejected.
    */
   @Test
   void secondaryIndexScanRulesHoldAtEveryRewriteCheckpoint() {

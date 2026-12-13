@@ -27,8 +27,7 @@ public final class MainContracts {
           Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.DURABLE),
           "read-only open behind the pending-artifact gate with catalog, storage, index store, "
               + "statistics, a bounded worker pool, and the code generation backend with its "
-              + "bounded stage cache; streaming operators and inner internal-ID hash joins with "
-              + "semi masks; other joins and blocking operators unsupported");
+              + "bounded stage cache; executes the operators the processor entries list");
 
   /** Options of an opened read-only database. */
   public static final SupportEntry DATABASE_OPTIONS =
@@ -42,7 +41,7 @@ public final class MainContracts {
               + " source budget, compile timeout, dense threshold, and verification, and the"
               + " temporal adjacency option");
 
-  /** Whether a database builds temporal adjacencies (change 149). */
+  /** Whether a database builds temporal adjacencies. */
   public static final SupportEntry TEMPORAL_ADJACENCY_OPTIONS =
       implemented(
           "main",
@@ -65,8 +64,7 @@ public final class MainContracts {
               + " generation lowering, with typed query parameter values bound at prepare when"
               + " complete; execute with values overriding the prepare-time ones in a fresh"
               + " read-only transaction with one fixed stage binding per execution; interrupt;"
-              + " read-only, streaming operators and inner internal-ID hash joins; other joins and"
-              + " blocking operators unsupported");
+              + " read-only, with the operators the processor entries list");
 
   /** The prepared statement contract. */
   public static final SupportEntry PREPARED_STATEMENT =
@@ -79,8 +77,7 @@ public final class MainContracts {
               + " generated-stage state and explainCodegen report; one newest plan per parameter"
               + " signature, reused for values of the same types and planned again for other types"
               + " or a parameter SKIP/LIMIT, deferred until the first execution with every value;"
-              + " read-only, streaming operators and inner internal-ID hash joins; other joins and"
-              + " blocking operators unsupported");
+              + " read-only, with the operators the processor entries list");
 
   /** Typed query parameter values. */
   public static final SupportEntry QUERY_PARAMETERS =

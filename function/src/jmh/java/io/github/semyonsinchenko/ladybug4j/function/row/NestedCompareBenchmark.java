@@ -23,11 +23,10 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Change 135.19: native lexicographic comparison of 2048 pairs of lists ({@code
- * NestedValues.compare}), whose leaf pass runs the leaf type's comparison loop ({@code
- * compareLeaves}). Each list has eight elements drawn from four values, so pairs often share a
- * prefix and the leaf loop resolves most of the elements. A smoke measurement, not a benchmark
- * conclusion.
+ * Native lexicographic comparison of 2048 pairs of lists ({@code NestedValues.compare}), whose leaf
+ * pass runs the leaf type's comparison loop ({@code compareLeaves}). Each list has eight elements
+ * drawn from four values, so pairs often share a prefix and the leaf loop resolves most of the
+ * elements. A smoke measurement, not a benchmark conclusion.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)

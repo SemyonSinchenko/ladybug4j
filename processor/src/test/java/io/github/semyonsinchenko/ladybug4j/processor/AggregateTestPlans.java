@@ -22,9 +22,9 @@ import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Test-only aggregate plans (change 43): a scripted source of factorized batches, the two-pipeline
- * plan {@code source -> HashAggregate | SimpleAggregate} then {@code scan -> root collector}, and
- * an executor returning sorted rendered rows with the profile.
+ * Test-only aggregate plans: a scripted source of factorized batches, the two-pipeline plan {@code
+ * source -> HashAggregate | SimpleAggregate} then {@code scan -> root collector}, and an executor
+ * returning sorted rendered rows with the profile.
  *
  * <p>Values are Java objects: {@code Long} for {@code INT64} and the timestamp types, {@code
  * Integer} days for {@code DATE}, {@code Boolean}, {@code String}, and {@code long[] {tableId,
@@ -108,7 +108,7 @@ final class AggregateTestPlans {
     // Repetition r of the batches adds (r % int64Period) * int64Stride to every INT64 value.
     private long int64Stride;
     private int int64Period = 1;
-    // Whether each batch is a morsel of its own, as a storage scan reports it (change 136).
+    // Whether each batch is a morsel of its own, as a storage scan reports it.
     private boolean morselPerBatch;
 
     Source(int id, List<ChunkSpec> chunks, List<Batch> batches, int total) {

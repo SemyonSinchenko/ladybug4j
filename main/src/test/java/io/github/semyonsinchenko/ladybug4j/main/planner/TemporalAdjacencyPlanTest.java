@@ -34,14 +34,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 149, design D6 and the {@code optimizer/rules} requirement "Windowed extend access path":
- * with temporal adjacency enabled, an extend that owns a narrow range conjunct on a timestamp,
- * {@code DATE} or integer relationship property plans the temporal adjacency and discloses it as
- * {@code adjacency=REBUILT(<property>)} on its explain line; a whole-range window, a window in a
- * filter the extend does not own, and {@code INTERVAL}, {@code DOUBLE} and {@code STRING} windows
- * do not; parameter bounds always plan it. Every planned query returns the rows of temporal
- * adjacency {@code OFF} in every code generation mode with one worker (in order) and four (as a
- * multiset).
+ * The {@code optimizer/rules} requirement "Windowed extend access path": with temporal adjacency
+ * enabled, an extend that owns a narrow range conjunct on a timestamp, {@code DATE} or integer
+ * relationship property plans the temporal adjacency and discloses it as {@code
+ * adjacency=REBUILT(<property>)} on its explain line; a whole-range window, a window in a filter
+ * the extend does not own, and {@code INTERVAL}, {@code DOUBLE} and {@code STRING} windows do not;
+ * parameter bounds always plan it. Every planned query returns the rows of temporal adjacency
+ * {@code OFF} in every code generation mode with one worker (in order) and four (as a multiset).
  *
  * <p>Data: forward and backward {@code T(ts TIMESTAMP, d DATE, i INT32, w INT64, x DOUBLE, s
  * STRING, span INTERVAL)} over 2024, with two hubs longer than a batch, ties, parallel edges, and

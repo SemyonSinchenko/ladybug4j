@@ -23,8 +23,8 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 113, design D3 and D5: a whole value makes its binding operator produce every child, and a
- * value key of DISTINCT or an aggregate becomes a payload of its internal-ID key.
+ * A whole value makes its binding operator produce every child, and a value key of DISTINCT or an
+ * aggregate becomes a payload of its internal-ID key.
  */
 class GraphValuePlanTest {
 

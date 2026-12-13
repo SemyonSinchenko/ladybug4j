@@ -5,8 +5,8 @@ import io.github.semyonsinchenko.ladybug4j.processor.OrderKeySchema;
 import java.util.List;
 
 /**
- * The generated pre-filter and encode of one top-k sink (change 136): its order keys with their
- * forms, signedness, directions and record offsets, the record size and whether the first key is
+ * The generated pre-filter and encode of one top-k sink: its order keys with their forms,
+ * signedness, directions and record offsets, the record size and whether the first key is
  * pre-filtered, all part of the generated code and so of the cache key.
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).

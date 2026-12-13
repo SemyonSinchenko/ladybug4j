@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** Pins the ownership classification of every stateful stage-02 contract. */
+/** Pins the ownership classification of every stateful contract. */
 class OwnershipMetadataTest {
 
   private static final Map<String, Set<StateOwnership>> STATEFUL =
@@ -148,8 +148,6 @@ class OwnershipMetadataTest {
           owns("LBJ-graph-frontier-runtime", EXECUTION_GLOBAL),
           owns("LBJ-graph-time-respecting-search", EXECUTION_GLOBAL),
           owns("LBJ-graph-weighted-shortest-search", EXECUTION_GLOBAL),
-          owns("LBJ-graph-graph-entry", IMMUTABLE_PLAN),
-          owns("LBJ-graph-path", BATCH_LOCAL),
           owns("LBJ-graph-path-semantic", IMMUTABLE_PLAN),
           owns("LBJ-graph-path-enumerator", EXECUTION_GLOBAL),
           owns("LBJ-graph-edge-step-factory", IMMUTABLE_PLAN),
@@ -311,7 +309,6 @@ class OwnershipMetadataTest {
           owns("LBJ-storage-metadata", IMMUTABLE_PLAN, DURABLE),
           owns("LBJ-storage-page-range", IMMUTABLE_PLAN),
           owns("LBJ-storage-node-group", EXECUTION_GLOBAL),
-          owns("LBJ-storage-spilling", WORKER_LOCAL),
           owns("LBJ-storage-table", EXECUTION_GLOBAL),
           owns("LBJ-storage-read-snapshot", EXECUTION_GLOBAL),
           owns("LBJ-storage-wal", DURABLE),

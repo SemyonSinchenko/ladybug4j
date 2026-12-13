@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-/** The per-value temporal paths of change 145 allocate nothing after warm-up. */
+/** The per-value temporal paths allocate nothing after warm-up. */
 @Tag(AllocationBudget.TAG)
 class TemporalAllocationBudgetTest {
 

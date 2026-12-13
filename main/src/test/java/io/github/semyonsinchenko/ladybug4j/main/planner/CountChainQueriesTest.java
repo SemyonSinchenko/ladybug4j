@@ -47,9 +47,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The count-chain rewrites end to end over in-memory graphs (change 124.6): {@code
- * COUNT_EXTEND_CHAIN} and {@code COUNT_ANTI_EDGE_CHAIN} replace the aggregate, count what the
- * unrewritten plan counts, and decline on a property filter with the filter named in the trace.
+ * The count-chain rewrites end to end over in-memory graphs: {@code COUNT_EXTEND_CHAIN} and {@code
+ * COUNT_ANTI_EDGE_CHAIN} replace the aggregate, count what the unrewritten plan counts, and decline
+ * on a property filter with the filter named in the trace.
  *
  * <p>The hand graph: {@code A} rows {@code a0..a2}, {@code B} rows {@code b0..b3}, {@code C} rows
  * {@code c0, c1}, one {@code Z} row. {@code AB}: {@code a0->b0, a0->b1, a1->b1, a1->b1} (a

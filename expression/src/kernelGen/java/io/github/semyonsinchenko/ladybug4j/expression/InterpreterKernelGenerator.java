@@ -22,7 +22,7 @@ import java.util.Set;
 /**
  * Generates the interpreter's batch kernels at build time: one class per scalar descriptor, plus
  * the {@code GeneratedKernels.lookup} table. Every loop calls the descriptor's definition through
- * {@link KernelEmitter}, as calls of the definition methods (change 124.9, design D1-D5):
+ * {@link KernelEmitter}, as calls of the definition methods:
  *
  * <ul>
  *   <li>a kernel over one or two fixed-width or Boolean operands has one dense loop per operand
@@ -262,8 +262,8 @@ public final class InterpreterKernelGenerator {
    * and a definition that is total or costs one unit per row. A costlier fallible definition, such
    * as a decimal rescale or a floating-to-integer cast, spends its time in the definition rather
    * than the loop and runs only dense over unselected-free batches anyway, so it keeps the per-row
-   * loops and the generated code stays within its size budget (task 2.3). Every other kernel runs
-   * only its per-row loops.
+   * loops and the generated code stays within its size budget. Every other kernel runs only its
+   * per-row loops.
    */
   private static boolean dense(KernelDescriptor descriptor) {
     if (!descriptor.total() && descriptor.costPerRow() > 1) {
@@ -311,8 +311,7 @@ public final class InterpreterKernelGenerator {
    * The operand flatness combinations with a dense loop: unflat operands, and an unflat left
    * operand against a flat right one, the shape of a column compared with or combined with a
    * constant. A flat left operand against an unflat right one is rare and runs the per-row loops,
-   * which keeps the generated code within its size budget (design D1, task 2.3); all-flat operands
-   * make a flat result.
+   * which keeps the generated code within its size budget; all-flat operands make a flat result.
    */
   private static List<boolean[]> flatnesses(int arity) {
     if (arity == 1) {
@@ -647,7 +646,7 @@ public final class InterpreterKernelGenerator {
    * The per-row loops over each selection form; {@code statement}, a block, handles one position.
    * The block is emitted into each loop rather than called, so the loop's operand locals reach it
    * without a call: a per-row method taking them as parameters is too large to inline once C2 has
-   * compiled it on its own (change 135.18; measured 1.3x slower on an INDEXED Kleene AND).
+   * compiled it on its own (measured 1.3x slower on an INDEXED Kleene AND).
    */
   private static void perRowLoops(StringBuilder out, String statement) {
     out.append("    switch (selection.form()) {\n");
@@ -704,8 +703,8 @@ public final class InterpreterKernelGenerator {
 
   /**
    * One final local of the per-row loops, read from the operands or the output once per batch
-   * before the loops (change 135.18): the per-row blocks never reload an operand's or the view's
-   * mutable fields per value.
+   * before the loops: the per-row blocks never reload an operand's or the view's mutable fields per
+   * value.
    */
   private record OperandLocal(String type, String name, String value) {}
 

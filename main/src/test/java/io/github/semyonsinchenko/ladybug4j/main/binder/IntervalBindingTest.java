@@ -30,10 +30,10 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * The binder-delta scenarios of change 144 over the catalog of {@code
- * interval-types-schema-only-db}: folded constants with their fields, null arguments, casts, the
- * operator overloads, aggregates and parameters. The native captures of the same queries are the
- * {@code interval-*} entries of the binder corpus.
+ * The interval binding scenarios over the catalog of {@code interval-types-schema-only-db}: folded
+ * constants with their fields, null arguments, casts, the operator overloads, aggregates and
+ * parameters. The native captures of the same queries are the {@code interval-*} entries of the
+ * binder corpus.
  */
 class IntervalBindingTest {
 

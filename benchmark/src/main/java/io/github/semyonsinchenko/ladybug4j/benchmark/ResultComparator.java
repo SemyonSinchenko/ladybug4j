@@ -109,7 +109,7 @@ final class ResultComparator {
   }
 
   /**
-   * The order-by tie contract (change 45 design D10) with the entry's declared keys:
+   * The order-by tie contract with the entry's declared keys:
    *
    * <ol>
    *   <li>{@code actual} is ordered by the keys, nulls last ascending and first descending;

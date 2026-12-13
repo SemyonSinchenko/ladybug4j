@@ -1,0 +1,3 @@
+# Vendored third-party files keep their upstream bytes; their SHA-256 pins depend on it.
+benchmark/harness/workload/lsqb/LICENSE.txt -text -whitespace
+benchmark/harness/workload/lsqb/NOTICE.txt -text -whitespace

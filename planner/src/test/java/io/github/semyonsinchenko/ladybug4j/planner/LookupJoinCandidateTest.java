@@ -31,9 +31,9 @@ import java.util.OptionalDouble;
 import org.junit.jupiter.api.Test;
 
 /**
- * Every native {@code tryPlanLookupJoin} condition at its boundary (task 8.2), decided over
- * hand-built plans with table-driven estimates: the factorized and the flat outer cardinality
- * against {@code LOOKUP_JOIN_MAX_OUTER_CARDINALITY}, the extension depth against {@code
+ * Every native {@code tryPlanLookupJoin} condition at its boundary, decided over hand-built plans
+ * with table-driven estimates: the factorized and the flat outer cardinality against {@code
+ * LOOKUP_JOIN_MAX_OUTER_CARDINALITY}, the extension depth against {@code
  * LOOKUP_JOIN_MAX_OUTER_EXTEND_DEPTH}, the trusted operators, missing degree statistics, the
  * fan-out uncertainty against the inner cardinality, properties to fetch, a bare inner scan, and
  * the maximum cost.

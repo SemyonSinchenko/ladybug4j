@@ -40,7 +40,7 @@ PLATFORM = {
     "storage-version": 49,
 }
 
-SPIKE_OUTCOME = {
+ADDRESS_SMOKE = {
     "status": "passing",
     "adapter": "common/src/main/java/io/github/semyonsinchenko/ladybug4j/common/memory/internal/ArrowSegments.java",
     "address-mechanism": (
@@ -55,10 +55,6 @@ SPIKE_OUTCOME = {
         "escaped non-result leases"
     ),
     "acceptance-tests": [
-        "spike/src/test/java/io/github/semyonsinchenko/ladybug4j/spike/ArrowSegmentAdapterTest.java",
-        "spike/src/test/java/io/github/semyonsinchenko/ladybug4j/spike/ArrowInteropRoundTripTest.java",
-        "spike/src/test/java/io/github/semyonsinchenko/ladybug4j/spike/ClassFileEmittedStageTest.java",
-        "spike/src/test/java/io/github/semyonsinchenko/ladybug4j/spike/SanctionedBoundaryTest.java",
         "common/src/test/java/io/github/semyonsinchenko/ladybug4j/common/memory/",
         "common/src/test/java/io/github/semyonsinchenko/ladybug4j/common/vector/ArrowVectorViewTest.java",
     ],
@@ -193,7 +189,7 @@ def build_manifest() -> dict:
         },
         "grammar": grammar(),
         "workload": workload(),
-        "spike": SPIKE_OUTCOME,
+        "address-smoke": ADDRESS_SMOKE,
         "index-fixtures": index_fixtures(),
         "support-matrix": support_matrix(),
         "runtime-dependencies": runtime_dependencies(),

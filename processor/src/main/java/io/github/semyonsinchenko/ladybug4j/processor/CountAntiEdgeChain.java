@@ -16,7 +16,7 @@ import java.util.List;
  * Native {@code CountAntiEdgeChain} ({@code
  * src/processor/operator/scan/count_anti_edge_chain.cpp}): the LSQB q9 shape {@code n0 - n1 - n2 -
  * suffix} with the negated edge {@code n0 - n2} and {@code id(n0) <> id(n2)}, counted as {@code T -
- * S - A} (change 124.6, design D6).
+ * S - A}.
  *
  * <ul>
  *   <li>{@code D[v]}: the suffix paths starting at {@code v}, from {@link
@@ -26,7 +26,7 @@ import java.util.List;
  *   <li>{@code A}: the tuples with {@code n0 != n2} whose negated edge exists. The mark is a
  *       boolean per pair, so each distinct partner counts once. Native also counts {@code n0 = n2}
  *       here when the relationship has a self-loop, subtracting those tuples twice; Ladybug4j skips
- *       them (design D1).
+ *       them.
  * </ul>
  *
  * <p>Directions are relative to a named node: the prefix hops from {@code n1}, the negated edge

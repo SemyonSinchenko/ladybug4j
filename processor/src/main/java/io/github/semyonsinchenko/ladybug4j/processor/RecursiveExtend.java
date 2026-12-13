@@ -29,9 +29,9 @@ import java.util.List;
  * {@link IterativeSink}: one pipeline of its own runs one GDS search per source on the coordinator,
  * and a {@link FactorizedTableScan} feeds its rows to the probe pipeline.
  *
- * <p>Two emission modes (design D6). A walk pattern without a node predicate counts walks: the run
- * tracks multiplicity, and every level entry is emitted once per walk that reached it. A TRAIL or
- * ACYCLIC pattern, or any pattern with a node predicate, records parents and drives the {@link
+ * <p>Two emission modes. A walk pattern without a node predicate counts walks: the run tracks
+ * multiplicity, and every level entry is emitted once per walk that reached it. A TRAIL or ACYCLIC
+ * pattern, or any pattern with a node predicate, records parents and drives the {@link
  * PathEnumerator}; the path-node mask, the semantics and the output mask are applied there. The
  * package-private {@code forceEnumeration} constructor flag runs a walk pattern through the
  * enumerator for differential tests; its steps must then project the relationship {@code _ID}.
@@ -173,15 +173,14 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
   }
 
   /**
-   * The constructor of every form. With {@code trackPath} (change 114) each row also carries the
-   * path's intermediate node IDs and relationship IDs as two {@code LIST(INTERNAL_ID)} columns
-   * after the length, which requires recording; {@code reversePath} reports them from the
-   * destination to the source, for a search that started at the pattern's right node. {@code
-   * timeRespecting}, when not null, runs every source through a {@link TimeRespectingSearch}
-   * (change 150) instead of the frontier runtime; it requires a non-recording walk. {@code
-   * shortest}, when not null, runs native's shortest-path kinds (change 152): an unweighted one
-   * records first visits and enumerates them, a weighted one runs a {@link WeightedShortestSearch}
-   * and adds its cost column last.
+   * The constructor of every form. With {@code trackPath} each row also carries the path's
+   * intermediate node IDs and relationship IDs as two {@code LIST(INTERNAL_ID)} columns after the
+   * length, which requires recording; {@code reversePath} reports them from the destination to the
+   * source, for a search that started at the pattern's right node. {@code timeRespecting}, when not
+   * null, runs every source through a {@link TimeRespectingSearch} instead of the frontier runtime;
+   * it requires a non-recording walk. {@code shortest}, when not null, runs native's shortest-path
+   * kinds: an unweighted one records first visits and enumerates them, a weighted one runs a {@link
+   * WeightedShortestSearch} and adds its cost column last.
    */
   RecursiveExtend(
       int id,
@@ -256,10 +255,10 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
   }
 
   /**
-   * An applied time-respecting condition (change 150): the search condition, per graph step the
-   * projected column holding the property value, and the result form the optimizer proved for the
-   * extend's consumers (change 150.1), and the database's temporal adjacency store when the opt-in
-   * rule marked ordered steps and the store is enabled (change 161), else {@code null}.
+   * An applied time-respecting condition: the search condition, per graph step the projected column
+   * holding the property value, and the result form the optimizer proved for the extend's
+   * consumers, and the database's temporal adjacency store when the opt-in rule marked ordered
+   * steps and the store is enabled, else {@code null}.
    */
   record TimeRespecting(
       PlannedCondition condition,
@@ -279,8 +278,8 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
   }
 
   /**
-   * A time-respecting condition as planned: its gap or window bound may be a query parameter
-   * (change 150.1), so the search condition is resolved once per execution.
+   * A time-respecting condition as planned: its gap or window bound may be a query parameter, so
+   * the search condition is resolved once per execution.
    */
   record PlannedCondition(
       TimeRespectingSearch.Values values,
@@ -346,9 +345,9 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
   }
 
   /**
-   * A shortest-path search (change 152): {@code allPaths} keeps every tied path, otherwise one per
-   * destination. A weighted search has one weight per graph step and the native function name its
-   * weight errors report; an unweighted one has {@code null} weights.
+   * A shortest-path search: {@code allPaths} keeps every tied path, otherwise one per destination.
+   * A weighted search has one weight per graph step and the native function name its weight errors
+   * report; an unweighted one has {@code null} weights.
    */
   record Shortest(boolean allPaths, WeightedShortestSearch.StepWeight[] weights, String function) {
     Shortest {
@@ -641,9 +640,9 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
     }
 
     /**
-     * Change 152: a weighted shortest-path search on the coordinator, one source at a time in
-     * source order, each source's paths emitted before the next source runs. A negative or null
-     * weight fails as native's runtime error.
+     * A weighted shortest-path search on the coordinator, one source at a time in source order,
+     * each source's paths emitted before the next source runs. A negative or null weight fails as
+     * native's runtime error.
      */
     private void searchWeighted(LevelRunner runner, WorkerContext coordinator, Shortest shortest) {
       MemoryGovernor governor = coordinator.governor();
@@ -724,9 +723,9 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
     }
 
     /**
-     * Changes 150 and 150.1: the time-respecting search on the coordinator, over batches of sources
-     * in source order. A finished batch's emissions come by source, level and entry, the order of
-     * one search per source; each is written once per walk, or once under a distinct result form.
+     * The time-respecting search on the coordinator, over batches of sources in source order. A
+     * finished batch's emissions come by source, level and entry, the order of one search per
+     * source; each is written once per walk, or once under a distinct result form.
      */
     private void searchTimeRespecting(LevelRunner runner, WorkerContext coordinator) {
       TimeRespecting plan = operator.timeRespecting();
@@ -773,8 +772,8 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
     }
 
     /**
-     * The sources of the next time-respecting batch (design D2). A batch starts at {@code maxBatch}
-     * sources, or at one under a pushed-down limit, and its size then follows {@link
+     * The sources of the next time-respecting batch. A batch starts at {@code maxBatch} sources, or
+     * at one under a pushed-down limit, and its size then follows {@link
      * TimeRespectingSearch#nextBatchSize}.
      */
     private final class SourceBatch {

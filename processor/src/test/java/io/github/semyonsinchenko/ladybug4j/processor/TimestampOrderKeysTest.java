@@ -33,10 +33,10 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 124, design D8: the five timestamp types are order keys encoded exactly as {@code INT64}
- * keys over their stored value. Pinned bytes, byte identity with {@code INT64}, the encoded order
- * against a {@code Long} reference with nulls, and native's {@code ORDER BY} over {@code
- * temporal-db}'s table {@code X}, captured through liblbug.
+ * The five timestamp types are order keys encoded exactly as {@code INT64} keys over their stored
+ * value. Pinned bytes, byte identity with {@code INT64}, the encoded order against a {@code Long}
+ * reference with nulls, and native's {@code ORDER BY} over {@code temporal-db}'s table {@code X},
+ * captured through liblbug.
  */
 class TimestampOrderKeysTest {
 

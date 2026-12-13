@@ -8,7 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedFunctionExpre
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLiteralExpression;
 import org.junit.jupiter.api.Test;
 
-/** {@code CAST}, transformed as native {@code transformFunctionInvocation} does (change 121). */
+/** {@code CAST}, transformed as native {@code transformFunctionInvocation} does. */
 class CastTransformTest {
 
   private static ParsedFunctionExpression cast(String expression) {

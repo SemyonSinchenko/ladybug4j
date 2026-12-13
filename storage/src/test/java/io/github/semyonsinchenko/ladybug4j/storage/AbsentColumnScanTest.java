@@ -25,12 +25,11 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * Absent-column projection slots (design I18 of change 113): {@link
- * NodeTableSource#ABSENT_COLUMN_ID} and {@link RelTableSource#ABSENT_COLUMN_ID} in the native
- * {@link NodeTable} and {@link RelTable} scans over {@code graph-values-db} and in their in-memory
- * twins. An absent slot writes a null row of the caller-installed vector for every emitted row,
- * across full and tail batches, may repeat, has a {@code null} layout entry, and takes no pushed
- * predicate.
+ * Absent-column projection slots: {@link NodeTableSource#ABSENT_COLUMN_ID} and {@link
+ * RelTableSource#ABSENT_COLUMN_ID} in the native {@link NodeTable} and {@link RelTable} scans over
+ * {@code graph-values-db} and in their in-memory twins. An absent slot writes a null row of the
+ * caller-installed vector for every emitted row, across full and tail batches, may repeat, has a
+ * {@code null} layout entry, and takes no pushed predicate.
  */
 class AbsentColumnScanTest {
 

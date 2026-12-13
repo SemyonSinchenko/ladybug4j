@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** Binding of {@code WITH} parts and star projections over the benchmark catalog (change 115). */
+/** Binding of {@code WITH} parts and star projections over the benchmark catalog. */
 class WithBindingTest {
 
   private static final FunctionRegistry REGISTRY = FunctionRegistry.builtIn();
@@ -182,7 +182,7 @@ class WithBindingTest {
     String message = "Binder exception: Expression in WITH must be aliased (use AS).";
     fails("MATCH (a:Person) WITH a.ID RETURN 1", message, "a.ID");
     fails("MATCH (a:Person) WITH a, COUNT(*) RETURN a", message, "COUNT(*)");
-    // The bind-time empty-needle rewrite (change 135.17, D4) keeps the call's rendering without
+    // The bind-time empty-needle rewrite keeps the call's rendering without
     // an alias, so the item stays unaliased.
     fails(
         "MATCH (a:Person) WITH a.firstName CONTAINS '' RETURN 1",
@@ -542,8 +542,8 @@ class WithBindingTest {
   }
 
   /**
-   * Beyond native (change 135.17, D6): native mutates the alias of the one shared node object, so
-   * both carried names render {@code j}; Ladybug4j keeps each item's alias on its own copy.
+   * Beyond native: native mutates the alias of the one shared node object, so both carried names
+   * render {@code j}; Ladybug4j keeps each item's alias on its own copy.
    */
   @Test
   void itemsProjectingOneObjectKeepTheirOwnAliases() {

@@ -15,23 +15,23 @@ import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 112: LIST, ARRAY, STRUCT, MAP and UNION admission is one recursive walk over the complete
- * schema; a container's support row never promotes or demotes a descendant. Change 113: a complete
- * top-level NODE or REL is admitted by its own native base fields and property fields. Change 114:
- * a top-level list of complete values and a complete top-level RECURSIVE_REL path are admitted.
+ * LIST, ARRAY, STRUCT, MAP and UNION admission is one recursive walk over the complete schema; a
+ * container's support row never promotes or demotes a descendant. A complete top-level NODE or REL
+ * is admitted by its own native base fields and property fields. A top-level list of complete
+ * values and a complete top-level RECURSIVE_REL path are admitted.
  */
 class TypeAdmissionTest {
 
   /**
-   * Since change 122 no type row is {@code SCAN}; the scan-only rules run under this synthetic
-   * assignment, which makes the floating types scan-only again.
+   * No type row is {@code SCAN}; the scan-only rules run under this synthetic assignment, which
+   * makes the floating types scan-only again.
    */
   private static final Function<LogicalTypeId, TypeSupport> FLOATING_SCAN_ONLY =
       id ->
           id == LogicalTypeId.FLOAT || id == LogicalTypeId.DOUBLE ? TypeSupport.SCAN : id.support();
 
   /** A catalog-only type, the stable example of a type no query may read. */
-  // A catalog-only leaf; BLOB, UUID and JSON became QUERY in change 158.
+  // A catalog-only leaf; BLOB, UUID and JSON are QUERY types.
   private static final LogicalType UUID = LogicalType.of(LogicalTypeId.POINTER);
 
   private static final LogicalType STRUCT_A_INT64 =
@@ -157,7 +157,7 @@ class TypeAdmissionTest {
             FLOATING_SCAN_ONLY));
     assertTrue(
         TypeAdmission.isQueryAdmitted(node(struct("a", LogicalType.of(LogicalTypeId.FLOAT)))));
-    // Exact numeric property fields are query types since change 123.
+    // Exact numeric property fields are query types.
     assertTrue(
         TypeAdmission.isQueryAdmitted(
             node(
@@ -413,7 +413,7 @@ class TypeAdmissionTest {
     }
   }
 
-  /** Change 124: "Timestamp property fields" and "Timestamp leaves in nested shapes". */
+  /** "Timestamp property fields" and "Timestamp leaves in nested shapes". */
   @Test
   void timestampPropertyFieldsAndNestedLeavesAreAdmitted() {
     LogicalType node =

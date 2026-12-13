@@ -36,13 +36,13 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * Semi-mask consumers on the {@code csr-scan-db} fixture (task 4.2). A node scan of {@code bulk}
- * (131,080 rows in two node groups) is masked by the filtered {@code bulk} offsets of a semi-join's
- * build side: it emits exactly the masked offsets, skips morsels and ranges without a masked offset
- * before reading their pages, and emits nothing for an empty mask. An extension over {@code knows}
- * is masked by the filtered neighbor offsets: it drops masked-out neighbors and returns the
- * unmasked plan's result. Both consumers stay within the shell budget per batch with no native
- * allocation per batch.
+ * Semi-mask consumers on the {@code csr-scan-db} fixture. A node scan of {@code bulk} (131,080 rows
+ * in two node groups) is masked by the filtered {@code bulk} offsets of a semi-join's build side:
+ * it emits exactly the masked offsets, skips morsels and ranges without a masked offset before
+ * reading their pages, and emits nothing for an empty mask. An extension over {@code knows} is
+ * masked by the filtered neighbor offsets: it drops masked-out neighbors and returns the unmasked
+ * plan's result. Both consumers stay within the shell budget per batch with no native allocation
+ * per batch.
  */
 class MaskConsumerTest {
 
@@ -502,8 +502,8 @@ class MaskConsumerTest {
   void bothMaskConsumersStayWithinTheShellBudgetPerBatch() {
     // Probe pipeline: masked scan, probe, skip, collector.
     assertScanBudget(4);
-    // Probe pipeline: scan, filter, masked extension flattening its bound group in place (change
-    // 135.1), probe, skip, collector.
+    // Probe pipeline: scan, filter, masked extension flattening its bound group in place,
+    // probe, skip, collector.
     assertExtendBudget(6);
   }
 }

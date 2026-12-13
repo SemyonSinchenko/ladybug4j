@@ -30,16 +30,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 124 task 6.1 end to end through {@link Database}, with 1 and 3 workers in interpreted,
- * eager and adaptive execution, for the parts that {@code TimestampQueriesTest} (in-memory filters,
- * mixed units, casts) and {@code TimestampKeysFixtureQueriesTest} (ORDER BY, grouping, DISTINCT,
- * MIN/MAX, windows and the zone-map skip) do not cover: full scans of every timestamp node and
- * relationship property of {@code temporal-db}, {@code COUNT} over every timestamp column, explicit
- * casts between the units with a failing cast that leaves the query memory at its baseline, mixed
- * {@code DATE}/{@code TIMESTAMP}/{@code TIMESTAMP_NS} comparisons over stored values, parameters of
- * all five timestamp types, and {@code MATCH (p:Person) RETURN p} over the benchmark fixture.
- * Stored values come from the fixture's {@code expected-values.json}; expected conversions follow
- * native's rules (design: µs → MS/SEC and NS → µs truncate toward zero, timestamp → DATE floors the
+ * Timestamps end to end through {@link Database}, with 1 and 3 workers in interpreted, eager and
+ * adaptive execution, for the parts that {@code TimestampQueriesTest} (in-memory filters, mixed
+ * units, casts) and {@code TimestampKeysFixtureQueriesTest} (ORDER BY, grouping, DISTINCT, MIN/MAX,
+ * windows and the zone-map skip) do not cover: full scans of every timestamp node and relationship
+ * property of {@code temporal-db}, {@code COUNT} over every timestamp column, explicit casts
+ * between the units with a failing cast that leaves the query memory at its baseline, mixed {@code
+ * DATE}/{@code TIMESTAMP}/{@code TIMESTAMP_NS} comparisons over stored values, parameters of all
+ * five timestamp types, and {@code MATCH (p:Person) RETURN p} over the benchmark fixture. Stored
+ * values come from the fixture's {@code expected-values.json}; expected conversions follow native's
+ * rules (design: µs → MS/SEC and NS → µs truncate toward zero, timestamp → DATE floors the
  * truncated µs value by day).
  */
 @Timeout(900)
@@ -244,9 +244,9 @@ class TimestampEndToEndTest {
    * NS, and floors by day to DATE (NS truncates to µs first). Every cell is checked.
    */
   /**
-   * A TIMESTAMP primary key has no readable native index (the accepted index key matrix; design
-   * I9): the key filter scans, never reads native index pages, and returns native's row (key 3 of
-   * {@code K} is 2020-01-01).
+   * A TIMESTAMP primary key has no readable native index (the accepted index key matrix): the key
+   * filter scans, never reads native index pages, and returns native's row (key 3 of {@code K} is
+   * 2020-01-01).
    */
   @Test
   void aTimestampPrimaryKeyFilterScans() {
@@ -364,8 +364,8 @@ class TimestampEndToEndTest {
 
   /**
    * Mixed comparisons over stored values: {@code TIMESTAMP_NS} against {@code TIMESTAMP} compares
-   * after truncating to µs (design P9), {@code DATE} against {@code TIMESTAMP} casts the date, and
-   * {@code TIMESTAMP_NS} against {@code TIMESTAMP_MS} compares in NS.
+   * after truncating to µs, {@code DATE} against {@code TIMESTAMP} casts the date, and {@code
+   * TIMESTAMP_NS} against {@code TIMESTAMP_MS} compares in NS.
    */
   @Test
   void mixedDateTimestampAndNanosecondComparisons() {

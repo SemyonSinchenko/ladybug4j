@@ -3,7 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import io.github.semyonsinchenko.ladybug4j.common.compat.StableCode;
 
 /**
- * The native {@code PhysicalOperatorType} names of the operators the stage-19 mapper knows,
+ * The native {@code PhysicalOperatorType} names of the operators the physical mapper knows,
  * implemented and deferred. Explain output and profiles render these names, as native {@code
  * PhysicalOperatorUtils::operatorTypeToString} does. {@link PhysicalOperatorKind} stays the coarse
  * classification later stages use.

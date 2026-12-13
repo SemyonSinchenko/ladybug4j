@@ -6,9 +6,9 @@ import java.lang.foreign.ValueLayout;
 
 /**
  * Little-endian loads and stores at byte offsets of an aggregate state area, and its seen bits, for
- * generated aggregate update stages (change 136). A state column starts at {@code base + capacity *
- * offset}, which need not be a multiple of the value width, so these address bytes, not rows. They
- * are the operand access of the generated loops, as {@link VectorOps} is for vectors, and carry no
+ * generated aggregate update stages. A state column starts at {@code base + capacity * offset},
+ * which need not be a multiple of the value width, so these address bytes, not rows. They are the
+ * operand access of the generated loops, as {@link VectorOps} is for vectors, and carry no
  * operation of their own.
  *
  * <p>Lifetime: stateless.

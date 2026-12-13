@@ -35,7 +35,7 @@ import java.util.List;
  * before this operator's pipeline starts; every worker borrows the one finalized {@link HashTable}
  * and walks it by {@code long} entry handles, {@link HashTable#NO_ENTRY} meaning no match.
  *
- * <p>Two output shapes, fixed at mapping time (design D11):
+ * <p>Two output shapes, fixed at mapping time:
  *
  * <ul>
  *   <li>An unflat key is looked up at every selected position; the first match is kept and the key
@@ -50,20 +50,20 @@ import java.util.List;
  * before the next, as native {@code saveSelVector}/{@code restoreSelVector} do. Batches without a
  * match are skipped.
  *
- * <p>A left join (change 116) always has flat keys. A probe tuple without a match, including one
- * with a null key or over an empty table, emits one batch whose payload columns are null, as native
- * {@code getLeftJoinResult} does; its internal-ID payload vectors are therefore nullable.
+ * <p>A left join always has flat keys. A probe tuple without a match, including one with a null key
+ * or over an empty table, emits one batch whose payload columns are null, as native {@code
+ * getLeftJoinResult} does; its internal-ID payload vectors are therefore nullable.
  *
- * <p>A mark join (change 117) emits every probe batch once with a non-null {@code BOOL} mark in the
- * first key's group and no payload, as native {@code getMarkJoinResult} does: true when the key has
- * a match, false otherwise, for a null key, and over an empty table. With flat keys the chain walk
- * stops at the first match. An unflat key, over a unique build key, is looked up at every selected
- * position and marked there; the selection is never changed. Native drops a null unflat key from
- * the selection instead (design P1 of change 117).
+ * <p>A mark join emits every probe batch once with a non-null {@code BOOL} mark in the first key's
+ * group and no payload, as native {@code getMarkJoinResult} does: true when the key has a match,
+ * false otherwise, for a null key, and over an empty table. With flat keys the chain walk stops at
+ * the first match. An unflat key, over a unique build key, is looked up at every selected position
+ * and marked there; the selection is never changed. Native drops a null unflat key from the
+ * selection instead.
  *
- * <p>A count join (change 117) always has flat keys and emits every probe tuple once: with its one
- * aggregated build tuple's count, or {@code 0} when the key has no match, is null, or the table is
- * empty, as native {@code getCountJoinResult} does.
+ * <p>A count join always has flat keys and emits every probe tuple once: with its one aggregated
+ * build tuple's count, or {@code 0} when the key has no match, is null, or the table is empty, as
+ * native {@code getCountJoinResult} does.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); scratch vectors and arrays are
  * worker-local, sized once to the vector capacity and reused for every batch.
@@ -180,7 +180,7 @@ final class HashJoinProbe implements PhysicalOperator {
 
   /**
    * Whether the probe hashes one unflat key per batch, the one probe shape a generated key hash
-   * stage serves (change 136); a flat-key probe hashes once per probe tuple.
+   * stage serves; a flat-key probe hashes once per probe tuple.
    */
   boolean hashesUnflatKey() {
     return unflatKey;
@@ -189,7 +189,7 @@ final class HashJoinProbe implements PhysicalOperator {
   @Override
   public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
     HashTable shared = (HashTable) worker.execution().sharedState(build.id());
-    // A spilled join probes the table of the current pass, with its filter (change 140).
+    // A spilled join probes the table of the current pass, with its filter.
     HashTable table = shared.probeTable();
     PassFilter filter = shared.probeFilter();
     if (!table.isFinalized()) {
@@ -254,7 +254,7 @@ final class HashJoinProbe implements PhysicalOperator {
 
     final OperatorLocalState input;
     final HashTable table;
-    // The pass's filter of a spilled join (change 140, design D5); null when every tuple is probed.
+    // The pass's filter of a spilled join; null when every tuple is probed.
     final PassFilter filter;
     final DataChunk[] chunks;
     final MemoryMetrics metrics;
@@ -496,8 +496,8 @@ final class HashJoinProbe implements PhysicalOperator {
     }
 
     /**
-     * The saved positions the pass decides, into {@link #passPositions} (design D5 of change 140):
-     * those whose key hash the filter keeps, and null keys in the first pass. Returns their count.
+     * The saved positions the pass decides, into {@link #passPositions}: those whose key hash the
+     * filter keeps, and null keys in the first pass. Returns their count.
      */
     private int filterPass() {
       int selected = saved.selected();
@@ -616,11 +616,11 @@ final class HashJoinProbe implements PhysicalOperator {
     }
 
     /**
-     * Design D6 phases: hash every selected key; locate each chain head from its directory word
-     * alone, through the tag filter; then, round by round, advance every live chain one row: rows
-     * with an equal hash are gathered and compared with the vector key equality, the others and the
-     * unequal ones move to their next row. Each phase touches one independent row per position, so
-     * the CPU overlaps the cache misses of different positions.
+     * Phases: hash every selected key; locate each chain head from its directory word alone,
+     * through the tag filter; then, round by round, advance every live chain one row: rows with an
+     * equal hash are gathered and compared with the vector key equality, the others and the unequal
+     * ones move to their next row. Each phase touches one independent row per position, so the CPU
+     * overlaps the cache misses of different positions.
      */
     private int probeChained(
         int selected, VectorView keyView, boolean nullable, KeyHashStage stage) {
@@ -884,7 +884,7 @@ final class HashJoinProbe implements PhysicalOperator {
         matchIndex = 0;
         boolean keyed = readKeys();
         if (filter != null && !decides(keyed)) {
-          // Another pass decides the tuple (change 140, design D5).
+          // Another pass decides the tuple.
           tupleOpen = false;
           continue;
         }

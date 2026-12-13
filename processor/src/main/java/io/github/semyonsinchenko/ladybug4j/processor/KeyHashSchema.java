@@ -9,9 +9,9 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * The key schema of one operator that hashes keys per batch (change 136), read after physical
- * mapping by a code generation backend that lowers a {@link KeyHashStage} for it: a hash aggregate
- * or distinct sink, a hash-join build, or a hash-join probe of one unflat key.
+ * The key schema of one operator that hashes keys per batch, read after physical mapping by a code
+ * generation backend that lowers a {@link KeyHashStage} for it: a hash aggregate or distinct sink,
+ * a hash-join build, or a hash-join probe of one unflat key.
  *
  * <p>Native counterpart: JVM-specific (no native counterpart).
  *

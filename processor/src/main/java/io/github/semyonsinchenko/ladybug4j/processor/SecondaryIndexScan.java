@@ -15,8 +15,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The secondary index scan source (change 129.3): native {@code PrimaryKeyScanNodeTable} with
- * {@code isIndexEquality} over a secondary ART index ({@code
+ * The secondary index scan source: native {@code PrimaryKeyScanNodeTable} with {@code
+ * isIndexEquality} over a secondary ART index ({@code
  * src/processor/operator/scan/primary_key_scan_node_table.cpp}, mapped from {@code
  * SECONDARY_INDEX_SCAN} in {@code map_scan_node_table.cpp}). It has one morsel, so one worker runs
  * it. It evaluates the key once, looks up every visible row offset with that key in ascending

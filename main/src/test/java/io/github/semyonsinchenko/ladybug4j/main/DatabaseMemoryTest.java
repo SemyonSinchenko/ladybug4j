@@ -129,7 +129,7 @@ class DatabaseMemoryTest {
             before,
             during.pool(MemoryPool.EXECUTION).currentBytes(),
             "production ended and returned its EXECUTION bytes");
-        // Change 135.20: the batches are slices of the result's stream region, reserved at chunk
+        // The batches are slices of the result's stream region, reserved at chunk
         // granularity under the result's holder only.
         String holder = "result " + result.executionId();
         long reserved = result.holder().governor().outstandingBytes();
@@ -178,7 +178,7 @@ class DatabaseMemoryTest {
     MemoryStatus.HolderStatus holder = leak.holders().getFirst();
     assertEquals("result " + result.executionId(), holder.name());
     assertEquals(MemoryPool.CLIENT_RESULTS, holder.pool());
-    // Change 135.20: the untaken batches' slices were released; the taken batch keeps the result
+    // The untaken batches' slices were released; the taken batch keeps the result
     // region's chunks reserved until it closes.
     assertEquals(
         firstBytes,
@@ -659,7 +659,7 @@ class DatabaseMemoryTest {
       }
       assertEquals(2, results.size(), String.valueOf(results));
       assertFalse(results.get(0).name().equals(results.get(1).name()));
-      // Change 135.20: each result's batches are slices of its own stream region, reserved at
+      // Each result's batches are slices of its own stream region, reserved at
       // chunk granularity under its own holder.
       long oneBytes = one.holder().governor().outstandingBytes();
       long twoBytes = two.holder().governor().outstandingBytes();

@@ -16,7 +16,7 @@ import java.util.List;
 /**
  * Builds a functional index from the committed, visible rows of one node table. The scan is the
  * production {@link NodeTable#scan} path, so nulls and checkpointed deletes are handled by the same
- * stage-07 machinery rather than by a second decoder.
+ * column-scan machinery rather than by a second decoder.
  *
  * <p>The result is cached only in the owning {@link IndexStore}; no file is written or
  * checkpointed. Rebuild allocation, including the scan chunk, is admitted through the governor; a

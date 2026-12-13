@@ -25,10 +25,10 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Change 135.15, N2: floating {@code MIN}/{@code MAX} of one 2048-row batch into one entry, as the
- * branch-free batch extreme under the total order ({@code extreme}, a null-free batch) or the
- * per-row replace step ({@code perRow}, the same values in a batch declared to may hold nulls). A
- * smoke measurement, not a benchmark conclusion.
+ * Floating {@code MIN}/{@code MAX} of one 2048-row batch into one entry, as the branch-free batch
+ * extreme under the total order ({@code extreme}, a null-free batch) or the per-row replace step
+ * ({@code perRow}, the same values in a batch declared to may hold nulls). A smoke measurement, not
+ * a benchmark conclusion.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)

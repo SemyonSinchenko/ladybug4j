@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
-/** The adaptive options and their validation (design D7). */
+/** The adaptive options and their validation. */
 class CodegenOptionsTest {
 
   @Test

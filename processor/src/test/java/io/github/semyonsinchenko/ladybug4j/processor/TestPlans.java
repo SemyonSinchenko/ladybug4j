@@ -133,10 +133,10 @@ final class TestPlans {
    */
   static final class NumberSource implements PhysicalOperator {
     /**
-     * Change 135.1 conformance switch: with {@code LADYBUG4J_TEST_RANGE_SHIFT} set, every {@code
-     * ALL} batch that fits is emitted as the range {@code ALL(shift, rows)} over vectors whose rows
-     * before {@code shift} hold {@link #GARBAGE}, so the whole processor suite checks that every
-     * operator honours a selection start. Zero (off) by default.
+     * Conformance switch: with {@code LADYBUG4J_TEST_RANGE_SHIFT} set, every {@code ALL} batch that
+     * fits is emitted as the range {@code ALL(shift, rows)} over vectors whose rows before {@code
+     * shift} hold {@link #GARBAGE}, so the whole processor suite checks that every operator honours
+     * a selection start. Zero (off) by default.
      */
     static final int RANGE_SHIFT = rangeShift();
 

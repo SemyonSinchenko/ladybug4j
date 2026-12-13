@@ -37,7 +37,7 @@ import org.junit.jupiter.api.Timeout;
  * append under every parent selection form and both null policies, finalize, forced collisions,
  * probe, insert-or-find (probe/probe and stored/probe equality), unique-key finalize and the
  * aggregate merge (stored/stored equality), partition release, memory denial, and steady-state
- * allocation (change 108 task 4.4).
+ * allocation.
  */
 class HashTableNestedKeyTest {
 

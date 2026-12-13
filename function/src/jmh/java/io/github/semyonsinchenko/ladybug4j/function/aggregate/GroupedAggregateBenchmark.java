@@ -25,10 +25,10 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Change 135.18: one grouped update of a 2048-tuple batch, as the hash aggregate's worker runs it -
- * the entries re-pointed at their groups, then {@code updateEach} - over {@code groups} groups
- * spread over {@code areas} native state areas (hash-table chunks). A smoke measurement, not a
- * benchmark conclusion.
+ * One grouped update of a 2048-tuple batch, as the hash aggregate's worker runs it - the entries
+ * re-pointed at their groups, then {@code updateEach} - over {@code groups} groups spread over
+ * {@code areas} native state areas (hash-table chunks). A smoke measurement, not a benchmark
+ * conclusion.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)

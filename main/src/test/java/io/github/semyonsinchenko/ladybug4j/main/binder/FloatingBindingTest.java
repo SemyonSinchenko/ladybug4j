@@ -23,9 +23,9 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * {@code FLOAT} and {@code DOUBLE} binding over the {@code float-types} catalog (change 122) beyond
- * the native corpus, which pins names, types and native errors: the constants' exact bits, the
- * bound overloads and casts, and the stable diagnostics.
+ * {@code FLOAT} and {@code DOUBLE} binding over the {@code float-types} catalog beyond the native
+ * corpus, which pins names, types and native errors: the constants' exact bits, the bound overloads
+ * and casts, and the stable diagnostics.
  */
 class FloatingBindingTest {
 

@@ -51,10 +51,10 @@ final class InMemoryColumn {
     UINT32(4, false),
     UINT16(2, false),
     UINT8(1, false),
-    /** Change 123: two words per row, the high word in {@code highs}. */
+    /** Two words per row, the high word in {@code highs}. */
     INT128(16, true),
     UINT128(16, false),
-    /** Change 144: the stored words, months and days in {@code values}, micros in {@code highs}. */
+    /** The stored words, months and days in {@code values}, micros in {@code highs}. */
     INTERVAL(16, false),
     DOUBLE(8, true),
     FLOAT(4, true),
@@ -228,7 +228,7 @@ final class InMemoryColumn {
 
   /**
    * The decoded body kind of {@code type}, or {@code null} when the native scan decodes none: a
-   * decimal decodes as the integer of its physical width (change 123).
+   * decimal decodes as the integer of its physical width.
    */
   private static Kind kindOf(LogicalType type) {
     if (type.id() != LogicalTypeId.DECIMAL) {
@@ -245,7 +245,7 @@ final class InMemoryColumn {
   private static Kind kindOf(LogicalTypeId type) {
     return switch (type) {
       case INT64 -> Kind.INT64;
-      // A timestamp stores its raw count in its unit, as INT64 (change 124, design D3).
+      // A timestamp stores its raw count in its unit, as INT64.
       case TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ -> Kind.INT64;
       case INT32 -> Kind.INT32;
       case INT16 -> Kind.INT16;

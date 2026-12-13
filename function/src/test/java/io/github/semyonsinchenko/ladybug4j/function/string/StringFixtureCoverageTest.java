@@ -96,7 +96,7 @@ class StringFixtureCoverageTest {
     String longNeedle = "this needle is deliberately longer than every short value";
     for (int id = 0; id < 7; id++) {
       assertEquals(id == 5, bool(contains.get(id), "repeated"));
-      // Native finds no empty needle; Ladybug4j finds it in every value (change 135.17, D4).
+      // Native finds no empty needle; Ladybug4j finds it in every value.
       assertFalse(bool(contains.get(id), "empty"));
       assertTrue(contains(VALUES[id], ""), "empty needle in row " + id);
       assertEquals(contains(VALUES[id], longNeedle), bool(contains.get(id), "over"));

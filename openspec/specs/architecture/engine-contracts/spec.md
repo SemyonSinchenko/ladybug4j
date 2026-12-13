@@ -22,7 +22,7 @@ The runtime SHALL have one Gradle subproject and root package each for `common`,
 
 #### Scenario: Map covers every module and public contract
 - **WHEN** the architecture map is checked against Gradle projects and the support registry
-- **THEN** every project is classified, every public contract identifier has exactly one entry naming its native counterpart or documenting that it is JVM-specific, and the differences for `expression_evaluator` to `expression`, native `c_api`, `extension`, `antlr4`, `include`, and the `codegen`, `tools`, `benchmark`, and `spike` areas are recorded
+- **THEN** every project is classified, every public contract identifier has exactly one entry naming its native counterpart or documenting that it is JVM-specific, and the differences for `expression_evaluator` to `expression`, native `c_api`, `extension`, `antlr4`, `include`, and the `codegen`, `tools`, and `benchmark` areas are recorded
 
 #### Scenario: Runtime types keep native names
 - **WHEN** the public contract inventory is compared with the architecture map

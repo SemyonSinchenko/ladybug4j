@@ -64,8 +64,7 @@ public final class Int128Math {
    * signed ({@code INT128}) or unsigned ({@code UINT128}) by its flag; each factor is an unsigned
    * power of ten up to {@code 10^38}, and at least one factor is 1. The signs decide first; equal
    * signs compare the magnitudes, where a scaled magnitude reaching {@code 2^128} exceeds every
-   * unscaled one. Mixed-type comparisons over exact operands use it instead of {@code DOUBLE}
-   * (change 135.17, D5).
+   * unscaled one. Mixed-type comparisons over exact operands use it instead of {@code DOUBLE}.
    */
   public static int compareScaled(
       long leftLow,

@@ -98,7 +98,7 @@ public final class PredicateForms {
    * Whether evaluating {@code expression} can never raise: every function it calls is declared
    * error-free, and a {@code CASE} only over such children. Only error-free conjuncts may move
    * ahead of the conjuncts applied before them (optimizer requirement "Only error-free conjuncts
-   * move", change 135.15).
+   * move").
    */
   public static boolean errorFree(BoundExpression expression) {
     return switch (expression) {
@@ -134,10 +134,10 @@ public final class PredicateForms {
 
   /**
    * Whether the equality may key an index lookup or a hash join: an {@code EQUALS} that is no
-   * comparison of mismatched exact types. Those (change 135.17, D5) compare operands of different
-   * types, such as an {@code INT128} with a {@code UINT128} or decimals at different scales, whose
-   * equal values differ in their stored integers; native compares them over {@code DOUBLE} casts,
-   * so it never keys a lookup or join by them either.
+   * comparison of mismatched exact types. Those compare operands of different types, such as an
+   * {@code INT128} with a {@code UINT128} or decimals at different scales, whose equal values
+   * differ in their stored integers; native compares them over {@code DOUBLE} casts, so it never
+   * keys a lookup or join by them either.
    */
   public static boolean isKeyEquality(BoundExpression predicate) {
     return isEquality(predicate) && !isMixedExactComparison(predicate);
@@ -145,8 +145,7 @@ public final class PredicateForms {
 
   /**
    * Whether {@code comparison}'s two operands are exact numerics of different types, which only the
-   * exact comparisons of change 135.17 (D5) bind; every other numeric comparison casts both
-   * operands to one type.
+   * exact comparisons bind; every other numeric comparison casts both operands to one type.
    */
   private static boolean isMixedExactComparison(BoundExpression comparison) {
     LogicalType left = comparison.children().get(0).type();

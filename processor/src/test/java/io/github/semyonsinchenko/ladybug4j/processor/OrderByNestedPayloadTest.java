@@ -26,12 +26,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Nested sort payloads (change 108 task 5.1; order-by scenarios "Full sort and top-k carry
- * children" and "Factorized nested payload"): full sort, windowed full sort, and top-k over scalar
- * keys carry LIST, ARRAY, STRUCT, structural MAP and UNION payloads with null parents, null and
- * empty children and null union members for every retained row, through the boundary filter,
- * reductions, and the combine compaction; factorized nested groups reach the scan's consumer as one
- * batch per row with their selected tuples and multiplicity intact.
+ * Nested sort payloads (order-by scenarios "Full sort and top-k carry children" and "Factorized
+ * nested payload"): full sort, windowed full sort, and top-k over scalar keys carry LIST, ARRAY,
+ * STRUCT, structural MAP and UNION payloads with null parents, null and empty children and null
+ * union members for every retained row, through the boundary filter, reductions, and the combine
+ * compaction; factorized nested groups reach the scan's consumer as one batch per row with their
+ * selected tuples and multiplicity intact.
  */
 @Timeout(300)
 class OrderByNestedPayloadTest {

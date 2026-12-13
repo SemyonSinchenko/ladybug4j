@@ -19,13 +19,13 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 135.19: a hand-written hot method stays within a bytecode budget. The scan reads the
- * compiled classes of a named list of hot classes (operators, storage decode, hash table,
- * aggregate, sort and selection loops) and their nest members with the JDK Class-File API, and
- * fails for every method whose code is longer than {@link #BUDGET_BYTES}. Constructors and class
- * initializers are setup that runs once per worker, query or class, never per batch, and are not
- * checked. Generated code (the interpreter kernels, {@code BlockUnpack}, fused stages) keeps its
- * own budgets and is not listed. Adding a hot class adds it to {@link #HOT_CLASSES}.
+ * A hand-written hot method stays within a bytecode budget. The scan reads the compiled classes of
+ * a named list of hot classes (operators, storage decode, hash table, aggregate, sort and selection
+ * loops) and their nest members with the JDK Class-File API, and fails for every method whose code
+ * is longer than {@link #BUDGET_BYTES}. Constructors and class initializers are setup that runs
+ * once per worker, query or class, never per batch, and are not checked. Generated code (the
+ * interpreter kernels, {@code BlockUnpack}, fused stages) keeps its own budgets and is not listed.
+ * Adding a hot class adds it to {@link #HOT_CLASSES}.
  */
 class HotMethodSizeArchitectureTest {
 
@@ -34,16 +34,16 @@ class HotMethodSizeArchitectureTest {
    *
    * <p>The facts behind the value: HotSpot never compiles a method above {@code HugeMethodLimit}
    * (8,000 bytes, {@code DontCompileHugeMethods}); one order-key method with ten loops and 2,500
-   * bytes made {@code ts-group} 2.4x slower while its per-type split did not (change 135.13); a
-   * long single invocation compiles OSR with its callees inlined, so a method with several hot
-   * loops gets one large OSR version instead of small normal ones (change 135.6: 58-94 KB OSR
-   * versions of a 390-byte root). Split per-type loop methods measured neutral or faster run 80-450
-   * bytes (the {@code AggregateFunction} {@code *InArea} loops), and every single-loop hot method
-   * was at most 553 bytes when the budget was set; 1,000 bytes keeps them with headroom and is 2.5x
-   * below the measured regression. {@code FreqInlineSize} (325) bounds what a caller inlines, not
-   * the size of a loop method compiled on its own, so it is not the budget. The budget does not
-   * bound the compiled size, which depends on inlining; the JIT guards ({@code HotLoopJitTest}) do
-   * that for the watched loops.
+   * bytes made {@code ts-group} 2.4x slower while its per-type split did not; a long single
+   * invocation compiles OSR with its callees inlined, so a method with several hot loops gets one
+   * large OSR version instead of small normal ones (58-94 KB OSR versions of a 390-byte root).
+   * Split per-type loop methods measured neutral or faster run 80-450 bytes (the {@code
+   * AggregateFunction} {@code *InArea} loops), and every single-loop hot method was at most 553
+   * bytes when the budget was set; 1,000 bytes keeps them with headroom and is 2.5x below the
+   * measured regression. {@code FreqInlineSize} (325) bounds what a caller inlines, not the size of
+   * a loop method compiled on its own, so it is not the budget. The budget does not bound the
+   * compiled size, which depends on inlining; the JIT guards ({@code HotLoopJitTest}) do that for
+   * the watched loops.
    */
   static final int BUDGET_BYTES = 1_000;
 

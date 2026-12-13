@@ -14,7 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Opens the committed stage-10 index fixtures through the production read path. */
+/** Opens the committed index fixtures through the production read path. */
 final class IndexFixtures {
 
   static final Path ROOT = Fixtures.ROOT.resolve("indexes");

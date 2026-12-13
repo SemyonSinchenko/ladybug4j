@@ -30,14 +30,14 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Stage-21 smoke case (design D14): one 2048-row batch of a benchmark filter region per operation,
- * on the region's scalar operators or its generated stage. {@code contains-and-length} is q20's
- * {@code c.content CONTAINS "World War II" AND c.length > 1000}; {@code date} is q08's {@code
- * p.birthday > DATE("1990-01-01")}, folded to a date literal by the optimizer. Each operation
- * reinstalls the input selection first. {@code int64-lt} is {@code x < 1000} over values 0-1999,
- * the compare-to-bitmask flavor's grid cell (change 151.3); {@code generated-scalar} is the
- * generated stage in the forced scalar mode, without the flavor, and {@code nulls} is the share of
- * null rows in percent. A smoke measurement, not a benchmark conclusion.
+ * Smoke case: one 2048-row batch of a benchmark filter region per operation, on the region's scalar
+ * operators or its generated stage. {@code contains-and-length} is q20's {@code c.content CONTAINS
+ * "World War II" AND c.length > 1000}; {@code date} is q08's {@code p.birthday >
+ * DATE("1990-01-01")}, folded to a date literal by the optimizer. Each operation reinstalls the
+ * input selection first. {@code int64-lt} is {@code x < 1000} over values 0-1999, the
+ * compare-to-bitmask flavor's grid cell; {@code generated-scalar} is the generated stage in the
+ * forced scalar mode, without the flavor, and {@code nulls} is the share of null rows in percent. A
+ * smoke measurement, not a benchmark conclusion.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)

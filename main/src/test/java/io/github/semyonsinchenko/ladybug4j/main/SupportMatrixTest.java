@@ -147,8 +147,8 @@ class SupportMatrixTest {
   void committedMatrixClaimsA0ForExactlyTheExportedTypes() throws IOException {
     String json = Files.readString(Path.of("../support-matrix.json"), StandardCharsets.UTF_8);
     String types = section(json, "types", "codecs");
-    // Change 123 adds DECIMAL; UINT128 stays without an export. Change 124 adds the timestamps,
-    // and change 144 adds INTERVAL, change 158 BLOB, UUID and JSON.
+    // DECIMAL, the timestamps, INTERVAL, BLOB, UUID and JSON export; UINT128 stays without an
+    // export.
     assertEquals(34, countOccurrences(types, "\"level\": \"A0\""));
     for (String exported :
         List.of(

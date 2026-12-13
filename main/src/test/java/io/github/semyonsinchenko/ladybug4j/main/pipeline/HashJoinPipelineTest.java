@@ -179,7 +179,7 @@ class HashJoinPipelineTest {
         assertTrue(buildText.startsWith(keys), buildText);
       }
     }
-    // Or, as native v0.22.1 plans it (change 141), an intersection on b over builds keyed by a and
+    // Or, as native v0.22.1 plans it, an intersection on b over builds keyed by a and
     // o, each finished in its own pipeline before the intersection's.
     for (PhysicalOperator intersect : operators(multiKey, PhysicalOperatorType.INTERSECT)) {
       twoKeys = true;
@@ -448,7 +448,7 @@ class HashJoinPipelineTest {
   /** The rows a targeted scan emits or the edges a targeted extension expands. */
   private static long targetWork(PhysicalOperator target, QueryProfile profile) {
     return switch (target.type()) {
-      // A scan's work includes the rows its scan predicates evaluated and dropped (change 126).
+      // A scan's work includes the rows its scan predicates evaluated and dropped.
       case SCAN_NODE_TABLE ->
           profile.get(QueryProfile.Metric.OUTPUT_ROWS, target.id())
               + profile.get(QueryProfile.Metric.PREDICATE_ROWS_DROPPED, target.id());

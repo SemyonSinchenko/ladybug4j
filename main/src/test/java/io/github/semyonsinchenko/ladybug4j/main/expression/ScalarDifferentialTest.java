@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.Timeout;
@@ -32,6 +33,7 @@ import org.opentest4j.AssertionFailedError;
  * multibyte strings, dates, and invalid date strings. {@link Differential#SEEDS} seeds per shape.
  */
 @Timeout(600)
+@Tag("slow")
 class ScalarDifferentialTest {
 
   private static final List<String> COMPARISONS =
@@ -51,7 +53,7 @@ class ScalarDifferentialTest {
           LogicalTypeId.BOOL,
           LogicalTypeId.INTERNAL_ID);
 
-  /** The integer widths of change 121 beside INT64, SERIAL included. */
+  /** The integer widths beside INT64, SERIAL included. */
   private static final List<LogicalTypeId> INTEGER_WIDTHS =
       List.of(
           LogicalTypeId.INT32,
@@ -63,15 +65,15 @@ class ScalarDifferentialTest {
           LogicalTypeId.UINT16,
           LogicalTypeId.UINT8);
 
-  /** The floating types of change 122. */
+  /** The floating types. */
   private static final List<LogicalTypeId> FLOATING =
       List.of(LogicalTypeId.DOUBLE, LogicalTypeId.FLOAT);
 
-  /** The 128-bit types of change 123. */
+  /** The 128-bit types. */
   private static final List<LogicalTypeId> WIDE =
       List.of(LogicalTypeId.INT128, LogicalTypeId.UINT128);
 
-  /** A decimal of each physical width (change 123). */
+  /** A decimal of each physical width. */
   private static final List<LogicalType> DECIMALS =
       List.of(
           LogicalType.decimal(4, 2),
@@ -79,7 +81,7 @@ class ScalarDifferentialTest {
           LogicalType.decimal(18, 4),
           LogicalType.decimal(38, 10));
 
-  /** {@code DATE} and the timestamp types of change 124. */
+  /** {@code DATE} and the timestamp types. */
   private static final List<LogicalTypeId> TEMPORAL =
       List.of(
           LogicalTypeId.DATE,
@@ -156,17 +158,17 @@ class ScalarDifferentialTest {
   @Test
   void theShapeListCoversEveryTypeOperatorAndInputForm() {
     // Per type: six comparisons in four input forms, and IS_NOT_NULL; then sixteen mixed shapes,
-    // change 119's twenty-two and two empty-needle shapes of 135.17 (D4); then per integer width of
-    // change 121 six comparisons in two
+    // twenty-two OR, IS NULL, INT64 arithmetic and CASE shapes and two empty-needle shapes; then
+    // per integer width six comparisons in two
     // input forms, five arithmetic operators, negation, and a narrowing and a widening cast; then
-    // per floating type of change 122 the same comparisons and two against a NaN constant
-    // (135.17), arithmetic and negation, casts to
-    // INT8, UINT64, DOUBLE and FLOAT, and ^ over DOUBLE; then per 128-bit type of change 123 the
+    // per floating type the same comparisons and two against a NaN constant,
+    // arithmetic and negation, casts to
+    // INT8, UINT64, DOUBLE and FLOAT, and ^ over DOUBLE; then per 128-bit type the
     // same comparisons, arithmetic and negation and three casts, and per decimal width two
     // comparisons in two input forms, +, -, %, negation, four casts from it and one to it, and *
-    // where the product's precision fits; then per timestamp type of change 124 six comparisons
+    // where the product's precision fits; then per timestamp type six comparisons
     // in two input forms and one against a constant, every temporal cast, and two comparisons
-    // per mixed pair; last per mismatched exact pair of change 135.17 (D5) six comparisons unflat
+    // per mixed pair; last per mismatched exact pair six comparisons unflat
     // and two flat.
     assertEquals(
         TYPES.size() * (COMPARISONS.size() * 4 + 1)
@@ -188,9 +190,9 @@ class ScalarDifferentialTest {
   }
 
   /**
-   * Change 135.17 (D5): the mismatched exact pairs whose native common type is {@code DOUBLE}, as
-   * the binder binds them (a narrower integer cast to {@code INT128}, a narrower decimal to
-   * precision 38): the left type, the right type, and the types they are compared as.
+   * The mismatched exact pairs whose native common type is {@code DOUBLE}, as the binder binds them
+   * (a narrower integer cast to {@code INT128}, a narrower decimal to precision 38): the left type,
+   * the right type, and the types they are compared as.
    */
   private static final List<LogicalType[]> MIXED_EXACT =
       List.of(
@@ -210,7 +212,7 @@ class ScalarDifferentialTest {
     return LogicalType.of(type);
   }
 
-  /** The type the binder compares an operand of {@code type} as (change 135.17, D5). */
+  /** The type the binder compares an operand of {@code type} as. */
   private static LogicalType exactComparisonType(LogicalType type) {
     if (type.extraTypeInfo() instanceof LogicalType.DecimalTypeInfo decimal) {
       return type.physicalType()
@@ -224,11 +226,10 @@ class ScalarDifferentialTest {
   }
 
   /**
-   * Change 135.17 (D5): per mismatched exact pair the six comparisons over two unflat columns, and
-   * {@code =} and {@code <} with the left operand flat, in the bound form the binder gives them.
-   * The values include the 128-bit limits, one unit around 2^53, 2^63 and 2^64, negative values
-   * against unsigned ones, and whole numbers of every decimal unit, so equal values at different
-   * scales occur.
+   * Per mismatched exact pair the six comparisons over two unflat columns, and {@code =} and {@code
+   * <} with the left operand flat, in the bound form the binder gives them. The values include the
+   * 128-bit limits, one unit around 2^53, 2^63 and 2^64, negative values against unsigned ones, and
+   * whole numbers of every decimal unit, so equal values at different scales occur.
    */
   private static List<Shape> mixedExactShapes() {
     List<Shape> shapes = new ArrayList<>();
@@ -263,8 +264,8 @@ class ScalarDifferentialTest {
   }
 
   /**
-   * Change 124 ("Timestamp tier differential"): per timestamp type the comparisons unflat and flat
-   * and one against a constant, every cast between two of {@code DATE} and the timestamp types, and
+   * Scenario "Timestamp tier differential": per timestamp type the comparisons unflat and flat and
+   * one against a constant, every cast between two of {@code DATE} and the timestamp types, and
    * each mixed pair of the fixture compared at native's common type. The values include the {@code
    * INT64} limits, the edges where a multiplication overflows, and values before the epoch with
    * remainders below every unit, so truncation, floor and overflow errors and their row order are
@@ -338,9 +339,9 @@ class ScalarDifferentialTest {
   }
 
   /**
-   * Change 121: per integer width, the comparisons unflat and flat, the checked arithmetic, the
-   * negation, and casts to a narrower and a wider type; the values reach each width's extremes, so
-   * overflow errors and their row order are compared too.
+   * Per integer width, the comparisons unflat and flat, the checked arithmetic, the negation, and
+   * casts to a narrower and a wider type; the values reach each width's extremes, so overflow
+   * errors and their row order are compared too.
    */
   private static List<Shape> integerWidthShapes() {
     List<Shape> shapes = new ArrayList<>();
@@ -378,11 +379,10 @@ class ScalarDifferentialTest {
   }
 
   /**
-   * Change 122: per floating type, the comparisons unflat and flat and (change 135.17, D1) against
-   * a NaN constant on either side, the unchecked arithmetic, the negation, casts to a narrow and a
-   * wide integer type and to both floating types, and {@code ^}; the values include NaN of both
-   * signs, signed zeros, infinities and halves, so NaN rules and cast failures and their row order
-   * are compared too.
+   * Per floating type, the comparisons unflat and flat and against a NaN constant on either side,
+   * the unchecked arithmetic, the negation, casts to a narrow and a wide integer type and to both
+   * floating types, and {@code ^}; the values include NaN of both signs, signed zeros, infinities
+   * and halves, so NaN rules and cast failures and their row order are compared too.
    */
   private static List<Shape> floatingShapes() {
     List<Shape> shapes = new ArrayList<>();
@@ -405,7 +405,7 @@ class ScalarDifferentialTest {
                 List.of(a),
                 List.of(f),
                 false));
-        // Change 135.17 (D1): a NaN constant on either side, IEEE in every tier.
+        // A NaN constant on either side, IEEE in every tier.
         shapes.add(
             new Shape(
                 comparison + " " + type + " unflat-NaN",
@@ -438,9 +438,9 @@ class ScalarDifferentialTest {
   }
 
   /**
-   * Change 123: per 128-bit type the comparisons unflat and flat, the checked arithmetic, the
-   * negation and casts to INT64, DOUBLE and the other 128-bit type; per decimal width comparisons,
-   * the arithmetic over the binder's result types and operand casts, negation, rescaling casts with
+   * Per 128-bit type the comparisons unflat and flat, the checked arithmetic, the negation and
+   * casts to INT64, DOUBLE and the other 128-bit type; per decimal width comparisons, the
+   * arithmetic over the binder's result types and operand casts, negation, rescaling casts with
    * ties, casts to INT64, DOUBLE and UINT128, and a cast from INT64. The values reach each type's
    * extremes and the carries between the 64-bit words, so overflow errors and their row order are
    * compared too.
@@ -546,7 +546,7 @@ class ScalarDifferentialTest {
     return shapes;
   }
 
-  /** The unsigned types whose negation change 135.17 (D10) checks. */
+  /** The unsigned types whose negation is checked. */
   private static final List<LogicalTypeId> UNSIGNED =
       List.of(
           LogicalTypeId.UINT64,
@@ -559,14 +559,14 @@ class ScalarDifferentialTest {
   private static final int DIVERGENCE_SHAPES = UNSIGNED.size() * 2 + 4 + 11 + 6;
 
   /**
-   * Change 135.17. D10: per unsigned type the checked negation beside a division by a zero
-   * difference, in both operand orders, so the first error is the negation's or the division's by
-   * the row reference evaluator's post order, whatever the rows. D11: floating casts to {@code
-   * UINT8} and {@code UINT128} over values rounding up to 0 or past it (the INT128_MIN arithmetic
-   * and the wide decimal casts to {@code UINT128} are the exact shapes above). D13: per decimal
-   * width {@code +} with the added integer digit (precision 18 capped), {@code -} with an {@code
-   * INT8} operand cast to the result type, and {@code *} with an {@code INT64} operand as {@code
-   * DECIMAL(19, 0)} where the product fits precision 38.
+   * Per unsigned type the checked negation beside a division by a zero difference, in both operand
+   * orders, so the first error is the negation's or the division's by the row reference evaluator's
+   * post order, whatever the rows. Floating casts to {@code UINT8} and {@code UINT128} over values
+   * rounding up to 0 or past it (the INT128_MIN arithmetic and the wide decimal casts to {@code
+   * UINT128} are the exact shapes above). Per decimal width {@code +} with the added integer digit
+   * (precision 18 capped), {@code -} with an {@code INT8} operand cast to the result type, and
+   * {@code *} with an {@code INT64} operand as {@code DECIMAL(19, 0)} where the product fits
+   * precision 38.
    */
   private static List<Shape> divergenceShapes() {
     List<Shape> shapes = new ArrayList<>();
@@ -778,7 +778,7 @@ class ScalarDifferentialTest {
             List.of(i, j),
             List.of(fq),
             false));
-    // Change 119: OR, IS NULL, checked INT64 arithmetic over overflow edges and zero divisors,
+    // OR, IS NULL, checked INT64 arithmetic over overflow edges and zero divisors,
     // and CASE with guarded and branch-free branches.
     shapes.add(new Shape("OR columns", call("OR", p, q), List.of(p, q), List.of(), false));
     shapes.add(new Shape("OR flat", call("OR", p, fq), List.of(p), List.of(fq), false));
@@ -855,7 +855,7 @@ class ScalarDifferentialTest {
             List.of(s),
             List.of(),
             false));
-    // Change 135.17 (D4): the empty needle over a flat haystack, and the form the binder gives a
+    // The empty needle over a flat haystack, and the form the binder gives a
     // constant empty needle, IS_NOT_NULL(s) OR NULL.
     shapes.add(
         new Shape(

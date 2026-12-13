@@ -27,8 +27,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Proves every forbidden-edge and package-specific rule of the default-deny table is detected, then
- * runs the scanner over the whole stage-02 tree and requires it to be green. The same checked-in
- * edge table drives the root {@code checkDependencyEdges} task and this scanner.
+ * runs the scanner over the whole tree and requires it to be green. The same checked-in edge table
+ * drives the root {@code checkDependencyEdges} task and this scanner.
  */
 class DependencyScannerTest {
 
@@ -457,13 +457,11 @@ class DependencyScannerTest {
         assertFalse(module.getValue().contains("codegen"), module.getKey() + " -> codegen");
       }
       assertFalse(module.getValue().contains("benchmark"), module.getKey() + " -> benchmark");
-      assertFalse(module.getValue().contains("spike"), module.getKey() + " -> spike");
       assertFalse(
           reachable(edges, module.getKey()).contains(module.getKey()),
           "the edge table has a cycle through " + module.getKey());
     }
     assertFalse(edges.containsKey("benchmark"), "benchmark is not a runtime module");
-    assertFalse(edges.containsKey("spike"), "spike is not a runtime module");
   }
 
   @Test
@@ -500,7 +498,6 @@ class DependencyScannerTest {
     }
     List<Violation> violations = new DependencyScanner(allowedEdges()).scan(moduleClassDirs);
     assertTrue(
-        violations.isEmpty(),
-        "dependency violations in the stage-02 tree: " + new ArrayList<>(violations));
+        violations.isEmpty(), "dependency violations in the tree: " + new ArrayList<>(violations));
   }
 }

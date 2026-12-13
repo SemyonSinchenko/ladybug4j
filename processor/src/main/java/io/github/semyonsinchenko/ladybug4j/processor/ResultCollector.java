@@ -67,7 +67,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
   /** An accumulate's table shape; every payload a flat column unless several groups are stored. */
   private final FactorizedTable.Shape shape;
 
-  /** Whether this collects one arm of a union, whose rows it expands and counts (change 154). */
+  /** Whether this collects one arm of a union, whose rows it expands and counts. */
   private final boolean unionArm;
 
   private final int hash;
@@ -130,7 +130,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
 
   /**
    * {@link #withTypes} whose internal-ID columns are nullable where {@code nullableIds} says so: an
-   * optional match's null extension reaches an accumulate or the result (change 116).
+   * optional match's null extension reaches an accumulate or the result.
    */
   static ResultCollector withTypes(
       int id,
@@ -157,8 +157,8 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
   }
 
   /**
-   * The collector of one arm of a union (change 154): every row of the arm, its groups expanded
-   * into flat rows and counted as flattened rows, as the root collector does.
+   * The collector of one arm of a union: every row of the arm, its groups expanded into flat rows
+   * and counted as flattened rows, as the root collector does.
    */
   static ResultCollector unionArm(
       int id,
@@ -185,7 +185,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
 
   /**
    * An accumulate's collector, as {@link #withTypes}, storing its payloads in tables of {@code
-   * shape}: one tuple per input batch when the shape has list groups (change 142).
+   * shape}: one tuple per input batch when the shape has list groups.
    */
   static ResultCollector accumulate(
       int id,
@@ -719,11 +719,11 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
   }
 
   /**
-   * Appends each input batch of a factorized accumulate as one stored tuple (change 142): every
-   * list group's selected rows once into its list buffer, then the tuple row with the flat payloads
-   * and the list references, repeated for the batch's multiplicity and for the selected count of
-   * every expanded group that carries no payload. A batch with an empty group stores nothing. The
-   * list references go through a one-row scratch chunk, so the tuple row is an ordinary row append.
+   * Appends each input batch of a factorized accumulate as one stored tuple: every list group's
+   * selected rows once into its list buffer, then the tuple row with the flat payloads and the list
+   * references, repeated for the batch's multiplicity and for the selected count of every expanded
+   * group that carries no payload. A batch with an empty group stores nothing. The list references
+   * go through a one-row scratch chunk, so the tuple row is an ordinary row append.
    */
   private final class TupleAppend implements AutoCloseable {
 

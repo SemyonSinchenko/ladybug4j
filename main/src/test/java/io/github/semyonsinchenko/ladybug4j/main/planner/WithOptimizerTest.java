@@ -28,7 +28,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 
-/** Optimizer passes over {@code WITH} plans (change 115, D5). */
+/** Optimizer passes over {@code WITH} plans. */
 class WithOptimizerTest {
 
   /** WITH below a join, an aggregate, a top-k, a limit, a distinct, and a recursive extend. */

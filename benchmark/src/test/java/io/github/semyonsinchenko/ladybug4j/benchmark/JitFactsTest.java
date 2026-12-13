@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** The JIT facts of one fork (change 124.11, design D4). */
+/** The JIT facts of one fork. */
 class JitFactsTest {
 
   private static final String KERNEL = "io.example.LessThanInt64Kernel::denseUF";

@@ -55,9 +55,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 113, design D6: node and relationship values export as structs of their fields in type
- * order, with the top-level field metadata {@code ladybug4j.graph_value}, borrowing the result
- * batches' buffers without a conversion copy; a field-less value fails before anything is retained.
+ * Node and relationship values export as structs of their fields in type order, with the top-level
+ * field metadata {@code ladybug4j.graph_value}, borrowing the result batches' buffers without a
+ * conversion copy; a field-less value fails before anything is retained.
  */
 class ArrowGraphValueExportTest {
 
@@ -250,8 +250,8 @@ class ArrowGraphValueExportTest {
   }
 
   /**
-   * Change 135.20: the last release marked every slice closed; the bytes return once, when the
-   * result's stream region closes with the test's own holder token.
+   * The last release marked every slice closed; the bytes return once, when the result's stream
+   * region closes with the test's own holder token.
    */
   private void assertReturnedWithTheRegion(String what) {
     assertEquals(0, holder.governor().resultRegion().openMemberBytes(), what);
@@ -474,7 +474,7 @@ class ArrowGraphValueExportTest {
   }
 
   // ---------------------------------------------------------------------------------------------
-  // Change 114, design D7: path values and graph lists.
+  // Path values and graph lists.
 
   static final LogicalType PATH = LogicalType.recursiveRel(NODE, REL);
   static final List<String> PATH_NAMES = List.of("p", "ns");

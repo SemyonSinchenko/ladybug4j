@@ -34,11 +34,11 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * The binder-delta scenarios of change 124 over an in-memory catalog: timestamp property types,
- * literal conversion with native's offset rule, string constants compared with timestamps, common
- * types, explicit casts and their folding, aggregates, and timestamp parameters. The native
- * captures of the same behaviors are the {@code temporal-*} entries of the binder corpus; the
- * scenarios where Ladybug4j fails earlier than or beyond native are pinned only here.
+ * The timestamp binding scenarios over an in-memory catalog: timestamp property types, literal
+ * conversion with native's offset rule, string constants compared with timestamps, common types,
+ * explicit casts and their folding, aggregates, and timestamp parameters. The native captures of
+ * the same behaviors are the {@code temporal-*} entries of the binder corpus; the scenarios where
+ * Ladybug4j fails earlier than or beyond native are pinned only here.
  */
 class TimestampBindingTest {
 
@@ -158,8 +158,7 @@ class TimestampBindingTest {
 
   /**
    * Every timestamp type applies the UTC offset, beyond native, whose {@code TIMESTAMP} parser
-   * ignores it and binds 0 for the first item (corpus entry {@code temporal-literal-offsets},
-   * change 135.17 D14).
+   * ignores it and binds 0 for the first item (corpus entry {@code temporal-literal-offsets}).
    */
   @Test
   void offsets() {

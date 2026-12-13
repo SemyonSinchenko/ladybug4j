@@ -13,12 +13,12 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Ladybug4j step 0 (design D3, D4): native chooses join order inside its statistics-aware planner;
- * the Ladybug4j planner is statistics-free, so the optimizer re-plans. Each query graph is
- * enumerated with cost-aware retention under the native cost model, the cheapest complete plan wins
- * with ties kept in enumeration order, and the statement is assembled through the public planner
- * assembly. Without usable statistics the planner's reference join order stays. A graph that binds
- * no table keeps its empty result, as native {@code appendEmptyResult} does.
+ * Ladybug4j step 0: native chooses join order inside its statistics-aware planner; the Ladybug4j
+ * planner is statistics-free, so the optimizer re-plans. Each query graph is enumerated with
+ * cost-aware retention under the native cost model, the cheapest complete plan wins with ties kept
+ * in enumeration order, and the statement is assembled through the public planner assembly. Without
+ * usable statistics the planner's reference join order stays. A graph that binds no table keeps its
+ * empty result, as native {@code appendEmptyResult} does.
  *
  * <p>With the subplan trace on, the trace also lists every retained subplan of every enumerated
  * query graph with its planning cardinality and cost, for comparing join order with native's.

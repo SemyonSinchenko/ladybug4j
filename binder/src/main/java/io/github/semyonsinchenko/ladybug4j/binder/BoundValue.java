@@ -229,8 +229,8 @@ public sealed interface BoundValue {
   }
 
   /**
-   * A list query parameter value (change 156.3), typed as native types a list parameter; never a
-   * literal of the query text, which stays a {@code LIST_CREATION} call.
+   * A list query parameter value, typed as native types a list parameter; never a literal of the
+   * query text, which stays a {@code LIST_CREATION} call.
    */
   record ListValue(ListConstant value) implements BoundValue {
     public ListValue {
@@ -263,8 +263,8 @@ public sealed interface BoundValue {
   }
 
   /**
-   * A {@code BLOB} constant (change 158): its bytes, which need not be UTF-8; native renders it
-   * with {@code Blob::toString}.
+   * A {@code BLOB} constant: its bytes, which need not be UTF-8; native renders it with {@code
+   * Blob::toString}.
    */
   record BlobValue(Utf8Constant value) implements BoundValue {
     public BlobValue {
@@ -278,8 +278,8 @@ public sealed interface BoundValue {
   }
 
   /**
-   * A {@code UUID} constant (change 158) as its stored {@code INT128} words, the top bit flipped;
-   * native renders it as lower-case 8-4-4-4-12 text.
+   * A {@code UUID} constant as its stored {@code INT128} words, the top bit flipped; native renders
+   * it as lower-case 8-4-4-4-12 text.
    */
   record UuidValue(long low, long high) implements BoundValue {
     @Override

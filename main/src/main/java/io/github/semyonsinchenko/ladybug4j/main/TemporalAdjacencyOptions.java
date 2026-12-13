@@ -3,9 +3,8 @@ package io.github.semyonsinchenko.ladybug4j.main;
 import java.util.List;
 
 /**
- * Whether a database builds temporal adjacencies (change 149): derived, in-memory, time-ordered
- * relationship adjacencies that let an extend with a window predicate read only the edges inside
- * the window.
+ * Whether a database builds temporal adjacencies: derived, in-memory, time-ordered relationship
+ * adjacencies that let an extend with a window predicate read only the edges inside the window.
  *
  * <ul>
  *   <li>{@link Mode#OFF}: never built; every extend reads every edge.

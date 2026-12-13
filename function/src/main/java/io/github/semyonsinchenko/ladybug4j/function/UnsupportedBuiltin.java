@@ -6,7 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 /**
  * A native {@code v0.22.1} built-in function that Ladybug4j does not implement yet; {@link
  * #reject(String)} raises the stable diagnostic instead of the native "does not exist" error, which
- * would misreport a valid query (design D4).
+ * would misreport a valid query.
  */
 public final class UnsupportedBuiltin {
 

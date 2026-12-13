@@ -356,8 +356,8 @@ final class ListFunctionBinder {
   /**
    * The result type of a function whose result length differs from its first argument's: the
    * argument's type, or {@code LIST(child)} for an {@code ARRAY}. Native {@code v0.22.1} returns
-   * the {@code ARRAY} type with the argument's fixed length; beyond native (change 135.17, D8), as
-   * upstream {@code 52e341de1} and {@code 0a65a7c7c} fixed.
+   * the {@code ARRAY} type with the argument's fixed length; beyond native, as upstream {@code
+   * 52e341de1} and {@code 0a65a7c7c} fixed.
    */
   private static LogicalType lengthChangingResult(LogicalType argument) {
     return argument.id() == LogicalTypeId.ARRAY
@@ -368,7 +368,7 @@ final class ListFunctionBinder {
   /**
    * Native {@code list_append_function.cpp} and {@code list_prepend_function.cpp bindFunc} with the
    * append type resolver. A mismatch names the bound function {@code name}; native {@code v0.22.1}
-   * names {@code LIST_APPEND} for both (change 135.17, D8, as upstream {@code 0a65a7c7c} fixed).
+   * names {@code LIST_APPEND} for both (as upstream {@code 0a65a7c7c} fixed).
    */
   private static Binding append(String name, List<BoundExpression> children, SourceSpan span) {
     LogicalType list = children.get(0).type();

@@ -18,11 +18,11 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * The fused extend of change 135.1 (bound group flattened in place, each bound node served as a
- * range of one decoded batch) against a row-by-row Java reference over a seeded graph: empty lists,
- * short lists, hubs at and around the batch capacity and longer than two batches, nullable edge
- * properties, both directions, two hops (unsorted bound batches), a scan predicate, grouping, an
- * optional match and a limit.
+ * The fused extend (bound group flattened in place, each bound node served as a range of one
+ * decoded batch) against a row-by-row Java reference over a seeded graph: empty lists, short lists,
+ * hubs at and around the batch capacity and longer than two batches, nullable edge properties, both
+ * directions, two hops (unsorted bound batches), a scan predicate, grouping, an optional match and
+ * a limit.
  */
 class ExtendWindowDifferentialTest {
 

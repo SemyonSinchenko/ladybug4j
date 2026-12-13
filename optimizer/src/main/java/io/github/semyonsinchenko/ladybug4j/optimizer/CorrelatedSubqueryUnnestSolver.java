@@ -9,12 +9,12 @@ import io.github.semyonsinchenko.ladybug4j.planner.SipDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
 
 /**
- * Native {@code CorrelatedSubqueryUnnestSolver} (changes 116 and 117): every hash join over an
- * accumulate, the correlated optional leg or subquery, gets {@code BUILD_DEPENDS_ON_PROBE} and
- * {@code PROBE_TO_BUILD}, so the accumulate finishes before the build side's expressions scan reads
- * it. Native checks no join type. Its semi-mask position is kept, so a planner prohibition
- * survives. The link from each expressions scan to its accumulate is derived, not stored ({@link
- * CorrelatedScans}); the pass checks that every scan has one.
+ * Native {@code CorrelatedSubqueryUnnestSolver}: every hash join over an accumulate, the correlated
+ * optional leg or subquery, gets {@code BUILD_DEPENDS_ON_PROBE} and {@code PROBE_TO_BUILD}, so the
+ * accumulate finishes before the build side's expressions scan reads it. Native checks no join
+ * type. Its semi-mask position is kept, so a planner prohibition survives. The link from each
+ * expressions scan to its accumulate is derived, not stored ({@link CorrelatedScans}); the pass
+ * checks that every scan has one.
  */
 final class CorrelatedSubqueryUnnestSolver extends NativePass {
 

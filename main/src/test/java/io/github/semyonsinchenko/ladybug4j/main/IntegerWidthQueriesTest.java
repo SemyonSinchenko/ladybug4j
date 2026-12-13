@@ -25,7 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 121 end to end over the native fixture {@code int-widths-db}, with 1 and 3 workers in
+ * Integer widths end to end over the native fixture {@code int-widths-db}, with 1 and 3 workers in
  * interpreted, eager and adaptive execution; every query also returns the database's query memory
  * to its baseline. Expected values come from the fixture's committed {@code expected-values.json},
  * which the generator verified against native's rows, computed here with {@link BigInteger}. The
@@ -193,7 +193,7 @@ class IntegerWidthQueriesTest {
         widths,
         "MATCH (n:I) RETURN n.id, n.int32_mix % CAST(7 AS INT32)",
         projected(r -> nullable(cell(r, "int32_mix"), v -> v.remainder(BigInteger.valueOf(7)))));
-    // Unsigned negation is checked (change 135.17, D10): 0 negates to 0, and every other value
+    // Unsigned negation is checked: 0 negates to 0, and every other value
     // fails with the message of 0 - x, where native wraps.
     assertRows(
         widths,

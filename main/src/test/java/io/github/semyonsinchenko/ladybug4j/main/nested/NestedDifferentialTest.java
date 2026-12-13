@@ -44,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.function.Supplier;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -56,6 +57,7 @@ import org.junit.jupiter.api.Timeout;
  * eager, and adaptive tiers must each return the reference values and first error.
  */
 @Timeout(600)
+@Tag("slow")
 class NestedDifferentialTest {
 
   private static final FunctionRegistry REGISTRY = FunctionRegistry.builtIn();

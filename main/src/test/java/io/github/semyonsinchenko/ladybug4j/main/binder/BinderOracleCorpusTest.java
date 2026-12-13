@@ -21,6 +21,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.SupportStatus;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.testing.NativeErrors;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionContracts;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
@@ -32,10 +33,10 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 
 /**
- * Differential binding against the released Ladybug {@code v0.22.1} library (design D10): every
- * natively bound entry binds with the native column names and type IDs (and, for constant
- * projections, the native folded values), every error entry fails with the exact native message at
- * the recorded span, and every unsupported entry fails with its stable feature.
+ * Differential binding against the released Ladybug {@code v0.22.1} library: every natively bound
+ * entry binds with the native column names and type IDs (and, for constant projections, the native
+ * folded values), every error entry fails with the exact native message at the recorded span, and
+ * every unsupported entry fails with its stable feature.
  */
 class BinderOracleCorpusTest {
 
@@ -88,8 +89,9 @@ class BinderOracleCorpusTest {
     } catch (io.github.semyonsinchenko.ladybug4j.parser.ConversionException e) {
       // Native's transformer rejects a literal it cannot convert, such as an integer beyond
       // UINT128, before binding.
-      if (!e.getMessage().equals(entry.message())) {
-        return "message " + e.getMessage() + " but native " + entry.message();
+      String outcome = outcomeMismatch(entry.message(), e.getMessage());
+      if (outcome != null) {
+        return outcome;
       }
       return e.span().startOffset() == entry.spanStart()
           ? null
@@ -106,14 +108,11 @@ class BinderOracleCorpusTest {
               entry.parameters());
     } catch (BinderException e) {
       // Native's binder error names the wrong function; Ladybug4j's corrected message is pinned by
-      // unit tests, so only its departure from native's is checked here.
+      // unit tests, so only the binder error itself is required here.
       if (entry.intent().equals("beyond-native") && "error-message".equals(entry.nativeFailure())) {
-        return e.getMessage().equals(entry.message())
-            ? "native's defective message " + e.getMessage()
-            : null;
+        return null;
       }
-      // Native folds a wrapped value; Ladybug4j's overflow error is pinned by unit tests (change
-      // 135.17, D10).
+      // Native folds a wrapped value; Ladybug4j's overflow error is pinned by unit tests.
       if (entry.intent().equals("beyond-native") && "wraps".equals(entry.nativeFailure())) {
         return e.getMessage().startsWith("Overflow exception: ")
             ? null
@@ -124,9 +123,9 @@ class BinderOracleCorpusTest {
           || entry.intent().equals("beyond-native")) {
         return "unexpected binder error: " + e.getMessage();
       }
-      String expected = withDecimalCount(entry.message());
-      if (!e.getMessage().equals(expected)) {
-        return "message " + e.getMessage() + " but native " + expected;
+      String outcome = outcomeMismatch(withDecimalCount(entry.message()), e.getMessage());
+      if (outcome != null) {
+        return outcome;
       }
       String text = e.span().textOf(entry.query());
       if (e.span().startOffset() != entry.spanStart() || !text.equals(entry.spanText())) {
@@ -225,8 +224,25 @@ class BinderOracleCorpusTest {
   }
 
   /**
-   * Native's message, with Ladybug4j's two COUNT-over-decimal overloads (change 123, I14) at the
-   * end of a COUNT mismatch's "Expected:" list.
+   * Why {@code actual} lacks the outcome of native's captured message, or null when it has it: the
+   * same category and every quoted fragment of native's message (test-policy "Open-question
+   * categories of the semantic oracle area"), not native's exact wording.
+   */
+  private static String outcomeMismatch(String nativeMessage, String actual) {
+    if (!NativeErrors.category(nativeMessage).equals(NativeErrors.category(actual))) {
+      return "message " + actual + " but native " + nativeMessage;
+    }
+    for (String fragment : NativeErrors.quotedFragments(nativeMessage)) {
+      if (!actual.contains(fragment)) {
+        return "message " + actual + " does not name " + fragment + ", native " + nativeMessage;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Native's message, with Ladybug4j's two COUNT-over-decimal overloads at the end of a COUNT
+   * mismatch's "Expected:" list.
    */
   private static String withDecimalCount(String nativeMessage) {
     if (nativeMessage == null
@@ -287,22 +303,28 @@ class BinderOracleCorpusTest {
             q1.parameters());
     assertNotNull(mismatch(renamed));
     NativeFixtures.CorpusEntry error = NativeFixtures.corpusEntry("variable-unknown");
-    NativeFixtures.CorpusEntry reworded =
-        new NativeFixtures.CorpusEntry(
-            error.id(),
-            error.intent(),
-            error.query(),
-            error.feature(),
-            error.nativeFailure(),
-            error.spanText(),
-            error.spanStart(),
-            error.outcome(),
-            error.phase(),
-            error.message() + "!",
-            error.columns(),
-            error.rows(),
-            error.parameters());
-    assertNotNull(mismatch(reworded));
+    String message = error.message();
+    String otherCategory = "Catalog exception" + message.substring(message.indexOf(": "));
+    assertNotNull(mismatch(withMessage(error, otherCategory)));
+    assertNotNull(mismatch(withMessage(error, message + " \"absent\"")));
+  }
+
+  private static NativeFixtures.CorpusEntry withMessage(
+      NativeFixtures.CorpusEntry entry, String message) {
+    return new NativeFixtures.CorpusEntry(
+        entry.id(),
+        entry.intent(),
+        entry.query(),
+        entry.feature(),
+        entry.nativeFailure(),
+        entry.spanText(),
+        entry.spanStart(),
+        entry.outcome(),
+        entry.phase(),
+        message,
+        entry.columns(),
+        entry.rows(),
+        entry.parameters());
   }
 
   @Test
@@ -350,7 +372,7 @@ class BinderOracleCorpusTest {
       }
     }
     for (var descriptor : REGISTRY.descriptors()) {
-      // The underscore names are change 145's kernels, covered by its differential tests.
+      // The underscore names are internal kernels, covered by their own differential tests.
       if (!descriptor.name().startsWith("_")
           && descriptor.overloads().stream().anyMatch(o -> o.isImplemented())) {
         // An alias entry binds to its function's overloads, e.g. DATE to TO_DATE and
@@ -372,7 +394,7 @@ class BinderOracleCorpusTest {
       }
     }
     reachable.add(FunctionContracts.UNSUPPORTED_BUILTIN.diagnosticId());
-    // Change 157: the table functions this engine does not implement fail while binding a CALL.
+    // The table functions this engine does not implement fail while binding a CALL.
     reachable.add(FunctionContracts.TABLE_FUNCTIONS.diagnosticId());
     assertEquals(reachable, features);
   }

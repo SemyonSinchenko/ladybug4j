@@ -19,8 +19,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 153: {@code UNWIND} end to end through {@link InMemoryQueries}, with the results of
- * native's {@code unwind.test} cases on a small node table, and native's binder errors.
+ * {@code UNWIND} end to end through {@link InMemoryQueries}, with the results of native's {@code
+ * unwind.test} cases on a small node table, and native's binder errors.
  */
 class UnwindQueriesTest {
 

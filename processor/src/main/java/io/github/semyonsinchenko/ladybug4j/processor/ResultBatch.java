@@ -463,7 +463,7 @@ public final class ResultBatch implements AutoCloseable {
     if (segment == null) {
       return null;
     }
-    // The first buffers of a row buffer are slices of one group (change 135.5), so a buffer
+    // The first buffers of a row buffer are slices of one group, so a buffer
     // starts at its slice offset in the retained allocation; a grown buffer starts at 0.
     RowBuffer.Published published = rows.retainForPublication(column, part);
     return new PublishedBuffer(published.retain(), segment.asReadOnly(), published.offset());

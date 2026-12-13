@@ -125,7 +125,7 @@ public final class QueryParameters {
     return with(name, new BoundValue.FloatValue(value));
   }
 
-  /** A copy with {@code name} set to {@code value} as a {@code UUID} (change 158). */
+  /** A copy with {@code name} set to {@code value} as a {@code UUID}. */
   public QueryParameters withUuid(String name, java.util.UUID value) {
     Objects.requireNonNull(value, "value");
     // The stored form: the canonical value with its top bit flipped, as native stores it.
@@ -135,17 +135,17 @@ public final class QueryParameters {
             value.getLeastSignificantBits(), value.getMostSignificantBits() ^ Long.MIN_VALUE));
   }
 
-  /** A copy with {@code name} set to a copy of {@code value} as a {@code BLOB} (change 158). */
+  /** A copy with {@code name} set to a copy of {@code value} as a {@code BLOB}. */
   public QueryParameters withBlob(String name, byte[] value) {
     Objects.requireNonNull(value, "value");
     return with(name, new BlobBytes(value.clone()));
   }
 
   /**
-   * A copy with {@code name} set to a list of {@code values} (change 156.3): {@code null}, {@code
-   * Boolean}, {@code Long}, {@code Integer}, {@code Short} or {@code Byte} as {@code INT64}, {@code
-   * Double} or {@code Float} as {@code DOUBLE}, {@code String}, and nested lists; the element type
-   * follows native's typing of a list parameter ({@link ListConstant}).
+   * A copy with {@code name} set to a list of {@code values}: {@code null}, {@code Boolean}, {@code
+   * Long}, {@code Integer}, {@code Short} or {@code Byte} as {@code INT64}, {@code Double} or
+   * {@code Float} as {@code DOUBLE}, {@code String}, and nested lists; the element type follows
+   * native's typing of a list parameter ({@link ListConstant}).
    *
    * @throws IllegalArgumentException for another element type or elements native cannot join
    */
@@ -154,7 +154,7 @@ public final class QueryParameters {
     return with(name, ListConstant.of(values));
   }
 
-  /** A copy with {@code name} set to the typed list {@code value} (change 156.3). */
+  /** A copy with {@code name} set to the typed list {@code value}. */
   public QueryParameters withList(String name, ListConstant value) {
     Objects.requireNonNull(value, "value");
     return with(name, value);

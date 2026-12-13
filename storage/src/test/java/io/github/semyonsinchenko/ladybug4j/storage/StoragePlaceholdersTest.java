@@ -85,14 +85,6 @@ class StoragePlaceholdersTest {
     return failure.diagnosticId();
   }
 
-  @Test
-  void spillingFailsBeforeCreatingAnyFile(@TempDir Path tempDir) {
-    UnsupportedFeatureException failure =
-        assertThrows(UnsupportedFeatureException.class, () -> Spilling.spill(tempDir));
-    assertEquals("LBJ-storage-spilling", failure.diagnosticId());
-    assertTrue(listIsEmpty(tempDir));
-  }
-
   private static boolean listIsEmpty(Path dir) {
     try (var files = Files.list(dir)) {
       return files.toList().isEmpty();

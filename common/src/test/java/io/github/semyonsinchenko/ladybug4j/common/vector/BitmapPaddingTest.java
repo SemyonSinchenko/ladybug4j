@@ -20,10 +20,9 @@ import org.apache.arrow.vector.BigIntVector;
 import org.junit.jupiter.api.Test;
 
 /**
- * Readable padding past the last bitmap word (change 124.11, design D1): every bitmap the engine
- * allocates carries {@link Validity#PADDING_BYTES} zero bytes past its last bit, so kernels load
- * its words without an end-of-buffer path; foreign bitmaps keep the checked path, and exports keep
- * their lengths.
+ * Readable padding past the last bitmap word: every bitmap the engine allocates carries {@link
+ * Validity#PADDING_BYTES} zero bytes past its last bit, so kernels load its words without an
+ * end-of-buffer path; foreign bitmaps keep the checked path, and exports keep their lengths.
  */
 class BitmapPaddingTest {
 

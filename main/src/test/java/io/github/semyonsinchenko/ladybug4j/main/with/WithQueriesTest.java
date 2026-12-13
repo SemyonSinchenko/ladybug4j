@@ -42,9 +42,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 115 execution: {@code WITH} queries over an in-memory graph map onto the existing
- * operators and return hand-derived results with 1 and 3 workers in interpreted, eager and adaptive
- * execution; failures in a later part release everything.
+ * {@code WITH} queries over an in-memory graph map onto the existing operators and return
+ * hand-derived results with 1 and 3 workers in interpreted, eager and adaptive execution; failures
+ * in a later part release everything.
  *
  * <p>Graph: {@code N} persons {@code P(id, grp = id % 4)}; person {@code i} knows {@code i+1, i+2,
  * i+3} (mod {@code N}) and studies at organisation {@code i % 3} of {@code O(id, name = "o" + id)};
@@ -175,7 +175,7 @@ class WithQueriesTest {
 
   /**
    * A WITH predicate after ORDER BY, SKIP, LIMIT or DISTINCT filters the rows the projection body
-   * kept, as native plans it (change 149.1).
+   * kept, as native plans it.
    */
   @Test
   void predicateAfterSkipLimitOrDistinct() {
@@ -275,10 +275,10 @@ class WithQueriesTest {
   }
 
   /**
-   * A carried aggregate in a later {@code WITH … WHERE} and {@code ORDER BY} reads its column
-   * (change 124.3). Persons {@code a.id < 20} know {@code a+1 .. a+3}. Weighting a multiple of 4
-   * with 4, another even id with 2 and an odd id with 1 gives 4, 7, 6 and 7 per person for {@code
-   * grp} 0 to 3, and each group has five persons.
+   * A carried aggregate in a later {@code WITH … WHERE} and {@code ORDER BY} reads its column.
+   * Persons {@code a.id < 20} know {@code a+1 .. a+3}. Weighting a multiple of 4 with 4, another
+   * even id with 2 and an odd id with 1 gives 4, 7, 6 and 7 per person for {@code grp} 0 to 3, and
+   * each group has five persons.
    */
   @Test
   void carriedAggregateInALaterWhereAndOrderBy() {
@@ -355,7 +355,7 @@ class WithQueriesTest {
   /**
    * A semi mask from the join's build side must not reach the scan below the WITH's top-k: the
    * first 30 persons are kept, of whom only six like an organisation. Native {@code v0.22.1} masks
-   * the scan and returns the first 30 persons that like one (change 115 note I10).
+   * the scan and returns the first 30 persons that like one.
    */
   @Test
   void aSemiMaskStaysAboveAWithTopK() {
@@ -373,7 +373,7 @@ class WithQueriesTest {
 
   @Test
   void matchAfterAKeylessAggregate() {
-    // Change 154: the parts share no node, so they join by a cross product.
+    // The parts share no node, so they join by a cross product.
     List<String> expected = new ArrayList<>();
     for (long i = 0; i < N; i++) {
       expected.add(row(i, (long) N));

@@ -18,10 +18,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 151.4, `processor/pipeline-runtime` "Vector capacity per pipeline": a pipeline with an
- * extend runs at 1,024 rows and says so in `EXPLAIN`, a scan-only pipeline keeps the execution
- * capacity, and results equal across execution capacities, so mixed capacities meet at the pipeline
- * boundaries.
+ * `processor/pipeline-runtime` "Vector capacity per pipeline": a pipeline with an extend runs at
+ * 1,024 rows and says so in `EXPLAIN`, a scan-only pipeline keeps the execution capacity, and
+ * results equal across execution capacities, so mixed capacities meet at the pipeline boundaries.
  */
 class PipelineCapacityTest {
 

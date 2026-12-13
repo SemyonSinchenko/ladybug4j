@@ -27,9 +27,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Change 112: every STRUCT, MAP and UNION column of {@code scan-struct-db} decodes its captured
- * native values. The expected values are the committed recipe values after the native SET updates,
- * and the generator verified them against its byte-level decode.
+ * Every STRUCT, MAP and UNION column of {@code scan-struct-db} decodes its captured native values.
+ * The expected values are the committed recipe values after the native SET updates, and the
+ * generator verified them against its byte-level decode.
  */
 class StructScanFixtureTest {
 

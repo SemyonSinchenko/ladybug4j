@@ -43,6 +43,10 @@ Today there is no line between the user API, an SPI and internals:
   `interrupted` flag (41).
 - The CLI streams output batch by batch through `read_next_batch` instead of materializing a table
   (40 non-goal; the iterator exists since 41).
+- Module boundaries handed over by change 003 (2026-12-13), decided together with the JPMS modules
+  so they are redrawn once: fold `transaction` (241 main lines, a 4.9 KB jar, storage snapshots only)
+  into `storage`; split `processor` (40.5k main lines, one package) into sub-packages whose
+  package-private internals JPMS can then keep unexported.
 
 ## Non-goals
 

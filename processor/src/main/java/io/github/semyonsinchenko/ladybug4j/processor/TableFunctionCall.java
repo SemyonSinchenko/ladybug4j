@@ -8,11 +8,11 @@ import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 import java.util.List;
 
 /**
- * Native {@code TableFunctionCall} of an in-query {@code CALL} (change 157): the source emitting
- * the rows the binder computed for a catalog table function, one value per output column at vector
- * slot {@code i} of its chunk, at most the chunk's capacity per batch. One worker claims the one
- * morsel. Values are {@code BOOL}, {@code INT32}, {@code INT64}, {@code UINT64}, {@code STRING} and
- * {@code STRING} lists.
+ * Native {@code TableFunctionCall} of an in-query {@code CALL}: the source emitting the rows the
+ * binder computed for a catalog table function, one value per output column at vector slot {@code
+ * i} of its chunk, at most the chunk's capacity per batch. One worker claims the one morsel. Values
+ * are {@code BOOL}, {@code INT32}, {@code INT64}, {@code UINT64}, {@code STRING} and {@code STRING}
+ * lists.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the rows are immutable bound values of
  * the plan, and every batch writes them into worker-owned vectors.

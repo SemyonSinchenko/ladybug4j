@@ -48,7 +48,7 @@ final class HashJoinBuild implements PhysicalOperator {
   private final ResultSetDescriptor descriptor;
   private final boolean uniqueKeys;
   private final long rowLimit;
-  // Change 141: an intersect build; its first list group's column sortColumn, the intersect
+  // An intersect build; its first list group's column sortColumn, the intersect
   // node's ID, is sorted per batch (-1 when that ID is flat, a list of one).
   private final boolean intersect;
   private final int sortColumn;
@@ -206,7 +206,7 @@ final class HashJoinBuild implements PhysicalOperator {
     return table;
   }
 
-  /** The build spills partition runs (change 140). */
+  /** The build spills partition runs. */
   @Override
   public boolean spillable() {
     return true;
@@ -277,7 +277,7 @@ final class HashJoinBuild implements PhysicalOperator {
     private final ValueVector hashes;
     private final OperatorStageTap tap;
     private HashTable.WorkerPartitions partitions;
-    // Change 140: the worker's spillable consumer while the sink runs; null without spilling.
+    // The worker's spillable consumer while the sink runs; null without spilling.
     private HashTableConsumer consumer;
 
     LocalState(WorkerContext worker, OperatorLocalState input) {

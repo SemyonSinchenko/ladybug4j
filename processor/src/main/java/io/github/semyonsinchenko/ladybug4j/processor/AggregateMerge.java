@@ -17,10 +17,10 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
 /**
- * The merge of one hash-table partition's runs (change 43 design D5): an open-addressing directory
- * of {@code nextPowerOfTwo(2 * entries)} slots, each holding an entry handle plus one, that finds
- * the first entry, the representative, of each key, and a bitmap marking the entries combined into
- * a representative. Both live in one buffer leased per partition and released before the next
+ * The merge of one hash-table partition's runs: an open-addressing directory of {@code
+ * nextPowerOfTwo(2 * entries)} slots, each holding an entry handle plus one, that finds the first
+ * entry, the representative, of each key, and a bitmap marking the entries combined into a
+ * representative. Both live in one buffer leased per partition and released before the next
  * partition.
  *
  * <p>Lifetime: one merge of one partition on one thread; {@link #close()} is idempotent.

@@ -5,8 +5,8 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 
 /**
  * Native {@code TableFunction} catalog entries this engine does not implement: the binder computes
- * the catalog table functions of change 157, and {@link #reject(String)} raises the stable
- * diagnostic for every other one, before any lookup state is built.
+ * the catalog table functions, and {@link #reject(String)} raises the stable diagnostic for every
+ * other one, before any lookup state is built.
  */
 public final class TableFunctions {
 

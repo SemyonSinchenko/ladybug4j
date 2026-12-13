@@ -32,8 +32,8 @@ import java.util.List;
 /**
  * Deterministic plan text: native {@code LogicalOperator::toString} layout with structural operator
  * IDs, schemas by unique name, and alternatives, followed only when set by the rewrite fields (SIP,
- * chosen scan, pushed predicates) and estimates, so planner output prints as in stage 13; and
- * native {@code LogicalPlanUtil::encodeJoin}.
+ * chosen scan, pushed predicates) and estimates, so unrewritten planner output prints without them;
+ * and native {@code LogicalPlanUtil::encodeJoin}.
  */
 final class PlanPrinter {
 
@@ -93,7 +93,7 @@ final class PlanPrinter {
 
   /** The {@code sip:}, {@code scan:}, {@code predicates:}, and {@code limit:} lines when set. */
   private static void rewriteFields(LogicalOperator operator, String padding, StringBuilder out) {
-    // The kinds an optional match adds (change 116); inner joins and regular operators print as
+    // The kinds an optional match adds; inner joins and regular operators print as
     // before.
     if (operator instanceof HashJoin join && join.joinType() != JoinType.INNER) {
       out.append(padding).append("  join: ").append(join.joinType().name()).append('\n');

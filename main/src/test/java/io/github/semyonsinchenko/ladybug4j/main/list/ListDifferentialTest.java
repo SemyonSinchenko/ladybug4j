@@ -26,6 +26,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -37,6 +38,7 @@ import org.junit.jupiter.api.Timeout;
  * errors must agree.
  */
 @Timeout(300)
+@Tag("slow")
 class ListDifferentialTest {
 
   private static final FunctionRegistry REGISTRY = FunctionRegistry.builtIn();
@@ -73,7 +75,7 @@ class ListDifferentialTest {
           "list_transform(n.l, x -> [10, 20][x] < [n.k][x])",
           "list_filter(n.l, x -> [x][n.k] > [1, 2, 3][x])",
           "list_transform(n.m, y -> list_transform([y, n.k], z -> [7][z] = [8, 9][y]))",
-          // Change 114 quantifiers: per-parent counts with captured thresholds and errors.
+          // Quantifiers: per-parent counts with captured thresholds and errors.
           "all(x IN n.l WHERE x > n.k)",
           "any(x IN n.l WHERE x = n.k)",
           "none(y IN n.s WHERE y = n.x)",

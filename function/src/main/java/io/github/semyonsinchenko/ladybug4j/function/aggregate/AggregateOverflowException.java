@@ -11,7 +11,7 @@ public final class AggregateOverflowException extends RuntimeException {
   /** Native {@code Int128_t::Add}'s message, prefixed as native {@code OverflowException} does. */
   public static final String INT128_ADD = "Overflow exception: INT128 is out of range: cannot add.";
 
-  /** Native {@code UInt128_t::Add}'s message, for an unsigned sum (change 123). */
+  /** Native {@code UInt128_t::Add}'s message, for an unsigned sum. */
   public static final String UINT128_ADD =
       "Overflow exception: UINT128 is out of range: cannot add.";
 

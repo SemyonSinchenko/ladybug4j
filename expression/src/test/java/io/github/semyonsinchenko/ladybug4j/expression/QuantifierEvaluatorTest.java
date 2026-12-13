@@ -23,10 +23,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 114 quantifiers in the list lambda evaluator: per-parent counts over lists that span
- * several child batches, under ALL, INDEXED and BITMASK selections with a captured threshold per
- * parent; unselected parents are not evaluated; an interrupted quantifier stops between child
- * batches without publishing and leaves nothing outstanding.
+ * Quantifiers in the list lambda evaluator: per-parent counts over lists that span several child
+ * batches, under ALL, INDEXED and BITMASK selections with a captured threshold per parent;
+ * unselected parents are not evaluated; an interrupted quantifier stops between child batches
+ * without publishing and leaves nothing outstanding.
  */
 @Timeout(120)
 class QuantifierEvaluatorTest {

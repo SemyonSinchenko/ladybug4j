@@ -15,12 +15,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Scan predicate stage order by estimated pass fraction (change 135.8, design D2): within the
- * fixed-width class, a node scan's stages run in ascending native selectivity, the ordered
- * comparisons of one column adjacent as one range group, and every order returns the rows of the
- * hand-filtered data. The in-memory benchmark data's {@code Comment.creationDate} spans 2010-2012,
- * so a window of a few days passes far fewer rows than a conjunct with native's fixed 0.1. The
- * extend's order is in {@link ExtendPredicateOrderTest}.
+ * Scan predicate stage order by estimated pass fraction: within the fixed-width class, a node
+ * scan's stages run in ascending native selectivity, the ordered comparisons of one column adjacent
+ * as one range group, and every order returns the rows of the hand-filtered data. The in-memory
+ * benchmark data's {@code Comment.creationDate} spans 2010-2012, so a window of a few days passes
+ * far fewer rows than a conjunct with native's fixed 0.1. The extend's order is in {@link
+ * ExtendPredicateOrderTest}.
  */
 class ScanPredicateOrderTest {
 

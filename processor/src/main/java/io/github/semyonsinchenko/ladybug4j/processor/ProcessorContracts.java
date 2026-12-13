@@ -35,7 +35,7 @@ public final class ProcessorContracts {
               + "generations, alternating result-state shapes, published-slot discard, and leak "
               + "diagnostics at close");
 
-  /** A prepared statement's worker data chunks kept between its executions (change 135.9). */
+  /** A prepared statement's worker data chunks kept between its executions. */
   public static final SupportEntry RETAINED_CHUNKS =
       implemented(
           "processor",
@@ -502,7 +502,7 @@ public final class ProcessorContracts {
               + " directly to its offset with table-ID, bounds, and visibility checks and no index"
               + " probe, reading the node's remaining properties into reused output vectors");
 
-  /** TableFunctionCall (change 157). */
+  /** TableFunctionCall. */
   public static final SupportEntry TABLE_FUNCTION_CALL =
       implemented(
           "processor",
@@ -663,12 +663,12 @@ public final class ProcessorContracts {
           "one-morsel single-table equality scan of a non-primary ART index, native"
               + " SECONDARY_INDEX_SCAN, emitting every visible row with the key in ascending offset"
               + " order and reporting the NATIVE or REBUILT mode; range scans and other index types"
-              + " are not mapped (change 129.3)");
+              + " are not mapped");
 
   /**
-   * FactorizedAccumulate: a regular accumulate with unflat payloads maps (change 115), and so does
-   * an unmarked optional one (change 116); payloads in several groups are stored as factorized
-   * tuples (change 142); a marked accumulate is not representable.
+   * FactorizedAccumulate: a regular accumulate with unflat payloads maps, and so does an unmarked
+   * optional one; payloads in several groups are stored as factorized tuples; a marked accumulate
+   * is not representable.
    */
   public static final SupportEntry FACTORIZED_ACCUMULATE =
       partial(
@@ -682,7 +682,7 @@ public final class ProcessorContracts {
               + " repeated per multiplicity; an optional one yields one null row over empty input;"
               + " marked accumulates are not mapped");
 
-  /** Unwind: native UNWIND over one list per input tuple (change 153). */
+  /** Unwind: native UNWIND over one list per input tuple. */
   public static final SupportEntry UNWIND =
       partial(
           "processor",
@@ -717,7 +717,7 @@ public final class ProcessorContracts {
               + " spill as Arrow IPC, and the probe plans passes from measured run bytes: below a"
               + " sink over a repeatable source with no LIMIT or SKIP under the probe the pipeline"
               + " runs once per group of partitions or sub-partition, each probe tuple decided in"
-              + " one pass and null keys in the first (change 140); any other probe, including one"
+              + " one pass and null keys in the first; any other probe, including one"
               + " in the root pipeline, reads its whole table back and fails with"
               + " LBJ-processor-memory-limit when it does not fit; joins on other keys, including"
               + " optional legs and subqueries correlated through a property, are not mapped");
@@ -756,7 +756,7 @@ public final class ProcessorContracts {
               + " bitmaps merged by union at finalize, mask edges ordering every producer pipeline"
               + " before its consumers; path and node-ID-list keys and GDS targets are not mapped");
 
-  /** Worst-case optimal intersection over sorted neighbour lists (change 141). */
+  /** Worst-case optimal intersection over sorted neighbour lists. */
   public static final SupportEntry INTERSECT =
       implemented(
           "processor",
@@ -788,10 +788,7 @@ public final class ProcessorContracts {
               + " and read back whole for every probe batch through a worker-local cursor; an"
               + " optional one yields a row of nulls over an empty build");
 
-  /**
-   * Aggregate: native HashAggregate and SimpleAggregate with their finalize and scan operators
-   * (change 43).
-   */
+  /** Aggregate: native HashAggregate and SimpleAggregate with their finalize and scan operators. */
   public static final SupportEntry AGGREGATE =
       implemented(
           "processor",
@@ -820,12 +817,12 @@ public final class ProcessorContracts {
               + " partitions are a spillable consumer whose sealed runs (DISTINCT tables included)"
               + " are written as Arrow IPC and read back at the merge, and a partition larger than"
               + " the merge room merges in passes over sub-partitions of up to 7 levels of 4 hash"
-              + " bits (change 138); without one, or past the deepest level, memory denial fails"
+              + " bits; without one, or past the deepest level, memory denial fails"
               + " with LBJ-processor-memory-limit");
 
   /**
    * Distinct: native HashAggregate without aggregates and its HashAggregateScan, with the
-   * pushed-down limit cap (change 44).
+   * pushed-down limit cap.
    */
   public static final SupportEntry DISTINCT =
       implemented(
@@ -844,12 +841,12 @@ public final class ProcessorContracts {
               + " its directory's last reset, after which that worker completes the pipeline and"
               + " every worker stops pulling its input at its next batch or morsel, and the limit"
               + " above selects the rows; limit 0 records no cap; with a spill directory its"
-              + " state spills and merges as the grouped aggregate's does (change 138); without"
+              + " state spills and merges as the grouped aggregate's does; without"
               + " one, memory denial fails with LBJ-processor-memory-limit");
 
   /**
    * Order-by: native OrderBy, OrderByMerge, and OrderByScan, or TopK and TopKScan, as one sink and
-   * one result scan (change 45).
+   * one result scan.
    */
   public static final SupportEntry ORDER_BY =
       implemented(
@@ -878,10 +875,10 @@ public final class ProcessorContracts {
               + " filter; LIMIT 0 stores nothing; with a spill directory a full sort's workers"
               + " seal sorted runs into physically sorted blocks written as Arrow IPC, and the"
               + " scan merges them block by block, in passes when their blocks do not fit, while"
-              + " a top-k never spills (change 139); without one, memory denial fails with"
+              + " a top-k never spills; without one, memory denial fails with"
               + " LBJ-processor-memory-limit");
 
-  /** RecursiveExtend: the variable-length search of a recursive pattern (change 111). */
+  /** RecursiveExtend: the variable-length search of a recursive pattern. */
   public static final SupportEntry RECURSIVE_EXTEND =
       implemented(
           "processor",
@@ -895,7 +892,7 @@ public final class ProcessorContracts {
               + " intermediate nodes during the search; WSHORTEST and ALL WSHORTEST through the"
               + " weighted shortest search, with the cost column");
 
-  /** PathPropertyProbe: the recursive relationship's value over a tracking extend (change 114). */
+  /** PathPropertyProbe: the recursive relationship's value over a tracking extend. */
   public static final SupportEntry PATH_PROPERTY_PROBE =
       implemented(
           "processor",
@@ -907,7 +904,7 @@ public final class ProcessorContracts {
               + " and relationship hash-join build sides, elements left to right in the pattern; a"
               + " missing build row is an invariant failure");
 
-  /** CountExtendChain: native's per-offset path count of a linear chain (change 124.6). */
+  /** CountExtendChain: native's per-offset path count of a linear chain. */
   public static final SupportEntry COUNT_EXTEND_CHAIN =
       implemented(
           "processor",
@@ -918,7 +915,7 @@ public final class ProcessorContracts {
               + " counts propagated backward from the chain's far end, each hop parallel by"
               + " from-table offsets, every edge read once; a count outside INT64 fails");
 
-  /** CountAntiEdgeChain: native's LSQB q9 count arithmetic (change 124.6). */
+  /** CountAntiEdgeChain: native's LSQB q9 count arithmetic. */
   public static final SupportEntry COUNT_ANTI_EDGE_CHAIN =
       implemented(
           "processor",

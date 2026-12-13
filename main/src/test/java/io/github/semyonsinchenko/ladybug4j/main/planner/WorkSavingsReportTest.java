@@ -23,9 +23,9 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /**
- * The work-savings report (task 7.2): logical interpreter work of each optimized benchmark plan
- * against its reference plan on a fixed seeded graph, with statistics derived from that graph.
- * These are logical counts, not physical claims.
+ * The work-savings report: logical interpreter work of each optimized benchmark plan against its
+ * reference plan on a fixed seeded graph, with statistics derived from that graph. These are
+ * logical counts, not physical claims.
  *
  * <p>The golden records, per query, the totals line (rows summed over operators, property values
  * read, expanded edges, flattened rows) and the rows of every operator of both plans, keyed by

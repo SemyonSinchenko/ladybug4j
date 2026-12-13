@@ -25,8 +25,8 @@ public interface OperatorSharedState extends AutoCloseable {
 
   /**
    * Called by the coordinating thread after every worker of one pass of a pipeline run once per
-   * spilled-join pass ended, before the next pass starts (change 140, design D4); not after the
-   * last pass, which {@link #finalizeState()} follows.
+   * spilled-join pass ended, before the next pass starts; not after the last pass, which {@link
+   * #finalizeState()} follows.
    */
   default void passEnded() {}
 

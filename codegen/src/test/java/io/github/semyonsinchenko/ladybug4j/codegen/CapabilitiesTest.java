@@ -101,8 +101,8 @@ class CapabilitiesTest {
 
   /**
    * The logical type of an input of {@code kernel}: a decimal of the input's physical width when
-   * the kernel reads decimals (change 123), whose constants come from the logical types, else
-   * {@code ANY}. A downscale's input has scale 1, every other decimal scale 0.
+   * the kernel reads decimals, whose constants come from the logical types, else {@code ANY}. A
+   * downscale's input has scale 1, every other decimal scale 0.
    */
   private static LogicalType inputType(KernelDescriptor kernel, PhysicalTypeId physical) {
     return switch (kernel.implementation()) {
@@ -214,13 +214,11 @@ class CapabilitiesTest {
           kernel.toString());
       checked++;
     }
-    // Change 121 adds the comparison, arithmetic and cast kernels of every integer width; change
-    // 122 the 61 floating comparison, arithmetic and cast kernels (^ is a scalar-only kernel);
-    // change 123 the 227 INT128, UINT128 and decimal kernels; change 124 the 26 temporal casts;
-    // change 135.17 (D5) the 18 exact comparisons between mismatched exact types.
-    // Change 135.17 (D13) adds the six capped decimal products. Change 144 adds the 19 fusable
-    // interval comparisons and operators, change 145 the 30 fixed-width temporal kernels, change
-    // 156 STARTS_WITH and ENDS_WITH.
+    // The comparison, arithmetic and cast kernels of every integer width; the 61 floating
+    // comparison, arithmetic and cast kernels (^ is a scalar-only kernel); the 227 INT128, UINT128
+    // and decimal kernels; the 26 temporal casts; the 18 exact comparisons between mismatched
+    // exact types; the six capped decimal products; the 19 fusable interval comparisons and
+    // operators; the 30 fixed-width temporal kernels; STARTS_WITH and ENDS_WITH.
     assertEquals(574, checked);
   }
 

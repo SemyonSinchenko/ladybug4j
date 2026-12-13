@@ -30,11 +30,11 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 135.18: a per-value definition receives primitive operands and never reads a vector, view,
- * lease, or segment itself; operand access belongs to the loops that call it (kernel-emitter "One
- * per-value definition per scalar overload"). The scan reads the compiled {@code *Definitions}
- * classes of this package with the JDK Class-File API, so it checks the bytecode the build runs,
- * not the source text the body extractor parses.
+ * A per-value definition receives primitive operands and never reads a vector, view, lease, or
+ * segment itself; operand access belongs to the loops that call it (kernel-emitter "One per-value
+ * definition per scalar overload"). The scan reads the compiled {@code *Definitions} classes of
+ * this package with the JDK Class-File API, so it checks the bytecode the build runs, not the
+ * source text the body extractor parses.
  *
  * <p>Rules for every method of a definitions class: its descriptor and every member, type, and
  * call-site descriptor its code references name no type of the {@code common.vector} or {@code

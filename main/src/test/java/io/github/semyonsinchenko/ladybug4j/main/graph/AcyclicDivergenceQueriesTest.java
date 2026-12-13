@@ -31,11 +31,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 135.17 D12, GQL {@code ACYCLIC}: no node appears twice in a path, its end nodes included.
- * Over seeded small multigraphs with cycles, self-loops and parallel edges, in every codegen mode
- * with 1 and 4 workers, forward, backward and undirected patterns of bounds 1..1 to 1..4 return
- * exactly the paths of a plain-Java reference that enumerates every walk and keeps those whose
- * nodes are pairwise distinct; on directed patterns every row's {@code is_acyclic(p)} is true.
+ * GQL {@code ACYCLIC}: no node appears twice in a path, its end nodes included. Over seeded small
+ * multigraphs with cycles, self-loops and parallel edges, in every codegen mode with 1 and 4
+ * workers, forward, backward and undirected patterns of bounds 1..1 to 1..4 return exactly the
+ * paths of a plain-Java reference that enumerates every walk and keeps those whose nodes are
+ * pairwise distinct; on directed patterns every row's {@code is_acyclic(p)} is true.
  */
 @Timeout(300)
 class AcyclicDivergenceQueriesTest {
@@ -137,7 +137,7 @@ class AcyclicDivergenceQueriesTest {
       MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
       try (TaskScheduler scheduler = TaskScheduler.create(threads);
           Transaction transaction = storage.transaction()) {
-        MemoryScope scope = MemoryScope.create("change 135.17 D12 queries", ScopeRole.QUERY);
+        MemoryScope scope = MemoryScope.create("GQL acyclic queries", ScopeRole.QUERY);
         ExecutionContext context =
             ExecutionContext.create(
                 transaction,

@@ -10,8 +10,8 @@ import java.util.Objects;
 import java.util.OptionalDouble;
 
 /**
- * The native {@code v0.22.1} cost model as a {@link PlanCostModel} (design D4): scans cost nothing,
- * an extension adds its input and output cardinality, a hash join adds the probe cardinality, its
+ * The native {@code v0.22.1} cost model as a {@link PlanCostModel}: scans cost nothing, an
+ * extension adds its input and output cardinality, a hash join adds the probe cardinality, its
  * output, and the build penalty times the flat build key cardinality, an intersection adds the
  * probe cardinality and the build costs, a cross product costs both cardinalities, and a
  * primary-key lookup join adds its probes to the outer cost. The model also supplies the planning

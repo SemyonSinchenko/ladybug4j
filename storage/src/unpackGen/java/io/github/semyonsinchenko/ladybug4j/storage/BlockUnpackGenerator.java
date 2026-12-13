@@ -6,14 +6,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * Generates {@code BlockUnpack} at build time (change 124.9, design D8): one fully unrolled routine
- * per bit width and destination width that unpacks one fastpfor chunk of 32 values, in parts of
- * {@link #PART_VALUES} values, or as one bulk copy when the width equals the destination width and
- * the raw values are the chunk's bytes. The single definition of the layout lives here: value
- * {@code i} of a chunk occupies bits {@code [i * w, (i + 1) * w)} of the chunk's little-endian
- * 32-bit words, LSB first, so its first word, shift, and the words it spans are constants of {@code
- * (w, i)}. A part loads each 32-bit word its values span once and assembles every value from those
- * words (change 132), so no load leaves the chunk's {@code 4 * w} bytes.
+ * Generates {@code BlockUnpack} at build time: one fully unrolled routine per bit width and
+ * destination width that unpacks one fastpfor chunk of 32 values, in parts of {@link #PART_VALUES}
+ * values, or as one bulk copy when the width equals the destination width and the raw values are
+ * the chunk's bytes. The single definition of the layout lives here: value {@code i} of a chunk
+ * occupies bits {@code [i * w, (i + 1) * w)} of the chunk's little-endian 32-bit words, LSB first,
+ * so its first word, shift, and the words it spans are constants of {@code (w, i)}. A part loads
+ * each 32-bit word its values span once and assembles every value from those words, so no load
+ * leaves the chunk's {@code 4 * w} bytes.
  *
  * <p>The routines store the raw {@code w}-bit values; the codec applies its frame of reference and
  * sign handling afterwards. Destinations are 8-byte slots for every width and 4-byte slots for
@@ -24,15 +24,15 @@ public final class BlockUnpackGenerator {
   private static final String PACKAGE = "io.github.semyonsinchenko.ladybug4j.storage";
 
   /**
-   * The values one generated method unpacks (change 124.11, design D3). Every memory-segment access
-   * inlines a deep chain of checks, and C1's profiling tier fails on a whole 32-value routine of a
-   * wide width ("out of virtual registers in LIR generator"); the method then never reaches C2 and
-   * the JVM keeps a slow tier at random. A routine therefore calls four parts of 8 values, each at
-   * most 24 accesses: 8 stores and at most two loads per value.
+   * The values one generated method unpacks. Every memory-segment access inlines a deep chain of
+   * checks, and C1's profiling tier fails on a whole 32-value routine of a wide width ("out of
+   * virtual registers in LIR generator"); the method then never reaches C2 and the JVM keeps a slow
+   * tier at random. A routine therefore calls four parts of 8 values, each at most 24 accesses: 8
+   * stores and at most two loads per value.
    */
   static final int PART_VALUES = 8;
 
-  /** The widest values a part assembles from 32-bit words loaded once (change 132). */
+  /** The widest values a part assembles from 32-bit words loaded once. */
   static final int WORD_LOCAL_MAX_WIDTH = 18;
 
   private BlockUnpackGenerator() {}
@@ -149,7 +149,7 @@ public final class BlockUnpackGenerator {
             "(\n      final MemorySegment page, final long chunk, final MemorySegment dst,"
                 + " final long at) {\n");
     String mask = width == 64 ? "-1L" : "0x" + Long.toHexString((1L << width) - 1) + "L";
-    // Change 132: up to WORD_LOCAL_MAX_WIDTH bits, every 32-bit word the part's values span is
+    // Up to WORD_LOCAL_MAX_WIDTH bits, every 32-bit word the part's values span is
     // loaded once into a local and each value is assembled from those locals, so a part makes at
     // most width / 4 + 2 checked loads instead of one or two per value. Wider values keep the
     // narrowest covering load per value: assembling them from 32-bit words measured slower (JMH

@@ -16,11 +16,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Binder outcomes that depart from native {@code v0.22.1} on purpose (change 135.17), end to end
- * over the benchmark-shaped in-memory data in every codegen mode and with one and four workers: two
- * aliases of one carried node keep their own names (D6), items with one unique name share one
- * computed value, and a simplification never drops an aggregate, so the projection still returns
- * one row per group (D7).
+ * Binder outcomes that depart from native {@code v0.22.1} on purpose, end to end over the
+ * benchmark-shaped in-memory data in every codegen mode and with one and four workers: two aliases
+ * of one carried node keep their own names, items with one unique name share one computed value,
+ * and a simplification never drops an aggregate, so the projection still returns one row per group.
  */
 @Timeout(600)
 class BinderDivergenceQueriesTest {

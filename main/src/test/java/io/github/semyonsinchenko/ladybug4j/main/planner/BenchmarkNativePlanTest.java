@@ -79,8 +79,8 @@ class BenchmarkNativePlanTest {
   /**
    * Queries whose native shape Ladybug4j does not enumerate for a reason outside the lookup join:
    * q30 intersects on native's node and build keys, but its probe starts at {@code creator}, which
-   * the native cost formulas price below native's {@code post} start (change 141, design D6); see
-   * {@link #q30IntersectsOnNativesNodeAndBuildKeys()}.
+   * the native cost formulas price below native's {@code post} start; see {@link
+   * #q30IntersectsOnNativesNodeAndBuildKeys()}.
    */
   private static final Set<String> OUTSIDE_LOOKUP_SCOPE = Set.of("q30");
 
@@ -168,9 +168,7 @@ class BenchmarkNativePlanTest {
                     }));
   }
 
-  /**
-   * Change 141: q30 closes its triangle through native's intersection on c over creator and post.
-   */
+  /** Q30 closes its triangle through native's intersection on c over creator and post. */
   @Test
   void q30IntersectsOnNativesNodeAndBuildKeys() {
     MemoryGovernor governor = new MemoryGovernor(256L << 20, new MemoryMetrics());

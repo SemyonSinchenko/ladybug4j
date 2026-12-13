@@ -13,22 +13,21 @@ import java.util.concurrent.atomic.AtomicLong;
  * accumulate. When every column goes to one output chunk, workers draw row ranges of up to the
  * execution's vector capacity and write each densely into that chunk (native {@code
  * DEFAULT_VECTOR_CAPACITY} morsels). When the columns go to several chunks, the accumulate stored
- * factorized tuples (change 142): workers draw morsels of consecutive tuples holding about a
- * vector's rows on average, and emit each tuple as one batch, as native's one-tuple morsels do, its
- * flat payloads into the single-state chunk, which keeps the flat single value its task set up, and
- * each list whole into its group's chunk. A list longer than its chunk, whose pipeline may have
- * smaller chunks than the accumulate's (change 151.4), goes out in pieces of the chunk's capacity,
- * every combination of the pieces of the tuple's lists once. Its child is the accumulate's
- * collector or the recursive extend, the sink of the dependency pipeline, which is finalized before
- * this scan's pipeline starts.
+ * factorized tuples: workers draw morsels of consecutive tuples holding about a vector's rows on
+ * average, and emit each tuple as one batch, as native's one-tuple morsels do, its flat payloads
+ * into the single-state chunk, which keeps the flat single value its task set up, and each list
+ * whole into its group's chunk. A list longer than its chunk, whose pipeline may have smaller
+ * chunks than the accumulate's, goes out in pieces of the chunk's capacity, every combination of
+ * the pieces of the tuple's lists once. Its child is the accumulate's collector or the recursive
+ * extend, the sink of the dependency pipeline, which is finalized before this scan's pipeline
+ * starts.
  *
- * <p>Two forms serve optional matches (change 116). An expressions scan reads only some columns of
- * a correlated leg's outer accumulate ({@code scanColumns}, columns of the table's row or tuple
- * buffer); several scans may read one finalized table, which its collector's shared state owns
- * until the execution closes. An optional accumulate's scan yields one row of nulls when no worker
- * accumulated a row, as native {@code ResultCollector::finalizeInternal} appends one for {@code
- * OPTIONAL_}; that is decided once, after every worker finished, so the result does not depend on
- * the worker count.
+ * <p>Two forms serve optional matches. An expressions scan reads only some columns of a correlated
+ * leg's outer accumulate ({@code scanColumns}, columns of the table's row or tuple buffer); several
+ * scans may read one finalized table, which its collector's shared state owns until the execution
+ * closes. An optional accumulate's scan yields one row of nulls when no worker accumulated a row,
+ * as native {@code ResultCollector::finalizeInternal} appends one for {@code OPTIONAL_}; that is
+ * decided once, after every worker finished, so the result does not depend on the worker count.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the range dispenser is per execution.
  */
@@ -63,8 +62,8 @@ public final class FactorizedTableScan implements PhysicalOperator {
 
   /** A scan writing every column densely into {@code chunkPosition}. */
   /**
-   * Native {@code UnionAllScan} (change 154): every row of every arm's table, in arm order, densely
-   * into {@code chunkPosition}.
+   * Native {@code UnionAllScan}: every row of every arm's table, in arm order, densely into {@code
+   * chunkPosition}.
    */
   FactorizedTableScan(
       int id, List<? extends RowBufferSource> arms, int chunkPosition, int[] outputScope) {
@@ -331,7 +330,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
 
     /**
      * Hands every range out again, and the row of nulls of an empty optional table: a worker-local
-     * dispenser of a cross product's build side restarts for every probe batch (change 154).
+     * dispenser of a cross product's build side restarts for every probe batch.
      */
     void reset() {
       cursor.set(0);
@@ -397,7 +396,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
   /**
    * The worker state that reads {@code ranges} into this scan's output chunks, profiled as operator
    * {@code operatorId}. A source claims morsels and reports exhaustion; a reader inside another
-   * operator, such as a cross product's build scan (change 154), does neither.
+   * operator, such as a cross product's build scan, does neither.
    */
   StreamingState reader(WorkerContext worker, RowRanges ranges, int operatorId, boolean source) {
     List<VectorLayout> layouts = outputLayouts();
@@ -411,7 +410,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
     DataChunk[] chunks = worker.chunks().toArray(DataChunk[]::new);
     NestedValues[] readers = RowBuffer.readers(child.tableLayouts(), worker.governor());
     return new StreamingState(operatorId, worker) {
-      // A range longer than this pipeline's chunk (change 151.4: ranges follow the execution's
+      // A range longer than this pipeline's chunk (ranges follow the execution's
       // capacity, a pipeline's chunks may be smaller) is copied in several batches.
       private long pending = -1;
       private int pendingOffset;

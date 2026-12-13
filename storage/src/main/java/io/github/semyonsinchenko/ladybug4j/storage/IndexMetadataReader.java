@@ -19,12 +19,12 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Interprets the bounded storage-info buffers already decoded by stage 06 and cross-validates the
- * per-table declarations with the catalog index entries.
+ * Interprets the bounded storage-info buffers already decoded by {@link StorageMetadataReader} and
+ * cross-validates the per-table declarations with the catalog index entries.
  *
- * <p>The stage-06 reader keeps every index buffer opaque; this reader is the first stage-10 step
- * that interprets exactly 8-byte {@code HASH} and 16-byte {@code ART} buffers. Unknown types and
- * sizes remain inspectable {@link IndexStorageInfo.Opaque} values. No index page is read here.
+ * <p>The metadata reader keeps every index buffer opaque; this reader is the first index step that
+ * interprets exactly 8-byte {@code HASH} and 16-byte {@code ART} buffers. Unknown types and sizes
+ * remain inspectable {@link IndexStorageInfo.Opaque} values. No index page is read here.
  *
  * <p>Native counterpart: the per-type {@code IndexStorageInfo::deserialize} and {@code
  * IndexCatalogEntry} cross-reference performed while native tables load their indexes. The catalog

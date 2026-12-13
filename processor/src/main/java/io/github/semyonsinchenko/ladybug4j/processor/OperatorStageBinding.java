@@ -1,10 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 /**
- * How one operator's generated stage is bound for one execution (change 136): the stage a worker
- * adopts and, in adaptive mode, the measured-time trigger that requests its compilation. A code
- * generation backend implements it per operator and publishes it through {@link
- * StageBindings#operatorStages()}; the processor never depends on the backend.
+ * How one operator's generated stage is bound for one execution: the stage a worker adopts and, in
+ * adaptive mode, the measured-time trigger that requests its compilation. A code generation backend
+ * implements it per operator and publishes it through {@link StageBindings#operatorStages()}; the
+ * processor never depends on the backend.
  *
  * <p>In interpreted, eager and tiered modes {@link #current} is fixed for the execution. In
  * adaptive mode it turns from {@code null} to a factory once the compile service publishes one, and

@@ -155,7 +155,7 @@ final class Transformer {
     List<SingleQuery> singleQueries = new ArrayList<>();
     List<Boolean> unionAll = new ArrayList<>();
     singleQueries.add(transformSingleQuery(regularQuery.oC_SingleQuery()));
-    // Native transformQuery: every UNION arm in order, with its ALL flag (change 154).
+    // Native transformQuery: every UNION arm in order, with its ALL flag.
     for (CypherParser.OC_UnionContext union : regularQuery.oC_Union()) {
       singleQueries.add(transformSingleQuery(union.oC_SingleQuery()));
       unionAll.add(union.ALL() != null);
@@ -781,7 +781,7 @@ final class Transformer {
       CypherParser.OC_UnaryAddSubtractOrFactorialExpressionContext ctx) {
     CypherParser.OC_AtomContext atom = ctx.oC_PropertyOrLabelsExpression().oC_Atom();
     // Native also ignores property lookups written on a number literal (the ".x" of "5.x") and
-    // folds it to the literal. Beyond native (change 135.17, D9), a number literal with lookups
+    // folds it to the literal. Beyond native, a number literal with lookups
     // is transformed as any other atom, so the binder rejects the lookup as it does on the other
     // literal types, and its minus signs wrap NEGATE around the lookup.
     boolean isNumberLiteral =

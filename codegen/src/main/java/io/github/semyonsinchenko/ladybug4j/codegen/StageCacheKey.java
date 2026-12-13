@@ -34,9 +34,9 @@ final class StageCacheKey {
 
   /**
    * The key of {@code ir} whose class also updates the aggregate sink it feeds with {@code fused}
-   * arguments (change 136), or {@link #of(StageIR, CodegenOptions)} when {@code fused} is null: the
-   * fused update and roots join the region's text, and the operator emitter's version, which emits
-   * the update, joins the region emitter's.
+   * arguments, or {@link #of(StageIR, CodegenOptions)} when {@code fused} is null: the fused update
+   * and roots join the region's text, and the operator emitter's version, which emits the update,
+   * joins the region emitter's.
    */
   static StageCacheKey of(StageIR ir, FusedArguments fused, CodegenOptions options) {
     if (fused == null) {
@@ -62,8 +62,8 @@ final class StageCacheKey {
   }
 
   /**
-   * The key of operator stage {@code ir} (change 136) compiled under {@code options}: its canonical
-   * operator text, the operator emitter's version, and every other input of a region's key.
+   * The key of operator stage {@code ir} compiled under {@code options}: its canonical operator
+   * text, the operator emitter's version, and every other input of a region's key.
    */
   static StageCacheKey of(OperatorIR ir, CodegenOptions options) {
     String text =

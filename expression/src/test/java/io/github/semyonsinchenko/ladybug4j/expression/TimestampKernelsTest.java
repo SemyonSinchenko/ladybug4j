@@ -22,9 +22,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The build-time interpreter kernels of the casts among {@code DATE} and the timestamp types, and
- * the timestamp comparisons through the {@code INT64} kernels (change 124), against the native
- * expression fixture: every {@code temporal-cast} value, every {@code temporal-cast-beyond-native}
- * failure with this project's message, every same-type {@code temporal-compare} and every {@code
+ * the timestamp comparisons through the {@code INT64} kernels, against the native expression
+ * fixture: every {@code temporal-cast} value, every {@code temporal-cast-beyond-native} failure
+ * with this project's message, every same-type {@code temporal-compare} and every {@code
  * temporal-mixed} comparison through native's common type. Valid rows of one operation run as one
  * indexed batch over all its rows, each failing row alone; literal and parameter operands, flat
  * operands and sliced vectors are covered separately.

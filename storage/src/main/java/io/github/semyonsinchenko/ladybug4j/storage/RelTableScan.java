@@ -82,7 +82,7 @@ public interface RelTableScan extends AutoCloseable {
   /**
    * The native position of child {@code child} of the last published batch: the CSR data row of its
    * bound node's group for a native source, the source's own CSR row for an in-memory one.
-   * Positions of one bound node ascend; a temporal adjacency stores them (change 149).
+   * Positions of one bound node ascend; a temporal adjacency stores them.
    */
   long childPositionAt(int child);
 

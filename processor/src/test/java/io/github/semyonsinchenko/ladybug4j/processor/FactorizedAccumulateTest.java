@@ -19,11 +19,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 142: an accumulate whose payloads lie in several groups stores one factorized tuple per
- * input batch, each unflat group's rows as one list, and its scan emits each stored tuple as one
- * batch. The child pipeline is source {@code 0} (chunk 0 {@code v}, chunk 1 {@code w}) into
- * accumulate {@code 1}; the parent is scan {@code 2}, optionally a pass-through marked as an
- * extend, and counting sink {@code 3} or {@code 4}.
+ * An accumulate whose payloads lie in several groups stores one factorized tuple per input batch,
+ * each unflat group's rows as one list, and its scan emits each stored tuple as one batch. The
+ * child pipeline is source {@code 0} (chunk 0 {@code v}, chunk 1 {@code w}) into accumulate {@code
+ * 1}; the parent is scan {@code 2}, optionally a pass-through marked as an extend, and counting
+ * sink {@code 3} or {@code 4}.
  */
 @Timeout(120)
 class FactorizedAccumulateTest {
@@ -246,7 +246,7 @@ class FactorizedAccumulateTest {
 
   /**
    * A pass-through typed as an extend, so its pipeline gets {@link Pipeline#BOUND_NODE_CAPACITY}
-   * rows per chunk (change 151.4).
+   * rows per chunk.
    */
   private static final class ExtendMarker implements PhysicalOperator {
 

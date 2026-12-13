@@ -5,10 +5,10 @@ import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
 
 /**
  * The generated update of an aggregate sink whose argument expressions the region feeding it
- * computes inside the update loop (change 136, fused arguments). The region's worker state hands it
- * to the sink through {@link WorkerContext#bindFusedUpdate}; it is active exactly while that state
- * evaluates batches generated, and then the region leaves the fused argument columns unwritten, so
- * the sink must update through it.
+ * computes inside the update loop (fused arguments). The region's worker state hands it to the sink
+ * through {@link WorkerContext#bindFusedUpdate}; it is active exactly while that state evaluates
+ * batches generated, and then the region leaves the fused argument columns unwritten, so the sink
+ * must update through it.
  *
  * <p>Native counterpart: JVM-specific (no native counterpart).
  *

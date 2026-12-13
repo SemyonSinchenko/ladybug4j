@@ -24,7 +24,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * The processor seam of stage 21: a {@link RegionStage} bound through {@link StageBindings}
+ * The processor seam of region stages: a {@link RegionStage} bound through {@link StageBindings}
  * replaces the operator instances of its region. A test stage that delegates to the region's own
  * scalar operators gives the same rows, per-operator profile rows, and cleanup as the unbound run,
  * and an empty binding changes nothing.

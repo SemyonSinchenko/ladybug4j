@@ -21,10 +21,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The result-stream region lifetime mode (change 135.20): members are zeroed bounded slices that
- * can be published, a released member only marks its slice closed, one arena per epoch closes once
- * before its chunks are freed, the retention cap rolls epochs and a retired epoch closes with its
- * last member, the size and limit fallbacks are counted, and open members at the end are a leak.
+ * The result-stream region lifetime mode: members are zeroed bounded slices that can be published,
+ * a released member only marks its slice closed, one arena per epoch closes once before its chunks
+ * are freed, the retention cap rolls epochs and a retired epoch closes with its last member, the
+ * size and limit fallbacks are counted, and open members at the end are a leak.
  */
 class ResultStreamRegionTest {
 

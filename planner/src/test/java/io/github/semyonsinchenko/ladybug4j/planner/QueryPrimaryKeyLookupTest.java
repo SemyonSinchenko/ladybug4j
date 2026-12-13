@@ -27,8 +27,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * The logical primary-key lookup join (task 8.1): native {@code LogicalQueryPrimaryKeyLookup}'s
- * schema, flatten rule, validator rules, and native {@code LKP(...)} encoding.
+ * The logical primary-key lookup join: native {@code LogicalQueryPrimaryKeyLookup}'s schema,
+ * flatten rule, validator rules, and native {@code LKP(...)} encoding.
  */
 class QueryPrimaryKeyLookupTest {
 

@@ -85,9 +85,7 @@ final class SyntheticScanTable {
     DICTIONARY,
   }
 
-  /**
-   * A catalog-only type with no decodable value body (BLOB, UUID and JSON decode since change 158).
-   */
+  /** A catalog-only type with no decodable value body (BLOB, UUID and JSON decode). */
   static final LogicalTypeFrame UNSUPPORTED_TYPE =
       LogicalTypeFrame.scalar(
           new SerializedLogicalType(

@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.function.BiConsumer;
 
 /**
- * The statistics-free reference plan of one connected query graph (design D3):
+ * The statistics-free reference plan of one connected query graph:
  *
  * <ol>
  *   <li>scan the first node with its properties;

@@ -20,7 +20,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 109 "List query support uses the same vectors": a query-admitted list property of an
+ * Scenario "List query support uses the same vectors": a query-admitted list property of an
  * in-memory table binds with its complete type; ordering by it stays the native binder error, and a
  * list of a scan-only leaf stays unsupported.
  */

@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.function.Executable;
 
-/** Change 120 "Parameter sets" and "Closing a parameter set" over the benchmark fixture. */
+/** Scenarios "Parameter sets" and "Closing a parameter set" over the benchmark fixture. */
 @Timeout(60)
 class ClientParametersTest {
 
@@ -89,8 +89,8 @@ class ClientParametersTest {
   }
 
   /**
-   * Change 156.3 "List parameter setter": a list in the pre-order node encoding binds a list
-   * parameter typed as native types it, and a malformed or mixed list leaves the set unchanged.
+   * Scenario "List parameter setter": a list in the pre-order node encoding binds a list parameter
+   * typed as native types it, and a malformed or mixed list leaves the set unchanged.
    */
   @Test
   void listSetterBindsATypedList() {
@@ -139,7 +139,7 @@ class ClientParametersTest {
     }
   }
 
-  /** Change 121 "Integer-width setters": the columns keep the parameters' types and values. */
+  /** Scenario "Integer-width setters": the columns keep the parameters' types and values. */
   @Test
   void integerWidthSettersKeepTheirTypes() {
     try (Database database = benchmark();
@@ -182,10 +182,10 @@ class ClientParametersTest {
   }
 
   /**
-   * Change 121 contract-surface "Integer-width leaves in nested shapes": nested values with integer
-   * leaves bind, execute and export with the leaves' Arrow integer types.
+   * Contract-surface "Integer-width leaves in nested shapes": nested values with integer leaves
+   * bind, execute and export with the leaves' Arrow integer types.
    */
-  /** Change 122 "Floating setters": DOUBLE and FLOAT values keep their exact bit patterns. */
+  /** Scenario "Floating setters": DOUBLE and FLOAT values keep their exact bit patterns. */
   @Test
   void floatingSettersKeepTheirBits() {
     try (Database database = benchmark();
@@ -223,8 +223,8 @@ class ClientParametersTest {
   }
 
   /**
-   * Change 123 "Exact numeric setters": an INT128 and a DECIMAL(5, 2) given as words keep their
-   * types and exact values through the export.
+   * Scenario "Exact numeric setters": an INT128 and a DECIMAL(5, 2) given as words keep their types
+   * and exact values through the export.
    */
   @Test
   void exactNumericSettersKeepTheirTypes() {
@@ -261,8 +261,8 @@ class ClientParametersTest {
     }
   }
 
-  /** Change 124 "Timestamp setters". */
-  /** Change 144, scenario "Interval setter": each field at an extreme, read back exactly. */
+  /** Scenario "Timestamp setters". */
+  /** Scenario "Interval setter": each field at an extreme, read back exactly. */
   @Test
   void intervalSetterHoldsEveryFieldExactly() {
     try (Database database = benchmark();
@@ -437,7 +437,7 @@ class ClientParametersTest {
     }
   }
 
-  /** Change 121 "Invalid setter arguments": an out-of-range value leaves the set unchanged. */
+  /** Scenario "Invalid setter arguments": an out-of-range value leaves the set unchanged. */
   @Test
   void outOfRangeIntegerSettersLeaveTheSetUnchanged() {
     try (Database database = benchmark();
@@ -451,7 +451,7 @@ class ClientParametersTest {
       fails(
           ClientErrorCodes.INVALID_ARGUMENT,
           () -> session.setUInt32Parameter(parameters, "a", 1L << 32));
-      // Change 123: precision 39, scale above the precision, and 10^5 at precision 5.
+      // Precision 39, scale above the precision, and 10^5 at precision 5.
       fails(
           ClientErrorCodes.INVALID_ARGUMENT,
           () -> session.setDecimalParameter(parameters, "a", 1, 0, 39, 0));

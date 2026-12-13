@@ -29,9 +29,9 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The worker protocol of design D4 of change 102, run in this JVM over the committed {@code
- * benchmark-small-db} fixture: cold timings, warm-up stability, measured run bounds, the
- * correctness gate, code generation facts, and unsupported and failing queries.
+ * The worker protocol, run in this JVM over the committed {@code benchmark-small-db} fixture: cold
+ * timings, warm-up stability, measured run bounds, the correctness gate, code generation facts, and
+ * unsupported and failing queries.
  */
 @Timeout(120)
 class BenchmarkWorkerTest {
@@ -714,7 +714,7 @@ class BenchmarkWorkerTest {
                 + "/0x00000000913a4000",
             "io/github/semyonsinchenko/ladybug4j/codegen/generated/Stage_aaa79de1a9aae111"
                 + "/0x00000000913a4000",
-            // The JDK 25 JFR form of a hidden class name (spike change 135.22).
+            // The JDK 25 JFR form of a hidden class name.
             "io.github.semyonsinchenko.ladybug4j.codegen.generated.Stage_aaa79de1a9aae111"
                 + ".0x0000000060264400")) {
       assertTrue(BenchmarkWorker.STAGE_CLASS.matcher(name).find(), name);

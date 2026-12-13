@@ -197,11 +197,15 @@ The distributable jar SHALL carry `LICENSE`, `THIRD_PARTY_NOTICES.md`, the vendo
 - **THEN** its allowlist entry names a vendored text under `licenses/`, that file exists, it is packed into the jar, and `THIRD_PARTY_NOTICES.md` lists the artifact
 
 ### Requirement: Python package standard commands
-The build SHALL provide one standard command that vendors the distributable jar into the Python package, one that builds the wheel, and one that runs the pytest suite in an environment installed from the lockfiles against the JDK 25 toolchain. `check` SHALL depend on the pytest command, which SHALL be skipped with a message naming what is missing, without failing `check`, when no CPython 3.11 or newer is available.
+The build SHALL provide one standard command that vendors the distributable jar into the Python package, one that builds the wheel, and one that runs the pytest suite in an environment installed from the lockfiles against the JDK 25 toolchain. `check` SHALL run the pytest tests not marked `slow` and `slowCheck` the ones marked `slow`; both SHALL be skipped with a message naming what is missing, without failing the gate, when no CPython 3.11 or newer is available.
 
 #### Scenario: Pytest runs in check
 - **WHEN** `check` runs on a host with CPython 3.11 or newer
-- **THEN** the jar is vendored, the pytest suite runs, and a failing pytest test fails `check`
+- **THEN** the jar is vendored, the pytest tests not marked `slow` run, and a failing one fails `check`
+
+#### Scenario: Slow pytest tests run in the full gate
+- **WHEN** `slowCheck` runs on a host with CPython 3.11 or newer
+- **THEN** the pytest tests marked `slow`, such as release stress, interrupts and interpreter exit with live arrays, run, and a failing one fails `slowCheck`
 
 #### Scenario: Python absent
 - **WHEN** `check` runs on a host without a CPython 3.11 or newer interpreter

@@ -4,9 +4,9 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
 
 /**
  * Removal and re-insertion of explicit flattens, at the positions of native {@code
- * RemoveFactorizationRewriter} and {@code FactorizationRewriter} in the optimizer pass order
- * (design D8). Reconstruction applies the planner's own flatten rules ({@link FlattenRules}), so
- * {@code reconstruct(strip(p))} equals every planner-produced {@code p}.
+ * RemoveFactorizationRewriter} and {@code FactorizationRewriter} in the optimizer pass order.
+ * Reconstruction applies the planner's own flatten rules ({@link FlattenRules}), so {@code
+ * reconstruct(strip(p))} equals every planner-produced {@code p}.
  */
 public final class Factorization {
 

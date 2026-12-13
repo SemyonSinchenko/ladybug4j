@@ -27,8 +27,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 124, node-scan delta "Timestamps match native output", text part: every stored value of
- * the native fixture {@code temporal-db} renders through {@link NativeValueText} as native's {@code
+ * Node-scan "Timestamps match native output", text part: every stored value of the native fixture
+ * {@code temporal-db} renders through {@link NativeValueText} as native's {@code
  * lbug_value_to_string} printed it. The fixture's {@code api-captures.json} holds {@code [raw,
  * text]} cells for {@code X}, {@code K} and the ORDER BY captures; the full {@code N} and {@code R}
  * projections are captured as the SHA-256 of their JSON rows, so those rows are rebuilt from {@code

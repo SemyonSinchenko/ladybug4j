@@ -65,9 +65,7 @@ final class SyntheticCsrTable {
   /** The INT64 type of the relationship {@code _ID} catalog property frame. */
   private static final LogicalTypeFrame ID_TYPE = SyntheticScanTable.INT64_TYPE;
 
-  /**
-   * A catalog-only type with no decodable value body (BLOB, UUID and JSON decode since change 158).
-   */
+  /** A catalog-only type with no decodable value body (BLOB, UUID and JSON decode). */
   static final LogicalTypeFrame UNSUPPORTED_TYPE =
       LogicalTypeFrame.scalar(
           new SerializedLogicalType(
@@ -764,7 +762,7 @@ final class SyntheticCsrTable {
           new StorageMetadata.CompressionMetadata(
               old.compression().min(),
               old.compression().max(),
-              // A code native does not define; ALP (4) is decoded since change 122.
+              // A code native does not define; ALP (4) is decoded.
               5,
               null,
               List.of(),

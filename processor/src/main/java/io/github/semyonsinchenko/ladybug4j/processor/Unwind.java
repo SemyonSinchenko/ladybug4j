@@ -11,12 +11,12 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.ValueWriter;
 import java.util.List;
 
 /**
- * The unwind: native {@code Unwind} ({@code src/processor/operator/unwind.cpp}, change 153). For
- * each input tuple it reads the one list at {@code list}, whose chunk is flat because the planner
- * flattened every group the list depends on, and emits its elements into slot 0 of the output
- * chunk, at most the chunk's capacity per batch, the input's other groups repeating. A null or
- * empty list emits nothing; the operator pulls the next tuple instead. Every element is copied
- * once, counted as copied bytes.
+ * The unwind: native {@code Unwind} ({@code src/processor/operator/unwind.cpp}). For each input
+ * tuple it reads the one list at {@code list}, whose chunk is flat because the planner flattened
+ * every group the list depends on, and emits its elements into slot 0 of the output chunk, at most
+ * the chunk's capacity per batch, the input's other groups repeating. A null or empty list emits
+ * nothing; the operator pulls the next tuple instead. Every element is copied once, counted as
+ * copied bytes.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the element writer is worker-local and
  * closed with the worker's state.

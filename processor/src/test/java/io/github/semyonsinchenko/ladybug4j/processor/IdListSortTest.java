@@ -16,9 +16,9 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 141, intersect "Intersect maps to sorted builds and an intersecting probe": an intersect
- * build's list positions come out in native {@code internalID_t} order, table ID first, for sorted,
- * reversed, duplicated, mixed-table, and random lists, including the insertion-sort cutoff.
+ * Intersect "Intersect maps to sorted builds and an intersecting probe": an intersect build's list
+ * positions come out in native {@code internalID_t} order, table ID first, for sorted, reversed,
+ * duplicated, mixed-table, and random lists, including the insertion-sort cutoff.
  */
 class IdListSortTest {
 

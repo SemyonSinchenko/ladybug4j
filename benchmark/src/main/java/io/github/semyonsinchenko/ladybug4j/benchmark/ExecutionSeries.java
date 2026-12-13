@@ -8,10 +8,10 @@ import java.util.Map;
 import java.util.SplittableRandom;
 
 /**
- * The wall time of every warm-up and measured execution of one fork, in execution order (change
- * 124.10, design D4). Up to {@link #LIMIT} executions are kept whole; beyond that the first {@link
- * #COMPLETE} stay and the rest is a uniform reservoir sample of {@link #COMPLETE} entries, with a
- * fixed seed so a rerun samples the same positions.
+ * The wall time of every warm-up and measured execution of one fork, in execution order. Up to
+ * {@link #LIMIT} executions are kept whole; beyond that the first {@link #COMPLETE} stay and the
+ * rest is a uniform reservoir sample of {@link #COMPLETE} entries, with a fixed seed so a rerun
+ * samples the same positions.
  *
  * <p>Allocates its arrays once; {@link #add} allocates nothing. Not thread-safe.
  */

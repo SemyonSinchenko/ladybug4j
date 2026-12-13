@@ -18,10 +18,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 124, design D8: timestamp group keys, {@code DISTINCT} keys and {@code MIN}/{@code MAX}
- * through the hash and simple aggregates, with 1 and 3 workers, over hand-checked rows. A timestamp
- * key hashes and compares as its stored {@code INT64} value, and {@code MIN}/{@code MAX} fold it
- * through the {@code INT64} comparison definitions.
+ * Timestamp group keys, {@code DISTINCT} keys and {@code MIN}/{@code MAX} through the hash and
+ * simple aggregates, with 1 and 3 workers, over hand-checked rows. A timestamp key hashes and
+ * compares as its stored {@code INT64} value, and {@code MIN}/{@code MAX} fold it through the
+ * {@code INT64} comparison definitions.
  */
 @Timeout(300)
 class TimestampAggregateTest {

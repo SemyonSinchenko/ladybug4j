@@ -63,10 +63,10 @@ final class NativeValueText {
       // Native promotes a FLOAT to double before formatting; the widening is exact.
       case FLOAT -> appendFixed(out, view.getFloat(row));
       case DATE -> out.append(DateParser.format(view.getInt(row)));
-      // Never fails: an extreme SEC or MS value prints native's wrapped text (change 124, I3).
+      // Never fails: an extreme SEC or MS value prints native's wrapped text.
       case TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ ->
           out.append(TimestampText.format(type.id(), view.getLong(row)));
-      // JSON renders as its bytes (change 158).
+      // JSON renders as its bytes.
       case STRING, JSON -> {
         long start = view.utf8Start(row);
         byte[] bytes =

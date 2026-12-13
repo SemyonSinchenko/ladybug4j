@@ -225,9 +225,9 @@ class VectorKeyEqualityTest {
   }
 
   /**
-   * REF-02: for seeded random pairs of every key type, the key-equality kernel on valid pairs
-   * agrees with the scalar {@code =} of {@link ScalarFunctions}; integers compare widened, which
-   * preserves equality for either signedness.
+   * For seeded random pairs of every key type, the key-equality kernel on valid pairs agrees with
+   * the scalar {@code =} of {@link ScalarFunctions}; integers compare widened, which preserves
+   * equality for either signedness.
    */
   @Test
   void keyEqualityAgreesWithTheScalarEqualsOnEveryType() {
@@ -280,8 +280,8 @@ class VectorKeyEqualityTest {
   }
 
   /**
-   * Join equality is IEEE {@code ==}; grouping equality (change 135.17, D2) also makes every NaN,
-   * of any sign and payload, equal to every other NaN. {@code -0.0} equals {@code 0.0} under both.
+   * Join equality is IEEE {@code ==}; grouping equality also makes every NaN, of any sign and
+   * payload, equal to every other NaN. {@code -0.0} equals {@code 0.0} under both.
    */
   @Test
   void floatingPointKeysFollowJoinAndGroupingEquality() {
@@ -325,9 +325,8 @@ class VectorKeyEqualityTest {
   }
 
   /**
-   * Change 123, spec scenario "128-bit key equality": the pairs (2^64, 2^64), (2^64, 0) and (1,
-   * 2^64 + 1), which share a low or high word, compare true, false and false for both 128-bit key
-   * types.
+   * Spec scenario "128-bit key equality": the pairs (2^64, 2^64), (2^64, 0) and (1, 2^64 + 1),
+   * which share a low or high word, compare true, false and false for both 128-bit key types.
    */
   @Test
   void oneHundredTwentyEightBitKeysCompareBothWords() {
@@ -361,9 +360,9 @@ class VectorKeyEqualityTest {
   }
 
   /**
-   * Change 124, spec scenario "Timestamp key equality": the {@code TIMESTAMP_NS} pairs (1500, 1500)
-   * and (1500, 1000) compare true and false through the key type a timestamp shape selects,
-   * although 1500 and 1000 have the same native text.
+   * Spec scenario "Timestamp key equality": the {@code TIMESTAMP_NS} pairs (1500, 1500) and (1500,
+   * 1000) compare true and false through the key type a timestamp shape selects, although 1500 and
+   * 1000 have the same native text.
    */
   @Test
   void timestampKeysCompareTheirStoredValues() {

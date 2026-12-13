@@ -29,13 +29,12 @@ import java.util.Map;
 import java.util.function.Function;
 
 /**
- * The standalone engine-boundary benchmark runner of change 102 and the {@code Main-Class} of the
- * benchmark jar. As the controller it validates the arguments and the query file, inspects and
- * hashes the database, starts one fresh worker JVM per query, mode, and fork, one at a time, and
- * writes one {@code ladybug4j.benchmark-result/1} document atomically. In load mode ({@code
- * --clients}, change 104.7) it starts one worker JVM per mode instead and writes one {@code
- * ladybug4j.load-result/1} document. Started as {@code worker --spec <file> --out <file>} it is one
- * such worker (design D3).
+ * The standalone engine-boundary benchmark runner and the {@code Main-Class} of the benchmark jar.
+ * As the controller it validates the arguments and the query file, inspects and hashes the
+ * database, starts one fresh worker JVM per query, mode, and fork, one at a time, and writes one
+ * {@code ladybug4j.benchmark-result/1} document atomically. In load mode ({@code --clients}) it
+ * starts one worker JVM per mode instead and writes one {@code ladybug4j.load-result/1} document.
+ * Started as {@code worker --spec <file> --out <file>} it is one such worker.
  */
 public final class BenchmarkRunner {
 
@@ -198,7 +197,7 @@ public final class BenchmarkRunner {
       this.launcher = launcher;
       this.pageCache = pageCache;
       this.out = out;
-      // One directory per result file (change 135.7): two cells writing results side by side,
+      // One directory per result file: two cells writing results side by side,
       // such as one-worker and seven-worker cells, used to overwrite each other's fork outcomes.
       String outName = options.out().getFileName().toString();
       this.workDirectory =
@@ -544,7 +543,7 @@ public final class BenchmarkRunner {
       // Cold-only forks (--cold-repeats) measure no warm runs.
       if (status.equals("ok") && measured) {
         List<Long> times = new ArrayList<>();
-        // Change 132.2: each process's own median beside the pooled statistics, so a query whose
+        // Each process's own median beside the pooled statistics, so a query whose
         // JVMs settle into different steady states is visible.
         List<Object> forkMedians = new ArrayList<>();
         for (Map<String, Object> fork : forks) {
@@ -678,7 +677,7 @@ public final class BenchmarkRunner {
               : budget);
       engineOptions.put("oneWorkerPerPipeline", options.oneWorkerPerPipeline());
       engineOptions.put("executionRegion", options.executionRegion());
-      // Measurement-only settings (change 124.10); empty in a normal run.
+      // Measurement-only settings; empty in a normal run.
       engineOptions.put(
           "measurementOptions", new LinkedHashMap<String, Object>(options.engineOptions()));
       document.put("engineOptions", engineOptions);

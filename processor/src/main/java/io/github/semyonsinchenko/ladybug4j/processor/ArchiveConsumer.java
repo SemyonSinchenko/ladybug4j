@@ -5,10 +5,10 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * The runs of an operator's finished consumers after a pass of a spilled join (change 140, design
- * D4): one consumer without open state, so a pipeline run once per pass registers its workers'
- * consumers next to one archive instead of next to every earlier pass's consumers, whose fair
- * shares would shrink each pass's grants.
+ * The runs of an operator's finished consumers after a pass of a spilled join: one consumer without
+ * open state, so a pipeline run once per pass registers its workers' consumers next to one archive
+ * instead of next to every earlier pass's consumers, whose fair shares would shrink each pass's
+ * grants.
  *
  * <p>Threading: runs are added by the coordinating thread between passes; any thread may spill
  * them; readers find them through the operator's consumers like any other run. The finished

@@ -118,10 +118,10 @@ public final class RelTableScanState implements RelTableScan {
 
   private long[] rowScratch = HeapScratch.emptyLongs();
 
-  // Scan predicates over projected relationship properties (change 126), or null; the kept-row
+  // Scan predicates over projected relationship properties, or null; the kept-row
   // scratch holds the indices of the batch rows that pass.
   private final ScanRowFilter rowFilter;
-  // The optional temporal adjacency window (change 149), or null; while a ranged parent is served,
+  // The optional temporal adjacency window, or null; while a ranged parent is served,
   // its in-range positions are the window's positions [rangeCursor, rangeCount).
   private final TemporalAdjacencyWindow window;
   private boolean rangedParent;
@@ -131,7 +131,7 @@ public final class RelTableScanState implements RelTableScan {
   // A staged pass's surviving data rows, their batch row indices, and the slots holding them.
   private long[] stageRows;
   private int[] stageOrigins;
-  // The stage rows grouped by served parent, for a stage that reads the bound side (change 145.1).
+  // The stage rows grouped by served parent, for a stage that reads the bound side.
   private final ServedParentRuns stageParents = new ServedParentRuns();
   // The children of one batch: the capacity of the output chunk of the batch in flight.
   private int batchCapacity;
@@ -144,9 +144,9 @@ public final class RelTableScanState implements RelTableScan {
   private CsrGroup headerGroup;
 
   /**
-   * The bound batches one expansion window may span (change 129.2, design D1): the pins of a window
-   * stay held across consecutive bound batches of one CSR node group, so consecutive bound nodes
-   * reuse their pages without another shared pin.
+   * The bound batches one expansion window may span: the pins of a window stay held across
+   * consecutive bound batches of one CSR node group, so consecutive bound nodes reuse their pages
+   * without another shared pin.
    */
   static final int WINDOW_BATCHES = 64;
 
@@ -157,7 +157,7 @@ public final class RelTableScanState implements RelTableScan {
   private int headerTo;
 
   // Raw CSR headers of the nodes [nodeWindowFirst, nodeWindowFirst + nodeWindowCount) of
-  // nodeWindowGroup, kept across bound batches (change 124.12, design D4): a flat extend serves
+  // nodeWindowGroup, kept across bound batches: a flat extend serves
   // one bound node per batch, usually in ascending offset order, so one decoded window serves the
   // following nodes. nodeWindowEnds[k] is the end of node nodeWindowFirst + k - 1 (the start of
   // node nodeWindowFirst + k). Entries are validated when a node is served, as before, so a
@@ -757,8 +757,7 @@ public final class RelTableScanState implements RelTableScan {
    * Serves the parents from the cursor through {@code last}, whose lists are adjacent from data row
    * {@code start} and all fit the batch, with one neighbor run: in CSR groups built by a bulk copy
    * consecutive lists have no gap, so a window of short lists decodes as one codec run instead of
-   * one per list (change 135.2.1). Every row is kept, so each parent's prefix offset follows from
-   * its length.
+   * one per list. Every row is kept, so each parent's prefix offset follows from its length.
    */
   private void expandAdjacent(CsrGroup group, VectorView neighbors, long start, int last) {
     long end = parentStart[last - headerFrom] + parentLength[last - headerFrom];
@@ -797,7 +796,7 @@ public final class RelTableScanState implements RelTableScan {
     long neighborTableId = data.neighborTableId();
     if (!tracksRows && !masked) {
       // Every row is kept, so the decoded offsets already sit where they are published: one pass
-      // validates them, writes the table IDs and records the rows (change 135.1, E5).
+      // validates them, writes the table IDs and records the rows.
       final long rowLimit = neighborRowCount;
       final long[] rows = rowScratch;
       final int first = childCount;

@@ -28,7 +28,7 @@ import org.junit.jupiter.api.Timeout;
  * scenario "Every equality path agrees"): stored-against-probe, probe-against-probe,
  * stored-against-stored, and the vector key-equality kernel, over equal pairs, boundary values,
  * {@code -0.0}/{@code 0.0}, NaNs of several payloads and both signs, and nulls, under join and
- * under grouping equality (change 135.17, D2: grouping makes every NaN equal, join keeps IEEE).
+ * under grouping equality (grouping makes every NaN equal, join keeps IEEE).
  */
 class HashTableEqualityAgreementTest {
 
@@ -126,7 +126,7 @@ class HashTableEqualityAgreementTest {
       case UINT16 -> new Object[][] {{(long) 60_000}, {(long) 60_000}, {(long) 1}, {null}};
       case UINT32 -> new Object[][] {{4_000_000_000L}, {4_000_000_000L}, {(long) 1}, {null}};
       case UINT64 -> new Object[][] {{-1L}, {-1L}, {Long.MAX_VALUE}, {null}};
-      // Change 123: values that share one word with another value.
+      // Values that share one word with another value.
       case INT128, UINT128 ->
           new Object[][] {
             {new long[] {0, 1}},
@@ -136,7 +136,7 @@ class HashTableEqualityAgreementTest {
             {new long[] {0, 0}},
             {new long[] {1, 0}}
           };
-      // Change 144: equal values of different spelling, and one that differs only in the raw bytes
+      // Equal values of different spelling, and one that differs only in the raw bytes
       // of a sub-day carry.
       case INTERVAL ->
           new Object[][] {

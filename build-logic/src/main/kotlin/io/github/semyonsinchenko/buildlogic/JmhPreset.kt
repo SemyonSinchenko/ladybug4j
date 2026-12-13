@@ -8,7 +8,7 @@ import java.time.Duration
  * `benchmark/harness/harness-config.json` (keys `jmh.<preset>.*`), which the build-logic build
  * copies onto the plugin classpath, rather than from properties, so a preset name means the same
  * options in every run record. `smoke` is the local and agent scope; `full` is maintainer-run;
- * `grid` (change 124.10, design D6) sweeps large parameter grids on a session instance with two
+ * `grid` sweeps large parameter grids on a session instance with two
  * forks and short iterations.
  */
 enum class JmhPreset {

@@ -14,8 +14,8 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Starts each worker as its own process and waits for it with the fork timeout, stopping it
- * forcibly once the timeout passed (design D3 of change 102). The worker command is {@code
- * <command> --spec <file> --out <file>}, with standard output and error captured in the log file.
+ * forcibly once the timeout passed. The worker command is {@code <command> --spec <file> --out
+ * <file>}, with standard output and error captured in the log file.
  */
 final class ProcessWorkerLauncher implements WorkerLauncher {
 

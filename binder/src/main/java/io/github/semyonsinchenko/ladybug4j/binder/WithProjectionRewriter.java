@@ -23,7 +23,7 @@ import java.util.Set;
  * node's own and one collected from {@code count(a)}); Ladybug4j adds an expanded expression only
  * when its unique name is not projected yet. Items the user projected are always kept. Recursive
  * relationships and paths are kept as items here and rejected by {@link QueryBinder} after every
- * native check (design D3 of change 115).
+ * native check.
  */
 final class WithProjectionRewriter {
 

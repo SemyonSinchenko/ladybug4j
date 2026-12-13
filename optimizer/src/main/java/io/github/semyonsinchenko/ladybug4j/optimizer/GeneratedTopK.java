@@ -6,11 +6,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The built-in opt-in rule of the generated top-k stage (change 136, design D10 rerun): it marks
- * every top-k order-by, so the code generation backend builds the top-k stage of change 136 for its
- * sink. Off by default: the stage rejects the same rows as the interpreted pre-filter and encode,
- * but lost the change 136 gate at 1.055 eager and 1.081 adaptive on typed single-key top-k with no
- * measured win. The mark chooses the backend, never the rows, so the rule preserves results.
+ * The built-in opt-in rule of the generated top-k stage: it marks every top-k order-by, so the code
+ * generation backend builds the generated top-k stage for its sink. Off by default: the stage
+ * rejects the same rows as the interpreted pre-filter and encode, but lost its gate at 1.055 eager
+ * and 1.081 adaptive on typed single-key top-k with no measured win. The mark chooses the backend,
+ * never the rows, so the rule preserves results.
  */
 final class GeneratedTopK implements OptimizerRule {
 

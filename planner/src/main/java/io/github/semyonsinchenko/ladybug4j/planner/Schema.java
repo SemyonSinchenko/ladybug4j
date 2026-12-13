@@ -96,7 +96,7 @@ public record Schema(List<FactorizationGroup> groups, List<ScopeEntry> scope) {
         return true;
       }
     }
-    // A node or relationship value is assembled from its fields (change 113, D3): the internal ID
+    // A node or relationship value is assembled from its fields: the internal ID
     // and every property, and for a relationship the stored endpoints' internal IDs.
     if (expression instanceof BoundExpression.NodeExpression node) {
       return inScope(node.internalId()) && allInScope(node.properties());

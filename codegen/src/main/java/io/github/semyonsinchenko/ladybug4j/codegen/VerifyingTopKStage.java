@@ -11,12 +11,11 @@ import java.lang.foreign.ValueLayout;
 import java.util.Arrays;
 
 /**
- * A generated top-k stage in verification mode or under the injected wrong result (change 136,
- * design D7). After the generated encode, the wrong-result fault flips one byte of the first
- * record, and verification encodes the batch again through the interpreted value-form encoders into
- * worker scratch and compares every record's key bytes; the pre-filter's kept rows are compared
- * with the interpreted pre-filter's over a copy of the positions. The first difference fails with
- * the operator's name.
+ * A generated top-k stage in verification mode or under the injected wrong result. After the
+ * generated encode, the wrong-result fault flips one byte of the first record, and verification
+ * encodes the batch again through the interpreted value-form encoders into worker scratch and
+ * compares every record's key bytes; the pre-filter's kept rows are compared with the interpreted
+ * pre-filter's over a copy of the positions. The first difference fails with the operator's name.
  *
  * <p>Lifetime: worker-local ({@code WORKER_LOCAL}); its heap scratch grows with the largest batch.
  */

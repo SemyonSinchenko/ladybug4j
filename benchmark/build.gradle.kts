@@ -97,7 +97,7 @@ tasks.register<JavaExec>("ldbcCompatibility") {
     }
 }
 
-// Design D2 of change 102: the benchmark jar is the fat jar's content plus the benchmark runner.
+// The benchmark jar is the fat jar's content plus the benchmark runner.
 // It lives here so :main never references benchmark; :main:fatJar is only an input. Resolved
 // lazily, because :main is configured after this project.
 val mainFatJar = provider { project(":main").tasks.named<Jar>("fatJar").get() }

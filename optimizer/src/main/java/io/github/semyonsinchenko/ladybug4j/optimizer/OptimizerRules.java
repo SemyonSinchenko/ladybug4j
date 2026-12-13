@@ -7,11 +7,11 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * The optimizer rules of one database configuration (change 161, design D3): the built-in opt-in
- * rules switched on by name, and user rule objects in registration order. Nothing is discovered
- * from the class path. {@link #sequence()} validates the configuration and builds the configured
- * pass sequence: the default sequence with the enabled built-in rules first, in registry order,
- * then the user rules, each at its anchor.
+ * The optimizer rules of one database configuration: the built-in opt-in rules switched on by name,
+ * and user rule objects in registration order. Nothing is discovered from the class path. {@link
+ * #sequence()} validates the configuration and builds the configured pass sequence: the default
+ * sequence with the enabled built-in rules first, in registry order, then the user rules, each at
+ * its anchor.
  *
  * <p>Lifetime: immutable configuration ({@code IMMUTABLE_PLAN}).
  */
@@ -148,9 +148,9 @@ public final class OptimizerRules {
   }
 
   /**
-   * The identity of the configured rule set (design D3): the enabled built-in rules in registry
-   * order, then each user rule's name and {@link OptimizerRule#version()}, in registration order;
-   * empty for {@link #none()}.
+   * The identity of the configured rule set: the enabled built-in rules in registry order, then
+   * each user rule's name and {@link OptimizerRule#version()}, in registration order; empty for
+   * {@link #none()}.
    */
   public String identity() {
     StringBuilder out = new StringBuilder();

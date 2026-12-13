@@ -196,7 +196,7 @@ final class LevelRunner implements LevelExecutor, AutoCloseable {
     }
   }
 
-  /** Copies a time-respecting search's counters once, after its last source run (change 150). */
+  /** Copies a time-respecting search's counters once, after its last source run. */
   void record(io.github.semyonsinchenko.ladybug4j.graph.TimeRespectingSearch search) {
     int id = pipeline.sink().id();
     QueryProfile p = execution.profile();

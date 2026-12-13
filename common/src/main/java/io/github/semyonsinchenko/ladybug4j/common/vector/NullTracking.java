@@ -13,9 +13,9 @@ package io.github.semyonsinchenko.ladybug4j.common.vector;
  * prefix by writing those bits valid.
  *
  * <p>{@link #dirtyEnd} bounds the validity bits that may be one: every bit at or above it, up to
- * the end of the buffer, is zero (change 124.12, design D1). Every path that may set a bit to one
- * raises it - a row setter to the row, a write or read view to its window end, a raw segment
- * accessor to the whole buffer - so a batch reset rewrites only the bits below it.
+ * the end of the buffer, is zero. Every path that may set a bit to one raises it - a row setter to
+ * the row, a write or read view to its window end, a raw segment accessor to the whole buffer - so
+ * a batch reset rewrites only the bits below it.
  *
  * <p>It also carries the vector's immutable layout, so a {@link VectorView} reads it through the
  * state it already references.

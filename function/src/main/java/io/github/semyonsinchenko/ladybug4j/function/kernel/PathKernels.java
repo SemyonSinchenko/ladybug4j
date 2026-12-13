@@ -3,10 +3,10 @@ package io.github.semyonsinchenko.ladybug4j.function.kernel;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 
 /**
- * The structural helpers behind the path definitions of {@link NestedDefinitions} (change 114),
- * over borrowed {@link ValueAccess} operands of admitted types: a path is a {@code RECURSIVE_REL}
- * struct of {@code _NODES} (child 0) and {@code _RELS} (child 1), each a list of node or
- * relationship structs whose {@code _ID} is field 0 of a node and field 3 of a relationship.
+ * The structural helpers behind the path definitions of {@link NestedDefinitions}, over borrowed
+ * {@link ValueAccess} operands of admitted types: a path is a {@code RECURSIVE_REL} struct of
+ * {@code _NODES} (child 0) and {@code _RELS} (child 1), each a list of node or relationship structs
+ * whose {@code _ID} is field 0 of a node and field 3 of a relationship.
  *
  * <p>Semantics, pinned to Ladybug {@code v0.22.1} ({@code src/function/path}): {@code is_trail} is
  * true exactly when no relationship {@code _ID} repeats in {@code _RELS}, {@code is_acyclic} when

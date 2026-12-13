@@ -27,7 +27,7 @@ public class GovernorAdmissionBenchmark {
 
   private static final long BYTES = 4096;
 
-  /** The stage-05 admission: every step serialized on one monitor over two meter gauges. */
+  /** The original admission: every step serialized on one monitor over two meter gauges. */
   static final class MonitorBudget {
     private final long limit;
     private final MemoryMetrics metrics = new MemoryMetrics();

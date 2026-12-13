@@ -17,10 +17,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * The database's background compilation service for adaptive mode (design D3): a bounded worker
- * pool separate from the query workers, a bounded request queue, deduplication by stage cache key,
- * a finite per-compile timeout, cancellation of a queued request whose every requesting execution
- * was cancelled, and a bounded close.
+ * The database's background compilation service for adaptive mode: a bounded worker pool separate
+ * from the query workers, a bounded request queue, deduplication by stage cache key, a finite
+ * per-compile timeout, cancellation of a queued request whose every requesting execution was
+ * cancelled, and a bounded close.
  *
  * <p>A request is a {@link Request}: one shared cache future, the regions waiting on its outcome,
  * and the execution IDs that requested it. The first request compiles on the pool; a later request

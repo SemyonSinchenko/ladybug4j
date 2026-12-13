@@ -40,9 +40,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 135.17 (D5) end to end: comparisons between mismatched exact types, whose native common
- * type is {@code DOUBLE}, are exact in interpreted, eager and adaptive execution with 1 and 3
- * workers, as filters and as projected results, against {@code BigDecimal} comparisons.
+ * End to end: comparisons between mismatched exact types, whose native common type is {@code
+ * DOUBLE}, are exact in interpreted, eager and adaptive execution with 1 and 3 workers, as filters
+ * and as projected results, against {@code BigDecimal} comparisons.
  *
  * <p>Table {@code T} has one column per exact type. Each row draws a base value (0, ±1, values
  * around 2^53, 2^63 and 2^64, the {@code INT128} limits, {@code UINT128} max, decimal fractions)
@@ -255,7 +255,7 @@ class ExactComparisonQueriesTest {
       MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
       try (TaskScheduler scheduler = TaskScheduler.create(threads);
           Transaction transaction = storage.transaction()) {
-        MemoryScope scope = MemoryScope.create("change 135.17 D5 queries", ScopeRole.QUERY);
+        MemoryScope scope = MemoryScope.create("exact comparison queries", ScopeRole.QUERY);
         ExecutionContext context =
             ExecutionContext.create(
                 transaction,

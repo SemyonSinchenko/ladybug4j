@@ -22,15 +22,16 @@ import java.util.Collections;
 import java.util.List;
 import java.util.TreeSet;
 import java.util.function.Consumer;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * The semi masker (task 4.1): it passes every batch through unchanged, selection form,
- * factorization, and multiplicity included; its merged mask is exactly the union of the worker
- * masks; a key spanning several tables gets one mask per named table holding only that table's
- * offsets; masks cannot be read before they are merged, nor by a target started before its
- * producer; with several workers no target batch runs before the merge; null keys set no bit; and a
- * steady-state batch stays within the shell budget with no native allocation.
+ * The semi masker: it passes every batch through unchanged, selection form, factorization, and
+ * multiplicity included; its merged mask is exactly the union of the worker masks; a key spanning
+ * several tables gets one mask per named table holding only that table's offsets; masks cannot be
+ * read before they are merged, nor by a target started before its producer; with several workers no
+ * target batch runs before the merge; null keys set no bit; and a steady-state batch stays within
+ * the shell budget with no native allocation.
  */
 class SemiMaskerTest {
 
@@ -424,6 +425,7 @@ class SemiMaskerTest {
   }
 
   @Test
+  @Tag("allocation")
   void aSteadyStateBatchStaysWithinTheShellBudget() {
     long[][][] script = batches(1, 2048, 5);
     long[] bytes = new long[2];

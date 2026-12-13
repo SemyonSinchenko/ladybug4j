@@ -35,6 +35,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatches;
@@ -328,7 +329,7 @@ public final class PipelineFixture implements AutoCloseable {
     }
   }
 
-  /** The stage-21 code generation modes acceptance tests execute every plan in. */
+  /** The code generation modes acceptance tests execute every plan in. */
   private final CodegenBackend eager =
       new CodegenBackend(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
 
@@ -351,27 +352,43 @@ public final class PipelineFixture implements AutoCloseable {
     return executeInAllModes(plan, ExecutionOptions.withThreads(threads));
   }
 
+  private static boolean completesEarly(PhysicalPlan plan) {
+    for (int id = 0; id < plan.operatorCount(); id++) {
+      if (plan.operator(id).type() == PhysicalOperatorType.LIMIT) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** See {@link #executeInAllModes(PhysicalPlan, int)}. */
   public Run executeInAllModes(PhysicalPlan plan, ExecutionOptions options) {
     Run scalar = execute(plan, options);
-    // The vector internal-ID hash path (design D13) gives the same joins switched on or off.
+    // The vector internal-ID hash path gives the same joins switched on or off.
     Run hashed = execute(plan, options.withVectorIdHash(!options.vectorIdHash()));
     if (!sortedRows(scalar).equals(sortedRows(hashed))) {
       throw new AssertionError("the vector ID hash changed the result\n" + plan.explain());
     }
     // Which worker observes an early completion, and so the stop count, varies with several
-    // workers; whether a limit completes does not.
-    List<QueryProfile.Metric> comparedMetrics =
-        options.maxThreads() == 1
-            ? List.of(
-                QueryProfile.Metric.OUTPUT_ROWS,
-                QueryProfile.Metric.SELECTED_ROWS,
-                QueryProfile.Metric.EARLY_COMPLETIONS,
-                QueryProfile.Metric.EARLY_COMPLETION_STOPS)
-            : List.of(
-                QueryProfile.Metric.OUTPUT_ROWS,
-                QueryProfile.Metric.SELECTED_ROWS,
-                QueryProfile.Metric.EARLY_COMPLETIONS);
+    // workers, and so does how many rows the operators below a limit produce before the stop
+    // reaches them; whether a limit completes does not.
+    List<QueryProfile.Metric> comparedMetrics;
+    if (options.maxThreads() == 1) {
+      comparedMetrics =
+          List.of(
+              QueryProfile.Metric.OUTPUT_ROWS,
+              QueryProfile.Metric.SELECTED_ROWS,
+              QueryProfile.Metric.EARLY_COMPLETIONS,
+              QueryProfile.Metric.EARLY_COMPLETION_STOPS);
+    } else if (completesEarly(plan)) {
+      comparedMetrics = List.of(QueryProfile.Metric.EARLY_COMPLETIONS);
+    } else {
+      comparedMetrics =
+          List.of(
+              QueryProfile.Metric.OUTPUT_ROWS,
+              QueryProfile.Metric.SELECTED_ROWS,
+              QueryProfile.Metric.EARLY_COMPLETIONS);
+    }
     for (CodegenBackend backend : List.of(eager, verifying)) {
       StatementStages stages = backend.prepare(plan);
       Map<Integer, String> status = stages.regionStatus();
@@ -488,7 +505,7 @@ public final class PipelineFixture implements AutoCloseable {
       case BOOL -> table.getBoolean(row, column);
       case DOUBLE, FLOAT -> table.getDouble(row, column);
       case INT128 -> table.getBigInteger(row, column);
-      // Change 144: the three raw fields, so a spelling difference fails.
+      // The three raw fields, so a spelling difference fails.
       case INTERVAL -> {
         java.math.BigInteger words = table.getBigInteger(row, column);
         long word0 = words.longValue();
@@ -498,7 +515,7 @@ public final class PipelineFixture implements AutoCloseable {
             io.github.semyonsinchenko.ladybug4j.common.types.IntervalMath.days(word0),
             words.shiftRight(64).longValue());
       }
-      // Change 123: UINT128 as its unsigned value, a decimal at its scale.
+      // UINT128 as its unsigned value, a decimal at its scale.
       case UINT128 -> {
         java.math.BigInteger words = table.getBigInteger(row, column);
         yield words.signum() < 0 ? words.add(java.math.BigInteger.ONE.shiftLeft(128)) : words;

@@ -14,12 +14,11 @@ import java.util.Optional;
  * identity cache spans the optimization, the reason lines of the running pass, and the estimates
  * the final pass attaches.
  *
- * <p>Statistics are usable only when present and tagged with the optimized database snapshot
- * (design D2); otherwise they are reported missing or stale and every cardinality-based decision is
- * skipped.
+ * <p>Statistics are usable only when present and tagged with the optimized database snapshot;
+ * otherwise they are reported missing or stale and every cardinality-based decision is skipped.
  *
- * <p>Its {@link RuleContext} view is what configured rules see (change 161); the planning estimator
- * and the attached estimates stay internal to the passes.
+ * <p>Its {@link RuleContext} view is what configured rules see; the planning estimator and the
+ * attached estimates stay internal to the passes.
  *
  * <p>Lifetime: confined to one optimization on one thread ({@code WORKER_LOCAL}).
  */

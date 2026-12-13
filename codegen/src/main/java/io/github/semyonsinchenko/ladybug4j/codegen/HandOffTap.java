@@ -5,11 +5,11 @@ import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
 import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
 
 /**
- * The tap between an adaptive region's input and its scalar operators (design D2). It forwards a
- * batch, and once per morsel it lets the region flush its batch count, request compilation, and
- * look at the published stage. When a stage is published and the worker is still interpreted, the
- * batch is stashed, the scalar chain is unwound with {@code false}, and the region replays the
- * batch into the adopt-mode generated state, so every batch of a morsel runs on one path.
+ * The tap between an adaptive region's input and its scalar operators. It forwards a batch, and
+ * once per morsel it lets the region flush its batch count, request compilation, and look at the
+ * published stage. When a stage is published and the worker is still interpreted, the batch is
+ * stashed, the scalar chain is unwound with {@code false}, and the region replays the batch into
+ * the adopt-mode generated state, so every batch of a morsel runs on one path.
  *
  * <p>In verification mode the scalar chain keeps driving: the tap evaluates the dry generated state
  * on every batch after the switch and the region compares the outcomes.

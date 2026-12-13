@@ -28,7 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 124 task 4.4 over in-memory data, with 1 and 3 workers in interpreted, eager and adaptive
+ * Timestamp keys over in-memory data, with 1 and 3 workers in interpreted, eager and adaptive
  * execution: grouping, {@code DISTINCT} and {@code MIN}/{@code MAX} over the stored values of every
  * timestamp type, with the result columns keeping their timestamp types. The ordering and window
  * queries over native's captures are in {@link TimestampKeysFixtureQueriesTest}.

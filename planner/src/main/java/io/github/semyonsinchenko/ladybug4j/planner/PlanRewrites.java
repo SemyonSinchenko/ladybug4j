@@ -5,10 +5,10 @@ import java.util.List;
 import java.util.function.UnaryOperator;
 
 /**
- * Copy-on-write rewrites of immutable plans (design D2). Only the operators on the path from a
- * replaced position to the root are rebuilt, with their schemas re-derived; every other subtree is
- * reused as the same object. Replacement is positional, since one operator object may occupy
- * several positions of a plan.
+ * Copy-on-write rewrites of immutable plans. Only the operators on the path from a replaced
+ * position to the root are rebuilt, with their schemas re-derived; every other subtree is reused as
+ * the same object. Replacement is positional, since one operator object may occupy several
+ * positions of a plan.
  */
 public final class PlanRewrites {
 

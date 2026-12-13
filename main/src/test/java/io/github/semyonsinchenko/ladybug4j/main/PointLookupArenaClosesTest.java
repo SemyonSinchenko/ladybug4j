@@ -17,12 +17,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Scenario "One-row lookup at two scales" (change 135.4): the same primary-key lookup shape, with
- * string outputs and one hop, closes only the execution region's shared arena over the 250-person
- * benchmark-small fixture and over the 300 000-person mid-scale fixture. Before change 135.4 every
- * string vector that received data took an owner arena of its own, because its data region starts
- * empty and its first allocation counted as growth; that count follows the plan, so it was equal at
- * both scales too, and only the bound of one catches it.
+ * Scenario "One-row lookup at two scales": the same primary-key lookup shape, with string outputs
+ * and one hop, closes only the execution region's shared arena over the 250-person benchmark-small
+ * fixture and over the 300 000-person mid-scale fixture. Previously every string vector that
+ * received data took an owner arena of its own, because its data region starts empty and its first
+ * allocation counted as growth; that count follows the plan, so it was equal at both scales too,
+ * and only the bound of one catches it.
  */
 class PointLookupArenaClosesTest {
 

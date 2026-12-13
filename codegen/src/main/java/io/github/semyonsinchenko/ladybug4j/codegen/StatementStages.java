@@ -51,9 +51,9 @@ public final class StatementStages {
   private volatile StageBindings bindings;
 
   /**
-   * One owned predicate stage of an extend (change 135.16): compiled with the statement's regions
-   * in eager and tiered mode, and at prepare in adaptive mode, whose background tiering covers
-   * expression-stage regions only. Interpreted mode lowers none.
+   * One owned predicate stage of an extend: compiled with the statement's regions in eager and
+   * tiered mode, and at prepare in adaptive mode, whose background tiering covers expression-stage
+   * regions only. Interpreted mode lowers none.
    */
   record PredicateStage(int extendId, int stage, RegionCompilation compilation) {}
 
@@ -207,7 +207,7 @@ public final class StatementStages {
     }
   }
 
-  /** The fixed bindings of the generated operator stages by operator ID (change 136). */
+  /** The fixed bindings of the generated operator stages by operator ID. */
   private Map<Integer, OperatorStageBinding> operatorStages() {
     Map<Integer, OperatorStageBinding> stages = new LinkedHashMap<>();
     for (OperatorCompilation operator : operators) {
@@ -316,11 +316,11 @@ public final class StatementStages {
   }
 
   /**
-   * The code generation report (design D11): per pipeline and region, the covered operators, the
-   * barriers before and after it, row domains, every run with its kind, domain, nodes, and
-   * materialized values, and the status, cache status ({@code HIT}, {@code MISS}, {@code TIMEOUT},
-   * {@code FAILED}, or {@code NOT_COMPILED}), class size in bytes, and this statement's render and
-   * compile times. Timing fields are on lines of their own starting with {@code time}.
+   * The code generation report: per pipeline and region, the covered operators, the barriers before
+   * and after it, row domains, every run with its kind, domain, nodes, and materialized values, and
+   * the status, cache status ({@code HIT}, {@code MISS}, {@code TIMEOUT}, {@code FAILED}, or {@code
+   * NOT_COMPILED}), class size in bytes, and this statement's render and compile times. Timing
+   * fields are on lines of their own starting with {@code time}.
    *
    * @throws IllegalStateException if a compilation of the statement holds its lock for longer than
    *     the compile timeout
@@ -334,7 +334,7 @@ public final class StatementStages {
     }
   }
 
-  /** The report lines of one operator stage (change 136): the status, then each class. */
+  /** The report lines of one operator stage: the status, then each class. */
   private static void operatorStage(OperatorCompilation stage, StringBuilder out) {
     out.append("  ")
         .append(stage.label)
@@ -420,7 +420,7 @@ public final class StatementStages {
         }
       }
       // A recursive extend has no fused region: its relationship step always runs the build-time
-      // kernels, whatever the mode (change 111 design D9).
+      // kernels, whatever the mode.
       for (PhysicalOperator operator : pipeline.operators()) {
         if (operator instanceof RecursiveExtend recursive && recursive.hasEdgePredicate()) {
           out.append("  EDGE STEP ")

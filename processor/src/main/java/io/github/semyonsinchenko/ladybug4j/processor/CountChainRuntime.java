@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * The path-count arithmetic both count-chain operators share (change 124.6, design D3 to D5).
+ * The path-count arithmetic both count-chain operators share.
  *
  * <p>{@link #suffixCounts} propagates backward over a chain of hops: {@code B_N[w] = 1} over the
  * last hop's to-table, and {@code B_k[v]} is the sum of {@code B_{k+1}[w]} over the visible rows

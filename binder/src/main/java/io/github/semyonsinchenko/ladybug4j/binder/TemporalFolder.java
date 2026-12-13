@@ -13,8 +13,8 @@ import java.lang.foreign.MemorySegment;
 import java.util.List;
 
 /**
- * Folds the temporal functions of change 145 through their kernel definitions, so a constant has
- * the value and the error of every execution tier. Arguments are non-null.
+ * Folds the temporal functions through their kernel definitions, so a constant has the value and
+ * the error of every execution tier. Arguments are non-null.
  */
 final class TemporalFolder {
 

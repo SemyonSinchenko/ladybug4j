@@ -16,12 +16,12 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Properties absent from some scanned tables (design I18 of change 113), end to end over in-memory
- * tables shaped like the P, Q, KNOWS and LIKES tables of {@code graph-values-db}: a multi-table
- * node scan and a multi-table extend read a property only some tables store as null for the others,
- * including when the first scanned table lacks it and when a pushed predicate names it. The rows
- * follow the graph-values section of {@code tools/generate-csr-scan-fixtures.py}; LIKES holds only
- * its P-to-Q pairs, the ones a {@code (a:P)-[:LIKES]->(b)} pattern reaches.
+ * Properties absent from some scanned tables, end to end over in-memory tables shaped like the P,
+ * Q, KNOWS and LIKES tables of {@code graph-values-db}: a multi-table node scan and a multi-table
+ * extend read a property only some tables store as null for the others, including when the first
+ * scanned table lacks it and when a pushed predicate names it. The rows follow the graph-values
+ * section of {@code tools/generate-csr-scan-fixtures.py}; LIKES holds only its P-to-Q pairs, the
+ * ones a {@code (a:P)-[:LIKES]->(b)} pattern reaches.
  */
 class AbsentPropertyQueriesTest {
 

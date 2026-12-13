@@ -22,17 +22,19 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Change 139: a full sort spills sorted runs under a small query limit with a spill directory and
- * returns the rows of the same query without spilling, in order, for string, integer, floating and
- * nested payloads, with one and several workers, with a skip and with factorized payload groups; a
- * top-k never spills; many runs merge in passes; cancellation leaves no spill file.
+ * A full sort spills sorted runs under a small query limit with a spill directory and returns the
+ * rows of the same query without spilling, in order, for string, integer, floating and nested
+ * payloads, with one and several workers, with a skip and with factorized payload groups; a top-k
+ * never spills; many runs merge in passes; cancellation leaves no spill file.
  */
 @Timeout(900)
+@Tag("slow")
 class SortSpillQueriesTest {
 
   private static final int N = 300_000;
@@ -154,7 +156,7 @@ class SortSpillQueriesTest {
 
   @Test
   void factorizedPayloadsStayFactorized() {
-    // The join below the sort does not spill (change 140), so the limit leaves it room.
+    // The join below the sort does not spill, so the limit leaves it room.
     String query = "MATCH (a:P)-[:K]->(b:P) RETURN a.id, a.name, b.id ORDER BY a.id SKIP 77";
     InMemoryQueries.Outcome[] outcomes = both(query, ExecutionOptions.withThreads(2), 48 * MIB);
     List<String> expected = rendered(outcomes[0].rows());

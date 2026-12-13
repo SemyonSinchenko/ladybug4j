@@ -37,11 +37,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 135.17 D10, D11 and D13 end to end, in interpreted, eager (every region generated) and
- * adaptive execution with 1 and 3 workers: checked unsigned negation and its error order, exact
- * {@code INT128_MIN} results, {@code INT128}-backed decimals cast to {@code UINT128}, floating
- * casts that round before the range check, and decimal {@code +}, {@code -} and {@code *} result
- * types with the added integer digit, at the boundary values, with nulls and filters.
+ * End to end, in interpreted, eager (every region generated) and adaptive execution with 1 and 3
+ * workers: checked unsigned negation and its error order, exact {@code INT128_MIN} results, {@code
+ * INT128}-backed decimals cast to {@code UINT128}, floating casts that round before the range
+ * check, and decimal {@code +}, {@code -} and {@code *} result types with the added integer digit,
+ * at the boundary values, with nulls and filters.
  *
  * <p>Table {@code T} has five rows: row 0 holds the zeros, {@code INT128_MIN} and the values that
  * round up to a lower bound; rows 1 and 2 hold non-zero unsigned values and values past a bound;
@@ -184,7 +184,7 @@ class ExactDivergenceQueriesTest {
       MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
       try (TaskScheduler scheduler = TaskScheduler.create(threads);
           Transaction transaction = storage.transaction()) {
-        MemoryScope scope = MemoryScope.create("change 135.17 D10-D13 queries", ScopeRole.QUERY);
+        MemoryScope scope = MemoryScope.create("exact divergence queries", ScopeRole.QUERY);
         ExecutionContext context =
             ExecutionContext.create(
                 transaction,
@@ -239,7 +239,7 @@ class ExactDivergenceQueriesTest {
     }
   }
 
-  /** D10: negating 0 gives 0 and a null stays null; every non-zero value fails as 0 - x. */
+  /** Negating 0 gives 0 and a null stays null; every non-zero value fails as 0 - x. */
   @Test
   void unsignedNegationIsChecked() {
     assertRows(
@@ -262,7 +262,7 @@ class ExactDivergenceQueriesTest {
     assertRows("MATCH (n:T) WHERE n.u8 = 0 AND -n.u8 = 0 RETURN n.id", "[0]");
   }
 
-  /** D10: the first error is the first failing node in post order, whatever its rows. */
+  /** The first error is the first failing node in post order, whatever its rows. */
   @Test
   void unsignedNegationKeepsTheErrorOrder() {
     assertFails(
@@ -278,7 +278,7 @@ class ExactDivergenceQueriesTest {
         "Value 0 - 7 is not within UINT16 range.");
   }
 
-  /** D11: INT128_MIN operands and results are exact where representable. */
+  /** INT128_MIN operands and results are exact where representable. */
   @Test
   void int128MinimumResultsAreExact() {
     assertRows(
@@ -310,7 +310,7 @@ class ExactDivergenceQueriesTest {
         "MATCH (n:T) WHERE n.id = 0 RETURN n.h - 1", "INT128 is out of range: cannot subtract.");
   }
 
-  /** D11: an INT128-backed decimal casts to UINT128, rounding half away from zero. */
+  /** An INT128-backed decimal casts to UINT128, rounding half away from zero. */
   @Test
   void wideDecimalsCastToUInt128() {
     assertRows(
@@ -324,7 +324,7 @@ class ExactDivergenceQueriesTest {
         "Cannot cast negative value to UINT128.");
   }
 
-  /** D11: a floating value rounds half to even before the range check. */
+  /** A floating value rounds half to even before the range check. */
   @Test
   void floatingCastsRoundBeforeTheRangeCheck() {
     assertRows(
@@ -347,8 +347,8 @@ class ExactDivergenceQueriesTest {
   }
 
   /**
-   * D13: {@code +} and {@code -} add an integer digit (precision 18 capped over INT64-backed
-   * operands), and an integer operand is {@code DECIMAL(d, 0)}.
+   * {@code +} and {@code -} add an integer digit (precision 18 capped over INT64-backed operands),
+   * and an integer operand is {@code DECIMAL(d, 0)}.
    */
   @Test
   void decimalArithmeticGrowsTheIntegerDigits() {

@@ -121,7 +121,7 @@ final class StreamingExecution implements QueryProcessor.ProductionEnd {
     try {
       governor.close();
     } catch (RuntimeException regionLeak) {
-      // An execution region with open members stays accounted as leaked (change 124.8 D4).
+      // An execution region with open members stays accounted as leaked.
       result = attach(result, regionLeak);
     } finally {
       recordExecutionMemory();

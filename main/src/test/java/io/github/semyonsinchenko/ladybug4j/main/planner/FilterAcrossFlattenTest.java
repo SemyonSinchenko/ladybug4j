@@ -13,8 +13,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Regression for change 118-1: a filter whose predicate reads an unflat group must see the group's
- * full input selection on every flat tuple a flatten re-emits.
+ * Regression: a filter whose predicate reads an unflat group must see the group's full input
+ * selection on every flat tuple a flatten re-emits.
  *
  * <p>The data of the {@code csr-scan/csr-deletes-db} fixture, held in memory by {@link
  * CsrDeletesInMemory}, has live out-neighbours m0 {1,2,4,5,6,7}, m1 {3,4}, m3 {4}, m4 {5} and m6

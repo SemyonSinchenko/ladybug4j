@@ -27,9 +27,9 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * The vector internal-ID hash path equals the scalar native hash (design D13): every selection
- * form, densities on both sides of the vector threshold, tails, sliced windows, one and several
- * table IDs, and nulls, which take the scalar path. Unselected rows are never written.
+ * The vector internal-ID hash path equals the scalar native hash: every selection form, densities
+ * on both sides of the vector threshold, tails, sliced windows, one and several table IDs, and
+ * nulls, which take the scalar path. Unselected rows are never written.
  */
 class VectorIdHashTest {
 
@@ -197,7 +197,7 @@ class VectorIdHashTest {
     }
   }
 
-  /** The vector path is on by default only on the measured machine (design D13, D14). */
+  /** The vector path is on by default only on the measured machine. */
   @Test
   void theDefaultFollowsTheMeasuredMachineOnly() {
     VectorHashFunctions.MachineFacts measured = VectorHashFunctions.VECTOR_ID_HASH_MEASURED;

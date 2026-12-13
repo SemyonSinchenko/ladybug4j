@@ -34,13 +34,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The hash-join build sink and probe operator over scripted internal-ID inputs (tasks 3.1, 3.3, and
- * 3.4): first-match output of an unflat key in every selection form, every duplicate of a flat key
- * across consecutive batches, multi-key cycle closure, equal offsets in different tables, list
- * payload groups, empty inputs, null keys, build multiplicity, both table variants with one and
- * four workers, the profile counters, steady-state allocation of the build sink and each probe
- * shape, and cleanup after a row-limit, memory-limit, probe, cancellation, or timeout failure.
- * Every run checks that native bytes return to the governor's baseline.
+ * The hash-join build sink and probe operator over scripted internal-ID inputs (and 3.4):
+ * first-match output of an unflat key in every selection form, every duplicate of a flat key across
+ * consecutive batches, multi-key cycle closure, equal offsets in different tables, list payload
+ * groups, empty inputs, null keys, build multiplicity, both table variants with one and four
+ * workers, the profile counters, steady-state allocation of the build sink and each probe shape,
+ * and cleanup after a row-limit, memory-limit, probe, cancellation, or timeout failure. Every run
+ * checks that native bytes return to the governor's baseline.
  *
  * <p>Internal-ID vectors have no validity in this runtime ({@code VectorLayout.internalId()} is
  * non-nullable), so a null join key cannot reach the join from a plan; the null-key tests write
@@ -769,11 +769,11 @@ class HashJoinTest {
   }
 
   /**
-   * Change 116, scenarios "Null of every payload form" and "Matched payloads unchanged": a left
-   * join's unmatched probe tuples carry a null in every payload form, scalar and nested, with a
-   * node or relationship value null as a whole (its own validity bit 0, not a struct of null
-   * fields); its matched tuples carry the build row's values and nulls, as for an inner join. Every
-   * published validity bitmap has zero bits past the batch's rows. Both table variants.
+   * Scenarios "Null of every payload form" and "Matched payloads unchanged": a left join's
+   * unmatched probe tuples carry a null in every payload form, scalar and nested, with a node or
+   * relationship value null as a whole (its own validity bit 0, not a struct of null fields); its
+   * matched tuples carry the build row's values and nulls, as for an inner join. Every published
+   * validity bitmap has zero bits past the batch's rows. Both table variants.
    */
   @Test
   @Timeout(300)
@@ -1133,7 +1133,7 @@ class HashJoinTest {
   @Tag("allocation")
   @Test
   void leftProbeAllocationBudget() {
-    // Change 116: matched and null-extended output batches alike stay within the shell budget.
+    // Matched and null-extended output batches alike stay within the shell budget.
     long budget = 3 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
     for (boolean direct : new boolean[] {true, false}) {
       String what = "left join, direct=" + direct;
@@ -1179,7 +1179,7 @@ class HashJoinTest {
   @Tag("allocation")
   @Test
   void markAndCountProbeAllocationBudget() {
-    // Change 117: matched and unmatched probe tuples alike stay within the shell budget, for the
+    // Matched and unmatched probe tuples alike stay within the shell budget, for the
     // flat and unflat mark probes and the flat count probe.
     long budget = 3 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
     record Shape(boolean flat, HashJoinProbe.Mode mode) {}
@@ -1283,7 +1283,7 @@ class HashJoinTest {
   /**
    * A build with a list payload group, under a flat and an unflat key: heap bytes per build tuple
    * stay within the shell budget, and the governor allocates only when the build opens an entry
-   * chunk or the list store doubles (design D6: list stores grow geometrically).
+   * chunk or the list store doubles (list stores grow geometrically).
    */
   @Tag("allocation")
   @Test

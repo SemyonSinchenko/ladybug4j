@@ -35,6 +35,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -52,8 +53,8 @@ class ResultStreamTest {
   private final MemoryGovernor governor = new MemoryGovernor(1L << 32, new MemoryMetrics());
 
   /**
-   * A small result-stream retention cap (change 135.20), so the bounds on the result's bytes are
-   * tight: released and discarded batches' bytes return when their region epoch closes.
+   * A small result-stream retention cap, so the bounds on the result's bytes are tight: released
+   * and discarded batches' bytes return when their region epoch closes.
    */
   private static final long CHUNK = ResultStreamRegion.Settings.DEFAULT_CHUNK_BYTES;
 
@@ -67,12 +68,12 @@ class ResultStreamTest {
   }
 
   /**
-   * The result region's bound (change 135.20). Member bytes, the live batches plus the bytes of
-   * released or discarded batches not returned yet, stay within {@code liveBatches} batches plus,
-   * per open region epoch, the retention cap and one batch (an epoch retires at the next allocation
-   * after its released bytes reach the cap). The holder reserves whole chunks: at most twice the
-   * member bytes plus one chunk per open epoch, because a bump chunk is replaced only by a request
-   * that does not fit its tail.
+   * The result region's bound. Member bytes, the live batches plus the bytes of released or
+   * discarded batches not returned yet, stay within {@code liveBatches} batches plus, per open
+   * region epoch, the retention cap and one batch (an epoch retires at the next allocation after
+   * its released bytes reach the cap). The holder reserves whole chunks: at most twice the member
+   * bytes plus one chunk per open epoch, because a bump chunk is replaced only by a request that
+   * does not fit its tail.
    */
   private static void assertRegionBound(ResultHolder holder, long liveBatches) {
     ResultStreamRegion region = holder.governor().resultRegion();
@@ -811,6 +812,45 @@ class ResultStreamTest {
 
   @Test
   @Timeout(60)
+  void theLastConsumerReleaseAfterTheEndReturnsEveryByteBeforeProductionIsDone() throws Exception {
+    MemoryGovernor local = new MemoryGovernor(1L << 32, new MemoryMetrics());
+    try (TaskScheduler scheduler = TaskScheduler.create(2)) {
+      MemoryScope scope = MemoryScope.create("released", ScopeRole.QUERY);
+      ExecutionContext context = TestPlans.context(local, scope, options(2));
+      // More batches than the hand-off holds: production cannot end before the hook is installed.
+      ResultBatches.Stream started = ResultBatches.start(scheduler, numbers(400, 64), context);
+      ResultStream stream = started.stream();
+      ResultHolder holder = started.holder();
+      assertTrue(400 > stream.handOffCapacity() + 2);
+      CountDownLatch inWindow = new CountDownLatch(1);
+      CountDownLatch checked = new CountDownLatch(1);
+      stream.beforeProductionDone(
+          () -> {
+            inWindow.countDown();
+            TestPlans.awaitIgnoringInterrupts(checked);
+          });
+      try {
+        for (ResultBatch batch = stream.next(); batch != null; batch = stream.next()) {
+          batch.close();
+        }
+        assertTrue(inWindow.await(10, TimeUnit.SECONDS));
+        assertFalse(stream.productionEnded());
+        stream.detach();
+        holder.release();
+        // Production is still held before it is done, and owns none of the result's memory.
+        assertResultReturned(holder);
+      } finally {
+        checked.countDown();
+      }
+      await(stream::productionEnded, "production ended");
+      assertTrue(stream.productionSucceeded());
+      scope.close();
+    }
+    assertBalanced(local);
+  }
+
+  @Test
+  @Timeout(60)
   void aConsumerPausePastTheDeadlineFailsTheNextRequest() throws Exception {
     MemoryGovernor local = new MemoryGovernor(1L << 32, new MemoryMetrics());
     ExecutionOptions options =
@@ -946,6 +986,7 @@ class ResultStreamTest {
 
   @Test
   @Timeout(120)
+  @Tag("allocation")
   void steadyStateStreamingAllocatesOneBufferSetPerResultBatch() {
     int operators = 2;
     long budget = operators * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;

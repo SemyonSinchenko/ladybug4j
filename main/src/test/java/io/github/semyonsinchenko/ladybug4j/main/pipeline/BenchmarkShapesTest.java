@@ -17,11 +17,11 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * The LDBC aggregate shapes and ordered plans of the native-oracle check (changes 43 and 45) over
- * the in-memory {@link BenchmarkData}: every LDBC regression query with an aggregate maps without
- * an aggregate diagnostic, q12 and q30 execute while a forced intersection fails at mapping, and an
- * {@code ORDER BY} over a nullable column puts its nulls last ascending and first descending. The
- * comparisons with native's captured results are in {@link NativeOracleTest}.
+ * The LDBC aggregate shapes and ordered plans of the native-oracle check over the in-memory {@link
+ * BenchmarkData}: every LDBC regression query with an aggregate maps without an aggregate
+ * diagnostic, q12 and q30 execute while a forced intersection fails at mapping, and an {@code ORDER
+ * BY} over a nullable column puts its nulls last ascending and first descending. The comparisons
+ * with native's captured results are in {@link NativeOracleTest}.
  */
 class BenchmarkShapesTest {
 
@@ -38,7 +38,7 @@ class BenchmarkShapesTest {
   }
 
   /**
-   * Change 43 "LDBC aggregate shapes run": every LDBC regression query with an aggregate maps
+   * Scenario "LDBC aggregate shapes run": every LDBC regression query with an aggregate maps
    * without an aggregate diagnostic.
    */
   @Test
@@ -54,8 +54,8 @@ class BenchmarkShapesTest {
   }
 
   /**
-   * Change 141: q30 runs with the cost-based plan and with a forced intersection plan, and both
-   * return its one row.
+   * Query q30 runs with the cost-based plan and with a forced intersection plan, and both return
+   * its one row.
    */
   @Test
   void anAggregateQueryAndAnIntersectionExecute() {
@@ -78,7 +78,7 @@ class BenchmarkShapesTest {
     }
   }
 
-  /** Change 45 "Nulls last ascending" and "Nulls first descending" over Person.birthday. */
+  /** Scenarios "Nulls last ascending" and "Nulls first descending" over Person.birthday. */
   @Test
   void nullsLastAscendingAndFirstDescending() {
     Map<String, String> queries =

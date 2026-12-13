@@ -22,9 +22,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * The dense loops' readable-bitmap rule (change 124.11, design D1): a batch whose bitmaps are
- * padded through its last row runs a dense loop with padded word loads and stores, and a batch over
- * a foreign bitmap without padding runs the per-row loops; row counts are not a multiple of 64.
+ * The dense loops' readable-bitmap rule: a batch whose bitmaps are padded through its last row runs
+ * a dense loop with padded word loads and stores, and a batch over a foreign bitmap without padding
+ * runs the per-row loops; row counts are not a multiple of 64.
  */
 class KernelLoopShapeTest {
 

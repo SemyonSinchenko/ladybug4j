@@ -105,10 +105,10 @@ public final class StageIR {
     SOURCE_REF,
     /**
      * An {@code INT128} constant or the scaled integer of a decimal above precision 18, held as its
-     * two words (change 123).
+     * two words.
      */
     INT128,
-    /** A {@code UINT128} constant, held as the two words of its bit pattern (change 123). */
+    /** A {@code UINT128} constant, held as the two words of its bit pattern. */
     UINT128
   }
 
@@ -463,7 +463,7 @@ public final class StageIR {
    * root and its descendants of the same step. Earlier steps' projections and leaves are read, not
    * evaluated, by the branch. The first WHEN runs over every row of the CASE, so a later branch may
    * read its nodes, which then stay members of the first WHEN only (a short-circuit {@code AND} or
-   * {@code OR} reads its left operand so, change 135.15).
+   * {@code OR} reads its left operand so).
    */
   public List<Integer> caseBranch(Node node, int branch) {
     return branchMembers(node, branch, nodes);
@@ -813,9 +813,8 @@ public final class StageIR {
 
   /**
    * The values of a call node's kernel constants, in argument order: a decimal kernel's precision
-   * bound and rescaling factor, from its first input's and its own logical type (change 123), and
-   * an exact comparison's operand factors, from both inputs' types (change 135.17, D5). Empty for
-   * every other kernel.
+   * bound and rescaling factor, from its first input's and its own logical type, and an exact
+   * comparison's operand factors, from both inputs' types. Empty for every other kernel.
    */
   public long[] constants(Node node) {
     KernelDescriptor kernel = node.kernel();
@@ -831,9 +830,8 @@ public final class StageIR {
 
   /**
    * What the physical type does not show, for the canonical form and so the cache key: a decimal's
-   * precision and scale, and a timestamp's unit (change 124), since every timestamp is physical
-   * {@code INT64} and its casts' kernels differ only in their definitions; empty for every other
-   * type.
+   * precision and scale, and a timestamp's unit, since every timestamp is physical {@code INT64}
+   * and its casts' kernels differ only in their definitions; empty for every other type.
    */
   private static String logicalText(LogicalType type) {
     if (type.id() == LogicalTypeId.DECIMAL) {

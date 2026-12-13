@@ -20,10 +20,10 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 124, design D9, optimizer delta "Timestamp zone-map hints" over the benchmark catalog: a
- * timestamp property compared with a folded timestamp constant is hinted on its extension or scan,
- * and the filter still applies it; a {@code DATE} property compared with a {@code TIMESTAMP}
- * constant is cast to {@code TIMESTAMP} and gets no hint.
+ * Optimizer "Timestamp zone-map hints" over the benchmark catalog: a timestamp property compared
+ * with a folded timestamp constant is hinted on its extension or scan, and the filter still applies
+ * it; a {@code DATE} property compared with a {@code TIMESTAMP} constant is cast to {@code
+ * TIMESTAMP} and gets no hint.
  */
 class TimestampHintsTest {
 

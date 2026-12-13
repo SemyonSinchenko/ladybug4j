@@ -19,11 +19,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 114: path assembly, the path functions, {@code properties}, element fields and the
- * quantifiers in every execution tier over the {@code graph-values-db} fixture. Interpreted, eager
- * and adaptive execution return the same rows and the same first error, for zero-length, recursive,
- * multi-table and fixed paths with missing fields, projected over all rows and after filters that
- * leave dense and sparse selections.
+ * Path assembly, the path functions, {@code properties}, element fields and the quantifiers in
+ * every execution tier over the {@code graph-values-db} fixture. Interpreted, eager and adaptive
+ * execution return the same rows and the same first error, for zero-length, recursive, multi-table
+ * and fixed paths with missing fields, projected over all rows and after filters that leave dense
+ * and sparse selections.
  */
 @Timeout(180)
 class PathCodegenModesTest {

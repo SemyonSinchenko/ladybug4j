@@ -15,10 +15,10 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * The fused arguments of one region and the aggregate sink it feeds (change 136, design D5): the
- * sink's update, and per aggregate the region node whose value is its argument, which the update
- * evaluates per row instead of the region writing it. The region's partition leaves the fused nodes
- * out of its runs and the fused writes unwritten.
+ * The fused arguments of one region and the aggregate sink it feeds: the sink's update, and per
+ * aggregate the region node whose value is its argument, which the update evaluates per row instead
+ * of the region writing it. The region's partition leaves the fused nodes out of its runs and the
+ * fused writes unwritten.
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  *

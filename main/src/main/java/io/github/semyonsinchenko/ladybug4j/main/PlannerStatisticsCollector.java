@@ -429,8 +429,8 @@ public final class PlannerStatisticsCollector {
 
   /**
    * Per catalog property ID, the value range of a relationship group's property over its inner
-   * tables (change 135.8, design D1): the union of {@link RelTable#valueRange}; a property without
-   * a range in some inner table that stores it has none. Reads metadata only.
+   * tables: the union of {@link RelTable#valueRange}; a property without a range in some inner
+   * table that stores it has none. Reads metadata only.
    */
   private Map<Integer, ValueRange> relationshipRanges(long groupId) {
     Map<Integer, ValueRange> ranges = new TreeMap<>();

@@ -20,8 +20,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * One worker's sorted run of an order-by (change 45 design D2): the rows the sink appended, and,
- * once {@link #sort sorted}, their order.
+ * One worker's sorted run of an order-by: the rows the sink appended, and, once {@link #sort
+ * sorted}, their order.
  *
  * <ul>
  *   <li>{@link #payloads}: one row per stored row, the payload columns of the flat part in the
@@ -236,8 +236,8 @@ final class SortRun implements AutoCloseable {
   }
 
   /**
-   * Sorts the records (design D4), checking {@code cancellation} once per radix pass and per tie
-   * range work unit.
+   * Sorts the records, checking {@code cancellation} once per radix pass and per tie range work
+   * unit.
    */
   void sort(Runnable cancellation) {
     requireOpen();
@@ -262,8 +262,8 @@ final class SortRun implements AutoCloseable {
 
   /**
    * This sorted run's rows in sorted order as blocks of at most {@code blockRows} rows, each a
-   * fresh physically sorted run in a scope from {@code scopes} (change 139, design D1); this run is
-   * left unchanged for its caller to close. On failure no block stays open.
+   * fresh physically sorted run in a scope from {@code scopes}; this run is left unchanged for its
+   * caller to close. On failure no block stays open.
    */
   List<SortRun> compactBlocks(
       int blockRows, java.util.function.Supplier<MemoryScope> scopes, long[] rowScratch) {
@@ -352,8 +352,7 @@ final class SortRun implements AutoCloseable {
 
   /**
    * Appends the row at record {@code record} of {@code source}'s sorted order as this run's next
-   * row, in order: a merge pass's output block (change 139, design D4). {@code scratch} holds at
-   * least one entry.
+   * row, in order: a merge pass's output block. {@code scratch} holds at least one entry.
    */
   void appendRecord(SortRun source, long record, long[] scratch) {
     long row = keys.rowNumber(source.records.segment, record);
@@ -398,10 +397,9 @@ final class SortRun implements AutoCloseable {
   }
 
   /**
-   * The schema of a sort block in a spill file (change 139, design D2): its key records as fixed
-   * binary, its weights, its payload columns in the row-buffer spill form, and each unflat payload
-   * group as a {@code large_list} over the block's list offsets whose item is a struct of the
-   * group's columns.
+   * The schema of a sort block in a spill file: its key records as fixed binary, its weights, its
+   * payload columns in the row-buffer spill form, and each unflat payload group as a {@code
+   * large_list} over the block's list offsets whose item is a struct of the group's columns.
    */
   static SpillSchema spillSchema(
       OrderKeys keys, List<VectorLayout> payloadLayouts, List<List<VectorLayout>> listLayouts) {

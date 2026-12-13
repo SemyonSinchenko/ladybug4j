@@ -10,11 +10,11 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;
 
 /**
- * Per-value {@code INT128}, {@code UINT128} and decimal operations for constant folding (change
- * 123), through the kernel definitions. A value is its type and two words: an integer up to 64 bits
- * sign- or zero-extended, a 128-bit value, or a decimal's scaled integer. Each operation calls the
- * widest definition whose result and message equal those of the operand's own width: a narrower
- * operand only widens, so no value reaches the wider definition's extra failure branches.
+ * Per-value {@code INT128}, {@code UINT128} and decimal operations for constant folding, through
+ * the kernel definitions. A value is its type and two words: an integer up to 64 bits sign- or
+ * zero-extended, a 128-bit value, or a decimal's scaled integer. Each operation calls the widest
+ * definition whose result and message equal those of the operand's own width: a narrower operand
+ * only widens, so no value reaches the wider definition's extra failure branches.
  *
  * @throws FunctionValueException from every operation, with native's message, when the value has no
  *     result
@@ -236,7 +236,7 @@ public final class ExactScalars {
         long low;
         long high;
         if (precision(result) < precision(left.type()) + precision(right.type()) + 1) {
-          // Capped at precision 38 (change 135.17, D13): checked against the result bound.
+          // Capped at precision 38: checked against the result bound.
           if (wideLeft) {
             low =
                 DecimalDefinitions.multiplyDecimal128By64To128CappedLow(
@@ -282,10 +282,7 @@ public final class ExactScalars {
     return wide(operator, result.id() == LogicalTypeId.INT128, ll, lh, rl, rh, result);
   }
 
-  /**
-   * Negation: {@code INT128} fails at its minimum, {@code UINT128} at every non-zero value (change
-   * 135.17, D10).
-   */
+  /** Negation: {@code INT128} fails at its minimum, {@code UINT128} at every non-zero value. */
   public static Value negate(Value operand) {
     long low = operand.low();
     long high = operand.high();
@@ -306,7 +303,7 @@ public final class ExactScalars {
 
   /**
    * A comparison of two values of one exact type, or of two mismatched exact types as the exact
-   * comparison kernels compute it (change 135.17, D5).
+   * comparison kernels compute it.
    */
   public static boolean compare(ScalarImplementation operator, Value left, Value right) {
     long ll = left.low();

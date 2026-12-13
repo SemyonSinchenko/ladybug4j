@@ -18,12 +18,12 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * The chunks one worker sealed in one partition of a hash table, with the string store and the list
- * stores they reference (change 138, design D2-D4; change 140, design D1): a spillable run.
- * Spilling writes one Arrow IPC stream with one record batch per chunk ({@link
- * HashTable#spillSchema}), when the string store holds bytes a second stream of its buffers, and
- * one stream per non-empty list store with one record batch of its rows, then releases the chunks
- * and the stores. A reader that finds the run spilled restores its chunks and stores in place from
- * the files ({@link #restore}) and releases them again with {@link #releaseRestored}.
+ * stores they reference: a spillable run. Spilling writes one Arrow IPC stream with one record
+ * batch per chunk ({@link HashTable#spillSchema}), when the string store holds bytes a second
+ * stream of its buffers, and one stream per non-empty list store with one record batch of its rows,
+ * then releases the chunks and the stores. A reader that finds the run spilled restores its chunks
+ * and stores in place from the files ({@link #restore}) and releases them again with {@link
+ * #releaseRestored}.
  *
  * <p>Threading: the chunks are touched by the thread that claimed the run (to spill it) or pinned
  * it (to read it); the run's state transitions order those accesses.

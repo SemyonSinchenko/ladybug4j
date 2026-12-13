@@ -26,9 +26,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * Steady-state allocation of generated regions (design D14): per warmed batch, a generated filter,
- * a generated projection, and the string template allocate only the documented view shells and no
- * native memory. Measured on the calling thread with the JDK thread allocation counter.
+ * Steady-state allocation of generated regions: per warmed batch, a generated filter, a generated
+ * projection, and the string template allocate only the documented view shells and no native
+ * memory. Measured on the calling thread with the JDK thread allocation counter.
  */
 class GeneratedStageAllocationTest {
 
@@ -101,7 +101,7 @@ class GeneratedStageAllocationTest {
     assertTrue(bytes <= BUDGET, form + " filter: " + bytes + " bytes per batch");
   }
 
-  /** Change 151.3: a one-comparison filter over {@code ALL} batches runs the Vector API flavor. */
+  /** A one-comparison filter over {@code ALL} batches runs the Vector API flavor. */
   @Tag("allocation")
   @Test
   void theCompareFlavorStaysWithinTheShellBudget() {

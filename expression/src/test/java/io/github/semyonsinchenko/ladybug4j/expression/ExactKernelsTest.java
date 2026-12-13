@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
+import static io.github.semyonsinchenko.ladybug4j.common.testing.NativeErrors.assertSameOutcome;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -26,12 +27,11 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
- * The build-time interpreter kernels of {@code INT128}, {@code UINT128} and {@code DECIMAL} (change
- * 123) against the native expression fixture: comparisons, arithmetic, negation and casts, with
- * native's values and errors, through the vector evaluators and the decimal kernel choice the
- * physical mapper makes. Valid rows of one operation run as one indexed batch; each failing row
- * runs alone so its own error is the one reported. The beyond-native records give this project's
- * own outcome.
+ * The build-time interpreter kernels of {@code INT128}, {@code UINT128} and {@code DECIMAL} against
+ * the native expression fixture: comparisons, arithmetic, negation and casts, with native's values
+ * and errors, through the vector evaluators and the decimal kernel choice the physical mapper
+ * makes. Valid rows of one operation run as one indexed batch; each failing row runs alone so its
+ * own error is the one reported. The beyond-native records give this project's own outcome.
  */
 class ExactKernelsTest {
 
@@ -125,14 +125,14 @@ class ExactKernelsTest {
                 String.join(" ", record)));
       }
     }
-    // Native wraps a non-zero UINT128; Ladybug4j fails as 0 - x (change 135.17, D10).
+    // Native wraps a non-zero UINT128; Ladybug4j fails as 0 - x.
     for (String[] record : ExpressionCases.records("exact-negate-beyond-native")) {
       cases.add(
           new Case(
               record[0],
               List.of(record[1]),
               record[3],
-              Expect.NATIVE_ERROR,
+              Expect.OWN_ERROR,
               String.join(" ", record)));
     }
     int checked =
@@ -228,6 +228,8 @@ class ExactKernelsTest {
   private enum Expect {
     VALUE,
     NATIVE_ERROR,
+    /** A beyond-native failure with this project's own message, compared exactly. */
+    OWN_ERROR,
     /** A beyond-native failure: an overflow with this project's own message. */
     OVERFLOW
   }
@@ -293,6 +295,8 @@ class ExactKernelsTest {
         }
         String message = failure(operation, c.operands());
         if (c.expect() == Expect.NATIVE_ERROR) {
+          assertSameOutcome(c.expected(), message, c.what());
+        } else if (c.expect() == Expect.OWN_ERROR) {
           assertEquals(c.expected(), message, c.what());
         } else {
           assertTrue(message.startsWith("Overflow exception: "), c.what() + ": " + message);

@@ -32,10 +32,10 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Change 46 smoke case: one single-worker execution per operation of {@code source -> skip 100 ->
- * limit -> discarding sink} over 512 constant batches of {@code INT64} values, with a limit that is
- * never reached ({@code unreached}) or reached in the last batch ({@code lastBatch}). Every batch
- * pays the early-completion read of each streaming operator; the GC profiler reports B/op. A smoke
+ * Smoke case: one single-worker execution per operation of {@code source -> skip 100 -> limit ->
+ * discarding sink} over 512 constant batches of {@code INT64} values, with a limit that is never
+ * reached ({@code unreached}) or reached in the last batch ({@code lastBatch}). Every batch pays
+ * the early-completion read of each streaming operator; the GC profiler reports B/op. A smoke
  * measurement, not a benchmark conclusion.
  */
 @State(Scope.Benchmark)

@@ -22,9 +22,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The aggregate operators of change 43 over hand-checked rows: the sink's factorization shapes
- * (task 4.1), the hash-aggregate scan's merge and emission (task 4.2), the simple aggregate (task
- * 4.3), the profile (task 4.5), and the worker, partition, and reset sweep (task 5.1).
+ * The aggregate operators over hand-checked rows: the sink's factorization shapes, the
+ * hash-aggregate scan's merge and emission, the simple aggregate, the profile, and the worker,
+ * partition, and reset sweep.
  */
 @Timeout(300)
 class AggregateOperatorTest {
@@ -506,7 +506,7 @@ class AggregateOperatorTest {
     assertMatchesFlattened(source, List.of(at(0, 0)), aggregates);
   }
 
-  /** Change 43 "Factorized count and sum": a flat key, an unflat neighbour, another group of 3. */
+  /** "Factorized count and sum": a flat key, an unflat neighbour, another group of 3. */
   @Test
   void unflatKeysWithAnUnflatArgumentElsewhereUpdateAllForEachKey() {
     Object[][] keys = {row("a"), row("b"), row("a")};
@@ -724,9 +724,9 @@ class AggregateOperatorTest {
   }
 
   /**
-   * Change 135.15, N2: grouped floating {@code MIN}/{@code MAX} over NaNs of both signs, signed
-   * zeros and infinities are the {@link Double#compare} and {@link Float#compare} extremes with 1
-   * and 4 workers, 1 and 16 partitions, and with directory resets.
+   * Grouped floating {@code MIN}/{@code MAX} over NaNs of both signs, signed zeros and infinities
+   * are the {@link Double#compare} and {@link Float#compare} extremes with 1 and 4 workers, 1 and
+   * 16 partitions, and with directory resets.
    */
   @Test
   void floatingMinAndMaxWithNanAreIndependentOfWorkersAndPartitions() {
@@ -821,11 +821,10 @@ class AggregateOperatorTest {
   }
 
   /**
-   * Change 135.17, D2: under grouping equality every NaN, of any sign and payload, is one {@code
-   * DOUBLE} or {@code FLOAT} group key, distinct value and {@code COUNT(DISTINCT)} value, emitted
-   * as the canonical NaN, and signed zeros are one value, with 1 and 4 workers, 1 and 16
-   * partitions, and with directory resets. Keys hold no -0.0, whose emitted sign depends on the
-   * arrival order.
+   * Under grouping equality every NaN, of any sign and payload, is one {@code DOUBLE} or {@code
+   * FLOAT} group key, distinct value and {@code COUNT(DISTINCT)} value, emitted as the canonical
+   * NaN, and signed zeros are one value, with 1 and 4 workers, 1 and 16 partitions, and with
+   * directory resets. Keys hold no -0.0, whose emitted sign depends on the arrival order.
    */
   @Test
   void everyNaNIsOneGroupKeyAndDistinctValueAcrossWorkersAndPartitions() {

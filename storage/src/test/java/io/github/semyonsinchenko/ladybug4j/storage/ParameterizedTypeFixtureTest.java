@@ -84,7 +84,7 @@ class ParameterizedTypeFixtureTest {
       for (int columnId = 1; columnId < table.columnCount(); columnId++) {
         String name = table.columnName(columnId);
         if (Set.of("l", "a", "s", "m", "u", "n").contains(name)) {
-          // Changes 109/112: the nested columns decode; this rebuilt catalog fixture has no value
+          // The nested columns decode; this rebuilt catalog fixture has no value
           // pages, so only their layouts are checked here and the list/struct scan fixtures scan
           // real values.
           VectorLayout.Form expected =
@@ -98,7 +98,7 @@ class ParameterizedTypeFixtureTest {
               expected, table.scanVectorLayouts(new int[] {columnId}).getFirst().form(), name);
           continue;
         }
-        // Change 123: decimals open as the scaled integers of their physical type.
+        // Decimals open as the scaled integers of their physical type.
         assertEquals(
             VectorLayout.fixedWidth(name.equals("d38") ? 16 : 8, true),
             table.scanVectorLayouts(new int[] {columnId}).getFirst(),

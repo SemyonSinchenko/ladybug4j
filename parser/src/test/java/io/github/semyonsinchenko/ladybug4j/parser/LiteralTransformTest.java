@@ -57,7 +57,7 @@ class LiteralTransformTest {
       OracleCorpus.Entry entry = OracleCorpus.entry(id);
       ConversionException failure =
           assertThrows(ConversionException.class, () -> Parser.parseQuery(entry.query()));
-      assertEquals(entry.message(), failure.getMessage());
+      OracleCorpus.assertSameOutcome(entry.message(), failure.getMessage(), entry.id());
       assertEquals(
           entry.query().substring("RETURN ".length()), failure.span().textOf(entry.query()));
     }
@@ -70,7 +70,7 @@ class LiteralTransformTest {
       OracleCorpus.Entry entry = OracleCorpus.entry(id);
       ConversionException failure =
           assertThrows(ConversionException.class, () -> Parser.parseQuery(entry.query()));
-      assertEquals(entry.message(), failure.getMessage());
+      OracleCorpus.assertSameOutcome(entry.message(), failure.getMessage(), entry.id());
       assertEquals(
           entry.query().substring("RETURN ".length()), failure.span().textOf(entry.query()));
     }
@@ -92,8 +92,8 @@ class LiteralTransformTest {
   }
 
   /**
-   * Beyond native (change 135.17, D9): native drops a property lookup on a number literal, so
-   * {@code RETURN 5.x} returns 5; Ladybug4j keeps it, for the binder to reject.
+   * Beyond native: native drops a property lookup on a number literal, so {@code RETURN 5.x}
+   * returns 5; Ladybug4j keeps it, for the binder to reject.
    */
   @Test
   void aPropertyLookupOnANumberLiteralIsKept() {
@@ -208,7 +208,7 @@ class LiteralTransformTest {
     OracleCorpus.Entry entry = OracleCorpus.entry("error-empty-token");
     ParserException failure =
         assertThrows(ParserException.class, () -> Parser.parseQuery(entry.query()));
-    assertEquals(entry.message(), failure.getMessage());
+    OracleCorpus.assertSameOutcome(entry.message(), failure.getMessage(), entry.id());
     assertEquals("``", failure.span().textOf(entry.query()));
   }
 }

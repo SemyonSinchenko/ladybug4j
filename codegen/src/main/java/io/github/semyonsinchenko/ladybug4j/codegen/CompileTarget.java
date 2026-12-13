@@ -2,9 +2,9 @@ package io.github.semyonsinchenko.ladybug4j.codegen;
 
 /**
  * What the {@link CompileService} compiles in the background: an adaptive region, or one class of
- * an adaptive operator stage (change 136). The service deduplicates targets by {@link #key()},
- * calls {@link #emitAndDefine} on a compile thread, and reports the outcome to every target waiting
- * for that key.
+ * an adaptive operator stage. The service deduplicates targets by {@link #key()}, calls {@link
+ * #emitAndDefine} on a compile thread, and reports the outcome to every target waiting for that
+ * key.
  *
  * <p>Lifetime: one prepared statement; thread-safe.
  */

@@ -38,10 +38,10 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /**
- * {@code INTERVAL} values in generated stages (change 144): every fusable interval kernel compiles
- * and equals the scalar evaluators on both raw words, nulls, selections and the first error, over
- * flat, unflat, sliced and selected inputs. The overloads are not query reachable before the
- * contract flip, so the calls name their kernels directly.
+ * {@code INTERVAL} values in generated stages: every fusable interval kernel compiles and equals
+ * the scalar evaluators on both raw words, nulls, selections and the first error, over flat,
+ * unflat, sliced and selected inputs. The overloads are not query reachable before the contract
+ * flip, so the calls name their kernels directly.
  */
 class IntervalStageTest {
 
@@ -56,7 +56,7 @@ class IntervalStageTest {
 
   private static final LogicalType INTERVAL = LogicalType.of(LogicalTypeId.INTERVAL);
 
-  /** Whether the descriptor is one of this change's interval or difference kernels. */
+  /** Whether the descriptor is one of the fusable interval or difference kernels. */
   static boolean covers(KernelDescriptor descriptor) {
     if (descriptor.definition().owner().equals("TemporalDefinitions")) {
       return false;

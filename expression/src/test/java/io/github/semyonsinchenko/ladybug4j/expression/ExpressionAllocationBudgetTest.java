@@ -39,14 +39,14 @@ class ExpressionAllocationBudgetTest {
   private static final ExpressionDescription ID = ref(LogicalTypeId.INTERNAL_ID, 0, 4);
   private static final ExpressionDescription OTHER_ID = ref(LogicalTypeId.INTERNAL_ID, 0, 5);
 
-  /** Change 123: an INT128 column and a DECIMAL(38, 10) column, both 16 bytes per row. */
+  /** An INT128 column and a DECIMAL(38, 10) column, both 16 bytes per row. */
   private static final LogicalType INT128_TYPE = LogicalType.of(LogicalTypeId.INT128);
 
   private static final LogicalType DECIMAL_38 = LogicalType.decimal(38, 10);
   private static final ExpressionDescription INT128 = Descriptions.ref(INT128_TYPE, 0, 6);
   private static final ExpressionDescription DECIMAL = Descriptions.ref(DECIMAL_38, 0, 7);
 
-  /** Change 124: a TIMESTAMP_NS column and a TIMESTAMP column, both 8 bytes per row. */
+  /** A TIMESTAMP_NS column and a TIMESTAMP column, both 8 bytes per row. */
   private static final ExpressionDescription TIMESTAMP_NS =
       Descriptions.ref(LogicalType.of(LogicalTypeId.TIMESTAMP_NS), 0, 8);
 
@@ -132,7 +132,7 @@ class ExpressionAllocationBudgetTest {
               false),
           new Case("CONTAINS", call("CONTAINS", STRING, string("-0")), 3, false),
           new Case("TO_DATE", call("TO_DATE", STRING), 2, false),
-          // Change 124.9: one-pass filters, a dense loop (INT64 against a literal) and a per-row
+          // One-pass filters, a dense loop (INT64 against a literal) and a per-row
           // loop (STRING), each writing the survivors without a result view.
           new Case(
               "filter INT64 < literal",
@@ -153,7 +153,7 @@ class ExpressionAllocationBudgetTest {
                   call("CONTAINS", STRING, string("-1"))),
               10,
               true),
-          // Change 135.15: a right operand that may raise runs over the narrowed selection of the
+          // A right operand that may raise runs over the narrowed selection of the
           // rows the left leaves undecided; per batch, the operand and result views of TO_DATE and
           // LESS_THAN, the two operand views read by the short-circuit, and its output view.
           new Case(

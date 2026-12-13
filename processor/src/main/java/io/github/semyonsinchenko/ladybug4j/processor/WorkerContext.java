@@ -30,10 +30,10 @@ public final class WorkerContext {
   private final OperatorProfile profile;
   private final MorselTracker morsels;
   private final PipelineCompletion completion;
-  // Change 135.9: the worker's statement-retained chunk set, or null.
+  // The worker's statement-retained chunk set, or null.
   private RetainedChunks.WorkerChunks retained;
   private BoundedJobJoin coordinator;
-  // Change 136: the fused update the region feeding this pipeline's sink handed over, or null.
+  // The fused update the region feeding this pipeline's sink handed over, or null.
   private FusedUpdate fusedUpdate;
 
   WorkerContext(
@@ -57,8 +57,7 @@ public final class WorkerContext {
 
   /**
    * Marks this worker as run inline by its coordinator, whose {@code join} then watches the query
-   * deadline and the coordinator's interrupt at every cancellation check (change 124.13, design
-   * D1).
+   * deadline and the coordinator's interrupt at every cancellation check.
    */
   void runInline(BoundedJobJoin join) {
     coordinator = join;
@@ -106,10 +105,10 @@ public final class WorkerContext {
   }
 
   /**
-   * Chunk {@code ordinal} of operator {@code operatorId}, owned by that operator (change 135.9):
-   * the worker's retained chunk for that key, reset, when its set came back from an earlier
-   * execution; otherwise a new chunk, reserved under the retained set's governor when the worker
-   * has a set, or per execution. The operator releases it with {@link #releaseOwnedChunk}.
+   * Chunk {@code ordinal} of operator {@code operatorId}, owned by that operator: the worker's
+   * retained chunk for that key, reset, when its set came back from an earlier execution; otherwise
+   * a new chunk, reserved under the retained set's governor when the worker has a set, or per
+   * execution. The operator releases it with {@link #releaseOwnedChunk}.
    */
   DataChunk ownedChunk(int operatorId, int ordinal, int capacity) {
     if (retained == null) {
@@ -149,7 +148,7 @@ public final class WorkerContext {
   }
 
   /** The pipeline this worker runs. */
-  /** The vector capacity of this worker's pipeline (change 151.4). */
+  /** The vector capacity of this worker's pipeline. */
   public int vectorCapacity() {
     return pipeline.vectorCapacity(execution().vectorCapacity());
   }

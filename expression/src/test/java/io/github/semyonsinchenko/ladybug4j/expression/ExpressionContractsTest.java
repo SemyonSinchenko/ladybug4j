@@ -31,7 +31,6 @@ class ExpressionContractsTest {
         ExpressionContracts.all().stream()
             .filter(entry -> entry.status() == SupportStatus.PLACEHOLDER)
             .count();
-    // Change 119 implements the last placeholder family, CASE_ELSE.
     assertEquals(8, EvaluatorFamily.values().length);
     assertEquals(0, placeholders);
   }

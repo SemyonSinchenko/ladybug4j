@@ -5,10 +5,10 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /**
  * The decoded segments of one chunked group's flat column chunks, built by the first scan that
- * opens a column and shared by every later scan for the database's lifetime (change 130.1). A
- * segment holds no scan state, so sharing it is safe; the first published list wins a race, and a
- * losing scan uses the winner's. Bounded by the group's chunk count. Accessed when a scan opens a
- * column, never per value.
+ * opens a column and shared by every later scan for the database's lifetime. A segment holds no
+ * scan state, so sharing it is safe; the first published list wins a race, and a losing scan uses
+ * the winner's. Bounded by the group's chunk count. Accessed when a scan opens a column, never per
+ * value.
  *
  * <p>Lifetime: the chunked group's ({@code DATABASE_LIFETIME}).
  */

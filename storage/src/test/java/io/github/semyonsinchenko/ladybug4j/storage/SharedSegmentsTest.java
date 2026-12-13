@@ -16,9 +16,9 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 130.1: the decoded segments of a flat column chunk are built by the first scan that opens
- * the column and shared by every later scan, so a later open allocates only its column reader,
- * whatever the chunk's segment count, and scans over shared segments decode the same rows.
+ * The decoded segments of a flat column chunk are built by the first scan that opens the column and
+ * shared by every later scan, so a later open allocates only its column reader, whatever the
+ * chunk's segment count, and scans over shared segments decode the same rows.
  */
 class SharedSegmentsTest {
 

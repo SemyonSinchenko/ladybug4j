@@ -154,7 +154,7 @@ public final class NativeFixtures {
           entry.getKey(),
           switch (typed.getKey()) {
             case "ANY" -> new BoundValue.NullValue();
-            // A list of JSON values, typed as native types a list parameter (change 156.3).
+            // A list of JSON values, typed as native types a list parameter.
             case "LIST" ->
                 new BoundValue.ListValue(
                     io.github.semyonsinchenko.ladybug4j.function.ListConstant.of((List<?>) value));
@@ -282,7 +282,7 @@ public final class NativeFixtures {
   /**
    * The decoded catalog of {@code exact-types-schema-only-db}: node table {@code T} with a SERIAL
    * primary key {@code id} and {@code INT128}, {@code UINT128} and decimal properties of every
-   * physical width (change 123).
+   * physical width.
    */
   public static synchronized CatalogSnapshot exactTypesSnapshot() {
     if (exactTypesSnapshot == null) {
@@ -298,7 +298,7 @@ public final class NativeFixtures {
   /**
    * The decoded catalog of {@code interval-types-schema-only-db}: node table {@code T} with a
    * SERIAL primary key {@code id}, {@code INTERVAL} properties at the top level and in nested
-   * shapes, {@code DATE}, every timestamp type, {@code INT64} and {@code STRING} (change 144).
+   * shapes, {@code DATE}, every timestamp type, {@code INT64} and {@code STRING}.
    */
   public static synchronized CatalogSnapshot intervalTypesSnapshot() {
     if (intervalTypesSnapshot == null) {
@@ -314,8 +314,7 @@ public final class NativeFixtures {
   /**
    * The decoded catalog of {@code temporal-types-schema-only-db}: node table {@code T} with a
    * SERIAL primary key {@code id}, a {@code DATE} property, a property of every timestamp type
-   * ({@code s} declared as {@code TIMESTAMP_S}), and {@code INT64} and {@code STRING} properties
-   * (change 124).
+   * ({@code s} declared as {@code TIMESTAMP_S}), and {@code INT64} and {@code STRING} properties.
    */
   public static synchronized CatalogSnapshot temporalTypesSnapshot() {
     if (temporalTypesSnapshot == null) {

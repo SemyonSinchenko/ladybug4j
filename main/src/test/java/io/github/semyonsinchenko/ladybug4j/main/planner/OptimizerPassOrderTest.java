@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The optimizer pass list against the native pass order recorded in the optimizer fixture manifest,
- * a native default (change 135.15) guarded here, with one support entry per native pass.
+ * a native default guarded here, with one support entry per native pass.
  */
 class OptimizerPassOrderTest {
 
@@ -72,10 +72,10 @@ class OptimizerPassOrderTest {
       assertEquals(SupportStatus.PLACEHOLDER, entries.get(placeholder).status(), placeholder);
       assertEquals("", entries.get(placeholder).supportedScope());
     }
-    // Change 115 implements the group-key predicate pushdown.
+    // The group-key predicate pushdown is implemented.
     assertEquals(
         SupportStatus.IMPLEMENTED, entries.get("GroupKeyPredicatePushDownOptimizer").status());
-    // Change 116 implements the correlated-subquery unnest solver.
+    // The correlated-subquery unnest solver is implemented.
     assertEquals(SupportStatus.IMPLEMENTED, entries.get("CorrelatedSubqueryUnnestSolver").status());
   }
 }

@@ -58,7 +58,7 @@ final class TestStages {
                   default -> (long) random.nextInt(2000) - 500;
                 };
             case DATE -> random.nextInt(2000) - 500;
-            // Integer widths (change 121), with their extremes; unsigned values as bit patterns.
+            // Integer widths, with their extremes; unsigned values as bit patterns.
             case INT32, UINT32 ->
                 switch (random.nextInt(20)) {
                   case 0 -> Integer.MIN_VALUE;
@@ -73,11 +73,11 @@ final class TestStages {
                   case 1 -> Long.MIN_VALUE;
                   default -> (long) random.nextInt(2000);
                 };
-            // Floating values (change 122) with NaN of both signs, signed zeros, infinities and a
+            // Floating values with NaN of both signs, signed zeros, infinities and a
             // subnormal now and then.
             case DOUBLE -> DOUBLES[random.nextInt(DOUBLES.length)];
             case FLOAT -> (float) (double) DOUBLES[random.nextInt(DOUBLES.length)];
-            // 128-bit values (change 123): carries between the words, both signs, and the extremes.
+            // 128-bit values: carries between the words, both signs, and the extremes.
             case INTERVAL ->
                 new Int128(
                     IntervalMath.word0(random.nextInt(25) - 12, random.nextInt(61) - 30),
@@ -91,7 +91,7 @@ final class TestStages {
                   case 4 -> new Int128(-5L, -1L);
                   default -> new Int128(random.nextInt(2000), 0L);
                 };
-            // Timestamps (change 124): each unit's limits, the edges where a conversion to µs or
+            // Timestamps: each unit's limits, the edges where a conversion to µs or
             // ns overflows, and small values of both signs with remainders below every unit.
             case TIMESTAMP, TIMESTAMP_SEC, TIMESTAMP_MS, TIMESTAMP_NS, TIMESTAMP_TZ ->
                 switch (random.nextInt(16)) {

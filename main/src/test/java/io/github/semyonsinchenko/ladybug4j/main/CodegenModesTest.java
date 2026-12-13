@@ -31,7 +31,7 @@ import org.junit.jupiter.api.Timeout;
 
 /**
  * Compilation modes, per-execution bindings, the database-wide cache, fallback on compile failure,
- * and verification mode through the public API (design D10).
+ * and verification mode through the public API.
  */
 class CodegenModesTest {
 
@@ -507,7 +507,7 @@ class CodegenModesTest {
   @Test
   @Timeout(180)
   void cancellingTheOnlyWaiterDropsTheQueuedCompile() throws Exception {
-    // A scan predicate never reads a CASE, so the conjunct stays a filter (change 126) and every
+    // A scan predicate never reads a CASE, so the conjunct stays a filter and every
     // batch reaches its region.
     String containsQuery =
         "MATCH (p:Person) WHERE CASE WHEN p.firstName CONTAINS \"a\" THEN true"

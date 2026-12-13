@@ -15,9 +15,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /**
- * High-degree CSR lists of the native {@code csr-scan-db} through mapped pipelines (stage 19): each
- * forward list is emitted once in native adjacency order, as its committed capture holds it, and
- * both directions together hold the forward and backward captures with one and four workers.
+ * High-degree CSR lists of the native {@code csr-scan-db} through mapped pipelines: each forward
+ * list is emitted once in native adjacency order, as its committed capture holds it, and both
+ * directions together hold the forward and backward captures with one and four workers.
  */
 class CsrAdjacencyOrderTest {
 

@@ -125,8 +125,8 @@ public final class ExecutionRegion {
    * stay within the cap, because the replaced buffer, at most {@code target} bytes, joins the
    * closed bytes when it closes. Geometric growth then pins at most its final size again until the
    * execution ends, while an owner arena per growth step costs a handshake with every JVM thread
-   * when it closes (change 135.20: LDBC q30 closed 20 per execution at SF0.1, growing with scale).
-   * Past the cap a grown buffer takes an owner arena ({@link RegionFallback#CAP}).
+   * when it closes (LDBC q30 closed 20 per execution at SF0.1, growing with scale). Past the cap a
+   * grown buffer takes an owner arena ({@link RegionFallback#CAP}).
    */
   RegionFallback fallbackFor(long target, boolean grown) {
     long closed = closedUnreleasedBytes.get();
@@ -170,8 +170,8 @@ public final class ExecutionRegion {
     }
     cursor.memberBytes += target;
     // Each member is zeroed when handed out, not the whole chunk when drawn: an execution uses a
-    // fraction of its 256 KiB chunks, and zero-filling them was 7-10 % of a short query's CPU
-    // (change 131, design D4). Slices never overlap, so every member is still zeroed exactly once.
+    // fraction of its 256 KiB chunks, and zero-filling them was 7-10 % of a short query's CPU.
+    // Slices never overlap, so every member is still zeroed exactly once.
     slice.fill((byte) 0);
     return slice;
   }

@@ -14,7 +14,7 @@ import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** The worker-local morsel count an operator above a source reads (design D4). */
+/** The worker-local morsel count an operator above a source reads. */
 class MorselCountTest {
 
   @Test

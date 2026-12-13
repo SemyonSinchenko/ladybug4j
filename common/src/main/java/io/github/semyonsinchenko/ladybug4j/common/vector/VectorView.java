@@ -55,7 +55,7 @@ public final class VectorView {
 
   static final VectorView[] NO_CHILDREN = new VectorView[0];
 
-  // Not final: a batch vector refills its own shell per request (change 124.12, design D2).
+  // Not final: a batch vector refills its own shell per request.
   private int base;
   private int count;
   private MemorySegment data;

@@ -34,8 +34,8 @@ final class VectorLayouts {
 
   /**
    * The layout of {@code expression}'s values: {@link #of(LogicalType)}, except that the internal
-   * ID of an expression that may be null (an optional match's null extension, change 116) carries a
-   * validity bitmap.
+   * ID of an expression that may be null (an optional match's null extension) carries a validity
+   * bitmap.
    */
   static VectorLayout of(BoundExpression expression) {
     VectorLayout layout = of(expression.type());
@@ -81,8 +81,8 @@ final class VectorLayouts {
   }
 
   /**
-   * {@link #install} for a chunk that may be statement-retained (change 135.9): every slot {@code
-   * [0, layouts.size())}.
+   * {@link #install} for a chunk that may be statement-retained: every slot {@code [0,
+   * layouts.size())}.
    */
   static ValueVector[] install(DataChunk chunk, List<VectorLayout> layouts, WorkerContext worker) {
     int[] slots = new int[layouts.size()];

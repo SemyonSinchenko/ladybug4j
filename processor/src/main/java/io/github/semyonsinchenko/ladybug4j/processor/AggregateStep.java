@@ -4,9 +4,9 @@ import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 
 /**
- * One aggregate of an aggregate sink as a generated update stage sees it (change 136): its kind,
- * the value type it reads, where its state columns sit in an entry, and whether it is {@code
- * DISTINCT}, which the update skips because the distinct tables apply it at the merge.
+ * One aggregate of an aggregate sink as a generated update stage sees it: its kind, the value type
+ * it reads, where its state columns sit in an entry, and whether it is {@code DISTINCT}, which the
+ * update skips because the distinct tables apply it at the merge.
  *
  * <p>Native counterpart: JVM-specific (no native counterpart).
  *

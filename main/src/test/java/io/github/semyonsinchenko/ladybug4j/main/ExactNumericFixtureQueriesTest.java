@@ -30,7 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 123 end to end over the native fixture {@code exact-db}, with 1 and 3 workers in
+ * Exact numerics end to end over the native fixture {@code exact-db}, with 1 and 3 workers in
  * interpreted, eager and adaptive execution. Cells compare as native's value text: integers in
  * decimal, decimals with their point {@code s} digits from the end. Stored values come from the
  * fixture's {@code expected-values.json} and {@code api-captures.json}, which the generator
@@ -359,7 +359,7 @@ class ExactNumericFixtureQueriesTest {
     List<String> want = render(expected, false);
     forEveryMode(
         // Under native's sum type, (4, 1) + (9, 2) is DECIMAL(10, 3), which the fixture's
-        // extremes overflow (I3); Ladybug4j's DECIMAL(10, 2) holds them (change 135.17, D13).
+        // extremes overflow; Ladybug4j's DECIMAL(10, 2) holds them.
         // (4, 1) + (38, 10) stays DECIMAL(38, 10).
         "MATCH (n:N) RETURN n.id, n.d4_pack + n.d38_pack, n.d18_pack - n.d38_pack,"
             + " n.d9_pack * n.d4_pack, -n.d9_pack, n.d4_pack + n.d9_pack",

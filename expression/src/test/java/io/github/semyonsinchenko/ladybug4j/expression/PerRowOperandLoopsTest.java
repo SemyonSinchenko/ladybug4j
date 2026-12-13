@@ -19,13 +19,12 @@ import java.util.function.IntPredicate;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 135.18: the generated kernels' per-row loops read their operands through per-batch local
- * copies of the operands' segments and bases, read each string's offsets once, read internal IDs
- * from their struct-of-arrays components, and write fixed-width results through the output's local
- * segment. Strings with nulls and out-of-line values, internal IDs, a fallible {@code INT64 +} with
- * nulls, and an {@code INT128 +} are evaluated over windows at misaligned bases, with a tail that
- * is not a whole word, under every selection form, in result and filter modes, against
- * hand-computed values.
+ * The generated kernels' per-row loops read their operands through per-batch local copies of the
+ * operands' segments and bases, read each string's offsets once, read internal IDs from their
+ * struct-of-arrays components, and write fixed-width results through the output's local segment.
+ * Strings with nulls and out-of-line values, internal IDs, a fallible {@code INT64 +} with nulls,
+ * and an {@code INT128 +} are evaluated over windows at misaligned bases, with a tail that is not a
+ * whole word, under every selection form, in result and filter modes, against hand-computed values.
  */
 class PerRowOperandLoopsTest {
 

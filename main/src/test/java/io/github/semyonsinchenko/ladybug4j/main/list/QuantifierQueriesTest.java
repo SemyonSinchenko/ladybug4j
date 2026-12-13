@@ -26,10 +26,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 114 quantifiers end to end, against hand-derived expectations from the pinned {@code
- * v0.22.1} {@code execQuantifierFunc}: only valid true predicates count, a null list gives null, an
- * empty list compares a zero count with a zero size, each parent uses its own elements and captured
- * threshold across child batches, and a predicate without its variable is unsupported.
+ * Quantifiers end to end, against hand-derived expectations from the pinned {@code v0.22.1} {@code
+ * execQuantifierFunc}: only valid true predicates count, a null list gives null, an empty list
+ * compares a zero count with a zero size, each parent uses its own elements and captured threshold
+ * across child batches, and a predicate without its variable is unsupported.
  */
 @Timeout(120)
 class QuantifierQueriesTest {

@@ -25,11 +25,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.UnaryOperator;
 
 /**
- * Test-only order-by plans over nested payloads (change 108 tasks 5.1, 5.2): {@code source (0) ->
- * OrderBySink (1)} then {@code OrderByScan (2) -> top (3)}, shaped as {@link OrderByTestPlans}
- * shapes them, over a source whose columns carry complete {@link LogicalType}s. Values are {@link
- * NestedTestValues} values; scalar order keys are {@code INT64}, {@code DATE}, {@code BOOL} or
- * {@code STRING}.
+ * Test-only order-by plans over nested payloads: {@code source (0) -> OrderBySink (1)} then {@code
+ * OrderByScan (2) -> top (3)}, shaped as {@link OrderByTestPlans} shapes them, over a source whose
+ * columns carry complete {@link LogicalType}s. Values are {@link NestedTestValues} values; scalar
+ * order keys are {@code INT64}, {@code DATE}, {@code BOOL} or {@code STRING}.
  *
  * <p>The source builds each scripted batch once per worker into prototype vectors and copies it
  * into its output vectors through the shared nested operations and primitive scalar loops, so its

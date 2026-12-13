@@ -145,8 +145,8 @@ public final class VectorOps {
 
   /**
    * The UTF-8 range of buffer row {@code base + row}, packed as its start in the low 32 bits and
-   * its length in the high 32 bits, so a stage reads both offsets once per value (change 135.18).
-   * The range is checked against the data region and the {@code int} length range per value, as the
+   * its length in the high 32 bits, so a stage reads both offsets once per value. The range is
+   * checked against the data region and the {@code int} length range per value, as the
    * interpreter's operands check it: interior offsets are monotonic only as long as no producer
    * writes the offsets segment directly.
    */

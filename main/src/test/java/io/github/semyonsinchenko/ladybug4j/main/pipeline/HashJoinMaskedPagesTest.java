@@ -16,8 +16,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * Masked node scans of the native benchmark fixture database (task 4.4): a scan whose semi mask
- * sets no offset skips its node groups, emits nothing, and reads no page of the file.
+ * Masked node scans of the native benchmark fixture database: a scan whose semi mask sets no offset
+ * skips its node groups, emits nothing, and reads no page of the file.
  */
 class HashJoinMaskedPagesTest {
 

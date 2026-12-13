@@ -12,7 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** Interpreter work counters (design D9). */
+/** Interpreter work counters. */
 class WorkCountersTest {
 
   @Test

@@ -10,9 +10,9 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueExceptio
  * its own suffix and computes in its same-width Java primitive, signed narrow widths through a
  * wider intermediate and unsigned widths with unsigned conversions. Unsigned negation is checked: a
  * non-zero operand fails with the message of {@code 0 - operand}, where native's unchecked {@code
- * -input} wraps (change 135.17, D10). Failure messages print unsigned operands as unsigned
- * decimals. A {@code short} or {@code byte} conditional casts its literal arm, because the
- * generated-stage compiler types {@code c ? 1 : x} as {@code int}.
+ * -input} wraps. Failure messages print unsigned operands as unsigned decimals. A {@code short} or
+ * {@code byte} conditional casts its literal arm, because the generated-stage compiler types {@code
+ * c ? 1 : x} as {@code int}.
  *
  * <p>The {@code Float} and {@code Double} overloads and {@code ^} are native's unchecked IEEE
  * arithmetic and have no failure methods.
@@ -445,7 +445,7 @@ public final class ArithmeticDefinitions {
     return -operand;
   }
 
-  /** The message of {@code 0 - operand}, which negation equals (change 135.17, D10). */
+  /** The message of {@code 0 - operand}, which negation equals. */
   public static FunctionValueException negateUInt64Failure(long operand) {
     return FunctionValueException.overflow(
         "Value 0 - " + Long.toUnsignedString(operand) + " is not within UINT64 range.");
@@ -533,7 +533,7 @@ public final class ArithmeticDefinitions {
     return (int) -operand;
   }
 
-  /** The message of {@code 0 - operand}, which negation equals (change 135.17, D10). */
+  /** The message of {@code 0 - operand}, which negation equals. */
   public static FunctionValueException negateUInt32Failure(int operand) {
     return FunctionValueException.overflow(
         "Value 0 - " + Integer.toUnsignedString(operand) + " is not within UINT32 range.");
@@ -622,7 +622,7 @@ public final class ArithmeticDefinitions {
     return (short) -operand;
   }
 
-  /** The message of {@code 0 - operand}, which negation equals (change 135.17, D10). */
+  /** The message of {@code 0 - operand}, which negation equals. */
   public static FunctionValueException negateUInt16Failure(short operand) {
     return FunctionValueException.overflow(
         "Value 0 - " + Short.toUnsignedInt(operand) + " is not within UINT16 range.");
@@ -710,13 +710,13 @@ public final class ArithmeticDefinitions {
     return (byte) -operand;
   }
 
-  /** The message of {@code 0 - operand}, which negation equals (change 135.17, D10). */
+  /** The message of {@code 0 - operand}, which negation equals. */
   public static FunctionValueException negateUInt8Failure(byte operand) {
     return FunctionValueException.overflow(
         "Value 0 - " + Byte.toUnsignedInt(operand) + " is not within UINT8 range.");
   }
 
-  // Floating arithmetic (change 122): IEEE and unchecked, as native's; division by zero gives an
+  // Floating arithmetic: IEEE and unchecked, as native's; division by zero gives an
   // infinity or NaN. % is C fmod with its NaN results (FloatingMath). With two NaN operands x86-64
   // SSE returns the left one quieted, but Java leaves the operand order of a commutative operation
   // to the JIT, so a NaN left operand is returned explicitly: left + left is that NaN quieted.

@@ -112,7 +112,7 @@ class RecursiveExtendTest {
       }
       return true;
     }
-    // GQL ACYCLIC (change 135.17, D12): v0 ... vL pairwise distinct, the end nodes included.
+    // GQL ACYCLIC: v0 ... vL pairwise distinct, the end nodes included.
     for (int i = 0; i <= length; i++) {
       for (int j = i + 1; j <= length; j++) {
         if (nodes[i] == nodes[j]) return false;

@@ -30,7 +30,7 @@ interface RowBufferSource {
 
   /**
    * The layouts of the finalized row buffers' columns: the output layouts, unless the producer
-   * stores factorized tuples (an accumulate's tuple buffer, change 142).
+   * stores factorized tuples (an accumulate's tuple buffer).
    */
   default List<VectorLayout> tableLayouts() {
     return layouts();

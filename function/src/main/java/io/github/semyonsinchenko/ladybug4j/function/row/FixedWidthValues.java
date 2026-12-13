@@ -290,7 +290,7 @@ public final class FixedWidthValues {
       long at,
       long stride,
       boolean desc) {
-    // Change 132.2: one small method per width. The whole switch in one method failed C1's
+    // One small method per width. The whole switch in one method failed C1's
     // profiling tier ("out of virtual registers in linear scan") in every fork that sorted, so it
     // reached C2 only at random and those JVMs settled into a slow steady state.
     switch (form) {
@@ -461,7 +461,7 @@ public final class FixedWidthValues {
     }
   }
 
-  /** Change 123: the high word, then the low word, both big-endian; INT128 flips the sign. */
+  /** The high word, then the low word, both big-endian; INT128 flips the sign. */
   private static void encodeInt128Keys(
       boolean unsigned,
       VectorView view,
@@ -615,7 +615,7 @@ public final class FixedWidthValues {
       long boundaryAt,
       boolean desc) {
     int boundaryNull = Byte.toUnsignedInt(records.get(ValueLayout.JAVA_BYTE, boundaryAt));
-    // One small method per width, as for the encoders (change 132.2).
+    // One small method per width, as for the encoders.
     return switch (form) {
       case FIXED_8 ->
           keepLongKeysAtMost(

@@ -46,7 +46,7 @@ public final class NativeFile implements AutoCloseable {
   private final long sizeBytes;
   // The struct flock of the record-lock calls, allocated once: a fresh arena per call put a new
   // memory session kind into the steady state of the query thread, and its memory accesses then
-  // deoptimized (change 131.1, measured 8x on one-CPU LDBC queries). Callers serialize the calls.
+  // deoptimized (measured 8x on one-CPU LDBC queries). Callers serialize the calls.
   private final MemorySegment flock = Arena.ofAuto().allocate(FLOCK_BYTES, 8);
   private boolean closed;
 
@@ -119,10 +119,10 @@ public final class NativeFile implements AutoCloseable {
   /**
    * Tries to take a shared whole-file POSIX record lock ({@code F_RDLCK}) on this descriptor
    * without waiting, as native {@code LocalFileSystem::openFile} takes its locks with {@code
-   * F_SETLK} (change 131.1). Returns whether the lock is held; {@code false} when another process
-   * holds a conflicting lock, such as a native writer's exclusive lock, or the filesystem has no
-   * record locks. The lock belongs to the process and is released by {@link #unlock()} or by
-   * closing any descriptor of the file.
+   * F_SETLK}. Returns whether the lock is held; {@code false} when another process holds a
+   * conflicting lock, such as a native writer's exclusive lock, or the filesystem has no record
+   * locks. The lock belongs to the process and is released by {@link #unlock()} or by closing any
+   * descriptor of the file.
    *
    * @throws IOException when the handle is closed
    */

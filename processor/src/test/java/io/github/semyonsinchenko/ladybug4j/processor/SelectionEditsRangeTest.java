@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Limit and skip edits on a range selection {@code ALL(start, count)} keep the range form in O(1)
- * instead of writing the positions as {@code INDEXED} (change 135.1).
+ * instead of writing the positions as {@code INDEXED}.
  */
 class SelectionEditsRangeTest {
 

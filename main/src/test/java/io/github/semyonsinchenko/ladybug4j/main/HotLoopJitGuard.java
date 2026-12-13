@@ -12,12 +12,11 @@ import jdk.jfr.consumer.RecordedMethod;
 import jdk.jfr.consumer.RecordingFile;
 
 /**
- * The child JVM of {@link HotLoopJitTest} (change 135.6): runs each input profile of {@link
- * #PROFILES} over the benchmark-small database {@code args[0]} for {@code args[1]} rounds, then
- * each of {@link #LARGE_PROFILES} over the mid-scale database {@code args[2]} for {@code args[3]}
- * rounds, one worker, under a flight recording of compilations, and prints one {@code COMPILED
- * <method> <level> <osr> <codeBytes>} line per compilation of a {@link #WATCHED} method, then
- * {@code DONE}.
+ * The child JVM of {@link HotLoopJitTest}: runs each input profile of {@link #PROFILES} over the
+ * benchmark-small database {@code args[0]} for {@code args[1]} rounds, then each of {@link
+ * #LARGE_PROFILES} over the mid-scale database {@code args[2]} for {@code args[3]} rounds, one
+ * worker, under a flight recording of compilations, and prints one {@code COMPILED <method> <level>
+ * <osr> <codeBytes>} line per compilation of a {@link #WATCHED} method, then {@code DONE}.
  */
 final class HotLoopJitGuard {
 
@@ -46,9 +45,9 @@ final class HotLoopJitGuard {
           "MATCH (p:Person) RETURN p.firstName, sum(p.id), avg(p.id)");
 
   /**
-   * The methods change 135.6 restructured, and their new loop methods; the loops change 135.13
-   * added for the grouped {@code MIN}/{@code MAX} and the top-k boundary pre-filter; the grouped
-   * {@code COUNT}, {@code SUM} and {@code AVG} loops per state area of change 135.18.
+   * The restructured methods and their own loop methods; the loops for the grouped {@code
+   * MIN}/{@code MAX} and the top-k boundary pre-filter; the grouped {@code COUNT}, {@code SUM} and
+   * {@code AVG} loops per state area.
    */
   static final Set<String> WATCHED =
       Set.of(

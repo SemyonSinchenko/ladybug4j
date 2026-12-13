@@ -28,8 +28,8 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 144: stored intervals, top level and nested, render through {@link NativeValueText} as
- * native's {@code lbug_value_to_string} printed them in the fixture's {@code api-captures.json}.
+ * Stored intervals, top level and nested, render through {@link NativeValueText} as native's {@code
+ * lbug_value_to_string} printed them in the fixture's {@code api-captures.json}.
  */
 class NativeValueTextIntervalTest {
 

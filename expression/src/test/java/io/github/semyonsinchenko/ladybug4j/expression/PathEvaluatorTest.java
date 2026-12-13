@@ -22,11 +22,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 114, design D6: the path evaluator assembles {@code RECURSIVE_REL} values from node,
- * recursive relationship and node segments through {@code PATH_PACK}, with per-segment field maps
- * that null the fields a segment's tables lack, and the path functions read them back. Each case
- * runs under ALL, INDEXED and BITMASK selections; expected values are hand-derived from native
- * {@code PathExpressionEvaluator} and the path function definitions.
+ * The path evaluator assembles {@code RECURSIVE_REL} values from node, recursive relationship and
+ * node segments through {@code PATH_PACK}, with per-segment field maps that null the fields a
+ * segment's tables lack, and the path functions read them back. Each case runs under ALL, INDEXED
+ * and BITMASK selections; expected values are hand-derived from native {@code
+ * PathExpressionEvaluator} and the path function definitions.
  */
 @Timeout(120)
 class PathEvaluatorTest {

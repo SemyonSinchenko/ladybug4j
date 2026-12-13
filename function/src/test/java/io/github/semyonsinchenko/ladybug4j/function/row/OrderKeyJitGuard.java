@@ -21,11 +21,11 @@ import jdk.jfr.consumer.RecordedMethod;
 import jdk.jfr.consumer.RecordingFile;
 
 /**
- * The child JVM of {@link OrderKeyJitTest} (change 132.2): encodes order keys of every fixed width,
- * signedness and direction often enough for the JIT to compile the encoders, under a flight
- * recording, and prints one {@code FAILED <method> <message>} line per failed compilation of a
- * {@code FixedWidthValues} method. The test runs it with C1's profiling tier as the top tier, the
- * tier whose failure left the sorting queries in slow code at random.
+ * The child JVM of {@link OrderKeyJitTest}: encodes order keys of every fixed width, signedness and
+ * direction often enough for the JIT to compile the encoders, under a flight recording, and prints
+ * one {@code FAILED <method> <message>} line per failed compilation of a {@code FixedWidthValues}
+ * method. The test runs it with C1's profiling tier as the top tier, the tier whose failure left
+ * the sorting queries in slow code at random.
  */
 final class OrderKeyJitGuard {
 

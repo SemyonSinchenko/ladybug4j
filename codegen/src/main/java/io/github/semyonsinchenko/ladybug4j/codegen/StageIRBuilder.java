@@ -326,8 +326,8 @@ final class StageIRBuilder {
    * An {@code AND} or {@code OR} whose right operand may raise, lowered as the guarded {@link
    * StageIR.Op#CASE} {@code CASE WHEN NOT l THEN false ELSE l AND r END} ({@code CASE WHEN l THEN
    * true ELSE l OR r END}), so the right operand's nodes run only at the rows the left leaves
-   * undecided (design D2 of change 135.15). The left operand is lowered once, in the first WHEN,
-   * which runs over every row of the CASE, and the ELSE reads it from there.
+   * undecided. The left operand is lowered once, in the first WHEN, which runs over every row of
+   * the CASE, and the ELSE reads it from there.
    */
   private int shortCircuit(ExpressionDescription.Function function) {
     boolean and = function.kernel().implementation() == ScalarImplementation.AND;

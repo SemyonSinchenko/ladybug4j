@@ -33,9 +33,9 @@ import java.util.SortedSet;
 import java.util.TreeSet;
 
 /**
- * The one per-operator table of the groups each operator needs flat in each child (design D8). The
- * planner places flattens with it, {@link Factorization#reconstruct} re-inserts them with it, and
- * {@link PlanValidator} checks flatness with it, so {@code reconstruct(strip(p))} equals every
+ * The one per-operator table of the groups each operator needs flat in each child. The planner
+ * places flattens with it, {@link Factorization#reconstruct} re-inserts them with it, and {@link
+ * PlanValidator} checks flatness with it, so {@code reconstruct(strip(p))} equals every
  * planner-produced {@code p}.
  */
 final class FlattenRules {

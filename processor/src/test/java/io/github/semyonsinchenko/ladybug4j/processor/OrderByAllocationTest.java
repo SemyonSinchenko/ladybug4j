@@ -17,15 +17,16 @@ import io.github.semyonsinchenko.ladybug4j.processor.OrderByTestPlans.Key;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntFunction;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Steady-state order-by allocation (change 45 task 5.5, design D12): per extra batch, the sink
- * (with its combine sort), the top-k boundary filter, and the result scan stay within the
- * documented shell constant, measured as worker-thread heap bytes between a short and a long run of
- * the same batch shape; native owners grow only with the doubling columns and the sort scratch,
- * logarithmically in the rows, never per batch.
+ * Steady-state order-by allocation: per extra batch, the sink (with its combine sort), the top-k
+ * boundary filter, and the result scan stay within the documented shell constant, measured as
+ * worker-thread heap bytes between a short and a long run of the same batch shape; native owners
+ * grow only with the doubling columns and the sort scratch, logarithmically in the rows, never per
+ * batch.
  */
 @Timeout(600)
 class OrderByAllocationTest {
@@ -124,6 +125,7 @@ class OrderByAllocationTest {
   }
 
   @Test
+  @Tag("allocation")
   void theSinkAndItsSortStayWithinTheShellBudgetPerBatch() {
     // 8 192 to 417 792 rows: at most 6 doublings of every column, plus the sort scratch.
     assertSinkBudget(
@@ -135,7 +137,7 @@ class OrderByAllocationTest {
         Key.desc(0, 1),
         Key.asc(0, 2),
         Key.desc(0, 3));
-    // Change 144: the normalized interval key, with equal values of different spelling.
+    // The normalized interval key, with equal values of different spelling.
     assertSinkBudget(
         "INTERVAL key",
         List.of(ChunkSpec.unflat(LogicalTypeId.INTERVAL, INT64)),
@@ -163,6 +165,7 @@ class OrderByAllocationTest {
   }
 
   @Test
+  @Tag("allocation")
   void theTopKBoundaryFilterStaysWithinTheShellBudgetPerBatch() {
     // After the first reduction almost every row orders at or after the boundary.
     List<ChunkSpec> chunks = List.of(ChunkSpec.unflat(INT64, STRING));
@@ -191,6 +194,7 @@ class OrderByAllocationTest {
   }
 
   @Test
+  @Tag("allocation")
   void theScanStaysWithinTheShellBudgetPerBatch() {
     List<ChunkSpec> chunks = List.of(ChunkSpec.unflat(INT64, STRING));
     List<Batch> batches = new ArrayList<>();

@@ -104,52 +104,52 @@ public interface StorageIndex {
    */
   IndexMetrics.Snapshot metrics();
 
-  /** Native insert hook; read-only stage 10 rejects it before any allocation. */
+  /** Native insert hook; the read-only engine rejects it before any allocation. */
   default InsertState initInsertState(Visibility visibility) {
     throw unsupported("insert state");
   }
 
-  /** Native insert hook; read-only stage 10 rejects it before any allocation. */
+  /** Native insert hook; the read-only engine rejects it before any allocation. */
   default void insert(ValueVector nodeIds, List<ValueVector> keyVectors, InsertState state) {
     throw unsupported("insert");
   }
 
-  /** Native delete hook; read-only stage 10 rejects it before any allocation. */
+  /** Native delete hook; the read-only engine rejects it before any allocation. */
   default DeleteState initDeleteState(Visibility visibility) {
     throw unsupported("delete state");
   }
 
-  /** Native delete hook; read-only stage 10 rejects it before any allocation. */
+  /** Native delete hook; the read-only engine rejects it before any allocation. */
   default void delete(ValueVector nodeIds, DeleteState state) {
     throw unsupported("delete");
   }
 
-  /** Native update hook; read-only stage 10 rejects it before any allocation. */
+  /** Native update hook; the read-only engine rejects it before any allocation. */
   default UpdateState initUpdateState(int columnId, Visibility visibility) {
     throw unsupported("update state");
   }
 
-  /** Native update hook; read-only stage 10 rejects it before any allocation. */
+  /** Native update hook; the read-only engine rejects it before any allocation. */
   default void update(ValueVector nodeIds, ValueVector property, UpdateState state) {
     throw unsupported("update");
   }
 
-  /** Native checkpoint hook; read-only stage 10 rejects it before touching a file. */
+  /** Native checkpoint hook; the read-only engine rejects it before touching a file. */
   default void checkpoint() {
     throw unsupported("checkpoint serialization");
   }
 
-  /** Native checkpoint-in-memory hook; read-only stage 10 rejects it. */
+  /** Native checkpoint-in-memory hook; the read-only engine rejects it. */
   default void checkpointInMemory() {
     throw unsupported("checkpoint-in-memory");
   }
 
-  /** Native checkpoint rollback hook; read-only stage 10 rejects it. */
+  /** Native checkpoint rollback hook; the read-only engine rejects it. */
   default void rollbackCheckpoint() {
     throw unsupported("checkpoint rollback");
   }
 
-  /** Native finalize hook; read-only stage 10 rejects it. */
+  /** Native finalize hook; the read-only engine rejects it. */
   default void finalizeIndex() {
     throw unsupported("finalize");
   }
@@ -172,12 +172,12 @@ public interface StorageIndex {
     }
   }
 
-  /** Native insert-state marker; stage 10 creates none. */
+  /** Native insert-state marker; the read-only engine creates none. */
   interface InsertState {}
 
-  /** Native delete-state marker; stage 10 creates none. */
+  /** Native delete-state marker; the read-only engine creates none. */
   interface DeleteState {}
 
-  /** Native update-state marker; stage 10 creates none. */
+  /** Native update-state marker; the read-only engine creates none. */
   interface UpdateState {}
 }

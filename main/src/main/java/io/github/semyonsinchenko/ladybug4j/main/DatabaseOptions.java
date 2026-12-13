@@ -26,14 +26,13 @@ import java.time.Duration;
  * @param codegen when and how expression-stage regions are compiled
  * @param exclusiveReads whether queries hold a shared lock on the data file while they run, so no
  *     native writer can checkpoint it underneath them and each query validates the file once
- *     instead of before every result batch (change 131.1). Off by default: while a query holds the
- *     lock, a native read-write process cannot open the database
- * @param temporalAdjacency whether temporal adjacencies are built (change 149): {@code AUTO} by
- *     default
- * @param optimizerRules the opt-in and user optimizer rules added to the default pass sequence
- *     (change 161), none by default; validated when the database opens
- * @param spill the spill directory and quota (change 137): spilling is off by default; a configured
- *     directory is checked, and created when missing, when the database opens
+ *     instead of before every result batch. Off by default: while a query holds the lock, a native
+ *     read-write process cannot open the database
+ * @param temporalAdjacency whether temporal adjacencies are built: {@code AUTO} by default
+ * @param optimizerRules the opt-in and user optimizer rules added to the default pass sequence,
+ *     none by default; validated when the database opens
+ * @param spill the spill directory and quota: spilling is off by default; a configured directory is
+ *     checked, and created when missing, when the database opens
  */
 public record DatabaseOptions(
     ExecutionOptions execution,

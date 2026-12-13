@@ -11,8 +11,8 @@ import java.lang.foreign.MemorySegment;
  * One kernel input for the current batch: the child's result view, the row a flat child is read at,
  * and the hoisted null state. A function evaluator owns one operand per child and rebinds it once
  * per batch; a generated kernel reads these facts once per batch, chooses its loop from them, and
- * passes the segments, bases, and flat values into the loop as final locals (change 135.18: every
- * loop, the per-row loops included, reads operands only through those locals).
+ * passes the segments, bases, and flat values into the loop as final locals (every loop, the
+ * per-row loops included, reads operands only through those locals).
  *
  * <p>Lifetime: worker-local, reused for every batch; the view it holds is valid for one batch.
  */
@@ -93,7 +93,7 @@ final class Operand {
    * reads both offsets once per value. The range is checked against the data region and the {@code
    * int} length range per value: the view checks only the window's first and terminal offsets, and
    * interior offsets are monotonic only as long as nobody writes the offsets segment directly,
-   * which some producers do (change 135.18).
+   * which some producers do.
    */
   static long utf8Range(MemorySegment data, MemorySegment offsets, long base, int row) {
     long index = base + row;

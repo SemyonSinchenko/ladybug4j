@@ -19,7 +19,7 @@ import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-/** The adaptive background compile service (design D3). */
+/** The adaptive background compile service. */
 class CompileServiceTest {
 
   private static final Duration JOIN = Duration.ofSeconds(10);

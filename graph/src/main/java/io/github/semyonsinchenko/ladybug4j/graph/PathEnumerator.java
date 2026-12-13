@@ -19,18 +19,18 @@ import java.util.Objects;
  * nodes only. A destination outside the output table filter or the output mask reports no path, so
  * the caller's limit counts only destinations it will emit.
  *
- * <p>With path elements (change 114), each reported path also gets its intermediate node IDs {@code
- * v1 … v(L-1)} and relationship IDs {@code e1 … eL} in source-to-destination order, read from the
- * same primitive stacks: {@code stack[0]} is the destination's record, whose parent is {@code
- * v(L-1)} and whose edge is {@code eL}, so relationships come from stack positions {@code depth-1 …
- * 0} and intermediate nodes from the parents at positions {@code depth-2 … 0}. The element lists'
- * child domains grow geometrically under the governor and are reused across batches.
+ * <p>With path elements, each reported path also gets its intermediate node IDs {@code v1 … v(L-1)}
+ * and relationship IDs {@code e1 … eL} in source-to-destination order, read from the same primitive
+ * stacks: {@code stack[0]} is the destination's record, whose parent is {@code v(L-1)} and whose
+ * edge is {@code eL}, so relationships come from stack positions {@code depth-1 … 0} and
+ * intermediate nodes from the parents at positions {@code depth-2 … 0}. The element lists' child
+ * domains grow geometrically under the governor and are reused across batches.
  *
  * <p>The ACYCLIC rule is GQL's: every node of {@code v0 … vL} is distinct, the source and the
  * destination included, so a path that returns to its source or ends at an earlier node, and a
- * self-loop, are rejected. Native {@code v0.22.1} keeps only {@code v0 … v(L-2)} distinct (change
- * 135.17, D12). Each candidate parent is compared with the destination and the parents already on
- * the stack, on append, on replace and when a destination's first record is taken.
+ * self-loop, are rejected. Native {@code v0.22.1} keeps only {@code v0 … v(L-2)} distinct. Each
+ * candidate parent is compared with the destination and the parents already on the stack, on
+ * append, on replace and when a destination's first record is taken.
  */
 public final class PathEnumerator {
   private final FrontierRuntime runtime;
@@ -38,7 +38,7 @@ public final class PathEnumerator {
   private PathSemantic semantic;
   private SemiMask[] pathNodeMask;
 
-  /** Whether a destination reports only its first path (change 152, {@code SHORTEST}). */
+  /** Whether a destination reports only its first path ({@code SHORTEST}). */
   private boolean onePathPerDestination;
 
   /** Set when the last returned path ended a one-path destination. */
@@ -101,7 +101,7 @@ public final class PathEnumerator {
   /**
    * {@link #reset(int, PathSemantic, SemiMask[], SemiMask[], boolean[], long)} that, with {@code
    * onePathPerDestination}, reports only the first path the traversal finds to each destination:
-   * one shortest path when the run activated first visits (change 152).
+   * one shortest path when the run activated first visits.
    */
   public void reset(
       int lowerBound,

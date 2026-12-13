@@ -115,7 +115,7 @@ class ResultHandOffTest {
     handOff.productionEnded(null);
     assertSame(first, handOff.take(far()).failure(), "the failure before any queued batch");
     assertEquals(0, handOff.queued());
-    // Change 135.20: untaken batches are released at once; their bytes return with the region.
+    // Untaken batches are released at once; their bytes return with the region.
     assertEquals(
         0, holder.governor().resultRegion().openMemberBytes(), "untaken batches were released");
     holder.release();

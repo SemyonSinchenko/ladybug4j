@@ -6,10 +6,10 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import java.util.Set;
 
 /**
- * Deterministic placeholders for CSR operations outside the delivered read-only one-hop scope:
- * recursive/path expansion, relationship writes, checkpoint merging, index-backed access,
- * multi-inner collection scans, relationship-property predicates and predicate-filtered counts,
- * local/transaction-local rows, and update overlays.
+ * Deterministic placeholders for CSR operations outside the read-only scope: relationship writes,
+ * checkpoint merging, index-backed access, multi-inner collection scans, predicate-filtered counts,
+ * transaction-local rows, and update overlays. Recursive expansion and relationship-property
+ * predicates are implemented above storage, in the graph runtime and the scan predicates.
  *
  * <p>Every operation fails before reading a page or allocating durable state. The runtime keeps
  * them behind this single boundary so a later stage can replace one behavior without changing the
@@ -27,10 +27,6 @@ public final class CsrPlaceholders {
 
   private CsrPlaceholders() {}
 
-  public static void recursivePath() {
-    throw fail("recursive/path relationship expansion");
-  }
-
   public static void writeRelationship() {
     throw fail("relationship writes");
   }
@@ -45,10 +41,6 @@ public final class CsrPlaceholders {
 
   public static void multiInnerScan() {
     throw fail("multi-inner collection expansion within one scan");
-  }
-
-  public static void predicateScan() {
-    throw fail("relationship-property predicate evaluation");
   }
 
   public static void predicateCount() {

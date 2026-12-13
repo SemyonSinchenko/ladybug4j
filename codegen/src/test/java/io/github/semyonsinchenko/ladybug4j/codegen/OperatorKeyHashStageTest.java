@@ -36,10 +36,10 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 136 task 3.1, hash-table spec "Generated key hashes equal the key hash definition": the
- * generated key hash phase of every scalar key schema gives every selected tuple the hash the
- * interpreted hash path gives it - an unflat key through the vector hash kernel over the selection,
- * a flat key hashed once and combined - with nulls, over every selection form and sliced views.
+ * Hash-table spec "Generated key hashes equal the key hash definition": the generated key hash
+ * phase of every scalar key schema gives every selected tuple the hash the interpreted hash path
+ * gives it - an unflat key through the vector hash kernel over the selection, a flat key hashed
+ * once and combined - with nulls, over every selection form and sliced views.
  */
 class OperatorKeyHashStageTest {
 

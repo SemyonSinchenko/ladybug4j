@@ -5,10 +5,9 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * The deterministic record of one optimization (design D11): the statistics state, then every pass
- * in order with its status, whether it changed the plan, and one reason line per decision it took
- * or declined. A configured rule (change 161) appears at its position with its origin and
- * placement.
+ * The deterministic record of one optimization: the statistics state, then every pass in order with
+ * its status, whether it changed the plan, and one reason line per decision it took or declined. A
+ * configured rule appears at its position with its origin and placement.
  *
  * <p>Lifetime: immutable diagnostics ({@code IMMUTABLE_PLAN}).
  */

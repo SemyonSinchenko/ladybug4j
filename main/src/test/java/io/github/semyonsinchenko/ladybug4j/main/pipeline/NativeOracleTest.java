@@ -27,21 +27,20 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 /**
- * The native-oracle check (stage 19 tasks 1.3 and 6.3, stage 20 task 5.2): every query of {@code
+ * The native-oracle check: every query of {@code
  * fixtures/native-v49/pipeline/pipeline-fixture-manifest.json}, including the ID-keyed hash-join
  * and semi-masker queries, maps without a deferred operator (each {@code hj-} query to at least one
  * hash join and one semi masker), and its result multiset with 1 and 4 workers equals the result
  * the released {@code liblbug} v0.22.1 returned on the same database, rendered as the native value
  * printer renders it, {@code INT128} sums exactly and {@code DOUBLE} averages with six decimals.
- * The {@code agg-} queries (change 43) cover the runnable LDBC aggregate shapes and grouped,
- * ungrouped, {@code DISTINCT}, factorized, and empty-input aggregates. The {@code distinct-}
- * queries (change 44) cover the LDBC distinct shapes and single-key, multi-key, null-key,
- * factorized, over-aggregate, empty-input, and capped distincts; a capped entry names its uncapped
- * entry and is compared by row count, pairwise-distinct rows, and inclusion in the uncapped entry's
- * rows, since native's choice of rows under a limit without {@code ORDER BY} is not a contract. The
- * {@code order-} queries (change 45) keep native row order and are compared under the order-by tie
- * contract ({@link #assertOrderedResult}). The shape checks that compare with no capture are in
- * {@link BenchmarkShapesTest}.
+ * The {@code agg-} queries cover the runnable LDBC aggregate shapes and grouped, ungrouped, {@code
+ * DISTINCT}, factorized, and empty-input aggregates. The {@code distinct-} queries cover the LDBC
+ * distinct shapes and single-key, multi-key, null-key, factorized, over-aggregate, empty-input, and
+ * capped distincts; a capped entry names its uncapped entry and is compared by row count,
+ * pairwise-distinct rows, and inclusion in the uncapped entry's rows, since native's choice of rows
+ * under a limit without {@code ORDER BY} is not a contract. The {@code order-} queries keep native
+ * row order and are compared under the order-by tie contract ({@link #assertOrderedResult}). The
+ * shape checks that compare with no capture are in {@link BenchmarkShapesTest}.
  */
 class NativeOracleTest {
 
@@ -307,7 +306,7 @@ class NativeOracleTest {
   }
 
   /**
-   * Change 44 "LDBC distinct shapes run": the LDBC regression queries 5, 7, 8, and 10, as the
+   * Scenario "LDBC distinct shapes run": the LDBC regression queries 5, 7, 8, and 10, as the
    * workload states them, return their captured native results with 1 and 4 workers.
    */
   @Test
@@ -328,15 +327,15 @@ class NativeOracleTest {
 
   /**
    * The ACYCLIC oracle entry, kept as native evidence: native's rule never compares the last two
-   * nodes and keeps every walk of length 1 to 3 from its person. GQL ACYCLIC (change 135.17, D12)
-   * keeps no repeated node, the end nodes included, so it is compared with a computed expectation.
+   * nodes and keeps every walk of length 1 to 3 from its person. GQL ACYCLIC keeps no repeated
+   * node, the end nodes included, so it is compared with a computed expectation.
    */
   private static final String GQL_ACYCLIC = "rec-acyclic-1-3";
 
   /**
-   * Change 135.17 D12: the {@link #GQL_ACYCLIC} count equals the count of the walks whose {@code
-   * is_acyclic(p)} is true, in every mode with 1 and 4 workers, and is below native's count, which
-   * equals the walk count.
+   * The {@link #GQL_ACYCLIC} count equals the count of the walks whose {@code is_acyclic(p)} is
+   * true, in every mode with 1 and 4 workers, and is below native's count, which equals the walk
+   * count.
    */
   @Test
   void acyclicCountsTheWalksThatAreAcyclic() {
@@ -403,8 +402,7 @@ class NativeOracleTest {
   }
 
   /**
-   * The order-by tie contract against an ordered entry (change 45 design D10), with the keys the
-   * entry declares:
+   * The order-by tie contract against an ordered entry, with the keys the entry declares:
    *
    * <ol>
    *   <li>{@code actual} is ordered by the keys, nulls last ascending and first descending;
@@ -526,9 +524,8 @@ class NativeOracleTest {
   }
 
   /**
-   * Change 45 "LDBC ordered shapes run": the LDBC regression queries 11, 17, and 19, as the
-   * workload states them, return their captured native results under the tie contract with 1 and 4
-   * workers.
+   * Scenario "LDBC ordered shapes run": the LDBC regression queries 11, 17, and 19, as the workload
+   * states them, return their captured native results under the tie contract with 1 and 4 workers.
    */
   @Test
   void ldbcOrderedShapesRun() {
@@ -548,7 +545,7 @@ class NativeOracleTest {
   }
 
   /**
-   * Change 45 "Ordered plans execute": a full sort, a top-k, and a top-k over a grouped aggregate
+   * Scenario "Ordered plans execute": a full sort, a top-k, and a top-k over a grouped aggregate
    * return their captured results under the tie contract.
    */
   @Test

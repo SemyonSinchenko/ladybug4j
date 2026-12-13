@@ -21,11 +21,11 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * The reference interpreter's independent DFS on native's recursive-join test graphs (task 4.6,
- * design D11): the two-cycle trail count, the three-cycle acyclic count, and the complete four-node
- * {@code knows} graph's trail and acyclic counts. The trail counts are native's; the acyclic counts
- * follow GQL ACYCLIC (change 135.17, D12), where no node repeats, the end nodes included, so they
- * are hand-counted rather than native's 1 and 54.
+ * The reference interpreter's independent DFS on native's recursive-join test graphs: the two-cycle
+ * trail count, the three-cycle acyclic count, and the complete four-node {@code knows} graph's
+ * trail and acyclic counts. The trail counts are native's; the acyclic counts follow GQL ACYCLIC,
+ * where no node repeats, the end nodes included, so they are hand-counted rather than native's 1
+ * and 54.
  */
 class RecursiveExtendInterpreterTest {
 

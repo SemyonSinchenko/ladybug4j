@@ -44,14 +44,13 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Native {@code ProjectionPushDownOptimizer} with the stage-17 scope (design D5, task 1.1
- * corrections). Properties a scan or extension reads but no operator above it uses are dropped;
- * native keeps scan properties, so this part is a Ladybug4j divergence. As native does, a hash
- * join's build side gets a projection that drops payload properties no operator above the join
- * uses. Node internal IDs are schema entries rather than listed properties, so joins, masks, and
- * results keep them; a listed property, a relationship ID included, stays only while an operator
- * above uses it. Like native, the properties in use restart at every projection, which bounds what
- * operators above it can read.
+ * Native {@code ProjectionPushDownOptimizer} with the divergences below. Properties a scan or
+ * extension reads but no operator above it uses are dropped; native keeps scan properties, so this
+ * part is a Ladybug4j divergence. As native does, a hash join's build side gets a projection that
+ * drops payload properties no operator above the join uses. Node internal IDs are schema entries
+ * rather than listed properties, so joins, masks, and results keep them; a listed property, a
+ * relationship ID included, stays only while an operator above uses it. Like native, the properties
+ * in use restart at every projection, which bounds what operators above it can read.
  */
 final class ProjectionPushDownOptimizer extends NativePass {
 
@@ -223,7 +222,7 @@ final class ProjectionPushDownOptimizer extends NativePass {
       // Native collects the unwound list expression.
       case LogicalOperator.Unwind unwind -> result.add(unwind.in());
       // The probe reads every property of its elements' values from its build sides, and their
-      // element-ID columns from the tracking extend (change 114).
+      // element-ID columns from the tracking extend.
       case PathPropertyProbe probe -> {
         result.add(probe.pathNodeIds());
         result.add(probe.pathRelIds());

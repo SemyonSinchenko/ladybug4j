@@ -27,15 +27,15 @@ public final class LogicalPlan {
   private final List<LogicalOperator> operators;
   private final Map<LogicalOperator, int[]> positions;
   private final PlanEstimates estimates;
-  // Change 135.8: the estimated pass fraction of each filter directly above a scan, by identity,
+  // The estimated pass fraction of each filter directly above a scan, by identity,
   // which orders the scan's predicate stages. Empty when the plan was not optimized with
   // statistics.
   private final Map<LogicalOperator, PassEstimate> passEstimates;
 
   /**
-   * The estimated fraction of rows a filter's conjunct keeps, by native's selectivity formulas
-   * (design D2 of change 135.8). Ordered comparisons of one column against literals form one range
-   * group: they share {@code rangeGroup} (-1 for none) and the fraction of their intersection.
+   * The estimated fraction of rows a filter's conjunct keeps, by native's selectivity formulas.
+   * Ordered comparisons of one column against literals form one range group: they share {@code
+   * rangeGroup} (-1 for none) and the fraction of their intersection.
    */
   public record PassEstimate(double passFraction, int rangeGroup) {}
 

@@ -178,7 +178,7 @@ final class HashTableFixture implements AutoCloseable {
 
   /**
    * A fixture of an aggregate's table: grouping equality, {@code stateBytes} of state, and no chain
-   * links, as change 138's spill tests need.
+   * links, as the spill tests need.
    */
   static HashTableFixture aggregate(
       MemoryGovernor governor,

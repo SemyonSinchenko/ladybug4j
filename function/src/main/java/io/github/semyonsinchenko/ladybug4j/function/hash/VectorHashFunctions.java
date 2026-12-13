@@ -49,9 +49,9 @@ public final class VectorHashFunctions {
   private static final VectorSpecies<Long> LONGS = LongVector.SPECIES_PREFERRED;
 
   /**
-   * The machine of the stage-21 smoke measurement (design D13, D14): x86-64 Linux, JDK 25, 256-bit
-   * preferred species (AVX2). There the vector internal-ID path made a 2048-row batch 39 to 55
-   * percent shorter, above the 10 percent margin. No other machine has a measurement.
+   * The machine of the smoke measurement: x86-64 Linux, JDK 25, 256-bit preferred species (AVX2).
+   * There the vector internal-ID path made a 2048-row batch 39 to 55 percent shorter, above the 10
+   * percent margin. No other machine has a measurement.
    */
   public static final MachineFacts VECTOR_ID_HASH_MEASURED =
       new MachineFacts("x86_64-linux", 25, 256);
@@ -360,7 +360,7 @@ public final class VectorHashFunctions {
     }
   }
 
-  /** Change 123: a 128-bit key, signed or unsigned, hashes both words. */
+  /** A 128-bit key, signed or unsigned, hashes both words. */
   private static void hashInt128(
       VectorView keys, SelectionVector selection, VectorView hashes, boolean combine) {
     boolean nullable = keys.mayHaveNulls();

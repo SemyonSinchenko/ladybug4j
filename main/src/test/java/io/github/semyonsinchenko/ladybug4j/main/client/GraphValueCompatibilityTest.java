@@ -27,9 +27,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 113, 114 and 115 compatibility: node, relationship, path value and WITH queries over the
- * native {@code graph-values-db} return, row for row, the native {@code v0.22.1} shell text the
- * committed {@code -m csv} captures hold; the tranche the changes leave out fails before any batch.
+ * Compatibility of node, relationship, path value and WITH queries over the native {@code
+ * graph-values-db}: they return, row for row, the native {@code v0.22.1} shell text the committed
+ * {@code -m csv} captures hold; the unsupported tranche fails before any batch.
  */
 @Timeout(300)
 class GraphValueCompatibilityTest {
@@ -201,8 +201,8 @@ class GraphValueCompatibilityTest {
 
   /**
    * The capture whose subquery is correlated through a property: native returns its rows, while
-   * Ladybug4j fails at mapping, because value-keyed joins have no owning change yet (maintainer
-   * decision of change 117).
+   * Ladybug4j fails at mapping, because value-keyed joins have no owning change yet (a maintainer
+   * decision).
    */
   private static final String VALUE_KEYED_SUBQUERY = "subquery-property-correlated";
 
@@ -222,9 +222,8 @@ class GraphValueCompatibilityTest {
           "subquery-lsqb-q9-shape");
 
   /**
-   * Change 117 scenario "Captured subquery queries": every subquery capture runs through a {@code
-   * Connection} of a database opened with 1 and with 3 workers and equals its capture as a
-   * multiset.
+   * Scenario "Captured subquery queries": every subquery capture runs through a {@code Connection}
+   * of a database opened with 1 and with 3 workers and equals its capture as a multiset.
    */
   @Test
   void subqueryCapturesAgreeWithOneAndThreeWorkers() {
@@ -256,8 +255,8 @@ class GraphValueCompatibilityTest {
   }
 
   /**
-   * Change 117 scenario "Null correlated node": the rows whose optional match null-extended the
-   * subquery's correlated node get {@code False} and {@code 0}, as native returns (design P1).
+   * Scenario "Null correlated node": the rows whose optional match null-extended the subquery's
+   * correlated node get {@code False} and {@code 0}, as native returns.
    */
   @Test
   void nullCorrelatedNodeGetsFalseAndZero() {
@@ -287,8 +286,8 @@ class GraphValueCompatibilityTest {
   /**
    * The one capture whose native rows are wrong: native {@code v0.22.1} masks the scan below the
    * WITH's {@code ORDER BY a.id LIMIT 30} with the join's semi mask and returns the first 30
-   * persons that like a {@code Q}, not the likes of the first 30 persons (change 115 note I10,
-   * {@code with-clause-native-facts.md}).
+   * persons that like a {@code Q}, not the likes of the first 30 persons (see {@code
+   * with-clause-native-facts.md}).
    */
   private static final String NATIVE_DIVERGENCE = "with-order-limit-match";
 
@@ -319,15 +318,14 @@ class GraphValueCompatibilityTest {
 
   /**
    * The ACYCLIC capture, kept as native evidence: native's rule never compares the last two nodes,
-   * so it returns walks that end at an earlier node. GQL ACYCLIC (change 135.17, D12) keeps no
-   * repeated node, so Ladybug4j returns exactly the captured rows whose {@code is_acyclic(p)} is
-   * true.
+   * so it returns walks that end at an earlier node. GQL ACYCLIC keeps no repeated node, so
+   * Ladybug4j returns exactly the captured rows whose {@code is_acyclic(p)} is true.
    */
   private static final String GQL_ACYCLIC = "path-likes-acyclic";
 
   /**
-   * Change 135.17 D12: the {@link #GQL_ACYCLIC} capture filtered to its {@code is_acyclic(p)} rows,
-   * which drops native's {@code 0,0,2} and {@code 0,1000,3}, as a multiset, with 1 and 3 workers.
+   * The {@link #GQL_ACYCLIC} capture filtered to its {@code is_acyclic(p)} rows, which drops
+   * native's {@code 0,0,2} and {@code 0,1000,3}, as a multiset, with 1 and 3 workers.
    */
   @Test
   void acyclicReturnsTheCapturedRowsThatAreAcyclic() {
@@ -367,7 +365,7 @@ class GraphValueCompatibilityTest {
     }
   }
 
-  /** Change 115: every WITH capture is among the compared captures. */
+  /** Every WITH capture is among the compared captures. */
   @Test
   void withCapturesAreCompared() {
     List<String> labels = new ArrayList<>();
@@ -390,7 +388,7 @@ class GraphValueCompatibilityTest {
         labels.toString());
   }
 
-  /** Change 116: every optional-match capture is among the compared captures. */
+  /** Every optional-match capture is among the compared captures. */
   @Test
   void optionalCapturesAreCompared() {
     List<String> labels = new ArrayList<>();
@@ -415,8 +413,8 @@ class GraphValueCompatibilityTest {
   }
 
   /**
-   * Change 116 scenario "Captured optional queries": every optional-match capture runs through a
-   * {@code Connection} of a database opened with 1 and with 3 workers and equals its capture as a
+   * Scenario "Captured optional queries": every optional-match capture runs through a {@code
+   * Connection} of a database opened with 1 and with 3 workers and equals its capture as a
    * multiset.
    */
   @Test

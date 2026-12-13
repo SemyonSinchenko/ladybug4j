@@ -21,11 +21,11 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Phase-1 cases of change 124.8: the cost of today's arena per owner against one shared arena per
- * execution whose buffers are bump-allocated slices of region chunks. The region side is modelled
- * here with the same primitives the prototype uses (one Arrow chunk reserved through the governor,
- * one {@code Arena.ofShared()}, bounded zeroed slices at 64-byte offsets), so the numbers choose
- * the chunk size before {@code ExecutionRegion} exists.
+ * The cost of today's arena per owner against one shared arena per execution whose buffers are
+ * bump-allocated slices of region chunks. The region side is modelled here with the same primitives
+ * the prototype uses (one Arrow chunk reserved through the governor, one {@code Arena.ofShared()},
+ * bounded zeroed slices at 64-byte offsets), so the numbers choose the chunk size before {@code
+ * ExecutionRegion} exists.
  *
  * <ul>
  *   <li>{@link ArenaClose}: one shared-arena open and close while {@code threads - 1} other JVM

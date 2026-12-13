@@ -20,10 +20,9 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * The design D2/D10 statistics snapshot of an {@link InMemoryGraph}: the native statistics the
- * graph would have, computed exactly from its rows and edges. Distinct counts are exact counts of
- * non-null values standing in for HyperLogLog estimates; every primary-key index is reported in one
- * given mode.
+ * The statistics snapshot of an {@link InMemoryGraph}: the native statistics the graph would have,
+ * computed exactly from its rows and edges. Distinct counts are exact counts of non-null values
+ * standing in for HyperLogLog estimates; every primary-key index is reported in one given mode.
  */
 final class TestStatistics {
 

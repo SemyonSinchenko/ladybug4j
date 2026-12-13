@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** Native {@code SubgraphPlans::addPlan} with a table-driven cost model (design D4). */
+/** Native {@code SubgraphPlans::addPlan} with a table-driven cost model. */
 class CostBasedRetentionTest {
 
   private final NodeExpression a = node("_0_a", "a", 0);
@@ -83,7 +83,7 @@ class CostBasedRetentionTest {
     assertFalse(retention.offer(retained, candidate(newKey, 100)), "a new key is truncation");
     LogicalOperator cheaperKnownKey = plan(101);
     model.costs.put(cheaperKnownKey, 1L);
-    // Native rejects this offer too once more than 16 plans are kept (change 135.15, N3).
+    // Native rejects this offer too once more than 16 plans are kept.
     assertTrue(retention.offer(retained, candidate(cheaperKnownKey, 0)));
     assertEquals(17, retained.size());
     assertSame(cheaperKnownKey, retained.plans().get(retained.indexOfKey(0)));

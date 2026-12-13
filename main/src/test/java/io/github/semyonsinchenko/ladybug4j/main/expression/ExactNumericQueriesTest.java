@@ -39,10 +39,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 123 end to end: INT128, UINT128 and DECIMAL filters, arithmetic and casts over an
- * in-memory table, with 1 and 3 workers in interpreted, eager and adaptive execution, against
- * results derived with {@code BigInteger} and {@code BigDecimal}. Eager execution runs the regions
- * generated.
+ * End to end: INT128, UINT128 and DECIMAL filters, arithmetic and casts over an in-memory table,
+ * with 1 and 3 workers in interpreted, eager and adaptive execution, against results derived with
+ * {@code BigInteger} and {@code BigDecimal}. Eager execution runs the regions generated.
  *
  * <p>Table {@code T(id, d, e, big, i64, u)} of {@code N} rows: {@code d DECIMAL(9, 2)}, {@code e
  * DECIMAL(9, 4)}, {@code big INT128} with carries between the 64-bit words, {@code i64 INT64} and
@@ -199,7 +198,7 @@ class ExactNumericQueriesTest {
       MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
       try (TaskScheduler scheduler = TaskScheduler.create(threads);
           Transaction transaction = storage.transaction()) {
-        MemoryScope scope = MemoryScope.create("change 123 queries", ScopeRole.QUERY);
+        MemoryScope scope = MemoryScope.create("exact numeric queries", ScopeRole.QUERY);
         ExecutionContext context =
             ExecutionContext.create(
                 transaction,
@@ -259,8 +258,7 @@ class ExactNumericQueriesTest {
   /**
    * Spec scenario "Decimal filter and projection": {@code d > e} compares at {@code DECIMAL(11,
    * 4)}, {@code d + e} is a {@code DECIMAL(12, 4)} (native's sum type is {@code DECIMAL(12, 5)};
-   * change 135.17, D13 adds the digit to the integer part), and {@code -d} keeps {@code DECIMAL(9,
-   * 2)}.
+   * this engine adds the digit to the integer part), and {@code -d} keeps {@code DECIMAL(9, 2)}.
    */
   @Test
   void decimalFilterAndProjection() {

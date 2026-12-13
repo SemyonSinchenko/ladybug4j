@@ -1511,7 +1511,7 @@ public final class NestedValues implements AutoCloseable {
    * the leaf's type, then the type's own loop. Native composes nested comparisons from GreaterThan
    * and Equals (comparison_functions.h), so the fixed-width loops compute {@code 2 * greater +
    * equal - 1} from those definitions: 1, 0, or -1 when the pair is neither greater nor equal. The
-   * form has no data-dependent branch, which matters on unordered leaves (change 135.19).
+   * form has no data-dependent branch, which matters on unordered leaves.
    */
   private void compareLeaves(
       int node, VectorView lv, int[] lp, VectorView rv, int[] rp, int n, int[] state) {
@@ -1533,15 +1533,15 @@ public final class NestedValues implements AutoCloseable {
     } else if (id == LogicalTypeId.INTERVAL) {
       compareIntervalLeaves(lv, lp, rv, rp, n, state);
     } else if (FunctionRegistry.isTemporal(id)) {
-      // The timestamp types (change 124; DATE took its branch above) order numerically over their
+      // The timestamp types (DATE took its branch above) order numerically over their
       // stored INT64 value.
       compareInt64Leaves(lv, lp, rv, rp, n, state);
     } else if (FunctionRegistry.isKernelInteger(id)
         || id == LogicalTypeId.INT128
         || id == LogicalTypeId.UINT128
         || id == LogicalTypeId.DECIMAL) {
-      // The other integer widths of change 121, signed or unsigned by their key type; SERIAL is
-      // an INT64 key, and a decimal (change 123) the signed key of its physical width.
+      // The other integer widths, signed or unsigned by their key type; SERIAL is
+      // an INT64 key, and a decimal the signed key of its physical width.
       switch (leafKeys[node]) {
         case INT128 -> compareInt128Leaves(lv, lp, rv, rp, n, state);
         case UINT128 -> compareUInt128Leaves(lv, lp, rv, rp, n, state);
@@ -1770,7 +1770,7 @@ public final class NestedValues implements AutoCloseable {
   /**
    * Native composes nested comparisons from GreaterThan and Equals (comparison_functions.h): a leaf
    * pair that is neither greater nor equal orders first, so a NaN leaf is less than every value in
-   * both orders. The scalar IEEE {@code <} of change 135.17 (D1) does not apply here.
+   * both orders. The scalar IEEE {@code <} does not apply here.
    */
   private static void compareDoubleLeaves(
       VectorView lv, int[] lp, VectorView rv, int[] rp, int n, int[] state) {

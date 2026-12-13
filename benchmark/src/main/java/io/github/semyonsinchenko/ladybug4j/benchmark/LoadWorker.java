@@ -17,12 +17,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * One load-mode worker JVM (change 104.7, design D3): opens the database once, executes every query
- * once on this thread as its reference, then runs {@code clients} threads, each with its own
- * connection, prepared statements, and drain, in the {@link ClientOrder} of its index. A client
- * drains and checks every result; executions that start after the warm-up and end before the
- * measurement time is over are measured. A query that is unsupported in the reference pass is
- * reported as such and skipped by the clients.
+ * One load-mode worker JVM: opens the database once, executes every query once on this thread as
+ * its reference, then runs {@code clients} threads, each with its own connection, prepared
+ * statements, and drain, in the {@link ClientOrder} of its index. A client drains and checks every
+ * result; executions that start after the warm-up and end before the measurement time is over are
+ * measured. A query that is unsupported in the reference pass is reported as such and skipped by
+ * the clients.
  *
  * <p>Lifetime: one instance per {@link #run}; it owns the database and the threads it starts, and
  * returns only after every client stopped or the join timeout passed.
@@ -36,10 +36,7 @@ final class LoadWorker {
   static final long JOIN_TIMEOUT_NANOS =
       HarnessConfig.millis("runner.load.joinTimeoutMillis").toNanos();
 
-  /**
-   * The length of one throughput window of the measurement (change 124.10, design D4); from the
-   * harness configuration.
-   */
+  /** The length of one throughput window of the measurement; from the harness configuration. */
   static final long WINDOW_NANOS =
       HarnessConfig.millis("runner.load.throughputWindowMillis").toNanos();
 

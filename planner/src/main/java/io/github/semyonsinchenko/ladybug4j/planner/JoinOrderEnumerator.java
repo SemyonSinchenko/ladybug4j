@@ -43,11 +43,11 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
- * Port of the native join-order DP of {@code plan_join_order.cpp} over one query graph (design D5):
- * base node and per-direction relationship scans, exact levels up to {@code
- * MAX_LEVEL_TO_PLAN_EXACTLY} by index-nested-loop extension, node-ID hash joins (several keys close
- * a cycle), worst-case optimal intersection, primary-key lookup joins when {@link
- * LookupJoinEstimates} are supplied, and the left-deep approximation above.
+ * Port of the native join-order DP of {@code plan_join_order.cpp} over one query graph: base node
+ * and per-direction relationship scans, exact levels up to {@code MAX_LEVEL_TO_PLAN_EXACTLY} by
+ * index-nested-loop extension, node-ID hash joins (several keys close a cycle), worst-case optimal
+ * intersection, primary-key lookup joins when {@link LookupJoinEstimates} are supplied, and the
+ * left-deep approximation above.
  *
  * <p>Native iterates hash containers and keeps plans by cost; Ladybug4j visits subgraphs and
  * neighbours in canonical bitset order and delegates retention to a {@link SubgraphPlanRetention}.

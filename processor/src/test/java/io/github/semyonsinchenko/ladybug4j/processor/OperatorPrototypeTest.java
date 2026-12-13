@@ -13,9 +13,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Operator prototypes hold only immutable configuration (task 3.1): every implemented operator
- * class is final with only final instance fields and no static mutable state, and its hash code is
- * a cached field, stable across calls. Per-execution state lives in shared and local states.
+ * Operator prototypes hold only immutable configuration: every implemented operator class is final
+ * with only final instance fields and no static mutable state, and its hash code is a cached field,
+ * stable across calls. Per-execution state lives in shared and local states.
  */
 class OperatorPrototypeTest {
 

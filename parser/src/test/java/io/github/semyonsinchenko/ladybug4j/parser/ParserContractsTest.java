@@ -64,11 +64,9 @@ class ParserContractsTest {
     // Pinned identities: changing them breaks diagnostics consumers.
     assertEquals(1, UnsupportedSyntax.CREATE_TABLE.stableCode());
     assertEquals(48, UnsupportedSyntax.SET_CLAUSE.stableCode());
-    // Codes 41 (WITH) and 51 (STAR_PROJECTION) are retired by change 115, and 42
-    // (OPTIONAL_MATCH) by change 116, and 90 (SUBQUERY) and 91 (PATTERN_EXPRESSION) by change
-    // 117, and 80 (ARITHMETIC_OPERATOR) and 87 (CASE_EXPRESSION) by change 119, and 89
-    // (PARAMETER) by change 120, and 88 (CAST) by change 121, and 61 (RECURSIVE_RELATIONSHIP) by
-    // change 152, and 43 (UNWIND) by change 153, and 40 (UNION) by change 154; none is reused.
+    // Codes 40 (UNION), 41 (WITH), 42 (OPTIONAL_MATCH), 43 (UNWIND), 51 (STAR_PROJECTION), 61
+    // (RECURSIVE_RELATIONSHIP), 80 (ARITHMETIC_OPERATOR), 87 (CASE_EXPRESSION), 88 (CAST), 89
+    // (PARAMETER), 90 (SUBQUERY) and 91 (PATTERN_EXPRESSION) are retired; none is reused.
     Set<Integer> retired = Set.of(40, 41, 42, 43, 51, 61, 80, 87, 88, 89, 90, 91);
     assertTrue(codes.stream().noneMatch(retired::contains));
     Set<String> retiredNames =

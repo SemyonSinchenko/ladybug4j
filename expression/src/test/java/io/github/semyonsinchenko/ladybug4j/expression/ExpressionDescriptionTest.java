@@ -66,7 +66,7 @@ class ExpressionDescriptionTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> ExecutionParameters.of(new Object[] {java.math.BigDecimal.ONE}));
-    // Change 122: DOUBLE and FLOAT parameters are Double and Float constants.
+    // DOUBLE and FLOAT parameters are Double and Float constants.
     ExecutionParameters.of(new Object[] {1.5, 0.25f});
   }
 

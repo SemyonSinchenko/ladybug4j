@@ -16,12 +16,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Extend predicate stage order by estimated pass fraction (change 135.8, design D2) over the native
- * {@code optimizer/benchmark-small-db}: the window over {@code knows.creationDate} runs before
- * {@code IS NOT NULL} whichever is written first, and both orders return the rows of the
- * hand-filtered data. The window's estimate needs the value range of a relationship property, which
- * the native statistics collector reads from the stored column chunks and in-memory statistics do
- * not model; the fixture's {@code knows.creationDate} spans 2010-2012.
+ * Extend predicate stage order by estimated pass fraction over the native {@code
+ * optimizer/benchmark-small-db}: the window over {@code knows.creationDate} runs before {@code IS
+ * NOT NULL} whichever is written first, and both orders return the rows of the hand-filtered data.
+ * The window's estimate needs the value range of a relationship property, which the native
+ * statistics collector reads from the stored column chunks and in-memory statistics do not model;
+ * the fixture's {@code knows.creationDate} spans 2010-2012.
  */
 class ExtendPredicateOrderTest {
 

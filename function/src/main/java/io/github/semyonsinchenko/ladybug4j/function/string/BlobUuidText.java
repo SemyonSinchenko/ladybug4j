@@ -7,10 +7,10 @@ import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Native {@code v0.22.1}'s text forms of {@code BLOB} and {@code UUID} (change 158): {@code
- * Blob::toString} and {@code Blob::fromString} ({@code src/common/types/blob.cpp}), {@code
- * UUID::toString} and {@code UUID::fromString} ({@code src/common/types/uuid.cpp}). A {@code UUID}
- * is its stored {@code INT128}, whose top bit native flips so that signed order is text order.
+ * Native {@code v0.22.1}'s text forms of {@code BLOB} and {@code UUID}: {@code Blob::toString} and
+ * {@code Blob::fromString} ({@code src/common/types/blob.cpp}), {@code UUID::toString} and {@code
+ * UUID::fromString} ({@code src/common/types/uuid.cpp}). A {@code UUID} is its stored {@code
+ * INT128}, whose top bit native flips so that signed order is text order.
  *
  * <p>Lifetime: stateless.
  */

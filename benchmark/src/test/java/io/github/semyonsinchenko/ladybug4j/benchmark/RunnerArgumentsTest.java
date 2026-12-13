@@ -27,8 +27,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The runner's arguments, query file, and help (tasks 3.1 to 3.3 of change 102): every rejected
- * input exits with code 2 before any worker starts.
+ * The runner's arguments, query file, and help: every rejected input exits with code 2 before any
+ * worker starts.
  */
 class RunnerArgumentsTest {
 
@@ -76,7 +76,7 @@ class RunnerArgumentsTest {
     assertTrue(run.err().contains(expected), run.err());
   }
 
-  // Arguments (task 3.1)
+  // Arguments
 
   @Test
   void theDefaultsAreTheHarnessConfiguration() throws IOException {
@@ -317,7 +317,7 @@ class RunnerArgumentsTest {
     assertEquals(List.of(0, 1, 2, 3, 8), CpuList.expand("0-3,8"));
   }
 
-  // Query file (task 3.2)
+  // Query file
 
   @Test
   void inlineAndPathQueriesAreReadInFileOrder() throws IOException {
@@ -399,7 +399,7 @@ class RunnerArgumentsTest {
     assertTrue(broken.err().contains("is not valid JSON"), broken.err());
   }
 
-  // Measurement-only engine options (change 124.10, design D4)
+  // Measurement-only engine options
 
   private static final Map<String, List<String>> ENGINE_OPTION_VALUES =
       Map.ofEntries(
@@ -536,7 +536,7 @@ class RunnerArgumentsTest {
         "buffer.pool=1g");
   }
 
-  // Help (task 3.3)
+  // Help
 
   @Test
   void anInvalidClientCountNamesTheOption() throws IOException {

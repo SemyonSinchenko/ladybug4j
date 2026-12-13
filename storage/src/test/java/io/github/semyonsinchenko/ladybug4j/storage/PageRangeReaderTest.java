@@ -13,7 +13,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The bounded page-range stream: page-spanning primitives, absolute source offsets in diagnostics,
- * checked bounds, and lease cleanup on every close path (task 1.1).
+ * checked bounds, and lease cleanup on every close path.
  */
 class PageRangeReaderTest {
 

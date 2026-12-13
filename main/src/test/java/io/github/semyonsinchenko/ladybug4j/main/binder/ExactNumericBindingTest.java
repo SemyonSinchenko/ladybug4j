@@ -22,7 +22,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * The binder-delta scenarios of change 123 over an in-memory catalog: exact numeric property types,
+ * The exact numeric binding scenarios over an in-memory catalog: exact numeric property types,
  * literals, decimal type names, common types, decimal arithmetic result types, explicit casts and
  * folding, and the aggregates. The native captures of the same behaviors are the {@code exact-*}
  * entries of the binder corpus.
@@ -176,12 +176,12 @@ class ExactNumericBindingTest {
   void commonTypes() {
     assertEquals(
         List.of(
-            // Beyond native (change 135.17, D13): native binds +(CAST(n.d9, DECIMAL(10, 3)),
+            // Beyond native: native binds +(CAST(n.d9, DECIMAL(10, 3)),
             // CAST(n.i32, DECIMAL(10, 3))).
             "+(CAST(n.d9, DECIMAL(13, 2)),CAST(n.i32, DECIMAL(13, 2))) : DECIMAL(13, 2)",
             "EQUALS(CAST(n.a, DECIMAL(12, 4)),n.c) : BOOL",
             "EQUALS(CAST(n.a, DECIMAL(12, 2)),CAST(n.i32, DECIMAL(12, 2))) : BOOL",
-            // Beyond native (change 135.17, D5): exact operands whose native common type is
+            // Beyond native: exact operands whose native common type is
             // DOUBLE compare exactly; native binds EQUALS(CAST(n.g, DOUBLE),CAST(n.i64, DOUBLE)),
             // EQUALS(CAST(n.s2, DOUBLE),CAST(n.h, DOUBLE)) and EQUALS(CAST(n.h, DOUBLE),CAST(n.u,
             // DOUBLE)).
@@ -199,10 +199,9 @@ class ExactNumericBindingTest {
   }
 
   /**
-   * Change 135.17 (D5): every exact pair native compares over {@code DOUBLE} binds the exact
-   * comparison overload over operands cast exactly: a narrower integer to {@code INT128}, a
-   * narrower decimal to precision 38; the result stays {@code BOOL}. Arithmetic common types do not
-   * change.
+   * Every exact pair native compares over {@code DOUBLE} binds the exact comparison overload over
+   * operands cast exactly: a narrower integer to {@code INT128}, a narrower decimal to precision
+   * 38; the result stays {@code BOOL}. Arithmetic common types do not change.
    */
   @Test
   void mismatchedExactComparisonsBindExactly() {
@@ -228,9 +227,9 @@ class ExactNumericBindingTest {
   }
 
   /**
-   * Change 135.17 (D5): an exact comparison of a {@code UINT128} primary key with an {@code INT128}
-   * constant is no primary-key lookup candidate, since -1 as {@code INT128} has the words of the
-   * {@code UINT128} maximum; a constant of the key's own type still is one.
+   * An exact comparison of a {@code UINT128} primary key with an {@code INT128} constant is no
+   * primary-key lookup candidate, since -1 as {@code INT128} has the words of the {@code UINT128}
+   * maximum; a constant of the key's own type still is one.
    */
   @Test
   void mismatchedExactEqualityIsNoPrimaryKeyCandidate() {
@@ -253,8 +252,8 @@ class ExactNumericBindingTest {
   }
 
   /**
-   * Change 135.17 (D5): the exact comparison carries no alias, so an unaliased {@code WITH} item
-   * still fails the alias check, as native's {@code DOUBLE} comparison does.
+   * The exact comparison carries no alias, so an unaliased {@code WITH} item still fails the alias
+   * check, as native's {@code DOUBLE} comparison does.
    */
   @Test
   void anUnaliasedExactComparisonInWithFails() {
@@ -267,7 +266,7 @@ class ExactNumericBindingTest {
     assertEquals(List.of("c : BOOL"), columns("MATCH (n:T) WITH n.h = n.u AS c RETURN c"));
   }
 
-  /** Change 135.17 (D5): constant comparisons of mismatched exact types fold exactly. */
+  /** Constant comparisons of mismatched exact types fold exactly. */
   @Test
   void mismatchedExactComparisonsFoldExactly() {
     BoundStatementResult result =
@@ -298,12 +297,12 @@ class ExactNumericBindingTest {
   }
 
   /**
-   * Beyond native (change 135.17, D13): {@code +} and {@code -} add an integer digit, at most
-   * precision 18 over two operands of precision at most 18; an integer column is typed {@code
-   * DECIMAL(d, 0)} with its type's digit count and an integer constant with its value's; a product
-   * with an integer operand that native binds is capped at precision 38. Native binds {@code
-   * +(CAST(n.a, DECIMAL(13, 5)),CAST(n.b, DECIMAL(13, 5)))} and {@code -(CAST(n.a, DECIMAL(11,
-   * 3)),CAST(1, DECIMAL(11, 3)))}.
+   * Beyond native: {@code +} and {@code -} add an integer digit, at most precision 18 over two
+   * operands of precision at most 18; an integer column is typed {@code DECIMAL(d, 0)} with its
+   * type's digit count and an integer constant with its value's; a product with an integer operand
+   * that native binds is capped at precision 38. Native binds {@code +(CAST(n.a, DECIMAL(13,
+   * 5)),CAST(n.b, DECIMAL(13, 5)))} and {@code -(CAST(n.a, DECIMAL(11, 3)),CAST(1, DECIMAL(11,
+   * 3)))}.
    */
   @Test
   void decimalArithmeticResultTypes() {
@@ -359,8 +358,8 @@ class ExactNumericBindingTest {
   }
 
   /**
-   * Change 135.17 (D13): an integer constant takes its value's digit count, so the result stays
-   * INT64-backed where the decimal is; an integer column takes its type's.
+   * An integer constant takes its value's digit count, so the result stays INT64-backed where the
+   * decimal is; an integer column takes its type's.
    */
   @Test
   void integerConstantsTakeTheirOwnDigits() {
@@ -383,9 +382,9 @@ class ExactNumericBindingTest {
   }
 
   /**
-   * Change 135.17 (D10, D11): constant folding goes through the same definitions as execution.
-   * Unsigned negation is checked; INT128_MIN results, INT128-backed decimals cast to UINT128 and
-   * floating values rounding into an integer range are answers where native fails.
+   * Constant folding goes through the same definitions as execution. Unsigned negation is checked;
+   * INT128_MIN results, INT128-backed decimals cast to UINT128 and floating values rounding into an
+   * integer range are answers where native fails.
    */
   @Test
   void checkedNegationAndExactAnswersFold() {
@@ -439,7 +438,7 @@ class ExactNumericBindingTest {
         failure("RETURN CAST(-128.6 AS INT8)"));
   }
 
-  /** Change 135.17 (D13): the maintainer's examples fold, and overflow at the cap is checked. */
+  /** The maintainer's examples fold, and overflow at the cap is checked. */
   @Test
   void decimalArithmeticFoldsWithTheAddedDigit() {
     BoundStatementResult result =

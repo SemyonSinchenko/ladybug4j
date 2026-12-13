@@ -27,15 +27,14 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * The state-carrying walk search of a time-respecting path (change 150): one batch of sources per
- * {@link #startBatch}, then one level per {@link #advance}, then {@link #finishBatch}. A level
- * entry is (source, node, first value, last value, multiplicity), where the values are the path's
- * first and last relationship property values and the source is the entry's index in its batch
- * (change 150.1). A step follows only the edges whose value satisfies the {@link Condition} against
- * the entry's state, so the search reaches exactly the walks whose every prefix can still pass;
- * entries with equal source, node and state merge by adding multiplicities, so walks are never
- * enumerated one by one. A level is sorted by node first, so every source of the batch shares one
- * neighbour scan per node.
+ * The state-carrying walk search of a time-respecting path: one batch of sources per {@link
+ * #startBatch}, then one level per {@link #advance}, then {@link #finishBatch}. A level entry is
+ * (source, node, first value, last value, multiplicity), where the values are the path's first and
+ * last relationship property values and the source is the entry's index in its batch. A step
+ * follows only the edges whose value satisfies the {@link Condition} against the entry's state, so
+ * the search reaches exactly the walks whose every prefix can still pass; entries with equal
+ * source, node and state merge by adding multiplicities, so walks are never enumerated one by one.
+ * A level is sorted by node first, so every source of the batch shares one neighbour scan per node.
  *
  * <p>Every level at or above the lower bound records its passing entries in an emission buffer.
  * {@link #finishBatch} orders it by source with a stable counting sort, so the emissions come by
@@ -57,10 +56,10 @@ import java.util.Objects;
 public final class TimeRespectingSearch implements AutoCloseable {
 
   /**
-   * What the extend's consumers read (change 150.1, design D3). {@code WALKS}: one emission per
-   * passing entry carrying its walk count. {@code DISTINCT_ENDPOINTS}: multiplicities are ignored,
-   * each passing entry is emitted once. {@code DISTINCT_SOURCES}: only the source is read, so a
-   * source is emitted once, at its first passing entry, and its search stops there.
+   * What the extend's consumers read. {@code WALKS}: one emission per passing entry carrying its
+   * walk count. {@code DISTINCT_ENDPOINTS}: multiplicities are ignored, each passing entry is
+   * emitted once. {@code DISTINCT_SOURCES}: only the source is read, so a source is emitted once,
+   * at its first passing entry, and its search stops there.
    */
   public enum ResultForm {
     WALKS,
@@ -82,15 +81,15 @@ public final class TimeRespectingSearch implements AutoCloseable {
       if (maxBatch < 1) throw new IllegalArgumentException("maxBatch: below 1");
     }
 
-    /** One row per walk from level 1, one source per batch: change 150's search. */
+    /** One row per walk from level 1, one source per batch: the plain walk search. */
     public static Mode walks() {
       return new Mode(1, ResultForm.WALKS, false, 1);
     }
   }
 
   /**
-   * The temporal adjacency a search reads its steps through (change 150.1, design D5), and the
-   * cancellation check a build of it runs. Used only with a pairwise conjunct.
+   * The temporal adjacency a search reads its steps through, and the cancellation check a build of
+   * it runs. Used only with a pairwise conjunct.
    */
   public record OrderedSteps(TemporalAdjacencyStore store, Runnable cancellation) {
     public OrderedSteps {
@@ -101,7 +100,7 @@ public final class TimeRespectingSearch implements AutoCloseable {
 
   /**
    * The level size above which the next batch takes half as many sources: 2^20 entries, 56 MiB of
-   * entry columns (design D2).
+   * entry columns.
    */
   public static final int ENTRY_CAP = 1 << 20;
 
@@ -114,9 +113,9 @@ public final class TimeRespectingSearch implements AutoCloseable {
   }
 
   /**
-   * The value kind of a condition (change 150.1): signed integers ({@code INT64}, or {@code INT32}
-   * widened), which only compare; {@code TIMESTAMP} microseconds, whose differences are intervals;
-   * {@code DATE} days, whose differences are day counts. Neither difference ever fails.
+   * The value kind of a condition: signed integers ({@code INT64}, or {@code INT32} widened), which
+   * only compare; {@code TIMESTAMP} microseconds, whose differences are intervals; {@code DATE}
+   * days, whose differences are day counts. Neither difference ever fails.
    */
   public enum Values {
     INTEGER,
@@ -202,9 +201,9 @@ public final class TimeRespectingSearch implements AutoCloseable {
   private static final long DOMINATED = 4;
 
   /**
-   * Which value of a state coordinate a walk prefers (design D4): every conjunct reading the
-   * coordinate passes at least as often for a {@code LOW} (or {@code HIGH}) value; {@code EQUAL}
-   * when two conjuncts prefer opposite directions; {@code FREE} when no conjunct reads it.
+   * Which value of a state coordinate a walk prefers: every conjunct reading the coordinate passes
+   * at least as often for a {@code LOW} (or {@code HIGH}) value; {@code EQUAL} when two conjuncts
+   * prefer opposite directions; {@code FREE} when no conjunct reads it.
    */
   enum Preference {
     FREE,
@@ -282,7 +281,7 @@ public final class TimeRespectingSearch implements AutoCloseable {
   private final long[] boundNodes;
   private final long[] rangeLows;
   private final long[] rangeHighs;
-  // The gap and window bounds in value units (microseconds or days), saturated (design D5).
+  // The gap and window bounds in value units (microseconds or days), saturated.
   private final long gapMicros;
   private final long windowMicros;
   private final MemoryGovernor governor;
@@ -606,9 +605,9 @@ public final class TimeRespectingSearch implements AutoCloseable {
   }
 
   /**
-   * The source count of the next batch after one of {@code current} sources (design D2): half when
-   * the batch's largest level passed the entry cap, twice when it stayed below a quarter of it, at
-   * most {@code max}.
+   * The source count of the next batch after one of {@code current} sources: half when the batch's
+   * largest level passed the entry cap, twice when it stayed below a quarter of it, at most {@code
+   * max}.
    */
   public int nextBatchSize(int current, int max) {
     if (largestLevel > entryCap && current > 1) {
@@ -621,10 +620,10 @@ public final class TimeRespectingSearch implements AutoCloseable {
 
   /**
    * The hull of the next values that can pass for the entries {@code [from, end)} of bound node
-   * {@code node} (design D5): the order, the gap and, where it prunes, the window each bound the
-   * next value from the entry's state; the node's range is the union of its entries' ranges. Every
-   * read edge is still tested against every entry, so a range only has to contain the passing
-   * values. Null-valued entries never extend under a pairwise condition.
+   * {@code node}: the order, the gap and, where it prunes, the window each bound the next value
+   * from the entry's state; the node's range is the union of its entries' ranges. Every read edge
+   * is still tested against every entry, so a range only has to contain the passing values.
+   * Null-valued entries never extend under a pairwise condition.
    */
   private void range(Level current, int from, int end, int position, long node) {
     long low = Long.MAX_VALUE;
@@ -957,12 +956,12 @@ public final class TimeRespectingSearch implements AutoCloseable {
   }
 
   /**
-   * Drops every entry another entry of its (node, source) group dominates (design D4): at least as
-   * good in both state values under their preferences, and equal where the preference is {@code
-   * EQUAL}. The level is sorted, and equal states merged, so within a group the entries run in
-   * ascending order of the sort's leading value; the sweep visits them from the preferred end and
-   * keeps an entry only when no earlier one is as good. Null-valued entries take no part. Order is
-   * kept, so the emissions of the survivors keep their positions.
+   * Drops every entry another entry of its (node, source) group dominates: at least as good in both
+   * state values under their preferences, and equal where the preference is {@code EQUAL}. The
+   * level is sorted, and equal states merged, so within a group the entries run in ascending order
+   * of the sort's leading value; the sweep visits them from the preferred end and keeps an entry
+   * only when no earlier one is as good. Null-valued entries take no part. Order is kept, so the
+   * emissions of the survivors keep their positions.
    */
   private void dropDominated(Level entries) {
     int n = entries.size;
@@ -1330,7 +1329,7 @@ public final class TimeRespectingSearch implements AutoCloseable {
         neighbours.reset(0);
         if (factory != null) step = factory.create(0, stepIndex, neighbours);
         if (window != null) {
-          // Pinned until the search closes (design D5); unavailable, it reads every edge.
+          // Pinned until the search closes; unavailable, it reads every edge.
           ordered
               .store()
               .attach(

@@ -29,8 +29,7 @@ import java.util.TreeMap;
 /**
  * The LDBC SF0.1 compatibility check: {@code --db <path> --manifest <datasets-manifest.json>
  * [--threads <n,...>] [--execution-region true|false]}. With {@code --execution-region false},
- * every execution governor gives each owner its own arena instead of the default execution region
- * (change 124.8).
+ * every execution governor gives each owner its own arena instead of the default execution region.
  *
  * <p>Opens the database read-only once per worker count (1 and 4 by default) and runs every table
  * count and query of the manifest's SF0.1 results, printing one line per entry and worker count:

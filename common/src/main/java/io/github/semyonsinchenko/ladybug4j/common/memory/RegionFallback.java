@@ -20,7 +20,7 @@ public enum RegionFallback {
   LIMIT,
   /**
    * Spillable operator state ({@link MemoryOwner#allocateSpillable}): spilling must return its
-   * bytes to the budget when the run is written, not when the execution ends (change 137).
+   * bytes to the budget when the run is written, not when the execution ends.
    */
   SPILLABLE
 }

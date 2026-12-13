@@ -45,7 +45,7 @@ import java.util.Set;
 import java.util.function.UnaryOperator;
 
 /**
- * Differential checks of the vector evaluators and of stage-21 generated stages against {@link
+ * Differential checks of the vector evaluators and of generated stages against {@link
  * RowReferenceEvaluator}: per seed, a {@link RandomBatch} is evaluated by the scalar evaluator, by
  * the shape's generated filter region, and by its generated projection region, and results,
  * validity, filter selections, and first errors must be identical to the row oracle. The generated
@@ -447,7 +447,7 @@ final class Differential {
     }
     LogicalTypeId type = logical.id();
     return switch (type) {
-      // Change 123: 128-bit values as their exact value, decimals at their scale.
+      // 128-bit values as their exact value, decimals at their scale.
       case INT128, UINT128 -> {
         java.math.BigInteger words = words(result, position);
         yield new RowReferenceEvaluator.Int(
@@ -467,7 +467,7 @@ final class Differential {
         yield new java.math.BigDecimal(
             unscaled, ((LogicalType.DecimalTypeInfo) logical.extraTypeInfo()).scale());
       }
-      // Change 144: the three raw fields, so a spelling difference fails.
+      // The three raw fields, so a spelling difference fails.
       case INTERVAL -> {
         long word0 = result.view().int128Low(position);
         yield new RowReferenceEvaluator.Interval(

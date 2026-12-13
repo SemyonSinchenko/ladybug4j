@@ -59,7 +59,7 @@ public final class PackedChildSlices implements AutoCloseable {
 
   /**
    * Whether the published content passed {@link #invariantViolation} and no writer call changed it
-   * since, so {@link #validateConsistency} need not check it again (change 129, design D5).
+   * since, so {@link #validateConsistency} need not check it again.
    */
   private boolean validated;
 

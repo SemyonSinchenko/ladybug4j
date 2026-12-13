@@ -16,11 +16,11 @@ import java.lang.foreign.MemorySegment;
 import java.util.List;
 
 /**
- * {@code AND} and {@code OR} with three-valued short-circuit (design D2 of change 135.15): the left
- * operand runs over the selected rows, the right operand only over the rows the left left undecided
- * - not false for {@code AND}, not true for {@code OR} - so a right operand that may raise never
- * fails at a row whose result it does not decide. Native {@code v0.22.1} evaluates both operands
- * over every row; this is a recorded divergence.
+ * {@code AND} and {@code OR} with three-valued short-circuit: the left operand runs over the
+ * selected rows, the right operand only over the rows the left left undecided - not false for
+ * {@code AND}, not true for {@code OR} - so a right operand that may raise never fails at a row
+ * whose result it does not decide. Native {@code v0.22.1} evaluates both operands over every row;
+ * this is a recorded divergence.
  *
  * <p>Used only when the right operand may raise ({@link ExpressionDescription#shortCircuits}); an
  * error-free right operand keeps the dense kernel of {@link FunctionExpressionEvaluator}, which may

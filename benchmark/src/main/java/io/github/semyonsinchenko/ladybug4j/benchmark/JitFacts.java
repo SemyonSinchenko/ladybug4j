@@ -8,11 +8,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The JIT facts of one fork (change 124.11, design D4), collected from its flight recording: the
- * deoptimizations by method and reason, the compilations of the most compiled methods, the
- * compilation failures, and the recompilation storm - every method compiled at the top tier more
- * than {@link #STORM_COMPILATIONS} times, the signature of a kernel that C2 keeps recompiling after
- * a trap.
+ * The JIT facts of one fork, collected from its flight recording: the deoptimizations by method and
+ * reason, the compilations of the most compiled methods, the compilation failures, and the
+ * recompilation storm - every method compiled at the top tier more than {@link #STORM_COMPILATIONS}
+ * times, the signature of a kernel that C2 keeps recompiling after a trap.
  */
 final class JitFacts {
 

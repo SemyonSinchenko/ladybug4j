@@ -1,10 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 /**
- * A generated stage an operator calls for the per-type row work of one batch (change 136): key
- * hashing, aggregate updates, top-k key encoding. The operator stays a visible physical operator,
- * owns its worker state, and runs the table mechanics itself; the stage reads and writes that state
- * in the layout the operator's interpreted code uses, so a worker may adopt a stage at any morsel
+ * A generated stage an operator calls for the per-type row work of one batch: key hashing,
+ * aggregate updates, top-k key encoding. The operator stays a visible physical operator, owns its
+ * worker state, and runs the table mechanics itself; the stage reads and writes that state in the
+ * layout the operator's interpreted code uses, so a worker may adopt a stage at any morsel
  * boundary. Each operator kind extends this interface with its phase methods.
  *
  * <p>Native counterpart: JVM-specific (no native counterpart).

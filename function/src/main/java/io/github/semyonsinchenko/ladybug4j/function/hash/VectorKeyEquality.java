@@ -270,7 +270,7 @@ public final class VectorKeyEquality {
     }
   }
 
-  /** Change 123: both words of a 128-bit key are equal. */
+  /** Both words of a 128-bit key are equal. */
   private static void equalIntervals(
       VectorView left,
       MemorySegment leftPositions,

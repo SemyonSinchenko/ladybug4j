@@ -28,7 +28,7 @@ final class GeneratedRegionStage implements RegionStage {
   final StageIR ir;
   final Partition partition;
 
-  /** The fused arguments of the aggregate sink the class also updates (change 136), or null. */
+  /** The fused arguments of the aggregate sink the class also updates, or null. */
   final FusedArguments fused;
 
   final CompiledStage stage;

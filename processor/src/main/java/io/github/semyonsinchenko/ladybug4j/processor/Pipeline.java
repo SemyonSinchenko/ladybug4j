@@ -25,9 +25,9 @@ public final class Pipeline {
   private final boolean boundNodeBatches;
 
   /**
-   * The vector capacity of a pipeline that serves bound nodes from an extend or a point lookup
-   * (change 151.4): batches of an extend's bound nodes and of lookups get slower with every
-   * doubling above it and faster at it (changes 135.23 and 150.0).
+   * The vector capacity of a pipeline that serves bound nodes from an extend or a point lookup:
+   * batches of an extend's bound nodes and of lookups get slower with every doubling above it and
+   * faster at it.
    */
   public static final int BOUND_NODE_CAPACITY = 1024;
 
@@ -54,7 +54,7 @@ public final class Pipeline {
       filtering |= operator instanceof ScanRelTable extend && extend.ownsPredicates();
     }
     // An extend that owns predicates decodes and filters long edge lists per bound batch and does
-    // not gain from smaller batches (change 151.4 gate: temporal class A 1.06 at 1,024).
+    // not gain from smaller batches (gate: temporal class A 1.06 at 1,024).
     this.boundNodeBatches = bound && !filtering;
   }
 
@@ -142,8 +142,8 @@ public final class Pipeline {
   /**
    * The number of workers a task of this pipeline starts once its source's shared state exists:
    * with {@code work}, the rows the source's morsels cover, {@code ceil(work / rowsPerWorker)}
-   * capped by {@link #workerCount(ExecutionOptions)}, at least one (change 128, design D1); a
-   * negative {@code work}, a source that cannot tell, keeps the bound.
+   * capped by {@link #workerCount(ExecutionOptions)}, at least one; a negative {@code work}, a
+   * source that cannot tell, keeps the bound.
    */
   int workerCount(ExecutionOptions options, long work) {
     int bound = workerCount(options);

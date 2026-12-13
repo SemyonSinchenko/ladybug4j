@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import org.junit.jupiter.api.Test;
 
-/** The adaptive-only profile fields rendered per region (design D6). */
+/** The adaptive-only profile fields rendered per region. */
 class QueryProfileAdaptiveRenderTest {
 
   private static PhysicalPlan plan() {

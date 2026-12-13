@@ -74,7 +74,7 @@ class ArenaCensusTest {
         MemoryOwner.adopt(adopted, MemoryPurpose.VALIDITY, governor, scope).close();
         scope.close();
         governor.close();
-        // Change 135.20: the grown buffer is a region member.
+        // The grown buffer is a region member.
         assertEquals(3, metrics.arenasClosed(), "region, size, and adopted arenas");
       }
       MemoryStatus status = memory.status();
@@ -93,7 +93,7 @@ class ArenaCensusTest {
   @Test
   void ownerArenasCountWhenTheLastAuthorityCloses() {
     // An owner-mode governor as production uses for database pools; client results use the
-    // result-stream region (change 135.20).
+    // result-stream region.
     MemoryManager memory = manager();
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryGovernor governor =

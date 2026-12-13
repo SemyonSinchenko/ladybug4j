@@ -21,12 +21,12 @@ import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 152: native's shortest-path kinds end to end through {@link InMemoryQueries}, against an
- * independent reference that enumerates every simple path within the upper bound over the test's
- * own edge list, applies the relationship predicate to every edge and the node predicate to every
- * intermediate node, and keeps per destination the paths of the fewest hops or of the lowest total
- * weight. {@code ALL} kinds must return exactly those paths; the single kinds exactly one of them
- * per source and destination.
+ * Native's shortest-path kinds end to end through {@link InMemoryQueries}, against an independent
+ * reference that enumerates every simple path within the upper bound over the test's own edge list,
+ * applies the relationship predicate to every edge and the node predicate to every intermediate
+ * node, and keeps per destination the paths of the fewest hops or of the lowest total weight.
+ * {@code ALL} kinds must return exactly those paths; the single kinds exactly one of them per
+ * source and destination.
  */
 class ShortestPathQueriesTest {
 

@@ -13,11 +13,11 @@ import java.util.List;
 
 /**
  * The order-by result source: native {@code OrderByScan} or {@code TopKScan} with native {@code
- * OrderByMerge} folded in ({@code src/processor/operator/order_by}; change 45 design D4, D6). It
- * merges the sorted runs its {@link OrderBySink} published with a loser tree over primitive cursor
- * arrays, ties going to the lower worker index, releases each run through the sink's shared state,
- * which owns them, once its cursor is exhausted, and applies the window: a skip and a limit counted
- * in result rows, after factorization and multiplicity are expanded.
+ * OrderByMerge} folded in ({@code src/processor/operator/order_by}). It merges the sorted runs its
+ * {@link OrderBySink} published with a loser tree over primitive cursor arrays, ties going to the
+ * lower worker index, releases each run through the sink's shared state, which owns them, once its
+ * cursor is exhausted, and applies the window: a skip and a limit counted in result rows, after
+ * factorization and multiplicity are expanded.
  *
  * <ul>
  *   <li>Without unflat payload groups, rows are written densely into batches of up to the chunk
@@ -174,7 +174,7 @@ final class OrderByScan implements PhysicalOperator {
 
     private SortRun[] runs;
     private int[] workerIndexes;
-    // Change 139, design D3: with spilling, each merge source is a sealed run read block by
+    // With spilling, each merge source is a sealed run read block by
     // block: its run, the consumer holding it (null for a merge-pass output), its current block,
     // whether it is pinned in memory, the block read back for it (null when resident) and that
     // block's bytes, and whether it was released. A source whose block ran out waits in
@@ -308,7 +308,7 @@ final class OrderByScan implements PhysicalOperator {
     }
 
     // -------------------------------------------------------------------------------------------
-    // Spilled sources (change 139, design D3-D4).
+    // Spilled sources.
 
     private void openSpilled() {
       List<SortedRun> runList = new ArrayList<>();
@@ -417,7 +417,7 @@ final class OrderByScan implements PhysicalOperator {
     /**
      * Spills sorted runs still in memory, largest first, until those left in memory and one block
      * of every spilled run fit the merge's room: a run merged in memory stays whole until its last
-     * block is read (design D3).
+     * block is read.
      */
     private void spillToFit(List<SortedRun> runList) {
       long room = mergeRoom(runList);
@@ -446,7 +446,7 @@ final class OrderByScan implements PhysicalOperator {
 
     /**
      * Merges runs in groups into new spilled runs until one block of every run fits the merge's
-     * room (design D4).
+     * room.
      */
     private void mergeInPasses(List<SortedRun> runList, List<SpillableConsumer> owners) {
       while (runList.size() > 2) {
@@ -716,7 +716,7 @@ final class OrderByScan implements PhysicalOperator {
       if (cursors[winner] == ends[winner]) {
         if (spill != null && blockIndex[winner] + 1 < sources[winner].blockCount()) {
           // The block's rows may still be gathered into this batch; the next block loads before
-          // the next row is taken (design D3).
+          // the next row is taken.
           switching = winner;
           return true;
         }

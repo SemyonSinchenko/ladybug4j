@@ -16,12 +16,12 @@ import java.lang.foreign.MemorySegment;
 import java.util.List;
 
 /**
- * One worker's generated kernel of one owned predicate stage of an extend (change 135.16, the
- * reverted step 3 of change 135.2 restored as an experiment): the compiled single-filter region of
- * {@code ScanRelTable.predicateStages}, run over the extend's scan chunk while the storage scan
- * filters a decoded window. The frame binding follows {@link GeneratedRegionState}: the stage's one
- * domain is the scan chunk with rows {@code [0, count)} selected, and the kept rows are read back
- * from the domain's mask; no selection is published, as the scan compacts the kept rows itself.
+ * One worker's generated kernel of one owned predicate stage of an extend (an experiment): the
+ * compiled single-filter region of {@code ScanRelTable.predicateStages}, run over the extend's scan
+ * chunk while the storage scan filters a decoded window. The frame binding follows {@link
+ * GeneratedRegionState}: the stage's one domain is the scan chunk with rows {@code [0, count)}
+ * selected, and the kept rows are read back from the domain's mask; no selection is published, as
+ * the scan compacts the kept rows itself.
  *
  * <p>Errors follow the deferred first-error protocol of the region: a stage whose conjunct may
  * raise reports the row reference's failing node and row, which this kernel throws as the {@link
@@ -155,7 +155,7 @@ final class GeneratedScanPredicate implements ScanPredicateStage {
    * Runs the stage over rows {@code [start, start + count)} of the scan chunk as the rows {@code
    * [0, count)} of its domain: the scan chunk's columns are bound with their base shifted by {@code
    * start}, so the mask, the kept rows and an error row are shifted back. Flat inputs are read at
-   * their chunk's selected position, the served parent of a bound-side stage (change 145.1).
+   * their chunk's selected position, the served parent of a bound-side stage.
    */
   @Override
   public int filter(DataChunk chunk, int start, int count, int[] kept, int keptOffset) {

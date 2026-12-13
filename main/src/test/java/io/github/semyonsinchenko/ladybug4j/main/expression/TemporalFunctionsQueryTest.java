@@ -18,8 +18,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Temporal functions of change 145 over constants, through the in-memory query chain in the UTC
- * session zone; expected values were observed on Spark 4.0.1. The session zone API is in {@link
+ * Temporal functions over constants, through the in-memory query chain in the UTC session zone;
+ * expected values were observed on Spark 4.0.1. The session zone API is in {@link
  * TemporalSessionZoneTest}.
  */
 @Timeout(120)

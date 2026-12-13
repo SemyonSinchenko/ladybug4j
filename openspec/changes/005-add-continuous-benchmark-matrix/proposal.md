@@ -116,4 +116,6 @@ Re-measure list (each item: the current evidence scope):
 
 ## Impact
 
-`benchmark` (runner, kit scripts, dataset builders, `harness-config.json`), `Makefile`.
+`benchmark` (runner, kit scripts, dataset builders, `harness-config.json`), `Makefile`. The historical campaign scripts under `benchmark/harness/remote/` (`session.py`,
+`checkpoint2.py`, gate scripts) still name the `spike` module that change 002 removed; this change
+replaces or deletes them.

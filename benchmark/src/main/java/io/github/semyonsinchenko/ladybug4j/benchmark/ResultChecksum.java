@@ -28,11 +28,11 @@ import org.apache.arrow.vector.complex.StructVector;
 
 /**
  * The order-sensitive and order-insensitive checksums of one result, over the logical values of its
- * imported Arrow batches (design D6 of change 102). Each value maps to a 64-bit word; a row hash
- * folds its columns' words in column order; the ordered checksum folds row hashes in row order and
- * the unordered checksum sums them. The definition depends only on logical values, so batch
- * boundaries, slicing, and offset width do not change it, and a runner of another engine can
- * reproduce it from the committed test vectors.
+ * imported Arrow batches. Each value maps to a 64-bit word; a row hash folds its columns' words in
+ * column order; the ordered checksum folds row hashes in row order and the unordered checksum sums
+ * them. The definition depends only on logical values, so batch boundaries, slicing, and offset
+ * width do not change it, and a runner of another engine can reproduce it from the committed test
+ * vectors.
  *
  * <p>Lifetime: one per worker, {@link #reset()} before each execution. The row-hash scratch grows
  * geometrically and is reused, so a steady-state batch allocates nothing.
@@ -242,7 +242,7 @@ final class ResultChecksum {
           fold(hashes, i, word);
         }
       }
-      // BLOB: its bytes, as a STRING's (change 158).
+      // BLOB: its bytes, as a STRING's.
       case LargeVarBinaryVector v -> {
         ArrowBuf offsets = v.getOffsetBuffer();
         ArrowBuf data = v.getDataBuffer();

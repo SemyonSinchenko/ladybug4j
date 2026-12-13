@@ -9,13 +9,13 @@ import java.lang.foreign.MemorySegment;
  * One function family's batch kernel, generated at build time. A function evaluator chooses its
  * kernel once at creation, so each batch makes one interface call. The kernel then dispatches once
  * on the batch's exact facts - each operand's flatness and may-have-nulls flag and the selection
- * form - to a loop specialized for them, not on density or any estimate (change 124.9, design D1).
- * Its dense loops read every fixed-width lane of a word, unselected and null lanes included, only
- * for a total definition, and discard those results; its per-row loops read only selected
- * positions. Variable-width, offset, and nested inputs are read only at selected positions. Boolean
- * and validity outputs are written one 64-bit word at a time. A structural kernel reads its list
- * operands through the operands' accesses and writes a list or element result through the context's
- * output cursor, which the evaluator binds before and completes after the call.
+ * form - to a loop specialized for them, not on density or any estimate. Its dense loops read every
+ * fixed-width lane of a word, unselected and null lanes included, only for a total definition, and
+ * discard those results; its per-row loops read only selected positions. Variable-width, offset,
+ * and nested inputs are read only at selected positions. Boolean and validity outputs are written
+ * one 64-bit word at a time. A structural kernel reads its list operands through the operands'
+ * accesses and writes a list or element result through the context's output cursor, which the
+ * evaluator binds before and completes after the call.
  */
 interface Kernel {
 

@@ -39,11 +39,11 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Stage-20 smoke case: one whole single-worker execution per operation of benchmark query 9 on
- * {@code benchmark-small-db}, whose neighbour-property join probes an unflat key against a unique
- * filtered place scan, with the direct-address table allowed or disabled and with its semi maskers
- * kept or removed (SIP-free plans keep the same joins). The GC profiler reports B/op. A smoke
- * measurement, not a benchmark conclusion.
+ * Smoke case: one whole single-worker execution per operation of benchmark query 9 on {@code
+ * benchmark-small-db}, whose neighbour-property join probes an unflat key against a unique filtered
+ * place scan, with the direct-address table allowed or disabled and with its semi maskers kept or
+ * removed (SIP-free plans keep the same joins). The GC profiler reports B/op. A smoke measurement,
+ * not a benchmark conclusion.
  */
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)

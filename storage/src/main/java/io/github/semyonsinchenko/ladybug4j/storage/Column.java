@@ -276,9 +276,9 @@ final class Column {
 
   /**
    * {@link #open} that takes a flat column's segments from {@code segmentCache} at {@code
-   * cacheIndex} when a scan built them already, and stores the segments it builds there (change
-   * 130.1). Segments hold no scan state, so every scan of the chunk shares them; a {@code null}
-   * cache builds them for this scan only.
+   * cacheIndex} when a scan built them already, and stores the segments it builds there. Segments
+   * hold no scan state, so every scan of the chunk shares them; a {@code null} cache builds them
+   * for this scan only.
    */
   static Column open(
       String tableName,
@@ -707,7 +707,7 @@ final class Column {
         requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
         yield new Pairing(ValueForm.BOOLEAN, 1, false);
       }
-      // BLOB and JSON are string chunks (change 158); JSON keeps its own physical code.
+      // BLOB and JSON are string chunks; JSON keeps its own physical code.
       case STRING, BLOB, JSON -> {
         requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
         yield new Pairing(ValueForm.STRING, 0, false);
@@ -1672,7 +1672,7 @@ final class Column {
       offsetColumn.decodeTo(maxIndex + 1, 1, offsets, (long) (span - 1) * 8, 8);
     }
     validateOffsets(dictionary, offsets, span, dataBytes);
-    // Change 135.6: the per-row loop is its own small method, so C2 never compiles this method,
+    // The per-row loop is its own small method, so C2 never compiles this method,
     // with the offset decode inlined, on stack replacement (62-88 KB of code in a slow fork).
     writeDenseRanges(indexes, validity, validityBase, from, to, minIndex, offsets, ranges);
   }
@@ -1944,10 +1944,10 @@ final class Column {
 
     /**
      * Whether this ALP segment's exception positions were validated; once per segment. Segments are
-     * shared by every scan of the chunk (change 130.1). The flag is a plain field on purpose: the
-     * check reads immutable file pages and is deterministic, a failing check throws without setting
-     * it, and a scan that misses another scan's write only validates again, so the race publishes
-     * nothing and decoding takes no volatile access.
+     * shared by every scan of the chunk. The flag is a plain field on purpose: the check reads
+     * immutable file pages and is deterministic, a failing check throws without setting it, and a
+     * scan that misses another scan's write only validates again, so the race publishes nothing and
+     * decoding takes no volatile access.
      */
     private boolean exceptionsValidated;
 

@@ -113,8 +113,8 @@ class PageFileCheckpointTest {
   }
 
   /**
-   * Change 130: a check without caller scratch borrows the header page from the file's pool, so
-   * repeated checks allocate no page each once the pool holds one.
+   * A check without caller scratch borrows the header page from the file's pool, so repeated checks
+   * allocate no page each once the pool holds one.
    */
   @Tag("allocation")
   @Test
@@ -375,9 +375,9 @@ class PageFileCheckpointTest {
   }
 
   /**
-   * Change 131.1: under exclusive reads, query snapshots share one read lock on the data file,
-   * validate the fingerprint once at acquisition and no more, and the last release drops the lock;
-   * other snapshots take no lock.
+   * Under exclusive reads, query snapshots share one read lock on the data file, validate the
+   * fingerprint once at acquisition and no more, and the last release drops the lock; other
+   * snapshots take no lock.
    */
   @Test
   void exclusiveReadsShareOneReadLockWhileQuerySnapshotsLive() throws Exception {
@@ -406,12 +406,12 @@ class PageFileCheckpointTest {
   }
 
   /**
-   * Change 131.1: when a writer holds a write lock, as a native read-write process does, a query
-   * snapshot falls back to the lock-free check instead of failing. POSIX record locks never
-   * conflict within one process, so the writer here is an open file description lock ({@code
-   * F_OFD_SETLK}), which conflicts with POSIX locks of the same process. Its descriptor closes only
-   * after the page file released everything, because closing any descriptor of a file drops the
-   * process's POSIX locks on it.
+   * When a writer holds a write lock, as a native read-write process does, a query snapshot falls
+   * back to the lock-free check instead of failing. POSIX record locks never conflict within one
+   * process, so the writer here is an open file description lock ({@code F_OFD_SETLK}), which
+   * conflicts with POSIX locks of the same process. Its descriptor closes only after the page file
+   * released everything, because closing any descriptor of a file drops the process's POSIX locks
+   * on it.
    */
   @Test
   void exclusiveReadsFallBackWhileAWriterHoldsItsLock() throws Throwable {

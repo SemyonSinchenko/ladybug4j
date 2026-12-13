@@ -5,7 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression;
 import java.util.Objects;
 
 /**
- * Native {@code UnwindClause}: {@code UNWIND expression AS alias} (change 153).
+ * Native {@code UnwindClause}: {@code UNWIND expression AS alias}.
  *
  * <p>Lifetime: immutable parse tree ({@code IMMUTABLE_PLAN}).
  */

@@ -27,10 +27,11 @@ import java.util.Map;
 
 /**
  * Builds the reference interpreter's {@link InMemoryGraph} from node and relationship table sources
- * (an opened native database or in-memory tables) through their scans only, with no stage-19 code:
- * every node row by offset with its decodable properties, and every forward edge with its
- * relationship ID and decodable properties. Columns whose stored type the storage decoders do not
- * support (for example {@code UUID}) are left out; a fragment reading one fails in both engines.
+ * (an opened native database or in-memory tables) through their scans only, with no physical
+ * pipeline code: every node row by offset with its decodable properties, and every forward edge
+ * with its relationship ID and decodable properties. Columns whose stored type the storage decoders
+ * do not support (for example {@code UUID}) are left out; a fragment reading one fails in both
+ * engines.
  */
 public final class StorageGraphLoader {
 

@@ -12,9 +12,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * A benchmark query file, schema {@value #SCHEMA} (design D9 of change 102): named queries in file
- * order, each with inline {@code cypher} or a {@code path} relative to the file, and optional
- * {@code parameters}.
+ * A benchmark query file, schema {@value #SCHEMA}: named queries in file order, each with inline
+ * {@code cypher} or a {@code path} relative to the file, and optional {@code parameters}.
  *
  * @param entries the queries in file order
  */

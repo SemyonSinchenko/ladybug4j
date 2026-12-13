@@ -135,7 +135,7 @@ final class PagePins implements AutoCloseable {
       return;
     }
     // A window of a few pages - a one-row extend batch, for example - removes its pages one by
-    // one instead of clearing the whole table (change 124.12, design D4).
+    // one instead of clearing the whole table.
     boolean fewPages = entries * 4 < tablePages.length;
     for (int entry = 0; entry < entries; entry++) {
       int page = entryPage[entry];

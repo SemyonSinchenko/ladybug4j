@@ -3,10 +3,10 @@ package io.github.semyonsinchenko.ladybug4j.codegen.runtime;
 import java.lang.foreign.MemorySegment;
 
 /**
- * The per-worker frame a generated operator stage (change 136) evaluates one batch over. The
- * worker's operator stage adapter refreshes it once per batch from validated batch views and the
- * operator's own worker state; the generated code reads it into locals at the start of each phase
- * and borrows it for the call.
+ * The per-worker frame a generated operator stage evaluates one batch over. The worker's operator
+ * stage adapter refreshes it once per batch from validated batch views and the operator's own
+ * worker state; the generated code reads it into locals at the start of each phase and borrows it
+ * for the call.
  *
  * <p>Key hashing: per key {@code k} the component segments, the buffer base, the may-have-nulls
  * flag and, for a flat key, its row ({@code -1} for an unflat key); the {@code count} tuple rows in
@@ -51,9 +51,9 @@ public final class OperatorFrame {
   public int tuplesFrom = -1;
 
   /**
-   * Top-k (change 136): per key its row positions by tuple (borrowed each batch), the run's record
-   * buffer, the first record to encode, and the boundary key's byte offset for the pre-filter,
-   * which compacts {@link #tuples} in place.
+   * Top-k: per key its row positions by tuple (borrowed each batch), the run's record buffer, the
+   * first record to encode, and the boundary key's byte offset for the pre-filter, which compacts
+   * {@link #tuples} in place.
    */
   public final int[][] keyRows;
 
@@ -93,9 +93,9 @@ public final class OperatorFrame {
   public int[] slots;
 
   /**
-   * The frame of the region whose fused argument nodes the update evaluates (change 136): its input
-   * columns, flat values, written outputs, UTF-8 constants and deferred errors; {@code null} for an
-   * update without fused arguments. Borrowed for one call.
+   * The frame of the region whose fused argument nodes the update evaluates: its input columns,
+   * flat values, written outputs, UTF-8 constants and deferred errors; {@code null} for an update
+   * without fused arguments. Borrowed for one call.
    */
   public StageFrame expression;
 

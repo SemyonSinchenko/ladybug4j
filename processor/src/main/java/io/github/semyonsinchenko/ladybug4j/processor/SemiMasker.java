@@ -19,9 +19,9 @@ import java.util.List;
  * MultiTableSemiMasker} ({@code src/processor/operator/semi_masker.cpp}) for node keys. It passes
  * every batch through unchanged and marks the offset of each selected, non-null key in its worker's
  * mask of the key's node table; keys of other tables are ignored. The shared state merges the
- * worker masks by union at finalize and enables the merged masks (design D12). Its targets, node
- * scans and extensions resolved from the plan, read the merged masks only in pipelines that depend
- * on this operator's pipeline (design D13, D14).
+ * worker masks by union at finalize and enables the merged masks. Its targets, node scans and
+ * extensions resolved from the plan, read the merged masks only in pipelines that depend on this
+ * operator's pipeline.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); worker masks are worker-local until
  * merged; the merged masks live in the execution's shared state until it closes.
@@ -173,8 +173,8 @@ public final class SemiMasker implements PhysicalOperator {
 
   /**
    * The masks of one execution: every worker's local masks, then, after finalize, one merged and
-   * enabled mask per node table. Mask words are governed off-heap scratch in the query scope
-   * (change 130, design D2), closed when they are dropped.
+   * enabled mask per node table. Mask words are governed off-heap scratch in the query scope,
+   * closed when they are dropped.
    */
   static final class Masks implements OperatorSharedState {
 
@@ -241,7 +241,7 @@ public final class SemiMasker implements PhysicalOperator {
       if (merged != null) {
         throw new IllegalStateException("semi masker " + operatorId + " finalized twice");
       }
-      // One worker's masks are the union already: adopt them instead of copying (change 130).
+      // One worker's masks are the union already: adopt them instead of copying.
       boolean adopt = locals.size() == 1;
       SemiMask[] result = adopt ? locals.getFirst() : allocate();
       long set = 0;

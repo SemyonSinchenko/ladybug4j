@@ -184,10 +184,9 @@ class RecursiveExtendCleanupTest {
   }
 
   /**
-   * Documented steady-state allowance of the warmed operator (design D7 and the processor spec
-   * "Recursive extend allocation"): one small object graph per source run and per output batch. The
-   * values are well below one primitive object per row or per path, so a per-row allocation fails
-   * the bound.
+   * Documented steady-state allowance of the warmed operator (the processor spec "Recursive extend
+   * allocation"): one small object graph per source run and per output batch. The values are well
+   * below one primitive object per row or per path, so a per-row allocation fails the bound.
    */
   private static final long COORDINATOR_BYTES_PER_SOURCE_RUN = 256;
 

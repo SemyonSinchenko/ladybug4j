@@ -24,10 +24,10 @@ import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 
 /**
- * The row oracle's temporal functions (change 145), computed with {@link LocalDate}, {@link
- * BigInteger} and JDK zone rules, independent of the calendar and zone libraries the kernels use.
- * The unit constants and a zone's name are shared with them, and failure messages come from the
- * kernels' failure methods, because the message is not what this oracle checks.
+ * The row oracle's temporal functions, computed with {@link LocalDate}, {@link BigInteger} and JDK
+ * zone rules, independent of the calendar and zone libraries the kernels use. The unit constants
+ * and a zone's name are shared with them, and failure messages come from the kernels' failure
+ * methods, because the message is not what this oracle checks.
  */
 final class TemporalFunctionReference {
 

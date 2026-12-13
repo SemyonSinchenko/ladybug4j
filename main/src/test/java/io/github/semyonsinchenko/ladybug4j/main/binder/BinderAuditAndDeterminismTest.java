@@ -46,8 +46,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The bound statements of all 30 benchmark queries contain no parser AST node and no string-typed
- * executable constant, and binding is deterministic across repeated and concurrent calls (task
- * 8.3).
+ * executable constant, and binding is deterministic across repeated and concurrent calls.
  */
 class BinderAuditAndDeterminismTest {
 

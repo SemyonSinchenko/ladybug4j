@@ -21,10 +21,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Requirement "Query execution uses a region by default" (common/vector-layout, change 135.20): the
- * governors of client results, of a query result and of a session-table export, use the
- * result-stream region mode, never the execution-region mode, while the execution's own governor
- * uses the execution region.
+ * Requirement "Query execution uses a region by default" (common/vector-layout): the governors of
+ * client results, of a query result and of a session-table export, use the result-stream region
+ * mode, never the execution-region mode, while the execution's own governor uses the execution
+ * region.
  */
 class ClientResultsGovernorModeTest {
 

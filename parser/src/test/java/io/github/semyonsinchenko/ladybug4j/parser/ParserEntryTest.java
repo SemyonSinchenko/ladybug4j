@@ -30,7 +30,7 @@ class ParserEntryTest {
     OracleCorpus.Entry entry = OracleCorpus.entry("error-comment-only");
     ParserException failure =
         assertThrows(ParserException.class, () -> Parser.parseQuery(entry.query()));
-    assertEquals(entry.message(), failure.getMessage());
+    OracleCorpus.assertSameOutcome(entry.message(), failure.getMessage(), entry.id());
     assertEquals(new SourceSpan(17, 17, 1, 17), failure.span());
   }
 
@@ -103,7 +103,7 @@ class ParserEntryTest {
     OracleCorpus.Entry entry = OracleCorpus.entry("position-multibyte-before-error");
     ParserException failure =
         assertThrows(ParserException.class, () -> Parser.parseQuery(entry.query()));
-    assertEquals(entry.offset(), failure.offset());
+    OracleCorpus.assertOffsetOnOffendingToken(entry, failure.offset());
     // "RETURN 'éé漢🙂' + ;": the emoji is two UTF-16 chars but one code point.
     assertEquals(new SourceSpan(16, 17, 1, 16), failure.span());
     assertEquals(";", failure.span().textOf(entry.query()));

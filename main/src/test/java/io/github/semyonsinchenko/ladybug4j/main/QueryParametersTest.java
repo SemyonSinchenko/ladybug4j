@@ -25,7 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 120 "Java connection parameters" and "Plans follow parameter types" over the committed
+ * Scenarios "Java connection parameters" and "Plans follow parameter types" over the committed
  * benchmark fixture.
  */
 @Timeout(120)
@@ -108,7 +108,7 @@ class QueryParametersTest {
     assertEquals("Parameter a not found.", query.getMessage());
   }
 
-  /** Change 121: a width change is a new parameter signature, so it plans again. */
+  /** A width change is a new parameter signature, so it plans again. */
   @Test
   void widthChangePlansAgain() {
     PreparedStatement statement =
@@ -123,7 +123,7 @@ class QueryParametersTest {
     assertEquals(2, statement.plannings());
   }
 
-  /** Change 122: an INT64 then a DOUBLE {@code $x} plans again over the DOUBLE comparison. */
+  /** An INT64 then a DOUBLE {@code $x} plans again over the DOUBLE comparison. */
   @Test
   void floatingTypeChangePlansAgain() {
     PreparedStatement statement =
@@ -177,7 +177,7 @@ class QueryParametersTest {
     assertThrows(IllegalArgumentException.class, () -> values.withUInt32("x", 1L << 32));
   }
 
-  /** Change 123: INT128 and explicit DECIMAL values keep their types and exact values. */
+  /** INT128 and explicit DECIMAL values keep their types and exact values. */
   @Test
   void exactNumericValuesKeepTheirTypes() {
     BigInteger min = BigInteger.ONE.shiftLeft(127).negate();
@@ -195,7 +195,7 @@ class QueryParametersTest {
   }
 
   /**
-   * Change 123 "Decimal parameter types": a BigDecimal's own precision and scale; a change plans
+   * Scenario "Decimal parameter types": a BigDecimal's own precision and scale; a change plans
    * again.
    */
   @Test
@@ -227,7 +227,7 @@ class QueryParametersTest {
             QueryParameters.empty().withDecimal("d", new BigDecimal("0." + "0".repeat(38) + "1")));
   }
 
-  /** Change 124 "Timestamp parameter types": each timestamp type is its own plan signature. */
+  /** Scenario "Timestamp parameter types": each timestamp type is its own plan signature. */
   @Test
   void timestampParameterTypes() {
     PreparedStatement statement =
@@ -256,7 +256,7 @@ class QueryParametersTest {
     assertEquals(3, statement.plannings(), "each timestamp type plans once");
   }
 
-  /** Change 124 "Timestamp precision is not rounded" and the INT64 range of each unit. */
+  /** Scenario "Timestamp precision is not rounded" and the INT64 range of each unit. */
   @Test
   void timestampValuesAreNeverRoundedOrWrapped() {
     QueryParameters values = QueryParameters.empty();

@@ -29,7 +29,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 
-/** SIP information, semi maskers, and accumulates (design D6). */
+/** SIP information, semi maskers, and accumulates. */
 class SemiMaskTest {
 
   private static final BoundStatementResult NO_RESULT = new BoundStatementResult(List.of());
@@ -404,7 +404,7 @@ class SemiMaskTest {
     assertRejectedEverywhere(join);
   }
 
-  // Recursive targets (task 4.5).
+  // Recursive targets.
 
   private final NodeExpression n = node("_12_n", "n", 2);
   private final io.github.semyonsinchenko.ladybug4j.binder.BoundExpression nodePredicate =

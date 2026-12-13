@@ -30,16 +30,16 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The trusted emitter of generated stages (change 151.1, design D1 and D2). It emits, through the
- * JDK ClassFile API, one class per validated {@link StageIR} and its {@link Partition}: a final
- * class implementing {@link CompiledStage} with one {@link StageConstants} field, a constructor,
- * {@code run(StageFrame)} calling {@code run<i>} in run order and returning {@code false} at the
- * first failing run, and one method per run. A rows run hoists its column fields into locals, loops
- * over its domain's mask words with a dense counted loop for an {@code ALL} selection and a set-bit
- * loop otherwise, evaluates a lone error-free filter a word at a time, collects Boolean and
- * validity outputs in word locals, counts each filter step's rows, and reports an emptied step; a
- * batch run and a rows run's prelude evaluate flat nodes once per batch. {@code CASE} is a
- * branch-free select, or guarded per-row branches when a branch node can fail.
+ * The trusted emitter of generated stages. It emits, through the JDK ClassFile API, one class per
+ * validated {@link StageIR} and its {@link Partition}: a final class implementing {@link
+ * CompiledStage} with one {@link StageConstants} field, a constructor, {@code run(StageFrame)}
+ * calling {@code run<i>} in run order and returning {@code false} at the first failing run, and one
+ * method per run. A rows run hoists its column fields into locals, loops over its domain's mask
+ * words with a dense counted loop for an {@code ALL} selection and a set-bit loop otherwise,
+ * evaluates a lone error-free filter a word at a time, collects Boolean and validity outputs in
+ * word locals, counts each filter step's rows, and reports an emptied step; a batch run and a rows
+ * run's prelude evaluate flat nodes once per batch. {@code CASE} is a branch-free select, or
+ * guarded per-row branches when a branch node can fail.
  *
  * <p>Each operation is an {@code invokestatic} of its definition method, the method the build-time
  * kernels call; the null rules are applied around the call as {@link
@@ -137,7 +137,7 @@ final class StageBytecodeEmitter {
   /** Whether rows runs also get the counted loop for {@code ALL} selections. */
   private final boolean denseLoops;
 
-  /** Whether a dense word filter of one comparison uses the Vector API flavor (change 151.3). */
+  /** Whether a dense word filter of one comparison uses the Vector API flavor. */
   private final boolean vectorFlavors;
 
   /** The fused arguments and update of the aggregate sink the region feeds, or {@code null}. */
@@ -216,10 +216,10 @@ final class StageBytecodeEmitter {
   }
 
   /**
-   * The class bytes of a region whose class also updates the aggregate sink it feeds (change 136,
-   * design D5): the region's runs as {@link #emit(StageIR, Partition, String, boolean, boolean)}
-   * emits them, without the fused nodes, and the sink's update with {@code groupSize} aggregates
-   * per group method, evaluating the fused arguments per row.
+   * The class bytes of a region whose class also updates the aggregate sink it feeds: the region's
+   * runs as {@link #emit(StageIR, Partition, String, boolean, boolean)} emits them, without the
+   * fused nodes, and the sink's update with {@code groupSize} aggregates per group method,
+   * evaluating the fused arguments per row.
    */
   static byte[] emit(
       StageIR ir,
@@ -309,8 +309,8 @@ final class StageBytecodeEmitter {
   /**
    * Renders nodes over one row local and one frame local: the operand reads, the null rules and the
    * definition calls, the CASE forms and the deferred failure recording that region runs and the
-   * fused aggregate update (change 136) share. A subclass says which nodes it computes itself (the
-   * others are read from their storage) and what follows a computed node.
+   * fused aggregate update share. A subclass says which nodes it computes itself (the others are
+   * read from their storage) and what follows a computed node.
    */
   private abstract class NodeWriter {
     /** The local holding the {@link StageFrame}. */
@@ -1511,20 +1511,20 @@ final class StageBytecodeEmitter {
         int step, Set<Integer> columns, Set<Integer> constants, Flavor flavor) {}
 
     /**
-     * The compare-to-bitmask flavor of a word filter (change 151.3): the run is one signed 32- or
-     * 64-bit comparison of a plain column with a constant, evaluated by {@code VectorFlavors} on
-     * every whole word of the batch; {@code op} is the comparison with the column on the left.
+     * The compare-to-bitmask flavor of a word filter: the run is one signed 32- or 64-bit
+     * comparison of a plain column with a constant, evaluated by {@code VectorFlavors} on every
+     * whole word of the batch; {@code op} is the comparison with the column on the left.
      */
     private record Flavor(StageIR.Node column, StageIR.Node constant, int op) {}
 
     /**
-     * The word form of this run (change 135.16 cut 1), or {@code null}. It applies when the run is
-     * one filter over error-free fixed-width nodes that all propagate nulls, with no projection,
-     * scratch value, flat or CASE node: then a row's predicate is valid exactly where every column
-     * and constant it reads is valid, so the dense loop computes every row's comparison without a
-     * validity branch (a null row's data bytes are in bounds, and an error-free definition has no
-     * effect), collects the result bits in a word, and ANDs that word once with the inputs'
-     * validity words and the selection. The set-bit loop keeps the per-row form.
+     * The word form of this run, or {@code null}. It applies when the run is one filter over
+     * error-free fixed-width nodes that all propagate nulls, with no projection, scratch value,
+     * flat or CASE node: then a row's predicate is valid exactly where every column and constant it
+     * reads is valid, so the dense loop computes every row's comparison without a validity branch
+     * (a null row's data bytes are in bounds, and an error-free definition has no effect), collects
+     * the result bits in a word, and ANDs that word once with the inputs' validity words and the
+     * selection. The set-bit loop keeps the per-row form.
      */
     private WordFilter wordFilter() {
       if (!outputs.isEmpty() || !scratch.isEmpty()) {
@@ -1861,11 +1861,11 @@ final class StageBytecodeEmitter {
   }
 
   /**
-   * Writes the fused arguments of one aggregate update method (change 136, design D5): at method
-   * entry, the region's frame from {@code OperatorFrame.expression}, the constants and every column
-   * the method's arguments read, in locals; then per evaluation an argument's nodes over the row
-   * local, in node order. The nodes it reads but does not compute are flat values, written outputs
-   * and leaves, which the region's frame holds for the batch.
+   * Writes the fused arguments of one aggregate update method: at method entry, the region's frame
+   * from {@code OperatorFrame.expression}, the constants and every column the method's arguments
+   * read, in locals; then per evaluation an argument's nodes over the row local, in node order. The
+   * nodes it reads but does not compute are flat values, written outputs and leaves, which the
+   * region's frame holds for the batch.
    */
   private final class ArgumentWriter extends NodeWriter
       implements AggregateUpdateEmitter.ArgumentSite {

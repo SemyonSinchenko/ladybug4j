@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function;
 
+import static io.github.semyonsinchenko.ladybug4j.common.testing.NativeErrors.assertSameOutcome;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -11,7 +12,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
-/** The {@code Date::fromCString} port against every oracle {@code DATE} entry (task 3.4). */
+/** The {@code Date::fromCString} port against every oracle {@code DATE} entry. */
 class DateParserTest {
 
   private static final Pattern DATE_CALL =
@@ -33,7 +34,7 @@ class DateParserTest {
       } else {
         FunctionValueException failure =
             assertThrows(FunctionValueException.class, () -> DateParser.parse(input), entry.id());
-        assertEquals(entry.message(), failure.nativeMessage(), entry.id());
+        assertSameOutcome(entry.message(), failure.nativeMessage(), entry.id());
       }
       checked++;
     }

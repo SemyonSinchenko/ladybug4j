@@ -118,9 +118,8 @@ public final class TypeAdmission {
 
   /**
    * {@link #firstRejectionPath(LogicalType)} or, with {@code storage}, {@link
-   * #firstStorageRejectionPath(LogicalType)} under a substitute support assignment. A test seam:
-   * since change 122 no type row is {@code SCAN}, so the scan-only rules are exercised with a
-   * synthetic assignment.
+   * #firstStorageRejectionPath(LogicalType)} under a substitute support assignment. A test seam: no
+   * type row is {@code SCAN}, so the scan-only rules are exercised with a synthetic assignment.
    */
   static String firstRejectionPath(
       LogicalType type, boolean storage, Function<LogicalTypeId, TypeSupport> support) {

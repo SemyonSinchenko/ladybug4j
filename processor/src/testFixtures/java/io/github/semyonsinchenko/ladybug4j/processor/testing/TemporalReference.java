@@ -5,14 +5,14 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueExceptio
 import java.math.BigInteger;
 
 /**
- * The row oracle's casts among {@code DATE} and the timestamp types (change 124, design D7),
- * computed with {@link BigInteger} and explicit truncation, floor and range checks, independent of
- * the cast definitions and of the timestamp text library.
+ * The row oracle's casts among {@code DATE} and the timestamp types, computed with {@link
+ * BigInteger} and explicit truncation, floor and range checks, independent of the cast definitions
+ * and of the timestamp text library.
  *
  * <p>Native's rules at {@code v0.22.1}: every cast goes through µs; µs → s, µs → ms and ns → µs
  * truncate toward zero; µs → {@code DATE} floors by day; {@code TIMESTAMP} and {@code TIMESTAMP_TZ}
  * are both µs. Each multiplying step whose product leaves the {@code INT64} range fails with
- * native's checked multiplication message, beyond native, which wraps (design I3).
+ * native's checked multiplication message, beyond native, which wraps.
  */
 final class TemporalReference {
 

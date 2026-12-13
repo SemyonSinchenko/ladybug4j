@@ -180,6 +180,10 @@ Each release callback SHALL release its structure exactly once and mark it relea
 - **WHEN** a consumer reads all batches, releases the stream first, and then the batches in reverse order
 - **THEN** every release succeeds, each released struct's `release` member is null afterwards, the bytes are returned once after the last release, and no leak or double release is reported
 
+#### Scenario: Last release while production is finishing
+- **WHEN** a consumer reads the end of a stream and releases every array and the stream while the thread ending production has not yet reported production done
+- **THEN** the result's holder is closed and `CLIENT_RESULTS` holds none of its bytes when that last release returns
+
 ### Requirement: Release is thread-safe and non-blocking
 Release callbacks SHALL be callable from any thread, including a native thread that was never attached to the JVM, and concurrently with each other. They MUST NOT wait on a lock held across query execution or I/O, MUST NOT wait for any timeout, and MUST NOT call back into the consumer. A release that drops the last authority of a result-stream region epoch SHALL close that epoch's segment scope and return its bytes on the releasing thread.
 

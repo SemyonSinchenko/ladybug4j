@@ -32,15 +32,16 @@ import io.github.semyonsinchenko.ladybug4j.processor.OrderByNestedPlans.Source;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Nested sort cleanup and allocation (change 108 task 5.2; order-by scenarios "Top-k reduction
- * releases children" and "Sort memory denial"): a top-k reduction and the combine compaction
- * release the discarded runs' nested child stores, child-store growth over the limit raises the
- * managed memory diagnostic, cancellation while appending, sorting, and merging nested runs returns
- * every byte, and steady-state batches with nested payloads stay within the shell budget.
+ * Nested sort cleanup and allocation (order-by scenarios "Top-k reduction releases children" and
+ * "Sort memory denial"): a top-k reduction and the combine compaction release the discarded runs'
+ * nested child stores, child-store growth over the limit raises the managed memory diagnostic,
+ * cancellation while appending, sorting, and merging nested runs returns every byte, and
+ * steady-state batches with nested payloads stay within the shell budget.
  */
 @Timeout(600)
 class OrderByNestedMemoryTest {
@@ -441,7 +442,7 @@ class OrderByNestedMemoryTest {
    * The measured per-batch allowance of one nested schema node across the source, sink and scan of
    * these plans: its view shells and the shared nested operations' per-call traversal shells (about
    * 0.3 KiB and 0.9 to 1.2 KiB per column call, independent of rows and child values). The scalar
-   * shell budget of change 45 design D12 comes on top.
+   * shell budget comes on top.
    */
   private static final long NESTED_NODE_ALLOWANCE_BYTES = 1024;
 
@@ -491,6 +492,7 @@ class OrderByNestedMemoryTest {
   }
 
   @Test
+  @Tag("allocation")
   void nestedSinkTopKAndScanBatchesStayWithinTheShellAndSchemaNodeBudget() {
     MemoryGovernor governor = new MemoryGovernor(1L << 34, new MemoryMetrics());
     long budget =

@@ -21,10 +21,9 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 124, design D9: a pushed comparison of a timestamp property with a timestamp constant of
- * the same type becomes a storage column predicate over the stored {@code INT64} value, in either
- * operand order; a constant of another timestamp type, or a property side under a cast, pushes
- * nothing.
+ * A pushed comparison of a timestamp property with a timestamp constant of the same type becomes a
+ * storage column predicate over the stored {@code INT64} value, in either operand order; a constant
+ * of another timestamp type, or a property side under a cast, pushes nothing.
  */
 class TimestampColumnPredicateTest {
 

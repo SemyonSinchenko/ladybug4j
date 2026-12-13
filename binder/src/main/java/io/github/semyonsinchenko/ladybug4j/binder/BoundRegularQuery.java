@@ -5,9 +5,9 @@ import java.util.Objects;
 
 /**
  * Native {@code BoundRegularQuery}: the bound single queries of one {@code QUERY} statement, joined
- * by {@code UNION ALL} when {@code unionAll} holds and by {@code UNION} otherwise (change 154); the
- * flag means nothing for one single query. The statement result is the first single query's
- * columns, each nullable when it is nullable in any single query.
+ * by {@code UNION ALL} when {@code unionAll} holds and by {@code UNION} otherwise; the flag means
+ * nothing for one single query. The statement result is the first single query's columns, each
+ * nullable when it is nullable in any single query.
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */

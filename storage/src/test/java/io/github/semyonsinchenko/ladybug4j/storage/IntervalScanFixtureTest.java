@@ -37,10 +37,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Change 144: {@code interval-db} holds INTERVAL node and relationship properties at the top level
- * and in every nested shape, and {@code interval-empty-db} holds nested INTERVAL children with no
- * value, which native writes as {@code CONSTANT} segments of zero values and zero pages. Expected
- * values are the fields the generator verified against liblbug.
+ * {@code interval-db} holds INTERVAL node and relationship properties at the top level and in every
+ * nested shape, and {@code interval-empty-db} holds nested INTERVAL children with no value, which
+ * native writes as {@code CONSTANT} segments of zero values and zero pages. Expected values are the
+ * fields the generator verified against liblbug.
  */
 class IntervalScanFixtureTest {
 

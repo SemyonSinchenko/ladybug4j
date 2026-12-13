@@ -130,7 +130,7 @@ final class RowBuffer implements AutoCloseable {
   private long capacity;
   private long copiedBytes;
   private boolean closed;
-  // The buffer group of the first allocation (change 135.5): one owner whose slices are the first
+  // The buffer group of the first allocation: one owner whose slices are the first
   // buffers of every non-nested column; null until the first rows, with fewer than two such
   // buffers, or when the group would cost more bytes. A column buffer that grows leaves it; it
   // closes when its last member left it, or with this buffer.
@@ -528,7 +528,7 @@ final class RowBuffer implements AutoCloseable {
   long copyRows(long start, int count, ValueVector[] vectors, NestedValues[] readers) {
     long copied = 0;
     for (int c = 0; c < columns.length; c++) {
-      // A scan of some columns only (an expressions scan, change 116) passes no vector for others.
+      // A scan of some columns only (an expressions scan) passes no vector for others.
       if (vectors[c] == null) {
         continue;
       }
@@ -754,12 +754,11 @@ final class RowBuffer implements AutoCloseable {
   private static final MemorySegment NO_BUFFER = MemorySegment.NULL;
 
   /**
-   * Adds the fields of a hash-table buffer's columns in a spill file (change 138, design D3), named
-   * {@code prefix} plus the column index: fixed widths as integers or fixed-size binaries, a
-   * bit-packed Boolean, a string over the buffer's {@code int64} offsets, an internal ID as a
-   * struct of {@code table} and {@code offset}, and a nested column holding the column's validity
-   * whose one child is its store's tree. Each field records its layout, and its logical type when
-   * {@code types} is not {@code null}.
+   * Adds the fields of a hash-table buffer's columns in a spill file, named {@code prefix} plus the
+   * column index: fixed widths as integers or fixed-size binaries, a bit-packed Boolean, a string
+   * over the buffer's {@code int64} offsets, an internal ID as a struct of {@code table} and {@code
+   * offset}, and a nested column holding the column's validity whose one child is its store's tree.
+   * Each field records its layout, and its logical type when {@code types} is not {@code null}.
    */
   static void addSpillFields(
       SpillSchema.Builder schema,

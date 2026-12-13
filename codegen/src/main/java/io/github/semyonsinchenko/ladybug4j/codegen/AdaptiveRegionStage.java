@@ -8,11 +8,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The adaptive-mode region stage (design D2/D6): it is the one binding every eligible region of an
- * adaptive statement gets, and each worker decides from the region's published compiled stage
- * whether to start generated or interpreted. It builds the region's scalar operator states over a
- * {@link HandOffTap} and, when a stage is already published, adopts the vectors those operators
- * install so the switch keeps the worker's chunk layout unchanged.
+ * The adaptive-mode region stage: it is the one binding every eligible region of an adaptive
+ * statement gets, and each worker decides from the region's published compiled stage whether to
+ * start generated or interpreted. It builds the region's scalar operator states over a {@link
+ * HandOffTap} and, when a stage is already published, adopts the vectors those operators install so
+ * the switch keeps the worker's chunk layout unchanged.
  *
  * <p>Lifetime: shared read-only by the workers of every execution of its prepared statement ({@code
  * IMMUTABLE_PLAN}).

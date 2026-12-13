@@ -62,12 +62,12 @@ class KeyTypeTest {
         rejected++;
       } else {
         admitted++;
-        // Physical JSON keys as a STRING (change 158).
+        // Physical JSON keys as a STRING.
         assertEquals(
             type == PhysicalTypeId.JSON ? PhysicalTypeId.STRING : type, key.physicalType());
       }
     }
-    // Change 123 admits INT128 and UINT128, change 144 INTERVAL, change 158 JSON.
+    // INT128, UINT128, INTERVAL and JSON are admitted too.
     assertEquals(17, admitted);
     assertEquals(7, rejected);
     assertEquals(PhysicalTypeId.values().length, admitted + rejected);

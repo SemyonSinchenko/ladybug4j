@@ -91,8 +91,8 @@ class SelectionWriterTest {
   }
 
   /**
-   * Change 124.9 "Trusted publication": a generated loop's positions are installed without the
-   * per-position pass and equal the validated publication; the checked lifetime mode validates.
+   * "Trusted publication": a generated loop's positions are installed without the per-position pass
+   * and equal the validated publication; the checked lifetime mode validates.
    */
   @Test
   void trustedPublicationEqualsValidatedAndIsCheckedInTheCheckedMode() {

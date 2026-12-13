@@ -76,7 +76,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** The rewrite passes of the stage-17 optimizer, scenario by scenario. */
+/** The rewrite passes of the optimizer, scenario by scenario. */
 class RewritePassesTest {
 
   private static <T extends LogicalOperator> T first(LogicalOperator root, Class<T> type) {
@@ -539,7 +539,7 @@ class RewritePassesTest {
     return applied;
   }
 
-  /** Change 135.15, "Only error-free conjuncts move": a guard written first applies first. */
+  /** "Only error-free conjuncts move": a guard written first applies first. */
   @Test
   void aGuardWrittenFirstAppliesBeforeTheEqualityItGuards() {
     PlannerStatistics persons = new StatisticsBuilder().node("Person", 1000).build();

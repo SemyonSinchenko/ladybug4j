@@ -35,7 +35,7 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
-/** Binding of {@code EXISTS}/{@code COUNT} subqueries and pattern expressions (change 117). */
+/** Binding of {@code EXISTS}/{@code COUNT} subqueries and pattern expressions. */
 class SubqueryBindingTest {
 
   private static final FunctionRegistry REGISTRY = FunctionRegistry.builtIn();
@@ -320,7 +320,7 @@ class SubqueryBindingTest {
   /**
    * Native fails this query with {@code a.ID has data type INT64 but REL was expected.}: the
    * anonymous relationship finds the unaliased {@code a.ID} item under the empty name. That
-   * collision is a native defect Ladybug4j does not port (change 117, I4).
+   * collision is a native defect Ladybug4j does not port.
    */
   @Test
   void subqueryInAnOrderByKey() {
@@ -342,7 +342,7 @@ class SubqueryBindingTest {
             + " COUNT { MATCH (a)-[:knows]->(b:Person) }");
   }
 
-  /** Change 154: native {@code bindQuery}'s union checks and their texts. */
+  /** Native {@code bindQuery}'s union checks and their texts. */
   @Test
   void unionChecksUseNativeTexts() {
     BoundRegularQuery union =

@@ -13,10 +13,9 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /**
- * The code generation report (design D11): goldens for a benchmark query with string and date
- * filters, a query whose nodes all share one run, and a fallback region, compared outside timing
- * lines with the generated class digest fixed. Run with {@code -Dladybug4j.updateGoldens=true} to
- * rewrite them.
+ * The code generation report: goldens for a benchmark query with string and date filters, a query
+ * whose nodes all share one run, and a fallback region, compared outside timing lines with the
+ * generated class digest fixed. Run with {@code -Dladybug4j.updateGoldens=true} to rewrite them.
  */
 class CodegenExplainTest {
 

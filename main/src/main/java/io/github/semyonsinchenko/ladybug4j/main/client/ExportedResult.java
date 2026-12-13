@@ -320,7 +320,7 @@ final class ExportedResult {
       }
     }
 
-    /** Notes {@code bytes} of {@code arrow.uuid} values converted for this array (change 158). */
+    /** Notes {@code bytes} of {@code arrow.uuid} values converted for this array. */
     void addUuidCopy(long bytes) {
       uuidBytes += bytes;
     }

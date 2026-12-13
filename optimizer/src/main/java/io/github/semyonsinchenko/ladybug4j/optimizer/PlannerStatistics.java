@@ -10,16 +10,16 @@ import java.util.OptionalLong;
 import java.util.TreeMap;
 
 /**
- * The immutable statistics snapshot one optimization reads (design D1, D2): node-table
- * cardinalities, distinct-value counts per property, primary-key index availability, and
- * relationship degree facts per stored direction, keyed by catalog table ID. The snapshot is tagged
- * with the database snapshot it was collected for; {@link Optimizer} treats a snapshot with another
- * tag like absent statistics.
+ * The immutable statistics snapshot one optimization reads: node-table cardinalities,
+ * distinct-value counts per property, primary-key index availability, and relationship degree facts
+ * per stored direction, keyed by catalog table ID. The snapshot is tagged with the database
+ * snapshot it was collected for; {@link Optimizer} treats a snapshot with another tag like absent
+ * statistics.
  *
- * <p>{@code relationshipPropertyRanges} (change 135.8, design D1): per relationship table ID and
- * catalog property ID, the value range of a relationship property column, the union of its column
- * chunks' compression minimums and maximums, since native persists no relationship column
- * statistics. Only the scan stage order reads them; logical estimates stay native's (design D3).
+ * <p>{@code relationshipPropertyRanges}: per relationship table ID and catalog property ID, the
+ * value range of a relationship property column, the union of its column chunks' compression
+ * minimums and maximums, since native persists no relationship column statistics. Only the scan
+ * stage order reads them; logical estimates stay native's.
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}); safe to share between threads.
  */
@@ -103,8 +103,8 @@ public record PlannerStatistics(
   }
 
   /**
-   * A non-primary ART index of one property, in catalog order (change 129.3): {@code NATIVE} or
-   * {@code REBUILT}, or empty with the reason a lookup cannot use it.
+   * A non-primary ART index of one property, in catalog order: {@code NATIVE} or {@code REBUILT},
+   * or empty with the reason a lookup cannot use it.
    */
   public record SecondaryIndex(
       int propertyId, String name, Optional<IndexAccessMode> mode, String reason) {
@@ -125,7 +125,7 @@ public record PlannerStatistics(
   /**
    * The distinct-value count of one column: a {@code NATIVE} HyperLogLog estimate, or, for a column
    * the native writer kept without HyperLogLog, an empty {@code HEURISTIC} entry, which native
-   * counts as 0 distinct values (design D2).
+   * counts as 0 distinct values.
    */
   public record DistinctValues(OptionalLong estimate, StatisticsSource source) {
 

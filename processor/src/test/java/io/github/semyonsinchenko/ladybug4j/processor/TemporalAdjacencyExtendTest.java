@@ -40,11 +40,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 149, design D5: an extend planned with a temporal adjacency reads through it when the
- * store attaches one and reads every edge otherwise (off, memory denied, being built, unsupported
- * type, closed store), with the plain extend's rows in every case; the profile reports the access
- * path per operator as {@code REBUILT} or {@code SCAN(<reason>)}, the edges skipped, and the build
- * time.
+ * An extend planned with a temporal adjacency reads through it when the store attaches one and
+ * reads every edge otherwise (off, memory denied, being built, unsupported type, closed store),
+ * with the plain extend's rows in every case; the profile reports the access path per operator as
+ * {@code REBUILT} or {@code SCAN(<reason>)}, the edges skipped, and the build time.
  */
 class TemporalAdjacencyExtendTest {
 

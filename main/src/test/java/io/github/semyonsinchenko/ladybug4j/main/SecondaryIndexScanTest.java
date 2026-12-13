@@ -14,10 +14,10 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 129.3: an equality between a property with a native ART index and a constant becomes a
- * secondary index scan, as native filter push-down rewrites it, and returns exactly the rows of the
- * scan and filter it replaces. The committed index fixture holds eight first names over its
- * persons, every 37th of them null.
+ * An equality between a property with a native ART index and a constant becomes a secondary index
+ * scan, as native filter push-down rewrites it, and returns exactly the rows of the scan and filter
+ * it replaces. The committed index fixture holds eight first names over its persons, every 37th of
+ * them null.
  */
 class SecondaryIndexScanTest {
 

@@ -21,9 +21,9 @@ import org.apache.arrow.vector.types.pojo.Field;
 import org.apache.arrow.vector.types.pojo.FieldType;
 
 /**
- * Spill forms of canonical, base-zero value trees (change 138, design D3): the Arrow field of a
- * {@link VectorLayout}, the field nodes and buffers of a tree's rows taken from its own segments,
- * and the restore of a tree from a read-back batch into adopted spillable owners.
+ * Spill forms of canonical, base-zero value trees: the Arrow field of a {@link VectorLayout}, the
+ * field nodes and buffers of a tree's rows taken from its own segments, and the restore of a tree
+ * from a read-back batch into adopted spillable owners.
  *
  * <p>Arrow forms, buffer for buffer: fixed widths of 1, 2, 4 and 8 bytes as signed integers and
  * other widths as fixed-size binaries; Booleans as bit-packed {@code bool}; UTF-8 with int32

@@ -20,17 +20,17 @@ import java.util.Optional;
 /**
  * The immutable built-in function registry: the benchmark subset of Ladybug {@code v0.22.1}
  * functions and operators, plus the native catalog name list that separates a natively known but
- * unimplemented function from one that does not exist (design D4).
+ * unimplemented function from one that does not exist.
  *
  * <p>Registered descriptors: the six comparisons, {@code AND}, {@code OR}, {@code NOT}, {@code
  * IS_NULL}, {@code IS_NOT_NULL}, {@code CONTAINS}, {@code TO_DATE} and its alias {@code DATE},
  * {@code TIMESTAMP} (folded at binding only), the arithmetic operators {@code + - * / % ^} and
  * {@code NEGATE}, {@code COUNT}, {@code COUNT_STAR}, {@code SUM}, {@code AVG}, {@code MIN}, {@code
- * MAX}, the list and array functions of change 109, and the struct, map and union functions of
- * change 112. Comparisons and aggregates register every native overload in native order so matching
- * and mismatch messages agree with native; overloads over types outside the benchmark set carry
- * {@link ScalarImplementation#UNIMPLEMENTED}. {@code AND}, {@code OR}, {@code NOT}, {@code IS_NULL}
- * and {@code IS_NOT_NULL} are expression operators natively, not catalog functions, so they never
+ * MAX}, the list and array functions, and the struct, map and union functions. Comparisons and
+ * aggregates register every native overload in native order so matching and mismatch messages agree
+ * with native; overloads over types outside the benchmark set carry {@link
+ * ScalarImplementation#UNIMPLEMENTED}. {@code AND}, {@code OR}, {@code NOT}, {@code IS_NULL} and
+ * {@code IS_NOT_NULL} are expression operators natively, not catalog functions, so they never
  * resolve by function-call name.
  *
  * <p>Registered rewrite function sets in native registration order: {@code ID} with {@code (NODE)},
@@ -92,10 +92,10 @@ public final class FunctionRegistry {
           VectorCapability.STRUCTURAL);
 
   /**
-   * The internal path assembly overload (change 114) over the path's segment operands in pattern
-   * order: node values, relationship values and recursive relationship values. Like {@link
-   * #PATTERN_PACK} it is not in the name-lookup table; only the path evaluator's description
-   * reaches it, carrying the complete {@code RECURSIVE_REL} type itself.
+   * The internal path assembly overload over the path's segment operands in pattern order: node
+   * values, relationship values and recursive relationship values. Like {@link #PATTERN_PACK} it is
+   * not in the name-lookup table; only the path evaluator's description reaches it, carrying the
+   * complete {@code RECURSIVE_REL} type itself.
    */
   public static final FunctionOverload PATH_PACK =
       scalar(
@@ -143,9 +143,9 @@ public final class FunctionRegistry {
           LogicalTypeId.UINT8);
 
   /**
-   * The integer types with 64-bit-or-narrower kernels (change 121): every width from {@code INT8}
-   * to {@code UINT64}, and {@code SERIAL}, whose kernels are the {@code INT64} ones. The 128-bit
-   * types have their own word-pair kernels ({@link #WIDE_INTEGERS}).
+   * The integer types with 64-bit-or-narrower kernels: every width from {@code INT8} to {@code
+   * UINT64}, and {@code SERIAL}, whose kernels are the {@code INT64} ones. The 128-bit types have
+   * their own word-pair kernels ({@link #WIDE_INTEGERS}).
    */
   static final List<LogicalTypeId> KERNEL_INTEGERS =
       List.of(
@@ -159,7 +159,7 @@ public final class FunctionRegistry {
           LogicalTypeId.UINT16,
           LogicalTypeId.UINT8);
 
-  /** {@code INT128} and {@code UINT128}, whose kernels work on two 64-bit words (change 123). */
+  /** {@code INT128} and {@code UINT128}, whose kernels work on two 64-bit words. */
   private static final List<LogicalTypeId> WIDE_INTEGERS =
       List.of(LogicalTypeId.INT128, LogicalTypeId.UINT128);
 
@@ -175,14 +175,14 @@ public final class FunctionRegistry {
           Map.entry("TO_UINT32", LogicalTypeId.UINT32),
           Map.entry("TO_UINT16", LogicalTypeId.UINT16),
           Map.entry("TO_UINT8", LogicalTypeId.UINT8),
-          // Change 122: the floating targets, implemented over the same source types.
+          // The floating targets, implemented over the same source types.
           Map.entry("TO_DOUBLE", LogicalTypeId.DOUBLE),
           Map.entry("TO_FLOAT", LogicalTypeId.FLOAT),
-          // Change 123: the 128-bit targets. Native defines no TO_DECIMAL.
+          // The 128-bit targets. Native defines no TO_DECIMAL.
           Map.entry("TO_INT128", LogicalTypeId.INT128),
           Map.entry("TO_UINT128", LogicalTypeId.UINT128));
 
-  /** {@code DATE} and the timestamp types, among which every cast is defined (change 124). */
+  /** {@code DATE} and the timestamp types, among which every cast is defined. */
   private static final List<LogicalTypeId> TEMPORAL =
       List.of(
           LogicalTypeId.DATE,
@@ -335,7 +335,7 @@ public final class FunctionRegistry {
                     ErrorBehavior.NEVER,
                     ScalarImplementation.CONTAINS,
                     VectorCapability.BYTE_STRING_KERNEL))));
-    // Native string functions (change 156), each alias reusing its function set as native's
+    // Native string functions, each alias reusing its function set as native's
     // SCALAR_FUNCTION_ALIAS does.
     registerString(
         descriptors,
@@ -454,7 +454,7 @@ public final class FunctionRegistry {
         ErrorBehavior.NEVER,
         ScalarImplementation.REVERSE,
         VectorCapability.STRUCTURAL);
-    // BLOB, UUID and JSON (change 158): native's constructors and functions, and the internal
+    // BLOB, UUID and JSON: native's constructors and functions, and the internal
     // kernels of their casts to and from STRING.
     registerTyped(
         descriptors,
@@ -519,7 +519,7 @@ public final class FunctionRegistry {
         LogicalTypeId.STRING,
         ErrorBehavior.NEVER,
         ScalarImplementation.COPY_TEXT);
-    // The regex functions (change 156.1); the internal _REGEXP_REPLACE_RAW is REGEXP_REPLACE with
+    // The regex functions; the internal _REGEXP_REPLACE_RAW is REGEXP_REPLACE with
     // a pattern that is not a STRING literal, which native compiles without collapsing backslashes.
     LogicalTypeId text = LogicalTypeId.STRING;
     registerRegex(
@@ -571,7 +571,7 @@ public final class FunctionRegistry {
         LogicalTypeId.LIST,
         ErrorBehavior.NEVER,
         ScalarImplementation.REGEXP_SPLIT_TO_ARRAY);
-    // The remaining string functions (change 156.2). CONCAT and CONCAT_WS take any number of
+    // The remaining string functions. CONCAT and CONCAT_WS take any number of
     // STRING arguments and never propagate nulls: the definitions skip null arguments.
     for (String name : List.of("CONCAT", "CONCAT_WS")) {
       register(
@@ -620,8 +620,8 @@ public final class FunctionRegistry {
     // Native SCALAR_FUNCTION_ALIAS: the DATE entry reuses the TO_DATE function set.
     register(descriptors, new FunctionDescriptor("DATE", FunctionKind.SCALAR, List.of(toDate)));
     // Native CastToTimestampFunction: the cast function TIMESTAMP(STRING). It has no kernel: the
-    // binder folds a string constant through TimestampText (change 124), and any other argument is
-    // a run-time string cast, which change 145 owns.
+    // binder folds a string constant through TimestampText, and any other argument is
+    // a run-time string cast.
     register(
         descriptors,
         new FunctionDescriptor(
@@ -631,8 +631,8 @@ public final class FunctionRegistry {
                 unimplemented(
                     "TIMESTAMP", List.of(LogicalTypeId.STRING), LogicalTypeId.TIMESTAMP))));
     // Native's cast function TO_INTERVAL(STRING) with its aliases, one function set. It has no
-    // kernel: the binder folds a string constant through IntervalText (change 144), and any other
-    // argument is a run-time string cast, which change 145 owns.
+    // kernel: the binder folds a string constant through IntervalText, and any other
+    // argument is a run-time string cast.
     FunctionOverload toInterval =
         unimplemented("TO_INTERVAL", List.of(LogicalTypeId.STRING), LogicalTypeId.INTERVAL);
     for (String name : List.of("TO_INTERVAL", "INTERVAL", "DURATION")) {
@@ -656,8 +656,8 @@ public final class FunctionRegistry {
                 implemented ? ScalarImplementation.COUNT : ScalarImplementation.UNIMPLEMENTED));
       }
     }
-    // Beyond native, which has no such overload: COUNT over a decimal counts its non-null values
-    // (change 123, I14). Appended after native's overloads, so a COUNT mismatch message lists
+    // Beyond native, which has no such overload: COUNT over a decimal counts its non-null values.
+    // Appended after native's overloads, so a COUNT mismatch message lists
     // them last.
     for (boolean distinct : new boolean[] {true, false}) {
       count.add(
@@ -817,7 +817,7 @@ public final class FunctionRegistry {
     subtract.add(
         intervalOperator("-", ScalarImplementation.SUBTRACT, interval, interval, interval));
     register(descriptors, new FunctionDescriptor("-", FunctionKind.SCALAR, subtract));
-    // Change 145: an instant keeps its type. The binder selects these before native's matching,
+    // An instant keeps its type. The binder selects these before native's matching,
     // so native's overload lists in mismatch messages stay as they are.
     LogicalTypeId instant = LogicalTypeId.TIMESTAMP_TZ;
     register(
@@ -884,7 +884,7 @@ public final class FunctionRegistry {
     for (LogicalTypeId type : NUMERICAL) {
       List<LogicalTypeId> parameters = java.util.Collections.nCopies(arity, type);
       if (KERNEL_INTEGERS.contains(type) || WIDE_INTEGERS.contains(type)) {
-        // Unsigned negation is checked as well (change 135.17, D10).
+        // Unsigned negation is checked as well.
         overloads.add(
             scalar(
                 name,
@@ -895,7 +895,7 @@ public final class FunctionRegistry {
                 implementation,
                 VectorCapability.PRIMITIVE_LANES));
       } else if (type == LogicalTypeId.DOUBLE || type == LogicalTypeId.FLOAT) {
-        // Floating arithmetic is unchecked IEEE (change 122).
+        // Floating arithmetic is unchecked IEEE.
         overloads.add(
             scalar(
                 name,
@@ -926,8 +926,8 @@ public final class FunctionRegistry {
   }
 
   /**
-   * An implemented {@code INTERVAL}, {@code DATE} or {@code TIMESTAMP} operator of change 144. Its
-   * error behavior is that of its kernel descriptor.
+   * An implemented {@code INTERVAL}, {@code DATE} or {@code TIMESTAMP} operator. Its error behavior
+   * is that of its kernel descriptor.
    */
   private static FunctionOverload intervalOperator(
       String name,
@@ -955,9 +955,9 @@ public final class FunctionRegistry {
   }
 
   /**
-   * The internal kernel functions of change 145, which only the temporal binder reaches: their
-   * names start with an underscore and are not in the native name list, so a query cannot call
-   * them. A unit is their first {@code INT32} argument.
+   * The internal kernel functions, which only the temporal binder reaches: their names start with
+   * an underscore and are not in the native name list, so a query cannot call them. A unit is their
+   * first {@code INT32} argument.
    */
   private static void temporalKernelFunctions(Map<String, FunctionDescriptor> descriptors) {
     LogicalTypeId i32 = LogicalTypeId.INT32;
@@ -1357,7 +1357,7 @@ public final class FunctionRegistry {
             ErrorBehavior.NEVER,
             operator,
             VectorCapability.PRIMITIVE_LANES));
-    // Beyond native (change 135.17, D5): the exact comparisons between mismatched exact types,
+    // Beyond native: the exact comparisons between mismatched exact types,
     // whose native common type is DOUBLE. The binder chooses them directly, after casting a
     // narrower integer to INT128 and a narrower decimal to precision 38; native matching never
     // reaches them, since it matches a comparison over two operands of one combined type.
@@ -1377,8 +1377,7 @@ public final class FunctionRegistry {
 
   /**
    * The exact comparison overload of the comparison {@code name} over two mismatched exact operand
-   * types, each {@code INT128}, {@code UINT128} or {@code DECIMAL} (change 135.17, D5); empty for
-   * any other pair.
+   * types, each {@code INT128}, {@code UINT128} or {@code DECIMAL}; empty for any other pair.
    */
   public Optional<FunctionOverload> exactComparison(
       String name, LogicalTypeId left, LogicalTypeId right) {
@@ -1396,13 +1395,13 @@ public final class FunctionRegistry {
   }
 
   /**
-   * The list and array functions of change 109, from {@code src/function/list} and {@code
-   * src/function/array} at {@code v0.22.1}, with native overload order and native function names:
-   * an alias entry ({@code SCALAR_FUNCTION_ALIAS}, such as {@code CARDINALITY}) and an {@code
-   * ARRAY_*} entry that inherits its list function's set (such as {@code ARRAY_CONCAT}) both reuse
-   * the overloads named after the list function. Overloads over strings and maps, and {@code RANGE}
-   * over integer types other than {@code INT64}, are registered unimplemented. The complete result
-   * and parameter types come from the binder's native bind rules; the IDs here drive matching.
+   * The list and array functions, from {@code src/function/list} and {@code src/function/array} at
+   * {@code v0.22.1}, with native overload order and native function names: an alias entry ({@code
+   * SCALAR_FUNCTION_ALIAS}, such as {@code CARDINALITY}) and an {@code ARRAY_*} entry that inherits
+   * its list function's set (such as {@code ARRAY_CONCAT}) both reuse the overloads named after the
+   * list function. Overloads over strings and maps, and {@code RANGE} over integer types other than
+   * {@code INT64}, are registered unimplemented. The complete result and parameter types come from
+   * the binder's native bind rules; the IDs here drive matching.
    */
   private static void listFunctions(Map<String, FunctionDescriptor> descriptors) {
     LogicalTypeId list = LogicalTypeId.LIST;
@@ -1578,12 +1577,12 @@ public final class FunctionRegistry {
   }
 
   /**
-   * The path functions of change 114, from {@code src/function/path} at {@code v0.22.1} in native
-   * registration order: {@code NODES}, {@code RELS} with its alias {@code RELATIONSHIPS} (which
-   * reuses the {@code RELS} set and so renders as {@code RELS}), {@code PROPERTIES}, {@code
-   * IS_TRAIL} and {@code IS_ACYCLIC}. The one-argument {@code PROPERTIES} overloads over {@code
-   * NODE}, {@code REL} and {@code STRUCT} are registered unimplemented so matching and mismatch
-   * messages stay native; the binder reports them as an unsupported builtin.
+   * The path functions, from {@code src/function/path} at {@code v0.22.1} in native registration
+   * order: {@code NODES}, {@code RELS} with its alias {@code RELATIONSHIPS} (which reuses the
+   * {@code RELS} set and so renders as {@code RELS}), {@code PROPERTIES}, {@code IS_TRAIL} and
+   * {@code IS_ACYCLIC}. The one-argument {@code PROPERTIES} overloads over {@code NODE}, {@code
+   * REL} and {@code STRUCT} are registered unimplemented so matching and mismatch messages stay
+   * native; the binder reports them as an unsupported builtin.
    */
   private static void pathFunctions(Map<String, FunctionDescriptor> descriptors) {
     LogicalTypeId path = LogicalTypeId.RECURSIVE_REL;
@@ -1644,12 +1643,12 @@ public final class FunctionRegistry {
   }
 
   /**
-   * The struct, map and union functions of change 112, from {@code src/function/struct}, {@code
-   * src/function/map} and {@code src/function/union} at {@code v0.22.1}, in native overload order
-   * with native aliases ({@code ELEMENT_AT} reuses {@code MAP_EXTRACT}'s set). {@code
-   * STRUCT_EXTRACT} over {@code NODE} and {@code REL} values reads a field of a graph value that is
-   * not a pattern variable (change 114); pattern properties bind as properties. The complete result
-   * and parameter types come from the binder's native bind rules; the IDs here drive matching.
+   * The struct, map and union functions, from {@code src/function/struct}, {@code src/function/map}
+   * and {@code src/function/union} at {@code v0.22.1}, in native overload order with native aliases
+   * ({@code ELEMENT_AT} reuses {@code MAP_EXTRACT}'s set). {@code STRUCT_EXTRACT} over {@code NODE}
+   * and {@code REL} values reads a field of a graph value that is not a pattern variable; pattern
+   * properties bind as properties. The complete result and parameter types come from the binder's
+   * native bind rules; the IDs here drive matching.
    */
   private static void nestedFunctions(Map<String, FunctionDescriptor> descriptors) {
     LogicalTypeId any = LogicalTypeId.ANY;
@@ -1957,14 +1956,14 @@ public final class FunctionRegistry {
       }
       register(descriptors, new FunctionDescriptor(name, FunctionKind.SCALAR, overloads));
     }
-    // Change 123: the decimal casts. A decimal target's precision and scale come from the cast's
+    // The decimal casts. A decimal target's precision and scale come from the cast's
     // type, so one overload per source serves every DECIMAL(p, s).
     for (LogicalTypeId type : NUMERICAL) {
       cast.add(decimalCast(type, LogicalTypeId.DECIMAL));
       cast.add(decimalCast(LogicalTypeId.DECIMAL, type));
     }
     cast.add(decimalCast(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL));
-    // Change 124: the casts between two different types among DATE and the timestamp types.
+    // The casts between two different types among DATE and the timestamp types.
     for (LogicalTypeId source : TEMPORAL) {
       for (LogicalTypeId target : TEMPORAL) {
         if (source != target) {
@@ -2014,7 +2013,7 @@ public final class FunctionRegistry {
    * Whether the cast from {@code source} to {@code target} among {@code DATE} and the timestamp
    * types can fail: every cast goes through µs, so it can when it multiplies, from {@code DATE},
    * {@code TIMESTAMP_SEC} or {@code TIMESTAMP_MS} to µs, or from µs to {@code TIMESTAMP_NS}. Native
-   * wraps these multiplications; Ladybug4j fails them (change 124, design I3).
+   * wraps these multiplications; Ladybug4j fails them.
    */
   public static boolean temporalCastFails(LogicalTypeId source, LogicalTypeId target) {
     return source == LogicalTypeId.DATE

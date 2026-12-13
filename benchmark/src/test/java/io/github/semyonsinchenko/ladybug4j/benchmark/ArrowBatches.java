@@ -107,7 +107,7 @@ final class ArrowBatches {
         case BitVector v -> v.setSafe(i, (Boolean) value ? 1 : 0);
         case LargeVarCharVector v ->
             v.setSafe(i, ((String) value).getBytes(StandardCharsets.UTF_8));
-        // A BLOB vector value is the lower-case hex of its bytes (change 158).
+        // A BLOB vector value is the lower-case hex of its bytes.
         case LargeVarBinaryVector v ->
             v.setSafe(i, java.util.HexFormat.of().parseHex((String) value));
         // A UUID vector value is its text; Arrow holds the 16 big-endian bytes.
@@ -147,7 +147,7 @@ final class ArrowBatches {
           case "UINT16" -> new ArrowType.Int(16, false);
           case "UINT8" -> new ArrowType.Int(8, false);
           case "INT128" -> new ArrowType.Decimal(38, 0, 128);
-          // DECIMAL(p,s), exported as decimal128(p, s) since change 123.
+          // DECIMAL(p,s), exported as decimal128(p, s).
           case "DECIMAL" -> {
             String[] parts = type.substring(8, type.length() - 1).split(",");
             yield new ArrowType.Decimal(

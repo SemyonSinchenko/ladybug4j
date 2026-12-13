@@ -25,11 +25,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 136 task 7.1, query-specific-simd "Operator stage verification": in verification mode
- * every generated operator stage is checked on every batch against the interpreted operator, so a
- * clean run returns the interpreted rows ("Clean verification run"), and the injected wrong result
- * fails the query with a verification error naming the operator ("Injected wrong aggregate
- * result"), for every stage kind.
+ * Query-specific-simd "Operator stage verification": in verification mode every generated operator
+ * stage is checked on every batch against the interpreted operator, so a clean run returns the
+ * interpreted rows ("Clean verification run"), and the injected wrong result fails the query with a
+ * verification error naming the operator ("Injected wrong aggregate result"), for every stage kind.
  */
 @Timeout(900)
 class OperatorStageVerificationTest {

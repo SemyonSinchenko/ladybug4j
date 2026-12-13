@@ -9,10 +9,10 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;
 
 /**
- * Per-value {@code FLOAT} and {@code DOUBLE} operations for constant folding (change 122), through
- * the floating definitions: arithmetic, negation, {@code ^}, and the casts between integer and
- * floating types. Integer values are widened to {@code long} as {@link IntegerScalars} holds them:
- * sign-extended, zero-extended for narrow unsigned types, the bit pattern for {@code UINT64}.
+ * Per-value {@code FLOAT} and {@code DOUBLE} operations for constant folding, through the floating
+ * definitions: arithmetic, negation, {@code ^}, and the casts between integer and floating types.
+ * Integer values are widened to {@code long} as {@link IntegerScalars} holds them: sign-extended,
+ * zero-extended for narrow unsigned types, the bit pattern for {@code UINT64}.
  */
 public final class FloatingScalars {
 
@@ -389,7 +389,7 @@ public final class FloatingScalars {
 
   /**
    * Native {@code CastInt128ToFloating<double>} of an {@code INT128} constant, through {@link
-   * Int128Definitions#castInt128ToDouble}. Only constants fold through it (design P4).
+   * Int128Definitions#castInt128ToDouble}. Only constants fold through it.
    */
   public static double int128ToDouble(long low, long high) {
     return Int128Definitions.castInt128ToDouble(low, high);

@@ -24,12 +24,12 @@ import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 144, scenario "Interval tier differential": seeded {@code INTERVAL}, {@code DATE}, {@code
- * TIMESTAMP} and {@code INT64} columns, with field extremes, nulls and equal values of different
- * spelling, through every interval operator. Each seed compares the independent row oracle, the
- * interpreted evaluators and the eager generated stage on values, the three raw fields, nulls, all
- * selection forms, flat and unflat inputs, and the first error and its row. Adaptive execution runs
- * a batch on one of those two paths; {@code IntervalQueriesTest} covers the switch end to end.
+ * Scenario "Interval tier differential": seeded {@code INTERVAL}, {@code DATE}, {@code TIMESTAMP}
+ * and {@code INT64} columns, with field extremes, nulls and equal values of different spelling,
+ * through every interval operator. Each seed compares the independent row oracle, the interpreted
+ * evaluators and the eager generated stage on values, the three raw fields, nulls, all selection
+ * forms, flat and unflat inputs, and the first error and its row. Adaptive execution runs a batch
+ * on one of those two paths; {@code IntervalQueriesTest} covers the switch end to end.
  */
 @Timeout(600)
 class IntervalDifferentialTest {

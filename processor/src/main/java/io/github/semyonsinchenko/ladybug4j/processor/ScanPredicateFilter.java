@@ -15,26 +15,25 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * A node or relationship scan's scan predicates for one worker (change 126 design D2): one stage
- * and one evaluator per predicate over the worker's scan chunk, in the scan's cost order; the scan
- * decodes a stage's slots only at the rows the earlier stages kept. A predicate that may raise runs
- * after every predicate that precedes it in application order ({@link ScanPredicates}), so it sees
- * only rows its guards kept and the order changes only the work, never the errors.
+ * A node or relationship scan's scan predicates for one worker: one stage and one evaluator per
+ * predicate over the worker's scan chunk, in the scan's cost order; the scan decodes a stage's
+ * slots only at the rows the earlier stages kept. A predicate that may raise runs after every
+ * predicate that precedes it in application order ({@link ScanPredicates}), so it sees only rows
+ * its guards kept and the order changes only the work, never the errors.
  *
  * <p>Predicates that keep most rows save no decoding while the scan decodes their slots twice and
  * the filters above evaluate them again, so the filter declines batches once its sampled rows kept
  * more than {@link #KEEP_LIMIT} of their input, and samples every {@link #SAMPLE_INTERVAL}th
  * declined batch to follow a change of selectivity. The counts are worker-local primitives. An
- * extend owns its predicates (change 135.2): no filter above re-applies them, so an owned filter
- * never declines.
+ * extend owns its predicates: no filter above re-applies them, so an owned filter never declines.
  *
  * <p>A stage the statement's code generation bound a {@link ScanPredicateStage} for (an extend's
- * owned stage, change 135.16) evaluates through that kernel; every other stage through its
- * interpreted evaluator. Both give the same kept rows and the same error.
+ * owned stage) evaluates through that kernel; every other stage through its interpreted evaluator.
+ * Both give the same kept rows and the same error.
  *
- * <p>A stage that reads the bound group an extend flattens in place (change 145.1) evaluates once
- * per served parent of the window, with that parent as the group's flat position; stages over the
- * scan's own slots and groups flat for the whole bound batch evaluate once per window.
+ * <p>A stage that reads the bound group an extend flattens in place evaluates once per served
+ * parent of the window, with that parent as the group's flat position; stages over the scan's own
+ * slots and groups flat for the whole bound batch evaluate once per window.
  *
  * <p>While the {@code ladybug4j.ScanPredicateWindows} JFR event is enabled at open, the filter
  * counts the windows each stage evaluates (worker-local primitives) and commits one event per stage
@@ -187,11 +186,10 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   }
 
   /**
-   * A stage that reads the extend's bound side (change 145.1), one served parent at a time: each
-   * run exposes its parent as the flat position of the chunk the extend flattens, the state the
-   * extend serves the parent in afterwards, and the stage evaluates the run's rows {@code
-   * ALL(start, length)}. Runs ascend, so kept rows ascend and the first failing row is the unfused
-   * plan's.
+   * A stage that reads the extend's bound side, one served parent at a time: each run exposes its
+   * parent as the flat position of the chunk the extend flattens, the state the extend serves the
+   * parent in afterwards, and the stage evaluates the run's rows {@code ALL(start, length)}. Runs
+   * ascend, so kept rows ascend and the first failing row is the unfused plan's.
    */
   @Override
   public int filter(int stage, DataChunk output, int count, int[] kept, ServedParentRuns parents) {

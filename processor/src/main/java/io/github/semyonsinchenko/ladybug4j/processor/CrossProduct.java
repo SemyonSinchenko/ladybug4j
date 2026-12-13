@@ -3,15 +3,15 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import java.util.List;
 
 /**
- * The cross product: native {@code CrossProduct} ({@code src/processor/operator/cross_product.cpp},
- * change 154). Its build side ends in an accumulate collector, finalized before the probe pipeline
- * starts; for every probe batch, each worker reads every build tuple again through its own range
- * cursor, as native scans the whole table per thread, writing the build columns into their output
- * chunks while the probe batch stays as it is. The build reader is a {@link FactorizedTableScan}
- * state: dense ranges when the build columns share one chunk, stored tuples otherwise. A regular
- * cross product over an empty build emits nothing; an optional one ({@code OPTIONAL_}) emits each
- * probe batch once with a row of nulls, as native's {@code ResultCollector::finalizeInternal}
- * appends one.
+ * The cross product: native {@code CrossProduct} ({@code
+ * src/processor/operator/cross_product.cpp}). Its build side ends in an accumulate collector,
+ * finalized before the probe pipeline starts; for every probe batch, each worker reads every build
+ * tuple again through its own range cursor, as native scans the whole table per thread, writing the
+ * build columns into their output chunks while the probe batch stays as it is. The build reader is
+ * a {@link FactorizedTableScan} state: dense ranges when the build columns share one chunk, stored
+ * tuples otherwise. A regular cross product over an empty build emits nothing; an optional one
+ * ({@code OPTIONAL_}) emits each probe batch once with a row of nulls, as native's {@code
+ * ResultCollector::finalizeInternal} appends one.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the build tables belong to the
  * collector's shared state ({@code EXECUTION_GLOBAL}), the range cursor and reader to the worker.

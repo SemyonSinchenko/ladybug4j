@@ -20,12 +20,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * {@code CONTAINS} with an empty needle over an in-memory copy of the string-kernel shape (change
- * 135.17, D4): true for every non-null haystack, null for a null one, beyond native {@code
- * v0.22.1}, whose captured {@code oracle-contains.jsonl} holds false. The edge rows 0 to 7 are the
- * empty string, ASCII, two- and three-byte UTF-8, a four-byte emoji, a repeated prefix, a 400-byte
- * value and null; the 5000 further rows are distinct non-null values. A constant needle is decided
- * at bind time, a parameter or column needle per row; every mode and worker count must agree.
+ * {@code CONTAINS} with an empty needle over an in-memory copy of the string-kernel shape: true for
+ * every non-null haystack, null for a null one, beyond native {@code v0.22.1}, whose captured
+ * {@code oracle-contains.jsonl} holds false. The edge rows 0 to 7 are the empty string, ASCII, two-
+ * and three-byte UTF-8, a four-byte emoji, a repeated prefix, a 400-byte value and null; the 5000
+ * further rows are distinct non-null values. A constant needle is decided at bind time, a parameter
+ * or column needle per row; every mode and worker count must agree.
  */
 @Timeout(600)
 class EmptyNeedleQueriesTest {

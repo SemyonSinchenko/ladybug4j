@@ -254,8 +254,8 @@ public final class OptimizerContracts {
   }
 
   /**
-   * One entry per built-in opt-in rule (change 161), in registry order: off by default, switched on
-   * by name in the database options.
+   * One entry per built-in opt-in rule, in registry order: off by default, switched on by name in
+   * the database options.
    */
   public static List<SupportEntry> optInRules() {
     return List.of(

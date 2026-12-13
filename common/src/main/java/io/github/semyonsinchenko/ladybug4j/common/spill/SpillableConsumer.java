@@ -7,8 +7,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Spillable operator state of one query under a fair grant (change 137 design D2-D4): a worker's
- * sink state, or the published state of a finished pipeline that a later pipeline reads.
+ * Spillable operator state of one query under a fair grant: a worker's sink state, or the published
+ * state of a finished pipeline that a later pipeline reads.
  *
  * <p>The state is an open run, which only the owning worker appends to, and sealed runs ({@link
  * SpillableRun}) registered here. The owner calls {@link #checkGrant()} at each batch boundary,
@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * <ul>
  *   <li>its open run plus one batch's growth must stay within half its entitlement, so everything
  *       it holds beyond that is sealed and any thread can spill it, including a reservation its own
- *       thread makes in the middle of a batch (change 138);
+ *       thread makes in the middle of a batch;
  *   <li>its bytes plus one batch's growth must stay within its grant: otherwise it seals, asks the
  *       planner for more, and when refused spills its own sealed runs on its own thread.
  * </ul>

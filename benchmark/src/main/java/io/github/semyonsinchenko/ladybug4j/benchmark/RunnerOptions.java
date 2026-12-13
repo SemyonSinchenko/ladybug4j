@@ -13,9 +13,8 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * The validated options of one benchmark run (designs D4 and D10 of change 102). Parsing opens
- * nothing and starts nothing; a failure is an {@link IllegalArgumentException} the runner reports
- * with exit code 2.
+ * The validated options of one benchmark run. Parsing opens nothing and starts nothing; a failure
+ * is an {@link IllegalArgumentException} the runner reports with exit code 2.
  *
  * @param database the database file
  * @param queries the query file
@@ -34,10 +33,10 @@ import java.util.Map;
  * @param queryMemoryLimitBytes the engine's per-query memory limit; 0 for the engine default, no
  *     per-query limit
  * @param oneWorkerPerPipeline whether every pipeline runs one worker on a database of {@code
- *     threads} scheduler threads ({@code ExecutionOptions.singleWorkerPipelines}, change 104.6)
+ *     threads} scheduler threads ({@code ExecutionOptions.singleWorkerPipelines})
  * @param executionRegion whether execution governors use one region per execution, the engine
  *     default; {@code --no-execution-region} gives each owner its own arena ({@code
- *     ExecutionOptions.executionRegion}, change 124.8)
+ *     ExecutionOptions.executionRegion})
  * @param clients the load-mode client count; 0 runs the measurement mode
  * @param seed the load-mode client order seed ({@link ClientOrder})
  * @param loadWarmup the load-mode warm-up time
@@ -49,8 +48,8 @@ import java.util.Map;
  * @param engineOptions the measurement-only engine options of {@link EngineOptions}, validated, in
  *     argument order
  * @param dropPageCache whether the operating system page cache is synced and dropped before every
- *     fork ({@code --drop-page-cache}, change 150-0); the controller checks once before any fork
- *     that it can drop it
+ *     fork ({@code --drop-page-cache}); the controller checks once before any fork that it can drop
+ *     it
  * @param coldRepeats the cold-only forks per query and mode ({@code --cold-repeats}); 0 when off.
  *     When set, {@code forks} equals it and every fork stops after its cold run
  * @param series the timed executions of every fork after its cold run, without warm-up or stop rule

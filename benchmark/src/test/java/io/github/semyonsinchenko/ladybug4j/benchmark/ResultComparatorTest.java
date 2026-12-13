@@ -201,7 +201,7 @@ class ResultComparatorTest {
     assertEquals("-0.000000", ResultComparator.renderDouble(-0.0));
   }
 
-  /** Change 124: timestamps render as native's value text, wrapped where native wraps. */
+  /** Timestamps render as native's value text, wrapped where native wraps. */
   @Test
   void timestampsRenderAsNativePrintsThem() {
     ResultHolder holder = ResultBatches.holder(1L << 20);
@@ -247,7 +247,7 @@ class ResultComparatorTest {
         .or(new BigInteger(Long.toUnsignedString(IntervalMath.word0(months, days))));
   }
 
-  /** Change 144: intervals render as native's value text, safe at the micros minimum. */
+  /** Intervals render as native's value text, safe at the micros minimum. */
   @Test
   void intervalsRenderAsNativePrintsThem() {
     ResultHolder holder = ResultBatches.holder(1L << 20);

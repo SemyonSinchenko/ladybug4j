@@ -35,7 +35,7 @@ public final class ExecutionContext {
   private final MemoryGovernor governor;
   private final MemoryScope queryScope;
   private final ExecutionOptions options;
-  // Change 140: the sink worker slots of the pipeline creating its shared states; 0 by default.
+  // The sink worker slots of the pipeline creating its shared states; 0 by default.
   private int workerSlots;
   private final StageBindings stageBindings;
   private final long executionId;
@@ -65,7 +65,7 @@ public final class ExecutionContext {
   private long deadlineNanos;
   private boolean started;
   private boolean liveApplied;
-  // Change 135.9: the statement's retained-chunk cache, or null, and the sets workers gave back,
+  // The statement's retained-chunk cache, or null, and the sets workers gave back,
   // kept for the cache only once the whole execution ended normally.
   private RetainedChunks retainedChunks;
   private final List<RetainedChunks.WorkerChunks> givenBack = new ArrayList<>();
@@ -294,8 +294,7 @@ public final class ExecutionContext {
   /**
    * Records every operator's {@link QueryProfile.Metric#TIME_NANOS time}, for a profiled execution;
    * call before {@link QueryProcessor#start}. Without it no operator reads a clock per batch, as
-   * native times operators only under {@code PROFILE} (change 129, design D5); the other metrics
-   * are recorded either way.
+   * native times operators only under {@code PROFILE}; the other metrics are recorded either way.
    */
   public void timeOperators() {
     timedOperators = true;
@@ -356,7 +355,7 @@ public final class ExecutionContext {
 
   /**
    * Lets this execution's workers take their chunks from, and give them back to, the prepared
-   * statement's {@code cache} (change 135.9); call before the execution starts.
+   * statement's {@code cache}; call before the execution starts.
    */
   public void retainChunksIn(RetainedChunks cache) {
     if (started) {
@@ -441,8 +440,8 @@ public final class ExecutionContext {
   }
 
   /**
-   * Gives this execution its memory plan (change 137): its spillable consumers register there and a
-   * pipeline with spillable consumers waits there for their minimum. Called before {@link
+   * Gives this execution its memory plan: its spillable consumers register there and a pipeline
+   * with spillable consumers waits there for their minimum. Called before {@link
    * QueryProcessor#start}; an execution without one, such as a test plan, spills nothing.
    */
   public void useMemoryPlan(QueryMemoryPlan plan) {
@@ -459,7 +458,7 @@ public final class ExecutionContext {
 
   /**
    * The worker indexes a sink's shared state must accept: {@code maxThreads}, times the passes of
-   * the pipeline whose shared states are being created (change 140, design D4).
+   * the pipeline whose shared states are being created.
    */
   int workerSlots() {
     return workerSlots > 0 ? workerSlots : options.maxThreads();

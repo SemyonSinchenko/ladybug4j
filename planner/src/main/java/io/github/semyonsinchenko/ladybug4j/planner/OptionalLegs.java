@@ -15,8 +15,8 @@ import java.util.Set;
 
 /**
  * The planning decision for one {@code OPTIONAL MATCH} clause, ported from native {@code
- * Planner::planOptionalMatch} of {@code v0.22.1} without a mark or join hint (change 116, design
- * D3). {@link #analyze} reads only the clause and the schema of the plan before it.
+ * Planner::planOptionalMatch} of {@code v0.22.1} without a mark or join hint. {@link #analyze}
+ * reads only the clause and the schema of the plan before it.
  */
 final class OptionalLegs {
 

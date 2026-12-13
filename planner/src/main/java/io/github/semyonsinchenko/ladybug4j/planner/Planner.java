@@ -45,7 +45,7 @@ import java.util.Set;
 
 /**
  * The logical planner entry point: plans one bound read-only statement into its unoptimized,
- * native-shaped logical plan (design D3).
+ * native-shaped logical plan.
  *
  * <p>Planning is deterministic and statistics-free. It reads no storage, allocates no native
  * memory, and mutates nothing it was given; each call plans with its own planner state, so
@@ -144,9 +144,9 @@ public final class Planner {
 
   /**
    * Completes {@code statement} from one chosen plan per query graph, in the order of {@link
-   * #referenceGraphPlans} (design D5), following native {@code planRegularQuery}: every single
-   * query plans its parts in order on top of the previous part's plan. Each graph plan is validated
-   * against the conjuncts native assigns to its graph, and the result at {@link
+   * #referenceGraphPlans}, following native {@code planRegularQuery}: every single query plans its
+   * parts in order on top of the previous part's plan. Each graph plan is validated against the
+   * conjuncts native assigns to its graph, and the result at {@link
    * PlanValidator.Checkpoint#PLANNER_OUTPUT}.
    *
    * @throws PlannerInvariantException for a wrong number of graph plans, or a graph plan that does
@@ -374,7 +374,7 @@ public final class Planner {
   /**
    * Native {@code planRegularQuery} and {@code createUnionPlan}: every single query plans; several
    * are joined by a union under the first one's columns, with a distinct over them for {@code
-   * UNION} (change 154).
+   * UNION}.
    */
   private LogicalPlan planRegularQuery(BoundRegularQuery query, BoundStatement statement) {
     List<LogicalOperator> roots = new ArrayList<>();
@@ -487,8 +487,8 @@ public final class Planner {
   }
 
   /**
-   * Native {@code planInQueryCall} (change 157): the call's rows as a leaf, joined to the plan of
-   * the earlier clauses by a cross product, then the clause's predicate as filters.
+   * Native {@code planInQueryCall}: the call's rows as a leaf, joined to the plan of the earlier
+   * clauses by a cross product, then the clause's predicate as filters.
    */
   private static LogicalOperator planCallClause(BoundCallClause clause, LogicalOperator previous) {
     LogicalOperator call =
@@ -503,8 +503,8 @@ public final class Planner {
   }
 
   /**
-   * Native {@code planUnwindClause} and {@code appendUnwind} (change 153): over a dummy scan when
-   * the unwind opens the query; the groups the list depends on are flattened first.
+   * Native {@code planUnwindClause} and {@code appendUnwind}: over a dummy scan when the unwind
+   * opens the query; the groups the list depends on are flattened first.
    */
   private static LogicalOperator planUnwindClause(
       BoundUnwindClause clause, LogicalOperator previous) {
@@ -534,8 +534,8 @@ public final class Planner {
   }
 
   /**
-   * Native {@code planOptionalMatch} without a mark or hint, following the leg's strategy (change
-   * 116, design D3). A primary-key lookup leg was rejected while its inputs were computed.
+   * Native {@code planOptionalMatch} without a mark or hint, following the leg's strategy. A
+   * primary-key lookup leg was rejected while its inputs were computed.
    */
   private LogicalOperator planOptionalMatch(MatchPlanning planning, LogicalOperator previous) {
     OptionalLegs.OptionalLeg leg = planning.leg();
@@ -683,11 +683,11 @@ public final class Planner {
   }
 
   /**
-   * Native {@code planQueryGraphCollectionInNewContext} of a subquery's graphs (change 117): the
-   * reference plan of every graph, combined by cross products left to right, with the
-   * expressions-scan fallback of a correlated leg whose graphs bind no correlated node, then the
-   * {@code predicates} no graph took as filters. A subquery's plan depends only on its outer plan's
-   * schema, so every enumerated candidate gets the same subplan.
+   * Native {@code planQueryGraphCollectionInNewContext} of a subquery's graphs: the reference plan
+   * of every graph, combined by cross products left to right, with the expressions-scan fallback of
+   * a correlated leg whose graphs bind no correlated node, then the {@code predicates} no graph
+   * took as filters. A subquery's plan depends only on its outer plan's schema, so every enumerated
+   * candidate gets the same subplan.
    */
   static LogicalOperator planSubqueryGraphs(
       List<QueryGraph> graphs,
@@ -1086,10 +1086,10 @@ public final class Planner {
   }
 
   /**
-   * The graph-value case of native {@code AggKeyDependencyOptimizer} (change 113, D5), applied at
-   * planning because that pass is a placeholder: a node or relationship value key becomes a payload
-   * of its internal-ID key, which is kept or added in the value's place. Within a snapshot a value
-   * is a function of its internal ID, so the groups are the same. Every other key stays a key.
+   * The graph-value case of native {@code AggKeyDependencyOptimizer}, applied at planning because
+   * that pass is a placeholder: a node or relationship value key becomes a payload of its
+   * internal-ID key, which is kept or added in the value's place. Within a snapshot a value is a
+   * function of its internal ID, so the groups are the same. Every other key stays a key.
    */
   record ValueKeys(List<BoundExpression> keys, List<BoundExpression> payloads) {
 

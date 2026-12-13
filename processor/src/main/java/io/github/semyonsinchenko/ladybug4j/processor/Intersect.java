@@ -23,10 +23,9 @@ import java.util.List;
  * and walks the cartesian product of those tuples, one per build. Per combination it intersects the
  * lists smallest first: for each run of equal IDs in the smallest list it finds the run of that ID
  * in every other list by a galloping search from that list's cursor, and emits the cross product of
- * the runs' positions (change 141, design D2; native pairs equal IDs one to one). Rows go into the
- * intersect group, at most its capacity per batch; the cursors and the product odometer persist
- * across calls. A probe tuple with a null key, a key without build tuples, or no common ID emits
- * nothing.
+ * the runs' positions (native pairs equal IDs one to one). Rows go into the intersect group, at
+ * most its capacity per batch; the cursors and the product odometer persist across calls. A probe
+ * tuple with a null key, a key without build tuples, or no common ID emits nothing.
  *
  * <p>Public as the located type of the {@code Intersect} support contract; constructed by the
  * mapper only.
@@ -125,7 +124,7 @@ public final class Intersect implements PhysicalOperator {
     return reads;
   }
 
-  /** The intersect builds, in key order; their spilled tables load whole (design D5). */
+  /** The intersect builds, in key order; their spilled tables load whole. */
   List<HashJoinBuild> builds() {
     List<HashJoinBuild> builds = new ArrayList<>();
     for (BuildSide side : sides) {

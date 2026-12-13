@@ -376,7 +376,7 @@ public final class PlannerContracts {
           PLAN,
           "zone-map hints in native column-predicate form, always also filtered");
 
-  /** One hop of a count chain (change 124.6). */
+  /** One hop of a count chain. */
   public static final SupportEntry COUNT_CHAIN_HOP =
       implemented(
           "planner",

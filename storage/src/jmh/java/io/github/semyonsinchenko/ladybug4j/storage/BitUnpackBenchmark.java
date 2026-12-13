@@ -21,10 +21,10 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Change 124.9 Phase 1 (design D8, D9): decoding one bit-packed page per bit width into 8-byte
- * slots, with and without a frame of reference, and filling 2048 internal IDs for a contiguous run
- * of positions. Run the same class on HEAD and on the change for the per-value and the block paths.
- * A smoke measurement, not a benchmark conclusion.
+ * Decoding one bit-packed page per bit width into 8-byte slots, with and without a frame of
+ * reference, and filling 2048 internal IDs for a contiguous run of positions. Run the same class on
+ * two trees to compare the per-value and the block paths. A smoke measurement, not a benchmark
+ * conclusion.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)

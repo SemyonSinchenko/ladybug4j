@@ -25,9 +25,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The order-by of change 45 over hand-checked and seeded rows: the run builder over every input
- * shape (task 2.1), sorting (task 3.1), the full-sort window and factorized emission (task 3.2),
- * top-k (task 4.1), the profile (task 5.2), and the worker sweep (task 5.4).
+ * The order-by over hand-checked and seeded rows: the run builder over every input shape, sorting,
+ * the full-sort window and factorized emission, top-k, the profile, and the worker sweep.
  */
 @Timeout(300)
 class OrderByOperatorTest {
@@ -77,7 +76,7 @@ class OrderByOperatorTest {
       case Long l -> Long.compare(l, (Long) b);
       case Integer i -> Integer.compare(i, (Integer) b);
       case Boolean bool -> Boolean.compare(bool, (Boolean) b);
-      // The total order of change 135.17 D3: -0.0 before 0.0, every NaN after +inf, one value.
+      // The total order: -0.0 before 0.0, every NaN after +inf, one value.
       case Double d -> Double.compare(d, (Double) b);
       case Float f -> Float.compare(f, (Float) b);
       case String s ->
@@ -535,7 +534,7 @@ class OrderByOperatorTest {
   }
 
   /**
-   * Change 135.17 D3 ({@code beyond-native}): full sort and top-k over {@code FLOAT} and {@code
+   * A total order ({@code beyond-native}): full sort and top-k over {@code FLOAT} and {@code
    * DOUBLE} keys holding NaNs of both signs and several payloads, signed zeros, infinities,
    * subnormals, extremes and nulls follow {@link Double#compare} and {@link Float#compare}, nulls
    * last ascending and first descending, with 1 and 4 workers, for windows before, inside, across

@@ -5,7 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 
 /**
- * Which kernels have a compare-to-bitmask flavor (change 151.3, its decision record in {@code
+ * Which kernels have a compare-to-bitmask flavor (its decision record in {@code
  * docs/not-for-humans/kernel-decisions.md}): the six signed comparisons, as {@link VectorFlavors}
  * comparison codes. The emitter stays free of operation names and asks here.
  */

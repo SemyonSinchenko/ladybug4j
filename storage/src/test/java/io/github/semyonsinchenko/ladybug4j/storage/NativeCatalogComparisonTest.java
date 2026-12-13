@@ -24,9 +24,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The native-oracle comparison (task 5.2) and negative-fixture verification (task 6.2): every
- * committed fixture database decodes through the stage-06 readers and must agree with the recorded
- * oracle facts, and every recorded negative mutation must fail at its stage.
+ * The native-oracle comparison and negative-fixture verification: every committed fixture database
+ * decodes through the catalog and metadata readers and must agree with the recorded oracle facts,
+ * and every recorded negative mutation must fail at its stage.
  *
  * <p>The manifest ({@code fixtures/native-v49/catalog/catalog-manifest.json}) records the released
  * {@code lbug_cli} v0.22.1 provenance, expected schema facts, captured native output, and the
@@ -359,7 +359,7 @@ class NativeCatalogComparisonTest {
       assertFalse(typeOf(person, "birthday").isValueSupported());
       assertFalse(typeOf(person, "creationDate").isValueSupported());
       assertEquals("TIMESTAMP", typeOf(person, "creationDate").identity().logicalName());
-      // Change 124: TIMESTAMP is a query-supported type of physical type INT64.
+      // TIMESTAMP is a query-supported type of physical type INT64.
       assertEquals("INT64", typeOf(person, "creationDate").identity().physicalName());
       assertEquals(
           io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport.QUERY,

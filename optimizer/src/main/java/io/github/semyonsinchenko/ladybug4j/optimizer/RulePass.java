@@ -5,9 +5,8 @@ import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
 import java.util.Objects;
 
 /**
- * A configured {@link OptimizerRule} as a step of a {@link PassSequence} (change 161, design D1).
- * Any unchecked failure of the rule becomes a planner error naming the rule, with the failure as
- * its cause.
+ * A configured {@link OptimizerRule} as a step of a {@link PassSequence}. Any unchecked failure of
+ * the rule becomes a planner error naming the rule, with the failure as its cause.
  */
 final class RulePass implements OptimizerPass {
 

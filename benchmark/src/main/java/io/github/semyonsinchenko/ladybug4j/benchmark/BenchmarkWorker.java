@@ -36,10 +36,10 @@ import jdk.jfr.consumer.RecordedMethod;
 import jdk.jfr.consumer.RecordingFile;
 
 /**
- * One worker JVM's measurement of one query in one mode (design D4 of change 102): a JFR recording
- * of compilations only, the cold open, prepare, and first execution, warm-up until the run-to-run
- * spread is stable, and the measured executions. Every execution is drained through the Arrow
- * stream and checked against the cold execution's row count and order-insensitive checksum.
+ * One worker JVM's measurement of one query in one mode: a JFR recording of compilations only, the
+ * cold open, prepare, and first execution, warm-up until the run-to-run spread is stable, and the
+ * measured executions. Every execution is drained through the Arrow stream and checked against the
+ * cold execution's row count and order-insensitive checksum.
  *
  * <p>Lifetime: one instance per {@link #run}; it owns the database, the connection, and the drain
  * it opens and closes them before {@link #run} returns.
@@ -48,9 +48,9 @@ final class BenchmarkWorker {
 
   /**
    * Generated stage classes, as {@code StageCacheKey.className} names them. They are hidden
-   * classes, whose names in compilation events carry a {@code /0x...} suffix (change 135.6.2: the
-   * pattern without it counted no C2 compilation of a generated stage). JDK 25 JFR names them with
-   * a {@code .0x...} suffix instead (spike change 135.22 found the counters were still zero).
+   * classes, whose names in compilation events carry a {@code /0x...} suffix (the pattern without
+   * it counted no C2 compilation of a generated stage). JDK 25 JFR names them with a {@code .0x...}
+   * suffix instead (without that form the counters were still zero).
    */
   static final Pattern STAGE_CLASS =
       Pattern.compile("(^|[.$/])Stage_[0-9a-f]{16}([./]0x[0-9a-f]+)?$");
@@ -61,12 +61,11 @@ final class BenchmarkWorker {
   private static final List<String> PHASES = List.of(COLD, WARMUP, MEASURED);
 
   /**
-   * Warm-up ends only after a span at least this long accrued at most {@link
-   * #QUIET_COMPILATION_MILLIS} of JIT compilation (change 135.5.1, design D1; three seconds since
-   * change 135.8.1). The JVM counts a compilation when it completes, so on one CPU several
-   * overlapping C2 compilations of half a second each leave whole seconds that look quiet; with a
-   * one-second span, change 135.9's gate ended warm-up there and measured 6-11 s of compilation.
-   * From the harness configuration.
+   * Warm-up ends only after a span at least this long (three seconds) accrued at most {@link
+   * #QUIET_COMPILATION_MILLIS} of JIT compilation. The JVM counts a compilation when it completes,
+   * so on one CPU several overlapping C2 compilations of half a second each leave whole seconds
+   * that look quiet; with a one-second span, a measurement gate ended warm-up there and measured
+   * 6-11 s of compilation. From the harness configuration.
    */
   static final long QUIET_SPAN_NANOS =
       HarnessConfig.millis("runner.warmup.quietSpanMillis").toNanos();
@@ -107,7 +106,7 @@ final class BenchmarkWorker {
   private Map<String, Object> memory;
   private String nativeMemorySummary;
   private final ExecutionSeries series;
-  // The phase split of every measured execution (change 124.10, design D4): cumulative nanoseconds
+  // The phase split of every measured execution: cumulative nanoseconds
   // until execute returned, until the first batch arrived, and until the drain ended.
   private long[] splitStarted = new long[16];
   private long[] splitFirstBatch = new long[16];
@@ -143,13 +142,13 @@ final class BenchmarkWorker {
     long cacheMisses;
     long cacheTimeouts;
     long c2Compilations;
-    // Every top-tier compilation, of engine, runner and JDK code alike (change 135.5.1).
+    // Every top-tier compilation, of engine, runner and JDK code alike.
     long allC2Compilations;
-    // Execution memory facts summed over the phase's executions (change 124.8).
+    // Execution memory facts summed over the phase's executions.
     long memoryExecutions;
     long owners;
     long arenasClosed;
-    // Morsels the plan's sources handed out, summed over the phase's executions (change 135.5).
+    // Morsels the plan's sources handed out, summed over the phase's executions.
     long morsels;
     boolean region;
     long regionChunks;
@@ -839,9 +838,9 @@ final class BenchmarkWorker {
   }
 
   /**
-   * The fork's scheduling facts (change 124.10, design D4): the {@code procfs} counters of the
-   * whole process, read before the engine closed, its safepoints and peak thread count, and under
-   * {@code measured} the same counters over the measured executions only, when they ran.
+   * The fork's scheduling facts: the {@code procfs} counters of the whole process, read before the
+   * engine closed, its safepoints and peak thread count, and under {@code measured} the same
+   * counters over the measured executions only, when they ran.
    */
   private Map<String, Object> processFacts(
       long safepoints, long safepointNanos, long measuredSafepoints, long measuredSafepointNanos) {
@@ -869,8 +868,8 @@ final class BenchmarkWorker {
 
   /**
    * The count of {@code times} slower than 1.5 times their median, and the longest run of such
-   * times in a row (change 135.6.1): a fork whose executions alternate between two speeds in
-   * streaks shows it here even when its median lands on one of them.
+   * times in a row: a fork whose executions alternate between two speeds in streaks shows it here
+   * even when its median lands on one of them.
    */
   static long[] slowStreaks(List<Object> times) {
     if (times.isEmpty()) {

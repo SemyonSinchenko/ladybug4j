@@ -18,7 +18,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 
 /**
- * Emits, budgets, defines, and audits one generated stage class (change 151.1, design D4).
+ * Emits, budgets, defines, and audits one generated stage class.
  *
  * <ul>
  *   <li>Emission: {@link StageBytecodeEmitter} emits the class bytes; a definition that does not
@@ -78,8 +78,7 @@ final class StageCompiler {
 
   /**
    * {@link #compile(StageIR, Partition, String, int)}, with or without the Vector API flavors of
-   * dense word filters (change 151.3). The flavor counts against the budget; the set-bit-only form
-   * has none.
+   * dense word filters. The flavor counts against the budget; the set-bit-only form has none.
    */
   static Outcome compile(
       StageIR ir,
@@ -92,9 +91,9 @@ final class StageCompiler {
 
   /**
    * {@link #compile(StageIR, Partition, String, int, boolean)} for a region whose class also
-   * updates the aggregate sink it feeds with {@code fused} arguments (change 136), or none when
-   * {@code fused} is null. The update's aggregates per group method are halved until every method
-   * fits the budget, before the rows loops drop to the set-bit form.
+   * updates the aggregate sink it feeds with {@code fused} arguments, or none when {@code fused} is
+   * null. The update's aggregates per group method are halved until every method fits the budget,
+   * before the rows loops drop to the set-bit form.
    */
   static Outcome compile(
       StageIR ir,
@@ -150,8 +149,8 @@ final class StageCompiler {
   }
 
   /**
-   * Emits and defines the operator stage class {@code simpleName} of {@code ir} (change 136) under
-   * the bytecode budget {@code maxMethodBytes}.
+   * Emits and defines the operator stage class {@code simpleName} of {@code ir} under the bytecode
+   * budget {@code maxMethodBytes}.
    */
   static Outcome compileOperator(OperatorIR ir, String simpleName, int maxMethodBytes) {
     long start = System.nanoTime();

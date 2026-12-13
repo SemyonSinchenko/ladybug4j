@@ -28,7 +28,7 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
-/** Strip and reconstruction of flattens (design D8). */
+/** Strip and reconstruction of flattens. */
 class FactorizationTest {
 
   private static LogicalPlan stripped(LogicalPlan plan) {

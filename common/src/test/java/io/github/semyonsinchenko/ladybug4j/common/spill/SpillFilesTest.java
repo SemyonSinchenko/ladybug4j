@@ -30,10 +30,10 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Change 137, common/spill "Spill files are Arrow IPC streams in the execution layout" and "Spill
- * files are validated before use": every physical form round-trips buffer for buffer, the file is a
- * standard Arrow IPC stream, and a corrupt, truncated or inconsistent file fails with the spill
- * error and leaves no lease.
+ * Common/spill "Spill files are Arrow IPC streams in the execution layout" and "Spill files are
+ * validated before use": every physical form round-trips buffer for buffer, the file is a standard
+ * Arrow IPC stream, and a corrupt, truncated or inconsistent file fails with the spill error and
+ * leaves no lease.
  */
 @Timeout(120)
 class SpillFilesTest {

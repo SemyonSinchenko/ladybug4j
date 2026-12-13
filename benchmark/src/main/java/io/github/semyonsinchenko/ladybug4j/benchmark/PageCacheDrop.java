@@ -4,9 +4,9 @@ import java.io.IOException;
 import java.nio.file.Path;
 
 /**
- * The page-cache drop of {@code --drop-page-cache} (change 150-0, design D3): {@code sync}, then
- * {@code 3} written to {@code dropCaches}, directly or through {@code sudo -n tee} when {@code
- * sudo} is true. The controller probes once before any fork and drops again before every fork.
+ * The page-cache drop of {@code --drop-page-cache}: {@code sync}, then {@code 3} written to {@code
+ * dropCaches}, directly or through {@code sudo -n tee} when {@code sudo} is true. The controller
+ * probes once before any fork and drops again before every fork.
  *
  * @param dropCaches the kernel's drop file; tests pass a file of their own
  * @param sudo whether a refused direct write falls back to {@code sudo -n tee}

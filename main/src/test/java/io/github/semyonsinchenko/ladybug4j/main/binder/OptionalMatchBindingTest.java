@@ -29,7 +29,7 @@ import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** Binding of {@code OPTIONAL MATCH} clauses over the benchmark catalog (change 116). */
+/** Binding of {@code OPTIONAL MATCH} clauses over the benchmark catalog. */
 class OptionalMatchBindingTest {
 
   private static final FunctionRegistry REGISTRY = FunctionRegistry.builtIn();

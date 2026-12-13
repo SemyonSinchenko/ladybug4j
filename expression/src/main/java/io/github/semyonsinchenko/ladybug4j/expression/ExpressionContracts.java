@@ -30,8 +30,8 @@ public final class ExpressionContracts {
               + " and DECIMAL(p, s) comparisons, arithmetic and casts, INTERVAL comparisons by the"
               + " normalized rule and its field-wise, date and timestamp operators with checked"
               + " errors, string-to-date conversion, the"
-              + " list functions of change 109, and the struct, map and union functions of change"
-              + " 112, where map keys and values keep fixed-width nulls, extracting an inactive"
+              + " list functions, and the struct, map and union functions,"
+              + " where map keys and values keep fixed-width nulls, extracting an inactive"
               + " union member is null, and a null map key never matches MAP_EXTRACT, three"
               + " recorded divergences from native's lost information) over all, indexed, and"
               + " bitmask selections with v0.22.1 results, nulls, filter selections, and error"
@@ -103,8 +103,8 @@ public final class ExpressionContracts {
           "ExpressionEvaluationException",
           "LBJ-expression-evaluation-exception",
           Set.of(),
-          "unchanged v0.22.1 conversion message with the failing expression's span, rendering, "
-              + "and row position");
+          "the evaluation error's category and message, with the failing expression's span,"
+              + " rendering, and row position");
 
   /** CASE ... ELSE evaluators. */
   public static final SupportEntry CASE_EVALUATOR =

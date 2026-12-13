@@ -13,8 +13,8 @@ import java.util.Optional;
  * every clause.
  *
  * <p>{@code timeRespecting} holds the time-respecting conditions the planner recognized over the
- * paths of the clause's recursive relationships, at most one per relationship (change 150); the
- * binder leaves it empty.
+ * paths of the clause's recursive relationships, at most one per relationship; the binder leaves it
+ * empty.
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */

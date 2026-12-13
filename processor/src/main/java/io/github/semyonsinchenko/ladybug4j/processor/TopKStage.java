@@ -4,10 +4,10 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import java.lang.foreign.MemorySegment;
 
 /**
- * The generated stage of one top-k sink (change 136): the leading-key boundary pre-filter and the
- * encoding of every order key of the kept rows, one pass per row, with the order-key definitions.
- * Records equal the interpreted {@code OrderKeys} encoding byte for byte; sorting, compaction and
- * record comparison stay the sink's own.
+ * The generated stage of one top-k sink: the leading-key boundary pre-filter and the encoding of
+ * every order key of the kept rows, one pass per row, with the order-key definitions. Records equal
+ * the interpreted {@code OrderKeys} encoding byte for byte; sorting, compaction and record
+ * comparison stay the sink's own.
  *
  * <p>Native counterpart: JVM-specific (no native counterpart).
  *

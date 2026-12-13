@@ -21,7 +21,7 @@ record CompiledStageFactory(
     long renderNanos,
     long compileNanos) {
 
-  /** An operator stage instance (change 136); operator stages have no constants. */
+  /** An operator stage instance; operator stages have no constants. */
   CompiledOperatorStage createOperator() {
     try {
       return (CompiledOperatorStage)

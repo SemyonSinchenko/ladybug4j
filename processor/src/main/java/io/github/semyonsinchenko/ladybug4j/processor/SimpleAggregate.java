@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  * {@code DISTINCT} aggregate's arguments in that aggregate's table, partitioned by the argument
  * hash. Finalize, on the coordinating thread, combines the worker states into the first one and
  * then applies each distinct table partition by partition, releasing each partition after it is
- * applied (change 43 design D5). The {@link SimpleAggregateScan} emits exactly one row.
+ * applied. The {@link SimpleAggregateScan} emits exactly one row.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the worker states and tables are the
  * execution's shared state of this operator.
@@ -86,7 +86,7 @@ final class SimpleAggregate implements PhysicalOperator {
     return aggregates.clone();
   }
 
-  /** Per aggregate, its argument position when a region may compute it fused (change 136). */
+  /** Per aggregate, its argument position when a region may compute it fused. */
   List<DataPos> fusableArguments() {
     return KeyHashSchema.fusable(aggregates, List.of(), descriptor, inputScope);
   }

@@ -13,7 +13,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
-/** Plans are deterministic across repeated and concurrent planning (task 5.3). */
+/** Plans are deterministic across repeated and concurrent planning. */
 class PlannerDeterminismTest {
 
   private static final int REPEATS = 4;

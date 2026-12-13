@@ -73,11 +73,11 @@ import java.util.TreeSet;
 
 /**
  * Port of the native {@code CardinalityEstimator} and {@code CostModel} of Ladybug {@code v0.22.1}
- * over immutable plans (design D4). Estimates are computed bottom-up and cached by operator
- * identity for one optimization: plans share subtree objects, and a subtree's estimate does not
- * depend on where it sits.
+ * over immutable plans. Estimates are computed bottom-up and cached by operator identity for one
+ * optimization: plans share subtree objects, and a subtree's estimate does not depend on where it
+ * sits.
  *
- * <p>Two modes mirror the two native estimate sites (task 1.1 corrections):
+ * <p>Two modes mirror the two native estimate sites:
  *
  * <ul>
  *   <li>{@link Mode#PLANNING}, the planner's {@code append*} estimates used for join-order choice,
@@ -447,9 +447,9 @@ public final class CardinalityEstimator {
   /**
    * Native {@code literalToDouble} over the literal types Ladybug4j binds: integers widened, {@code
    * FLOAT} and {@code DOUBLE} values, {@code DATE} as days, and every timestamp type as its stored
-   * count in its own unit (change 135.8, design D4), as native's persisted column ranges are. NaN
-   * for a null literal or any other type, which keeps the fixed selectivity, as native does for a
-   * type without a tracked range.
+   * count in its own unit, as native's persisted column ranges are. NaN for a null literal or any
+   * other type, which keeps the fixed selectivity, as native does for a type without a tracked
+   * range.
    */
   private static double literalToDouble(LiteralExpression literal) {
     return switch (literal.value()) {
@@ -507,10 +507,10 @@ public final class CardinalityEstimator {
 
   /**
    * The fraction of rows {@code predicate} keeps by native's formulas, for ordering a scan's
-   * predicate stages (change 135.8, design D2): {@code 1 / distinct values} or {@code 0.01} for an
-   * equality, the range fraction for an ordered comparison of a property with a literal, and {@code
-   * 0.1} otherwise. Relationship properties read their column ranges, which logical estimates never
-   * use (design D3). Records no heuristic.
+   * predicate stages: {@code 1 / distinct values} or {@code 0.01} for an equality, the range
+   * fraction for an ordered comparison of a property with a literal, and {@code 0.1} otherwise.
+   * Relationship properties read their column ranges, which logical estimates never use. Records no
+   * heuristic.
    */
   public double passFraction(BoundExpression predicate) {
     if (PredicateForms.isEquality(predicate)) {
@@ -536,7 +536,7 @@ public final class CardinalityEstimator {
   /**
    * The unique name of the property {@code predicate} bounds when it is an ordered comparison of a
    * single-label property with a literal of known physical value, or null: the key of its range
-   * group (change 135.8, design D2).
+   * group.
    */
   public static String rangeGroupKey(BoundExpression predicate) {
     RangeBound bound = rangeBound(predicate);
@@ -708,7 +708,7 @@ public final class CardinalityEstimator {
           case HashJoin join -> hashJoin(join);
           case Intersect intersect -> intersect(intersect);
           case CrossProduct crossProduct -> crossProduct(crossProduct);
-          // A union's rows are its children's rows, and its cost theirs (change 154).
+          // A union's rows are its children's rows, and its cost theirs.
           case LogicalOperator.Union union -> {
             long cardinality = 0;
             long cost = 0;

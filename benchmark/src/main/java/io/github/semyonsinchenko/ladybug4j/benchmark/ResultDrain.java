@@ -14,10 +14,10 @@ import org.apache.arrow.vector.VectorSchemaRoot;
 import org.apache.arrow.vector.ipc.ArrowReader;
 
 /**
- * Drains one execution's result through the Arrow C Data stream, the boundary a Python client sees
- * (design D5 of change 102): exports the result into a stream this drain allocates, imports it in
- * the same JVM, reads every batch to the end with the checksum, and releases every batch and the
- * stream. Creates no object per row or value.
+ * Drains one execution's result through the Arrow C Data stream, the boundary a Python client sees:
+ * exports the result into a stream this drain allocates, imports it in the same JVM, reads every
+ * batch to the end with the checksum, and releases every batch and the stream. Creates no object
+ * per row or value.
  *
  * <p>Lifetime: one per worker; owns its consumer allocator until {@link #close()}. Not thread-safe.
  */

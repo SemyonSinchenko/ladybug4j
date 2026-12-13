@@ -25,8 +25,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 113 design D2: node and relationship values bind with the complete native type, and the
- * tranche the change does not take fails at binding, after every native check.
+ * Node and relationship values bind with the complete native type, and the unsupported uses fail at
+ * binding, after every native check.
  */
 class GraphValueBinderTest {
 

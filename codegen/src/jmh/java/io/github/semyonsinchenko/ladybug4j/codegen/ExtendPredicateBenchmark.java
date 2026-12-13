@@ -36,16 +36,16 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Change 135.16 depth ladder: one owned extend predicate stage evaluated over one decoded window of
- * {@code window} rows per operation, the way {@code ScanPredicateFilter.filter} calls it: rows
- * {@code [0, window)} of the scan chunk under an {@code ALL} selection, kept positions written to
- * an {@code int[]}. {@code interpreted} runs the build-time kernels through the expression
- * evaluator and reads the kept rows from its published selection; {@code generated} binds the stage
- * frame and runs the fused stage of the change 105 emitter ({@link GeneratedScanPredicate}). The
- * predicates are error-free single conjuncts over a {@code DOUBLE x} in {@code [0, 100)} and an
- * {@code INT64 w} in {@code [0, 1000)}, one in twelve of each null; {@code pass} is the share of
- * non-null rows each keeps (about; the thresholds below are derived from it as {@code p}), and
- * {@code depth} is the height of the expression tree:
+ * Depth ladder: one owned extend predicate stage evaluated over one decoded window of {@code
+ * window} rows per operation, the way {@code ScanPredicateFilter.filter} calls it: rows {@code [0,
+ * window)} of the scan chunk under an {@code ALL} selection, kept positions written to an {@code
+ * int[]}. {@code interpreted} runs the build-time kernels through the expression evaluator and
+ * reads the kept rows from its published selection; {@code generated} binds the stage frame and
+ * runs the fused stage of the kernel emitter ({@link GeneratedScanPredicate}). The predicates are
+ * error-free single conjuncts over a {@code DOUBLE x} in {@code [0, 100)} and an {@code INT64 w} in
+ * {@code [0, 1000)}, one in twelve of each null; {@code pass} is the share of non-null rows each
+ * keeps (about; the thresholds below are derived from it as {@code p}), and {@code depth} is the
+ * height of the expression tree:
  *
  * <ul>
  *   <li>1: {@code x < 100p}

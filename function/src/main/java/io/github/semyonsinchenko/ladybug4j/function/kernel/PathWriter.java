@@ -9,13 +9,12 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 
 /**
- * The output cursor of {@code PATH_PACK} (change 114, design D6): writes one batch's {@code
- * RECURSIVE_REL} path values into a result vector of the path layout, a struct of the {@code
- * _NODES} and {@code _RELS} lists. Each element is written field by field from a segment's value
- * through per-segment field maps fixed when the evaluator is created: result field {@code f} of a
- * node or relationship element reads source field {@code map[f]} of the segment's value, or is null
- * where the segment's tables lack that field ({@code -1}), as native {@code
- * PathExpressionEvaluator::copyFieldVectors} does.
+ * The output cursor of {@code PATH_PACK}: writes one batch's {@code RECURSIVE_REL} path values into
+ * a result vector of the path layout, a struct of the {@code _NODES} and {@code _RELS} lists. Each
+ * element is written field by field from a segment's value through per-segment field maps fixed
+ * when the evaluator is created: result field {@code f} of a node or relationship element reads
+ * source field {@code map[f]} of the segment's value, or is null where the segment's tables lack
+ * that field ({@code -1}), as native {@code PathExpressionEvaluator::copyFieldVectors} does.
  *
  * <p>Segments are the path's pattern elements in order: node values ({@link #NODE}), fixed
  * relationship values ({@link #REL}) and recursive relationship values ({@link #RECURSIVE}). Values

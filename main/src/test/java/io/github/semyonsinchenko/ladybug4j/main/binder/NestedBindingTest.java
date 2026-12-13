@@ -19,7 +19,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 112 binding over the benchmark schema, hand-derived from the pinned native bind functions
+ * Nested-type binding over the benchmark schema, hand-derived from the pinned native bind functions
  * ({@code src/function/struct}, {@code src/function/map}, {@code src/function/union}, {@code
  * src/binder/bind_expression/bind_property_expression.cpp}, {@code bind_comparison_expression.cpp},
  * {@code src/common/types/types.cpp}): complete result types and native result names, field access,
@@ -121,9 +121,9 @@ class NestedBindingTest {
   }
 
   /**
-   * Beyond native (change 135.17, D9): a property lookup on a number literal fails as on the other
-   * literal types, with native's message for {@code RETURN (5).x}; native {@code v0.22.1} drops the
-   * lookup of {@code RETURN 5.x} and returns 5.
+   * Beyond native: a property lookup on a number literal fails as on the other literal types, with
+   * native's message for {@code RETURN (5).x}; native {@code v0.22.1} drops the lookup of {@code
+   * RETURN 5.x} and returns 5.
    */
   @Test
   void aPropertyLookupOnANumberLiteralFails() {
@@ -230,7 +230,7 @@ class NestedBindingTest {
                 "Binder exception: Function UNION_VALUE did not receive correct arguments:\n"
                     + "Actual:   (INT64,INT64)\n"
                     + "Expected: (ANY) -> UNION"));
-    // Change 121: the tag is native's UINT16, now a query type.
+    // The tag is native's UINT16, now a query type.
     assertEquals(
         List.of(LogicalType.of(LogicalTypeId.UINT16)),
         types("RETURN union_extract(union_value(a := 1), 'tag')"));

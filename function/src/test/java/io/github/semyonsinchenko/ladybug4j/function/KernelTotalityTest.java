@@ -13,8 +13,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * The totality flag of kernel descriptors (change 124.9, design D5): dense kernel loops evaluate a
- * total kernel on unselected and null lanes, so no fallible definition may ever be marked total.
+ * The totality flag of kernel descriptors: dense kernel loops evaluate a total kernel on unselected
+ * and null lanes, so no fallible definition may ever be marked total.
  */
 class KernelTotalityTest {
 

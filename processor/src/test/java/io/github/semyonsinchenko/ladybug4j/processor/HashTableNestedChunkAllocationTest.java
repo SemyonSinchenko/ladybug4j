@@ -22,10 +22,10 @@ import java.util.function.IntFunction;
 import org.junit.jupiter.api.Test;
 
 /**
- * "One allocation per chunk" for nested key columns (change 108): the fixed-size nested metadata
- * (list offsets, union type IDs and offsets, validity) and every struct-field and fixed-list
- * descendant of a hash-chunk column are members of the chunk's single allocation; only list
- * children and union members, which grow with the stored data, own buffers of their own.
+ * "One allocation per chunk" for nested key columns: the fixed-size nested metadata (list offsets,
+ * union type IDs and offsets, validity) and every struct-field and fixed-list descendant of a
+ * hash-chunk column are members of the chunk's single allocation; only list children and union
+ * members, which grow with the stored data, own buffers of their own.
  */
 class HashTableNestedChunkAllocationTest {
 

@@ -12,6 +12,21 @@ pytest_plugins = ["_guard"]
 # The Java test-support classes, such as the nested stream producer, join every test JVM.
 _test_classes.install()
 
+# Release stress, interrupts, shutdown, and interpreter exit with live arrays: child processes and
+# repeated loops. They run in the slow gate (`-m slow`), the rest in `check` (`-m "not slow"`).
+SLOW_MODULES = {"test_bridge_stress", "test_interrupt", "test_connection_interrupt", "test_shutdown"}
+SLOW_TEST_PREFIX = "test_interpreter_exit"
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line("markers", "slow: runs in the slow gate, not in check")
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    for item in items:
+        if item.module.__name__ in SLOW_MODULES or item.name.startswith(SLOW_TEST_PREFIX):
+            item.add_marker(pytest.mark.slow)
+
 REPOSITORY = Path(__file__).resolve().parents[2]
 # The jar smoke run's database: Person, Organisation, Place, Tag, and their edges.
 BENCHMARK_DB = REPOSITORY / "fixtures/native-v49/optimizer/benchmark-small-db"

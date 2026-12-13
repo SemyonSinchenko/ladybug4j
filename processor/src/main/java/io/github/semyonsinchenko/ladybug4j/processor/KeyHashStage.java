@@ -3,10 +3,10 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 
 /**
- * The generated key hashing of one key schema (change 136), standing for the interpreted hash paths
- * of the hash aggregate, the distinct sink and the hash-join build and probe. It computes exactly
- * the hashes those paths compute: the key hash definition of each key type, keys combined left to
- * right by the combine definition, a null key as the native null hash.
+ * The generated key hashing of one key schema, standing for the interpreted hash paths of the hash
+ * aggregate, the distinct sink and the hash-join build and probe. It computes exactly the hashes
+ * those paths compute: the key hash definition of each key type, keys combined left to right by the
+ * combine definition, a null key as the native null hash.
  *
  * <p>Native counterpart: JVM-specific (no native counterpart).
  *

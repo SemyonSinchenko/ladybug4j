@@ -40,9 +40,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The temporal functions of change 145 over in-memory TIMESTAMP and TIMESTAMP_TZ columns, with 1
- * and 3 workers in interpreted, eager and adaptive execution and in three session zones. Expected
- * values come from {@code java.time} over the builder's input values, never from the kernels.
+ * The temporal functions over in-memory TIMESTAMP and TIMESTAMP_TZ columns, with 1 and 3 workers in
+ * interpreted, eager and adaptive execution and in three session zones. Expected values come from
+ * {@code java.time} over the builder's input values, never from the kernels.
  */
 @Timeout(600)
 class TemporalColumnsTest {

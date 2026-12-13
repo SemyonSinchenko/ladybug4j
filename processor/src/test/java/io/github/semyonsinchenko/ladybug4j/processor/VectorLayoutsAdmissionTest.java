@@ -9,7 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** Processor vector layouts follow recursive admission for every nested type (change 112). */
+/** Processor vector layouts follow recursive admission for every nested type. */
 class VectorLayoutsAdmissionTest {
 
   @Test
@@ -61,8 +61,8 @@ class VectorLayoutsAdmissionTest {
   }
 
   /**
-   * Change 113: a complete top-level NODE or REL is a struct layout of its fields, SCAN leaves
-   * included; a field-less one, and a value below another type, have no layout.
+   * A complete top-level NODE or REL is a struct layout of its fields, SCAN leaves included; a
+   * field-less one, and a value below another type, have no layout.
    */
   @Test
   void graphValuesGetStructLayoutsOnlyWhenComplete() {
@@ -88,7 +88,7 @@ class VectorLayoutsAdmissionTest {
     }
   }
 
-  /** Change 114: a graph list is a list layout, a path a struct of two graph lists. */
+  /** A graph list is a list layout, a path a struct of two graph lists. */
   @Test
   void graphListsAndPathsGetNestedLayouts() {
     LogicalType node =

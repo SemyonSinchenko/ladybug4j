@@ -23,10 +23,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 114: path values over in-memory tables end to end through binding, planning, the tracking
- * recursive extend, the path-property probe and the result collector, with hand-derived expected
- * values. Table IDs follow declaration order: {@code P} 0, then the {@code KNOWS} table 1 in its
- * group 2.
+ * Path values over in-memory tables end to end through binding, planning, the tracking recursive
+ * extend, the path-property probe and the result collector, with hand-derived expected values.
+ * Table IDs follow declaration order: {@code P} 0, then the {@code KNOWS} table 1 in its group 2.
  */
 @Timeout(120)
 class PathValueQueriesTest {
@@ -198,8 +197,8 @@ class PathValueQueriesTest {
   }
 
   /**
-   * Change 114 scenario "Ordered paths": {@code LIMIT 5} over the three paths from 0 returns all of
-   * them by ascending {@code b.id}, each equal to its unsorted value.
+   * Scenario "Ordered paths": {@code LIMIT 5} over the three paths from 0 returns all of them by
+   * ascending {@code b.id}, each equal to its unsorted value.
    */
   @Test
   void orderedPathsUnderALargerLimitEqualTheirUnsortedValues() {
@@ -216,9 +215,9 @@ class PathValueQueriesTest {
   }
 
   /**
-   * Change 114 scenario "Tracked walk equals counted walk": over a graph with parallel edges and
-   * cycles, the tracked path query returns as many rows per destination and length as the counted
-   * one, and each path's relationships form a walk from {@code a} to {@code b} in stored direction.
+   * Scenario "Tracked walk equals counted walk": over a graph with parallel edges and cycles, the
+   * tracked path query returns as many rows per destination and length as the counted one, and each
+   * path's relationships form a walk from {@code a} to {@code b} in stored direction.
    */
   @Test
   void trackedWalksEqualCountedWalks() {
@@ -292,10 +291,10 @@ class PathValueQueriesTest {
   }
 
   /**
-   * Change 114 scenario "Values with trail and acyclic", with GQL ACYCLIC (change 135.17, D12):
-   * over the cyclic graph with 1 and 3 workers, the TRAIL and ACYCLIC path values of length 1 to 3
-   * equal the walks whose {@code is_trail}, respectively {@code is_acyclic}, is true. Native's
-   * {@code path-likes-acyclic} capture also keeps walks that end at an earlier node.
+   * Scenario "Values with trail and acyclic", with GQL ACYCLIC: over the cyclic graph with 1 and 3
+   * workers, the TRAIL and ACYCLIC path values of length 1 to 3 equal the walks whose {@code
+   * is_trail}, respectively {@code is_acyclic}, is true. Native's {@code path-likes-acyclic}
+   * capture also keeps walks that end at an earlier node.
    */
   @Test
   void trailAndAcyclicPathValuesAreTheWalksOfTheirSemantic() {

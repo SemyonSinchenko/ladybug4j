@@ -17,9 +17,9 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueExceptio
  * Int128Definitions}.
  *
  * <p>Results are exact: where native computes in a narrower type and wraps, or rounds a floating
- * value twice, the definition fails or rounds once instead (change 123, design P5). A decimal's
- * comparison, {@code %}, negation, hash and order key are the definitions of its physical integer
- * type, because its stored integers never reach that type's limits.
+ * value twice, the definition fails or rounds once instead. A decimal's comparison, {@code %},
+ * negation, hash and order key are the definitions of its physical integer type, because its stored
+ * integers never reach that type's limits.
  *
  * <p>Shape rule: see {@link ComparisonDefinitions}.
  */
@@ -28,7 +28,7 @@ public final class DecimalDefinitions {
   private DecimalDefinitions() {}
 
   // Exact comparisons of two INT128-backed values at different scales, a decimal with a decimal or
-  // an INT128 (change 135.17, D5), where native compares DOUBLE casts: the operand with the smaller
+  // an INT128, where native compares DOUBLE casts: the operand with the smaller
   // scale is multiplied by 10^(scale difference), the other by 1. See Int128Math.compareScaled.
 
   public static boolean equalsDecimal128Scaled(
@@ -442,7 +442,7 @@ public final class DecimalDefinitions {
     return Int128Math.multiplyHigh(leftLow, leftHigh, right, (right < 0 ? -1L : 0L));
   }
 
-  // * capped at precision 38 (change 135.17, D13): an integer operand's DECIMAL(d, 0) can take the
+  // * capped at precision 38: an integer operand's DECIMAL(d, 0) can take the
   // product past precision 38 where native binds, so the result precision is capped and the
   // product checked against the result bound 10^38, a 128-bit product of one narrow and one
   // 128-bit operand. A product beyond the INT128 range fails too.
@@ -3560,7 +3560,7 @@ public final class DecimalDefinitions {
 
   // A negative value fails before rounding, as for the narrower widths; every other value rounds
   // half away from zero and fits, because |value| < 10^38. Native checks against INT128's limits
-  // with UINT128's maximum, so every INT128-backed decimal fails there (change 135.17, D11).
+  // with UINT128's maximum, so every INT128-backed decimal fails there.
 
   public static long castDecimal128ToUInt128Low(
       long valueLow, long valueHigh, long factorLow, long factorHigh) {

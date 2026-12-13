@@ -7,8 +7,8 @@ import org.apache.arrow.memory.BufferAllocator;
 import org.apache.arrow.memory.ForeignAllocation;
 
 /**
- * The audited Arrow-address boundary, relocated from the stage-01 spike by stage 05 and reduced to
- * the smallest possible surface: this class contains the repository's only {@code ArrowBuf
+ * The audited Arrow-address boundary, relocated from the feasibility spike and reduced to the
+ * smallest possible surface: this class contains the repository's only {@code ArrowBuf
  * .memoryAddress()} call and only raw-address {@code MemorySegment} construction. Source and
  * bytecode checks reject use or reference from anywhere else, and generated code must not reference
  * this package at all. Everything above the memory layer receives only bounded segments and lease

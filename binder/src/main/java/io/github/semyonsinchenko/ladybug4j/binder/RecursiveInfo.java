@@ -19,15 +19,15 @@ import java.util.Optional;
  * destination table of the relationship tables. The intermediate relationship's entries are the
  * relationship tables. Both are bound in a cleared scope and are not part of the query graph.
  *
- * <p>The value of the recursive relationship (change 114) is a {@code RECURSIVE_REL} whose {@code
- * _NODES} elements carry the intermediate node's base fields and {@code nodeProperties}, and whose
- * {@code _RELS} elements carry the relationship's base fields and {@code relProperties}: every
- * property, or exactly the comprehension's projection lists when it has them, in list order, as
- * native {@code createRecursiveQueryRel} binds them. {@code valueType} is that type, built once.
+ * <p>The value of the recursive relationship is a {@code RECURSIVE_REL} whose {@code _NODES}
+ * elements carry the intermediate node's base fields and {@code nodeProperties}, and whose {@code
+ * _RELS} elements carry the relationship's base fields and {@code relProperties}: every property,
+ * or exactly the comprehension's projection lists when it has them, in list order, as native {@code
+ * createRecursiveQueryRel} binds them. {@code valueType} is that type, built once.
  *
- * <p>A shortest-path kind (change 152) records its {@link RecursiveSearch}; a weighted one also the
- * {@code WSHORTEST} weight, a property of the intermediate relationship, and the virtual {@code
- * _COST} property, native's hidden {@code <name>_cost} column, that {@code cost} returns.
+ * <p>A shortest-path kind records its {@link RecursiveSearch}; a weighted one also the {@code
+ * WSHORTEST} weight, a property of the intermediate relationship, and the virtual {@code _COST}
+ * property, native's hidden {@code <name>_cost} column, that {@code cost} returns.
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */

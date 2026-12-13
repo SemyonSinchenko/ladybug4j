@@ -4,10 +4,10 @@ import io.github.semyonsinchenko.ladybug4j.processor.AggregateStep;
 import java.util.List;
 
 /**
- * The generated update of one aggregate sink (change 136): its aggregates in order, with their
- * state offsets, which are part of the generated code and so of the cache key. {@code DISTINCT}
- * aggregates are listed and skipped. Built only for a schema whose every other aggregate has a
- * generated form ({@link #unsupported}).
+ * The generated update of one aggregate sink: its aggregates in order, with their state offsets,
+ * which are part of the generated code and so of the cache key. {@code DISTINCT} aggregates are
+ * listed and skipped. Built only for a schema whose every other aggregate has a generated form
+ * ({@link #unsupported}).
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  *

@@ -4,8 +4,8 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 
 /**
  * A native pass this stage does not implement: it returns its input unchanged. Each is used only
- * where skipping it preserves results (design D5) and is disclosed as a placeholder in the support
- * output and the trace.
+ * where skipping it preserves results and is disclosed as a placeholder in the support output and
+ * the trace.
  */
 final class PlaceholderPass implements OptimizerPass {
 

@@ -29,13 +29,12 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Change 124.9 Phase 1: one 2048-row batch of an interpreted kernel over the design's grid - shape,
- * input selection form, selectivity (the share of input rows the selection keeps, and the share of
- * them the filter passes), and null share. {@code x < c} runs as a filter, {@code x + y} and Kleene
- * {@code a AND b} as evaluations. Change 135.18 adds the per-row shapes: a string equality and
- * {@code CONTAINS} against a constant and an internal-ID equality, all as filters. Run the same
- * class on HEAD and on the change for the current and the new loop shapes. A smoke measurement, not
- * a benchmark conclusion.
+ * One 2048-row batch of an interpreted kernel over a grid - shape, input selection form,
+ * selectivity (the share of input rows the selection keeps, and the share of them the filter
+ * passes), and null share. {@code x < c} runs as a filter, {@code x + y} and Kleene {@code a AND b}
+ * as evaluations. The per-row shapes are a string equality and {@code CONTAINS} against a constant
+ * and an internal-ID equality, all as filters. Run the same class on HEAD and on the change for the
+ * current and the new loop shapes. A smoke measurement, not a benchmark conclusion.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)

@@ -7,9 +7,9 @@ import java.util.regex.Pattern;
  * Stable Java-side identity of a logical type.
  *
  * <p>The code and name are explicit metadata values and never come from a Java enum ordinal or an
- * Arrow type ordinal. This name-level stage-02 contract does not claim that its code is a native
- * {@code LogicalTypeID} encoding; later storage stages may introduce native encodings only after
- * fixture verification.
+ * Arrow type ordinal. This name-level contract does not claim that its code is a native {@code
+ * LogicalTypeID} encoding; later storage work may introduce native encodings only after fixture
+ * verification.
  *
  * <p>Lifetime: a type descriptor is immutable metadata fixed for the lifetime of a plan or catalog
  * snapshot ({@code IMMUTABLE_PLAN}).

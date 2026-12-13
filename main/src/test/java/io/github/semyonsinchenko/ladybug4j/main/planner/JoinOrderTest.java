@@ -38,9 +38,9 @@ import java.util.OptionalDouble;
 import org.junit.jupiter.api.Test;
 
 /**
- * Cost-based join order (task 5.1) and the planner SIP prohibitions (task 5.2): statistics choose
- * the start node, equal costs keep the first enumerated plan, every choice keeps reference results,
- * and prohibitions follow the planner estimates.
+ * Cost-based join order and the planner SIP prohibitions: statistics choose the start node, equal
+ * costs keep the first enumerated plan, every choice keeps reference results, and prohibitions
+ * follow the planner estimates.
  */
 class JoinOrderTest {
 

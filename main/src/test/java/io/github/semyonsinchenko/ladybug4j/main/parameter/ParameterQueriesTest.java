@@ -44,9 +44,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 120 end to end: parameterized queries over an in-memory graph return hand-derived results
- * with 1 and 3 workers in interpreted, eager and adaptive execution, and a cancelled parameterized
- * execution leaves its counters at their baseline.
+ * End to end, parameterized queries over an in-memory graph return hand-derived results with 1 and
+ * 3 workers in interpreted, eager and adaptive execution, and a cancelled parameterized execution
+ * leaves its counters at their baseline.
  *
  * <p>Graph: {@code N} persons {@code P(id, grp = id % 4)}; person {@code i} knows {@code i + 1}
  * unless {@code i % 3 == 2} or {@code i} is the last person.

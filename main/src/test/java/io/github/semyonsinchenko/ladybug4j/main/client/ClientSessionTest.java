@@ -131,7 +131,7 @@ class ClientSessionTest {
         });
   }
 
-  // Handles (task 3.1)
+  // Handles
 
   @Test
   void neverIssuedForeignAndStaleHandlesHaveDistinctCodes() {
@@ -220,7 +220,7 @@ class ClientSessionTest {
     return rows;
   }
 
-  // Prepare (task 3.2)
+  // Prepare
 
   @Test
   void aPreparedHandleHoldsNoResultBytesAndFailedPreparesCreateNoHandle() {
@@ -254,7 +254,7 @@ class ClientSessionTest {
     }
   }
 
-  // Run (task 3.3)
+  // Run
 
   @Test
   @Timeout(60)
@@ -315,7 +315,7 @@ class ClientSessionTest {
     }
   }
 
-  // Cancel (task 3.4)
+  // Cancel
 
   @Test
   @Timeout(120)
@@ -468,7 +468,7 @@ class ClientSessionTest {
     }
   }
 
-  // Close ordering (task 3.5)
+  // Close ordering
 
   @Test
   @Timeout(120)
@@ -855,7 +855,7 @@ class ClientSessionTest {
     }
   }
 
-  // Concurrent sessions (task 3.6)
+  // Concurrent sessions
 
   @Test
   @Timeout(180)
@@ -909,7 +909,7 @@ class ClientSessionTest {
     }
   }
 
-  // Tables (tasks 4.3 to 4.6)
+  // Tables
 
   @Test
   void theCatalogTableListsThePrimaryKeyWithItsIndexMode() {

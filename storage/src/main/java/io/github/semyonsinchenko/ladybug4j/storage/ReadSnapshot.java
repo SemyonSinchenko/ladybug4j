@@ -20,7 +20,7 @@ public final class ReadSnapshot {
 
   private final PageFile file;
   private final long sequence;
-  // Whether this snapshot holds the file's shared record lock (change 131.1, exclusive reads).
+  // Whether this snapshot holds the file's shared record lock (exclusive reads).
   private final boolean locked;
   private final java.util.concurrent.atomic.AtomicBoolean released =
       new java.util.concurrent.atomic.AtomicBoolean();

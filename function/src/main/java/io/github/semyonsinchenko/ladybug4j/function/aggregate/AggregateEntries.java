@@ -12,8 +12,8 @@ import java.util.Arrays;
  * column whose entries start {@code prefix} state bytes into an entry starts at {@code bases[s] +
  * capacities[s] * prefix}. {@code stores[s]} holds the area's out-of-line string state. {@link
  * #set} gives entry {@code i} slot {@code i}; {@link #defineSlot} and {@link #point} let the
- * entries of one batch share the slots of the few state areas they live in (change 135.3), so
- * pointing an entry stores no reference.
+ * entries of one batch share the slots of the few state areas they live in, so pointing an entry
+ * stores no reference.
  *
  * <p>{@link #growable(int)} entries start small and grow through {@link #ensure(int)}, which the
  * caller invokes once at each batch boundary; {@link #AggregateEntries(int)} sizes them up front.
@@ -137,7 +137,7 @@ public final class AggregateEntries {
     if (areas == 1) {
       // One state area, the common case of a batch whose groups live in one chunk: the grouping is
       // the identity, filled without the counting passes, whose increments of one counter form a
-      // store-to-load chain per entry (change 135.18).
+      // store-to-load chain per entry.
       for (int i = 0; i < count; i++) {
         byArea[i] = i;
       }
@@ -163,10 +163,10 @@ public final class AggregateEntries {
   }
 
   /**
-   * Groups entries {@code [0, count)} by state area for a generated update (change 136), exactly as
-   * the interpreted updates group them, and returns the number of areas; then {@link #byArea()},
-   * {@link #areaEnds()}, {@link #rows()}, {@link #regions()}, {@link #bases()} and {@link
-   * #capacities()} describe the batch. The arrays are borrowed for the batch, never copied.
+   * Groups entries {@code [0, count)} by state area for a generated update, exactly as the
+   * interpreted updates group them, and returns the number of areas; then {@link #byArea()}, {@link
+   * #areaEnds()}, {@link #rows()}, {@link #regions()}, {@link #bases()} and {@link #capacities()}
+   * describe the batch. The arrays are borrowed for the batch, never copied.
    */
   public int groupForStage(int count) {
     return groupByArea(count);

@@ -28,11 +28,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 136 tasks 5.1 and 5.2: the expression region feeding an aggregate sink computes the
- * aggregate's argument-only columns inside the sink's generated update instead of writing them
- * (query-specific-simd "Fused aggregate arguments" and "Operator stage error order"). Every query
- * returns the interpreted rows, or fails with the interpreted error, with 1 and 4 workers over more
- * rows than one batch.
+ * The expression region feeding an aggregate sink computes the aggregate's argument-only columns
+ * inside the sink's generated update instead of writing them (query-specific-simd "Fused aggregate
+ * arguments" and "Operator stage error order"). Every query returns the interpreted rows, or fails
+ * with the interpreted error, with 1 and 4 workers over more rows than one batch.
  */
 @Timeout(900)
 class FusedArgumentQueriesTest {

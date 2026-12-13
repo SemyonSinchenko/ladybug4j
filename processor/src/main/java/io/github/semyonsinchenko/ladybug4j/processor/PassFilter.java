@@ -1,10 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 /**
- * Which probe tuples one pass of a spilled hash join decides (change 140, design D5): those whose
- * key hash falls into the pass's partitions and, for a sub-partition pass, whose hash bits {@code
- * [shift, shift + bits)} equal the pass's value; and probe tuples with a null key in the first pass
- * only.
+ * Which probe tuples one pass of a spilled hash join decides: those whose key hash falls into the
+ * pass's partitions and, for a sub-partition pass, whose hash bits {@code [shift, shift + bits)}
+ * equal the pass's value; and probe tuples with a null key in the first pass only.
  *
  * <p>Lifetime: immutable, one per pass; read by the probe's workers.
  */

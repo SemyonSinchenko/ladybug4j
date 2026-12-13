@@ -456,7 +456,7 @@ final class GraphPatternBinder {
     }
     RecursiveSearch search = RecursiveSearch.of(pattern.relType());
     // Native bindVariableLengthRelBound; Ladybug4j also requires it of the weighted kinds, whose
-    // lower bound native ignores (change 152, design D2).
+    // lower bound native ignores.
     if (search.shortest() && lowerBound != 1) {
       throw new BinderException(
           BINDER

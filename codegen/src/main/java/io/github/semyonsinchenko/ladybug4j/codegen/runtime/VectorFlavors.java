@@ -8,11 +8,10 @@ import jdk.incubator.vector.VectorOperators;
 import jdk.incubator.vector.VectorSpecies;
 
 /**
- * The compare-to-bitmask flavor of compiled filter stages (change 151.3): one whole 64-row word of
- * a fixed-width column compared with a constant, as one result word whose bit {@code i} is row
- * {@code firstRow + i}. Values compare as the signed {@code ComparisonDefinitions} do; the caller
- * ANDs the word once with the validity and selection words, so null rows' bytes are compared but
- * never kept.
+ * The compare-to-bitmask flavor of compiled filter stages: one whole 64-row word of a fixed-width
+ * column compared with a constant, as one result word whose bit {@code i} is row {@code firstRow +
+ * i}. Values compare as the signed {@code ComparisonDefinitions} do; the caller ANDs the word once
+ * with the validity and selection words, so null rows' bytes are compared but never kept.
  *
  * <p>The caller passes only words whose 64 rows lie inside the batch, so every lane load is in
  * bounds. The operator is one of the {@code EQ}, {@code NE}, {@code LT}, {@code LE}, {@code GT},

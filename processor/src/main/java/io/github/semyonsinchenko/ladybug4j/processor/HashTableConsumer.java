@@ -3,11 +3,11 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import io.github.semyonsinchenko.ladybug4j.common.spill.SpillableConsumer;
 
 /**
- * One sink worker's hash-table state as a spillable consumer (change 138, design D1): an
- * aggregate's partitions of the main table and of every {@code DISTINCT} aggregate's table, or a
- * join build's partitions of its table (change 140). Sealing turns each partition's chunks since
- * the last seal into a {@link HashTableRun}; after {@link #finishSink} the consumer has no open
- * state and its runs are the published state its reader loads.
+ * One sink worker's hash-table state as a spillable consumer: an aggregate's partitions of the main
+ * table and of every {@code DISTINCT} aggregate's table, or a join build's partitions of its table.
+ * Sealing turns each partition's chunks since the last seal into a {@link HashTableRun}; after
+ * {@link #finishSink} the consumer has no open state and its runs are the published state its
+ * reader loads.
  *
  * <p>Threading: the owning worker calls {@link #checkGrant()} once per batch and {@link
  * #finishSink} at its combine. {@link #openBytes()} computes the open bytes on the owning thread
@@ -89,7 +89,7 @@ final class HashTableConsumer extends SpillableConsumer {
   protected void seal() {
     // Half the margin below the seal threshold (half the fair share, less one batch's growth) stays
     // open, split over the tables by their open bytes, so a seal makes few large runs and the open
-    // chunks keep filling (design D2).
+    // chunks keep filling.
     long keep = finishing ? 0 : Math.max(0, (entitlement() / 2 - batchGrowthBytes()) / 2);
     long open = openBytes();
     for (int t = 0; t < partitions.length; t++) {

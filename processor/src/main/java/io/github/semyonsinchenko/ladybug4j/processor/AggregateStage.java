@@ -4,9 +4,9 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
 
 /**
- * The generated stages of one hash or simple aggregate sink (change 136): the hashing of its group
- * keys and of each {@code DISTINCT} aggregate's argument. A part without a generated form is {@code
- * null}, and the sink runs that part interpreted.
+ * The generated stages of one hash or simple aggregate sink: the hashing of its group keys and of
+ * each {@code DISTINCT} aggregate's argument. A part without a generated form is {@code null}, and
+ * the sink runs that part interpreted.
  *
  * <p>Native counterpart: JVM-specific (no native counterpart).
  *
@@ -49,9 +49,9 @@ public interface AggregateStage extends OperatorStage {
       long[] multiplicities);
 
   /**
-   * Whether the sink verifies the generated update (verification mode, change 136): it runs the
-   * generated update and the interpreted one from the same state on every batch, keeps the
-   * interpreted result, and fails at the first difference.
+   * Whether the sink verifies the generated update (verification mode): it runs the generated
+   * update and the interpreted one from the same state on every batch, keeps the interpreted
+   * result, and fails at the first difference.
    */
   default boolean verifies() {
     return false;

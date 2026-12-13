@@ -187,8 +187,7 @@ public record IndexDescriptor(
 
   /**
    * The access-path disclosure of this descriptor: mode, selected index, reason, and rebuild
-   * estimate. The optimizer (stage 17) and physical runtime (stage 19) can consume it without
-   * re-deriving capabilities.
+   * estimate. The optimizer and physical runtime can consume it without re-deriving capabilities.
    */
   public record IndexAccessPath(
       IndexAccessMode mode, String indexName, String reason, long estimatedRebuildBytes) {

@@ -28,7 +28,7 @@ import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** Stage IR construction, validation, constant slots, and the canonical form (design D2). */
+/** Stage IR construction, validation, constant slots, and the canonical form. */
 class StageIRTest {
 
   private static KernelDescriptor kernel(ScalarImplementation implementation, PhysicalTypeId type) {

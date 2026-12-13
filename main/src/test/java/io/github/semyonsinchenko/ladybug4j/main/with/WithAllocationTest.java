@@ -37,14 +37,14 @@ import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 115 scenario "Warm carried batches": a carried projection with a filter, followed by a
- * correlated join, adds per steady-state batch no worker heap beyond the batch shell budget of the
- * operators its plan contains. The query aggregates, so streamed result batches stay out of the
- * measurement.
+ * Scenario "Warm carried batches": a carried projection with a filter, followed by a correlated
+ * join, adds per steady-state batch no worker heap beyond the batch shell budget of the operators
+ * its plan contains. The query aggregates, so streamed result batches stay out of the measurement.
  */
 @Timeout(300)
 class WithAllocationTest {
@@ -155,6 +155,7 @@ class WithAllocationTest {
    * operators.
    */
   @Test
+  @Tag("allocation")
   void warmCarriedBatchesStayWithinTheShellBudget() {
     // Warms the JIT for the shape.
     measure(query(N), 6);

@@ -61,17 +61,17 @@ public final class OrderKeyDefinitions {
   }
 
   /**
-   * The bits of a {@code DOUBLE} order key in the total order of {@link Double#compare} (change
-   * 135.17 D3, {@code beyond-native}): every NaN, of any sign and payload, is first replaced by the
-   * canonical NaN; then all bits are inverted when the sign bit is set, otherwise only the sign bit
-   * is flipped; then all are inverted by {@code mask}. So the keys order numerically, -0.0 before
-   * 0.0, and every NaN after {@code +inf} and equal to every other NaN. Native's encoder inverts by
-   * {@code value < 0} instead, which puts -0.0 first and a NaN with the sign bit set among the
-   * negative values.
+   * The bits of a {@code DOUBLE} order key in the total order of {@link Double#compare} ({@code
+   * beyond-native}): every NaN, of any sign and payload, is first replaced by the canonical NaN;
+   * then all bits are inverted when the sign bit is set, otherwise only the sign bit is flipped;
+   * then all are inverted by {@code mask}. So the keys order numerically, -0.0 before 0.0, and
+   * every NaN after {@code +inf} and equal to every other NaN. Native's encoder inverts by {@code
+   * value < 0} instead, which puts -0.0 first and a NaN with the sign bit set among the negative
+   * values.
    */
   public static long normalizeDouble(double value, long mask) {
     long bits = Double.doubleToRawLongBits(value);
-    // Branch-free (change 135.13: random signs mispredicted the branch on every other row).
+    // Branch-free (random signs mispredicted the branch on every other row).
     // nan is all ones exactly when the magnitude exceeds +inf.
     long nan = (0x7FF0000000000000L - (bits & Long.MAX_VALUE)) >> 63;
     long canonical = (bits & ~nan) | (0x7FF8000000000000L & nan);

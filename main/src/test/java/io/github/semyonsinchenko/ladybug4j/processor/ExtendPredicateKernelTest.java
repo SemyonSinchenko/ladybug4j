@@ -36,12 +36,11 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * The generated kernel of an extend's owned predicates (change 135.16, change 135.2 step 3) against
- * the interpreted predicates and a row-by-row Java reference, over a seeded graph with hubs at and
- * around the batch capacity, empty lists and null properties: every mode (interpreted, eager,
- * adaptive) returns the reference's rows, and a conjunct that may raise, owned behind its guards,
- * raises exactly where the reference evaluates it on a failing row, with the same error in every
- * mode.
+ * The generated kernel of an extend's owned predicates against the interpreted predicates and a
+ * row-by-row Java reference, over a seeded graph with hubs at and around the batch capacity, empty
+ * lists and null properties: every mode (interpreted, eager, adaptive) returns the reference's
+ * rows, and a conjunct that may raise, owned behind its guards, raises exactly where the reference
+ * evaluates it on a failing row, with the same error in every mode.
  *
  * <p>Planted edges: every 97th has {@code w = 0} under a false guard ({@code x = -1}), every 83rd
  * {@code w = 0} under a null guard ({@code x} null), and every 89th the overflowing {@code w =
@@ -72,9 +71,9 @@ class ExtendPredicateKernelTest {
   private static final long EPOCH_2024 = 1_704_067_200_000_000L;
 
   /**
-   * Bound-side node properties (change 145.1), derived from the node ID so the seeded edges stay as
-   * they were: {@code k} null at every 7th node, {@code z} zero at every 11th, and the timestamp
-   * {@code c} null at every 13th.
+   * Bound-side node properties, derived from the node ID so the seeded edges stay as they were:
+   * {@code k} null at every 7th node, {@code z} zero at every 11th, and the timestamp {@code c}
+   * null at every 13th.
    */
   private static Long k(long node) {
     return node % 7 == 0 ? null : (node * 37) % 1000;
@@ -261,11 +260,11 @@ class ExtendPredicateKernelTest {
               "To Decimal Cast Failed"));
 
   /**
-   * Conjuncts over bound-side values (change 145.1), evaluated per served parent: the bound node's
-   * nullable {@code k}, zero-or-positive {@code z} and timestamp {@code c} against the
-   * relationship; the a05 shape ({@code e.ts - a.c < INTERVAL}); a flat subexpression computed once
-   * per parent; a CASE and an OR over a null bound value; divisions guarded by a bound-side
-   * conjunct; and failures at kept rows, one of them in the flat subexpression alone.
+   * Conjuncts over bound-side values, evaluated per served parent: the bound node's nullable {@code
+   * k}, zero-or-positive {@code z} and timestamp {@code c} against the relationship; the a05 shape
+   * ({@code e.ts - a.c < INTERVAL}); a flat subexpression computed once per parent; a CASE and an
+   * OR over a null bound value; divisions guarded by a bound-side conjunct; and failures at kept
+   * rows, one of them in the flat subexpression alone.
    */
   private static final List<Case> BOUND_SIDE =
       List.of(
@@ -404,7 +403,7 @@ class ExtendPredicateKernelTest {
   /**
    * Temporal b01's shape: the plan extends {@code t1} and {@code t2} from the same bound node, so
    * {@code t1} is a sibling unflat list, not a bound-side value, and the relating conjuncts stay in
-   * filters (change 159 takes that shape up).
+   * filters.
    */
   @Test
   void aSiblingExtendsListIsNotABoundSideValue() {
@@ -553,9 +552,9 @@ class ExtendPredicateKernelTest {
   }
 
   /**
-   * A guard over the bound node is a bound-side value (change 145.1): the extend owns it and the
-   * division behind it, and the division runs only at the rows it kept, so no {@code w = 0} row
-   * (which never exceeds a node ID) raises.
+   * A guard over the bound node is a bound-side value: the extend owns it and the division behind
+   * it, and the division runs only at the rows it kept, so no {@code w = 0} row (which never
+   * exceeds a node ID) raises.
    */
   @Test
   void aBoundSideGuardIsOwnedWithTheDivisionItGuards() {
@@ -582,10 +581,9 @@ class ExtendPredicateKernelTest {
   }
 
   /**
-   * The window diagnostics (change 135.16 task 1.2): with the JFR event enabled, the extend reports
-   * per stage how many windows it evaluated and their sizes. The first stage sees every
-   * relationship of the graph, in windows of at most the batch capacity; the second only the
-   * first's survivors.
+   * The window diagnostics: with the JFR event enabled, the extend reports per stage how many
+   * windows it evaluated and their sizes. The first stage sees every relationship of the graph, in
+   * windows of at most the batch capacity; the second only the first's survivors.
    */
   @Test
   void theScanPredicateWindowsEventCountsTheDecodedWindows(
@@ -679,7 +677,7 @@ class ExtendPredicateKernelTest {
             "MATCH (a:N)-[e:R]->(b:N) WHERE e.x > 0.0 AND 1000 / e.w > 1 RETURN count(*);",
             "MATCH (a:N)-[e:R]->(b:N) WHERE CASE WHEN e.x > 0.0 THEN e.w * 1000000000000000"
                 + " ELSE 0 END > 5 RETURN count(*);",
-            // Bound-side stages (change 145.1), evaluated per served parent.
+            // Bound-side stages, evaluated per served parent.
             "MATCH (a:N)-[e:R]->(b:N) WHERE e.ts - a.c < INTERVAL('7 days') RETURN count(*);",
             "MATCH (a:N)-[e:R]->(b:N) WHERE e.w > a.k AND 1000 / (e.w - a.k) > 1"
                 + " RETURN count(*);");

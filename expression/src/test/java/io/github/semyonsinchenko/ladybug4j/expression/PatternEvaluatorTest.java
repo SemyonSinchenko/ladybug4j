@@ -27,9 +27,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 113, design D4: the node/rel pattern evaluator assembles a value from its field children
- * through {@code PATTERN_PACK}, null exactly where {@code _ID} is null, with flat children
- * broadcast; {@code LABEL} reads the table-indexed label list. Expected values are hand-derived.
+ * The node/rel pattern evaluator assembles a value from its field children through {@code
+ * PATTERN_PACK}, null exactly where {@code _ID} is null, with flat children broadcast; {@code
+ * LABEL} reads the table-indexed label list. Expected values are hand-derived.
  */
 @Timeout(300)
 class PatternEvaluatorTest {

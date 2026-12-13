@@ -37,7 +37,7 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
-/** Copy-on-write rewrites, operator IDs, estimates, and planner-output shape (design D1–D3). */
+/** Copy-on-write rewrites, operator IDs, estimates, and planner-output shape. */
 class OptimizablePlanTest {
 
   @Test

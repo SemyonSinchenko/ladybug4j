@@ -111,7 +111,7 @@ public interface NodeTableSource {
    * Looks up every visible row offset of the secondary key at {@code keys[position]} in the index
    * {@code indexName}, in ascending offset order, into {@code out} and returns the filled count, at
    * most {@code maxResults}; {@link IndexReadContext#truncated()} reports a cut-off. A source that
-   * declares no secondary index refuses deterministically (change 129.3).
+   * declares no secondary index refuses deterministically.
    */
   default int lookupSecondary(
       String indexName,

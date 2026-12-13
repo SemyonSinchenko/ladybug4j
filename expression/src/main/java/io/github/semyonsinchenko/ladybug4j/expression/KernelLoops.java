@@ -8,9 +8,9 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import java.lang.foreign.MemorySegment;
 
 /**
- * The operation-free parts of the generated kernels' dense loops (change 124.9, design D1-D5): the
- * per-batch choice of a dense loop from exact batch facts, the lanes of one 64-row word, and the
- * word-at-a-time stores of a word's results.
+ * The operation-free parts of the generated kernels' dense loops: the per-batch choice of a dense
+ * loop from exact batch facts, the lanes of one 64-row word, and the word-at-a-time stores of a
+ * word's results.
  *
  * <p>A dense loop walks the result positions {@code [from, to)} one 64-row word at a time: an outer
  * loop over words, and a counted inner loop over the word's lanes that reads every operand at
@@ -56,12 +56,11 @@ final class KernelLoops {
 
   /**
    * Whether every bitmap the dense loop reads or writes a word at a time is padded through the
-   * loop's last position, so its word loads and stores need no end-of-buffer path (change 124.11,
-   * design D1): the validity of every unflat operand that may hold a null, the values of every
-   * unflat Boolean operand (bit {@code i} of {@code booleanOperands} for operand {@code i}), and in
-   * result mode the output's validity and Boolean values. Every bitmap the engine allocates passes;
-   * a foreign or sliced one may not, and its batch runs the per-row loops instead. Checked once per
-   * batch, before the loop.
+   * loop's last position, so its word loads and stores need no end-of-buffer path: the validity of
+   * every unflat operand that may hold a null, the values of every unflat Boolean operand (bit
+   * {@code i} of {@code booleanOperands} for operand {@code i}), and in result mode the output's
+   * validity and Boolean values. Every bitmap the engine allocates passes; a foreign or sliced one
+   * may not, and its batch runs the per-row loops instead. Checked once per batch, before the loop.
    */
   static boolean wordsReadable(
       Operand[] operands,

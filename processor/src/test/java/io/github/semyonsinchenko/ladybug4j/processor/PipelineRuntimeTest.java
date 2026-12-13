@@ -35,9 +35,9 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * The processor runtime over test-only operators: finalize-once and dependency order (task 5.2),
- * first-error propagation, cancellation, the join timeout, and balances on every path (5.3), the
- * result collector's expansion, multiplicity, and ordering (5.1), the streaming operators' in-place
+ * The processor runtime over test-only operators: finalize-once and dependency order, first-error
+ * propagation, cancellation, the join timeout, and balances on every path (5.3), the result
+ * collector's expansion, multiplicity, and ordering (5.1), the streaming operators' in-place
  * selection edits (4.3, 4.4), and steady-state allocation budgets (4.3, 4.4).
  */
 class PipelineRuntimeTest {
@@ -178,10 +178,10 @@ class PipelineRuntimeTest {
   }
 
   /**
-   * Changes 115 and 142: an accumulate whose payloads lie in two unflat groups stores one tuple per
-   * input batch with both groups' rows as lists, repeated for the multiplicity, and its scan emits
-   * each stored tuple as one batch, so the parent sees every tuple of the input once: the cross
-   * product of both groups times the multiplicity.
+   * An accumulate whose payloads lie in two unflat groups stores one tuple per input batch with
+   * both groups' rows as lists, repeated for the multiplicity, and its scan emits each stored tuple
+   * as one batch, so the parent sees every tuple of the input once: the cross product of both
+   * groups times the multiplicity.
    */
   @Test
   void anAccumulateOverTwoUnflatGroupsReturnsEveryTupleOnce() {
@@ -234,9 +234,9 @@ class PipelineRuntimeTest {
   }
 
   /**
-   * Change 117 (I7): the one-row-per-batch scan of an empty accumulate yields its row of nulls with
-   * a one-row window in every column, including the column of a single-state chunk, whose chunk the
-   * scan does not reset.
+   * The one-row-per-batch scan of an empty accumulate yields its row of nulls with a one-row window
+   * in every column, including the column of a single-state chunk, whose chunk the scan does not
+   * reset.
    */
   @Test
   void theNullRowOfAnEmptyAccumulateCoversItsSingleStateColumn() {

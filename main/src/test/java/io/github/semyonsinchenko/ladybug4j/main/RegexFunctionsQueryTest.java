@@ -23,11 +23,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The regex functions of change 156.1 end to end. Constants fold through the execution engine and
- * must give native {@code v0.22.1}'s values and errors from {@code string.test} and {@code
- * string_param_cast.test}, and from the native library for the escape, rewrite, empty-match and
- * invalid-pattern rules. Columns of values and of patterns run the per-row kernels in every codegen
- * mode with 1 and 4 workers.
+ * The regex functions end to end. Constants fold through the execution engine and must give native
+ * {@code v0.22.1}'s values and errors from {@code string.test} and {@code string_param_cast.test},
+ * and from the native library for the escape, rewrite, empty-match and invalid-pattern rules.
+ * Columns of values and of patterns run the per-row kernels in every codegen mode with 1 and 4
+ * workers.
  */
 @Timeout(600)
 class RegexFunctionsQueryTest {

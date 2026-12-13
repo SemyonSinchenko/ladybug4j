@@ -142,13 +142,13 @@ A placeholder consists of the correctly located public contract, semantic docume
 
 ## Change order
 
-Changes run strictly one at a time, in the order of this table (ordered on 2026-12-13 around the three goals of the thesis; ids follow that order). Numbers are stable identifiers; the table is the execution order. A change may rely only on the implemented baseline (`openspec/history/changes.md`) and on changes earlier in this table. New changes receive the next free number (030 or higher) and are inserted by the maintainer. Change ids are three digits from 001, renumbered on 2026-12-12 after the archive was purged; ids without a leading zero (01-161 and their dotted forms such as 104.5) are legacy ids of the changes indexed in `openspec/history/changes.md`, and new text cites them as `legacy 104.5`. Ids follow the execution order (renumbered on 2026-12-13). The draft numbers of 2026-12-10/11 map as: 162-165 -> 001-004, 180 -> 005, 181 -> 009, 182 -> 026, 183 -> 028, 184 -> 027, 205 -> 029, 206 -> 008, 207 -> 018, 166 -> 010, 167 -> 011, 168 -> 013, 169-172 -> 019-022, 173 -> 014, 174 -> 015, 175 -> 012, 176 -> 016, 177-179 -> 023-025. Every follow-up a change hands on becomes a draft stub in the same change and is listed here.
+Changes run strictly one at a time, in the order of this table (ordered on 2026-12-13 around the three goals of the thesis; ids follow that order). Numbers are stable identifiers; the table is the execution order. A change may rely only on the implemented baseline (`openspec/history/changes.md`) and on changes earlier in this table. New changes receive the next free number (033 or higher) and are inserted by the maintainer. Change ids are three digits from 001, renumbered on 2026-12-12 after the archive was purged; ids without a leading zero (01-161 and their dotted forms such as 104.5) are legacy ids of the changes indexed in `openspec/history/changes.md`, and new text cites them as `legacy 104.5`. Ids follow the execution order (renumbered on 2026-12-13). The draft numbers of 2026-12-10/11 map as: 162-165 -> 001-004, 180 -> 005, 181 -> 009, 182 -> 026, 183 -> 028, 184 -> 027, 205 -> 029, 206 -> 008, 207 -> 018, 166 -> 010, 167 -> 011, 168 -> 013, 169-172 -> 019-022, 173 -> 014, 174 -> 015, 175 -> 012, 176 -> 016, 177-179 -> 023-025. Every follow-up a change hands on becomes a draft stub in the same change and is listed here.
 
 | # | Change | Milestone |
 |---|---|---|
-| 001 | `001-reset-roadmap-and-compact-specs` | R reset |
-| 002 | `002-split-test-tiers-and-fix-flaky-tests` | R reset |
-| 003 | `003-strip-narration-and-restructure-packages` | R reset |
+| 001 | `001-reset-roadmap-and-compact-specs` (archived 2026-12-13) | R reset |
+| 002 | `002-split-test-tiers-and-fix-flaky-tests` (archived 2026-12-13) | R reset |
+| 003 | `003-strip-narration-and-restructure-packages` (archived 2026-12-13) | R reset |
 | 004 | `004-generate-per-type-kernel-families` | R reset |
 | 005 | `005-add-continuous-benchmark-matrix` | M measure |
 | 006 | `006-add-scenario-workloads-beyond-joins` | M measure |
@@ -178,6 +178,8 @@ Changes run strictly one at a time, in the order of this table (ordered on 2026-
 Each draft lists the revisit candidates the 2026-12 audit found for its area: decisions rejected on parity grounds or on narrow measurements, and follow-ups that earlier changes left as free text.
 
 Deferred drafts (not in the order table; only the maintainer reschedules them): `029-spike-valhalla-value-objects`.
+
+Unplaced drafts (split from changes 002 and 003 on 2026-12-13; the maintainer places them in the order table): `030-slim-native-fixtures`, `031-consolidate-query-test-harnesses`, `032-split-large-classes-and-hot-method-rules`.
 
 Removed on 2026-12-11: `143-add-planning-time-budget` (its measured problem, cold prepare, moved to 026), `155-measure-ldbc-parity-gate` (parity gate retired; per-query attribution moved to 005), `159-plan-relation-predicates-across-groups` (a candidate of 018), `200`-`204` (graph-algorithm framework, projected graphs, PageRank/WCC, SCC/k-core/Louvain, layout view).
 

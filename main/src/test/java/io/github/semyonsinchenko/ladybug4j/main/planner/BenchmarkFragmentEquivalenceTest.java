@@ -31,17 +31,16 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * Benchmark fragment equivalence (stage 19 tasks 3.3 and 6.2, stage 20 task 5.1): every maximal
- * subtree of the 30 optimized benchmark plans whose operators are all implemented, ID-keyed hash
- * joins and semi maskers included, rooted at a result collector over the subtree root's in-scope
- * expressions, executes through mapped pipelines with scalar evaluators with 1 and 4 workers and
- * with the direct-address join table allowed and disabled, and its result multiset equals the row
- * reference interpreter over the same data, loaded through the table-source scans. The data is the
- * in-memory {@link BenchmarkData}, and the plans are optimized with its exact statistics. A semi
- * masker chain at the top of a subtree belongs to a join outside it, so such a subtree is not a
- * fragment; its children are. The fragment list and each fragment's physical explanation are
- * goldens, so optimizer changes to the fragments stay visible. Run with {@code
- * -Dladybug4j.updateGoldens=true} to rewrite them.
+ * Benchmark fragment equivalence: every maximal subtree of the 30 optimized benchmark plans whose
+ * operators are all implemented, ID-keyed hash joins and semi maskers included, rooted at a result
+ * collector over the subtree root's in-scope expressions, executes through mapped pipelines with
+ * scalar evaluators with 1 and 4 workers and with the direct-address join table allowed and
+ * disabled, and its result multiset equals the row reference interpreter over the same data, loaded
+ * through the table-source scans. The data is the in-memory {@link BenchmarkData}, and the plans
+ * are optimized with its exact statistics. A semi masker chain at the top of a subtree belongs to a
+ * join outside it, so such a subtree is not a fragment; its children are. The fragment list and
+ * each fragment's physical explanation are goldens, so optimizer changes to the fragments stay
+ * visible. Run with {@code -Dladybug4j.updateGoldens=true} to rewrite them.
  */
 public class BenchmarkFragmentEquivalenceTest {
 
@@ -201,7 +200,7 @@ public class BenchmarkFragmentEquivalenceTest {
     }
     golden("benchmark-fragments.txt", list.toString());
     golden("benchmark-fragment-explain.txt", explanations.toString());
-    // Stage 21: every region of every fragment is generated or reports why it is not.
+    // Every region of every fragment is generated or reports why it is not.
     StringBuilder status = new StringBuilder();
     int generated = 0;
     for (Fragment fragment : fragments) {

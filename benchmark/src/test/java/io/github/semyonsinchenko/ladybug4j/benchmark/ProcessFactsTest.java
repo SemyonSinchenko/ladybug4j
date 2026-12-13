@@ -15,8 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The process scheduling facts of change 124.10 (design D4) from procfs-format files, with context
- * switches summed over every thread (change 124.11, design D5).
+ * The process scheduling facts from procfs-format files, with context switches summed over every
+ * thread.
  */
 class ProcessFactsTest {
 

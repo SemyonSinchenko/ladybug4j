@@ -20,10 +20,9 @@ import org.apache.arrow.vector.VectorSchemaRoot;
 import org.junit.jupiter.api.Test;
 
 /**
- * The result checksums of design D6 of change 102 against the committed test vectors, whose
- * expected values come from an independent implementation; batch splits and row order. The file
- * also holds vectors of types only native results carry yet (design D6 of change 103); a vector
- * runs here once all of its types are exportable.
+ * The result checksums against the committed test vectors, whose expected values come from an
+ * independent implementation; batch splits and row order. The file also holds vectors of types only
+ * native results carry yet; a vector runs here once all of its types are exportable.
  */
 class ResultChecksumTest {
 

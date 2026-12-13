@@ -10,9 +10,8 @@ import io.github.semyonsinchenko.ladybug4j.function.testing.ExpressionCases;
 import org.junit.jupiter.api.Test;
 
 /**
- * Bind-time folding of the temporal casts (change 124) against the native expression fixture: every
- * {@code temporal-cast} value and, beyond native, every {@code temporal-cast-beyond-native}
- * message.
+ * Bind-time folding of the temporal casts against the native expression fixture: every {@code
+ * temporal-cast} value and, beyond native, every {@code temporal-cast-beyond-native} message.
  */
 class TimestampScalarsTest {
 

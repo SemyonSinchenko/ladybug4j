@@ -9,10 +9,10 @@ import io.github.semyonsinchenko.ladybug4j.processor.KeyHashStage;
 import java.util.List;
 
 /**
- * A generated key hashing in verification mode or under the injected wrong result (change 136,
- * design D7): after the generated stage hashed a batch, the wrong-result fault perturbs the first
- * tuple's hash, and verification recomputes every tuple's hash through the interpreted per-row hash
- * and the combine definition, failing at the first difference with the operator's name.
+ * A generated key hashing in verification mode or under the injected wrong result: after the
+ * generated stage hashed a batch, the wrong-result fault perturbs the first tuple's hash, and
+ * verification recomputes every tuple's hash through the interpreted per-row hash and the combine
+ * definition, failing at the first difference with the operator's name.
  *
  * <p>Lifetime: worker-local ({@code WORKER_LOCAL}), as the stage it wraps.
  */

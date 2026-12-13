@@ -33,7 +33,7 @@ public final class PendingWalArtifacts {
 
   /**
    * The three sibling paths of one database file, derived once, so a read-snapshot acquisition
-   * builds no path string (change 131.1).
+   * builds no path string.
    */
   public record Siblings(Path databaseFile, Path activeWal, Path frozenWal, Path shadow) {}
 

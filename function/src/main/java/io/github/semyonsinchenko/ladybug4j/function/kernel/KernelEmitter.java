@@ -21,9 +21,9 @@ import java.util.List;
  * the caller's handler, so the error object exists only on the failure path.
  *
  * <p>A descriptor with an {@code INT128} or {@code UINT128} output names a {@code Low} and a {@code
- * High} definition (change 123): the operation assigns the caller-declared locals {@code
- * <result>Low} and {@code <result>High}, the low word first, and the high word's definition owns
- * the error sink and the failure method. Only the propagating null rule has 128-bit outputs.
+ * High} definition: the operation assigns the caller-declared locals {@code <result>Low} and {@code
+ * <result>High}, the low word first, and the high word's definition owns the error sink and the
+ * failure method. Only the propagating null rule has 128-bit outputs.
  *
  * <p>Every local the emitter declares contains {@code $}, so it never collides with the caller's
  * names. The emitter renders no literal value and no operation-specific expression: the

@@ -104,7 +104,7 @@ class ExecutionOptionsTest {
     ExecutionOptions options = ExecutionOptions.withThreads(1);
     assertEquals(ExecutionOptions.TimeRespectingSettings.DEFAULTS, options.timeRespecting());
     ExecutionOptions.TimeRespectingSettings base =
-        ExecutionOptions.TimeRespectingSettings.CHANGE_150;
+        ExecutionOptions.TimeRespectingSettings.SINGLE_SOURCE_PER_WALK;
     assertEquals(base, options.withTimeRespecting(base).timeRespecting());
     assertEquals(base, options.withTimeRespecting(base).withVectorCapacity(4096).timeRespecting());
     assertEquals(3, base.withSourceBatch(3).sourceBatch());

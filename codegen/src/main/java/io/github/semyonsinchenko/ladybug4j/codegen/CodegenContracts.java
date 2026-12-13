@@ -40,7 +40,7 @@ public final class CodegenContracts {
           "one generated class per region shape evaluating a batch over a borrowed frame; plain"
               + " Java row loops calling the kernel definition methods, owning no state or buffer");
 
-  /** The generated operator stage class ABI (change 136). */
+  /** The generated operator stage class ABI. */
   public static final SupportEntry COMPILED_OPERATOR_STAGE =
       implemented(
           "codegen",
@@ -108,7 +108,7 @@ public final class CodegenContracts {
               + " error sink, and the deferred first-error rows and failures, refreshed without"
               + " allocation");
 
-  /** The per-worker frame of a generated operator stage (change 136). */
+  /** The per-worker frame of a generated operator stage. */
   public static final SupportEntry OPERATOR_FRAME =
       implemented(
           "codegen",
@@ -118,7 +118,7 @@ public final class CodegenContracts {
           "per-batch key segments, tuple rows and the hash output of a generated operator stage,"
               + " refreshed from the operator's views without allocation");
 
-  /** Byte-offset state loads and stores of generated aggregate updates (change 136). */
+  /** Byte-offset state loads and stores of generated aggregate updates. */
   public static final SupportEntry STATE_OPS =
       implemented(
           "codegen",
@@ -156,7 +156,7 @@ public final class CodegenContracts {
           Set.of(),
           "little-endian value and bit-word access plus checked UTF-8 start and length reads");
 
-  /** The compare-to-bitmask flavor of compiled filter stages (change 151.3). */
+  /** The compare-to-bitmask flavor of compiled filter stages. */
   public static final SupportEntry VECTOR_FLAVORS =
       implemented(
           "codegen",

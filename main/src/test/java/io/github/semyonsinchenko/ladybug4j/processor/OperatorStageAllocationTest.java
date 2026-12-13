@@ -28,10 +28,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 136 task 7.3: generated aggregate (with fused arguments), distinct, build, probe and top-k
- * stages allocate no more per extra batch than the interpreted operators' shell budget
- * (query-specific-simd "Sink and probe budgets"), and borrow only: after a successful, a failing
- * and a cancelled execution every lease and owner is released ("Borrow only").
+ * Generated aggregate (with fused arguments), distinct, build, probe and top-k stages allocate no
+ * more per extra batch than the interpreted operators' shell budget (query-specific-simd "Sink and
+ * probe budgets"), and borrow only: after a successful, a failing and a cancelled execution every
+ * lease and owner is released ("Borrow only").
  */
 @Timeout(900)
 class OperatorStageAllocationTest {

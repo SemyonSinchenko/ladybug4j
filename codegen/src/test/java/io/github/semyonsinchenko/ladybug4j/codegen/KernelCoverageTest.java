@@ -46,10 +46,10 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * The generated-stage coverage rule (design D7): every fusable scalar descriptor compiles as a
- * one-node region, flat and unflat, and equals the scalar evaluators; a stated reason or a missing
- * definition falls back visibly; and the Vector API source pin lists only the kernels a decision
- * record still allows.
+ * The generated-stage coverage rule: every fusable scalar descriptor compiles as a one-node region,
+ * flat and unflat, and equals the scalar evaluators; a stated reason or a missing definition falls
+ * back visibly; and the Vector API source pin lists only the kernels a decision record still
+ * allows.
  */
 class KernelCoverageTest {
 
@@ -151,14 +151,13 @@ class KernelCoverageTest {
         checked++;
       }
     }
-    // Change 123 adds the INT128 and UINT128 kernels; the decimal kernels have their own test.
-    // Change 124 adds the temporal casts.
+    // The decimal kernels have their own test.
     assertEquals(NON_DECIMAL_FUSABLE * 2, checked);
   }
 
   /**
-   * Change 120: every fusable descriptor of two or more inputs whose last input type has a constant
-   * slot compiles with a query parameter as that operand, flat and unflat, and equals the scalar
+   * Every fusable descriptor of two or more inputs whose last input type has a constant slot
+   * compiles with a query parameter as that operand, flat and unflat, and equals the scalar
    * evaluators under the same execution values.
    */
   @Test
@@ -240,9 +239,9 @@ class KernelCoverageTest {
   }
 
   /**
-   * Change 121: a CASE of every integer result width compiles, flat and unflat, and equals scalar,
-   * including the unsigned widths' values at and above the sign bit. Change 122 adds the floating
-   * result types, with NaN, signed zeros and infinities.
+   * A CASE of every integer result width compiles, flat and unflat, and equals scalar, including
+   * the unsigned widths' values at and above the sign bit, and the floating result types, with NaN,
+   * signed zeros and infinities.
    */
   @Test
   void aCaseOfEveryIntegerWidthCompilesFlatAndUnflatAndEqualsScalar() {
@@ -292,7 +291,7 @@ class KernelCoverageTest {
     }
   }
 
-  /** Change 121: the same shape over a signed and an unsigned width is two cached stages. */
+  /** The same shape over a signed and an unsigned width is two cached stages. */
   @Test
   void signednessSeparatesCacheKeys() {
     List<RegionCompilation> compiled = new ArrayList<>();
@@ -356,11 +355,10 @@ class KernelCoverageTest {
   }
 
   /**
-   * The fusable scalar descriptors outside the decimal kernels: change 122's 246, change 123's 68
-   * INT128 and UINT128 comparison, arithmetic, negation and cast kernels, change 124's 26 casts
-   * among {@code DATE} and the timestamp types, and change 135.17's 12 exact comparisons between
-   * {@code INT128} and {@code UINT128} (D5), change 144's 19 interval kernels, and change 156's
-   * {@code STARTS_WITH} and {@code ENDS_WITH}.
+   * The fusable scalar descriptors outside the decimal kernels: 246 base kernels, 68 INT128 and
+   * UINT128 comparison, arithmetic, negation and cast kernels, 26 casts among {@code DATE} and the
+   * timestamp types, 12 exact comparisons between {@code INT128} and {@code UINT128}, 19 interval
+   * kernels, and {@code STARTS_WITH} and {@code ENDS_WITH}.
    */
   static final int NON_DECIMAL_FUSABLE = 403;
 
@@ -389,7 +387,7 @@ class KernelCoverageTest {
     throw new AssertionError("no temporal types resolve to " + descriptor);
   }
 
-  /** The decimal types whose operations reach every decimal kernel (change 123). */
+  /** The decimal types whose operations reach every decimal kernel. */
   static final List<LogicalType> DECIMALS =
       List.of(
           LogicalType.decimal(1, 0),
@@ -420,13 +418,13 @@ class KernelCoverageTest {
           LogicalTypeId.FLOAT);
 
   /**
-   * Change 123: the decimal kernels, chosen as the physical mapper chooses them from the logical
-   * types, compile in projections that write every decimal width, and equal the scalar evaluators
-   * over all, indexed and bitmask selections. One region per left decimal holds its {@code +},
-   * {@code -} and {@code *} with every decimal, its casts to every decimal and every numeric type,
-   * and every numeric type's cast to it; together they reach every decimal descriptor. Flat
-   * operands of two-word values are covered by the 128-bit descriptors above; decimal kernels
-   * differ from them only in their constants.
+   * The decimal kernels, chosen as the physical mapper chooses them from the logical types, compile
+   * in projections that write every decimal width, and equal the scalar evaluators over all,
+   * indexed and bitmask selections. One region per left decimal holds its {@code +}, {@code -} and
+   * {@code *} with every decimal, its casts to every decimal and every numeric type, and every
+   * numeric type's cast to it; together they reach every decimal descriptor. Flat operands of
+   * two-word values are covered by the 128-bit descriptors above; decimal kernels differ from them
+   * only in their constants.
    */
   @Test
   void everyDecimalDescriptorCompilesInAProjectionAndEqualsScalar() {
@@ -482,7 +480,7 @@ class KernelCoverageTest {
 
   /**
    * Results per decimal projection region: few enough that every region's stage fits the bytecode
-   * budget with its dense loops (change 151.1).
+   * budget with its dense loops.
    */
   private static final int DECIMAL_RESULTS_PER_REGION = 8;
 
@@ -531,7 +529,7 @@ class KernelCoverageTest {
         results.add(TestRegions.cast(x, right));
       }
     }
-    // Change 135.17 (D13): a narrow decimal times an INT128 operand's DECIMAL(38, 0), capped at
+    // A narrow decimal times an INT128 operand's DECIMAL(38, 0), capped at
     // precision 38 and checked, in both operand orders.
     if (precision(left) <= 18) {
       ExpressionDescription wideInteger =
@@ -542,7 +540,7 @@ class KernelCoverageTest {
       results.add(TestRegions.call("*", capped, x, wideInteger));
       results.add(TestRegions.call("*", capped, wideInteger, x));
     }
-    // Change 135.17 (D5): the exact comparisons of the decimal, cast to precision 38 as the
+    // The exact comparisons of the decimal, cast to precision 38 as the
     // binder casts it, with a decimal at another scale and with INT128 and UINT128 operands.
     LogicalType wideLeft = LogicalType.decimal(LogicalType.MAX_DECIMAL_PRECISION, scale(left));
     ExpressionDescription wide = TestRegions.cast(x, wideLeft);
@@ -577,7 +575,7 @@ class KernelCoverageTest {
     results.add(TestRegions.call("EQUALS", LogicalType.BOOL, uint128, wide));
     for (int i = 0; i < NUMERICS.size(); i++) {
       LogicalTypeId numeric = NUMERICS.get(i);
-      // A decimal above precision 18 casts to UINT128 too (change 135.17, D11); native fails.
+      // A decimal above precision 18 casts to UINT128 too; native fails.
       results.add(TestRegions.cast(x, LogicalType.of(numeric)));
       results.add(TestRegions.cast(operands.get(DECIMALS.size() + i), left));
     }
@@ -1034,7 +1032,7 @@ class KernelCoverageTest {
         && descriptor.outputType() != PhysicalTypeId.BOOL) {
       for (PhysicalTypeId input : descriptor.inputTypes()) {
         boolean cast = descriptor.implementation().name().startsWith("CAST_TO_");
-        // Unsigned negation fails for every value but 0 (change 135.17, D10).
+        // Unsigned negation fails for every value but 0.
         boolean unsignedNegation =
             descriptor.implementation() == ScalarImplementation.NEGATE
                 && (input == PhysicalTypeId.UINT64

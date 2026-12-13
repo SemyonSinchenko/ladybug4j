@@ -20,8 +20,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Change 124: the catalog fixture {@code temporal-types-schema-only-db}, written by the released
- * {@code lbug_cli} v0.22.1, declares a property of every timestamp type, one of them as {@code
+ * The catalog fixture {@code temporal-types-schema-only-db}, written by the released {@code
+ * lbug_cli} v0.22.1, declares a property of every timestamp type, one of them as {@code
  * TIMESTAMP_S}. Each decodes to its own logical type with physical type {@code INT64}, and its
  * column opens as an 8-byte fixed-width layout.
  */

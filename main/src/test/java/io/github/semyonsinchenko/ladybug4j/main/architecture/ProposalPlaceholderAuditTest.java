@@ -29,16 +29,15 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointApplication;
-import io.github.semyonsinchenko.ladybug4j.storage.Spilling;
 import io.github.semyonsinchenko.ladybug4j.storage.wal.WalReplayer;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Table-driven audit of the proposal-named placeholder inventory (design D9). Every deferred area
- * resolves to exactly one correctly located registry entry and every callable path fails through
- * the stable UnsupportedFeatureException before any side effect.
+ * Table-driven audit of the proposal-named placeholder inventory. Every deferred area resolves to
+ * exactly one correctly located registry entry and every callable path fails through the stable
+ * UnsupportedFeatureException before any side effect.
  */
 class ProposalPlaceholderAuditTest {
 
@@ -74,7 +73,7 @@ class ProposalPlaceholderAuditTest {
         "LBJ-processor-semi-masker",
         () -> io.github.semyonsinchenko.ladybug4j.processor.SemiMasker.reject("audit")),
     new Row(
-        "relationship-table count (stage 22)",
+        "relationship-table count",
         "processor",
         "LBJ-processor-count-rel-table",
         () -> io.github.semyonsinchenko.ladybug4j.processor.CountRelTable.reject("audit")),
@@ -98,7 +97,6 @@ class ProposalPlaceholderAuditTest {
         "storage",
         "LBJ-storage-wal-replay",
         () -> WalReplayer.replay(Path.of("unused"))),
-    new Row("spilling", "storage", "LBJ-storage-spilling", () -> Spilling.spill(Path.of("unused"))),
     new Row(
         "binder operators outside the benchmark subset",
         "binder",
@@ -135,7 +133,7 @@ class ProposalPlaceholderAuditTest {
         "LBJ-function-arbitrary-user-functions",
         () -> ArbitraryUserFunctions.reject("my_udf")),
     new Row(
-        "table functions other than the catalog ones of change 157",
+        "table functions other than the catalog ones",
         "function",
         "LBJ-function-table-functions",
         () ->
@@ -187,7 +185,7 @@ class ProposalPlaceholderAuditTest {
         () -> Planner.requireSupported(LogicalOperatorType.SEMI_MASKER)),
   };
 
-  /** An optional leg native plans as a primary-key lookup (change 116, P1). */
+  /** An optional leg native plans as a primary-key lookup. */
   private static void planPrimaryKeyLookupLeg() {
     Planner.plan(
         Binder.bind(
@@ -229,8 +227,8 @@ class ProposalPlaceholderAuditTest {
   }
 
   /**
-   * Native optimizer passes stage 17 leaves as placeholders: they cannot fail, since skipping them
-   * preserves results, so they are audited as disclosed no-ops instead of failing paths.
+   * Native optimizer passes left as placeholders: they cannot fail, since skipping them preserves
+   * results, so they are audited as disclosed no-ops instead of failing paths.
    */
   private static final java.util.List<String> OPTIMIZER_PLACEHOLDER_PASSES =
       java.util.List.of(

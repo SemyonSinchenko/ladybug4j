@@ -10,9 +10,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The machine facts of a result document (design D10 of change 102): CPU model, logical CPU count,
- * the CPU list, and the current frequency and governor of each CPU the forks may use. A fact the
- * operating system does not expose is {@code null}.
+ * The machine facts of a result document: CPU model, logical CPU count, the CPU list, and the
+ * current frequency and governor of each CPU the forks may use. A fact the operating system does
+ * not expose is {@code null}.
  */
 final class MachineFacts {
 

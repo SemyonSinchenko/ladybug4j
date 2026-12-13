@@ -16,7 +16,7 @@
     "BinderOracleRecords"
   ],
   "categories": [
-    "error-text",
+    "error-outcome",
     "ordering",
     "bounds",
     "text",
@@ -49,7 +49,7 @@
       "categories": [
         "bounds",
         "ordering",
-        "error-text",
+        "error-outcome",
         "beyond-native"
       ],
       "reason": "builds vectors from native expression-case values for the expression kernel tests"
@@ -58,7 +58,7 @@
       "class": "io.github.semyonsinchenko.ladybug4j.expression.ArithmeticKernelsTest",
       "categories": [
         "bounds",
-        "error-text"
+        "error-outcome"
       ],
       "reason": "native checked INT64 arithmetic values, overflow and zero-divisor messages, and first error of the v0.22.1 expression fixtures"
     },
@@ -66,7 +66,7 @@
       "class": "io.github.semyonsinchenko.ladybug4j.expression.IntegerKernelsTest",
       "categories": [
         "bounds",
-        "error-text",
+        "error-outcome",
         "beyond-native"
       ],
       "reason": "native comparison, checked arithmetic, negation and cast results and overflow, zero-divisor and cast messages of every integer width in the v0.22.1 expression fixtures"
@@ -83,17 +83,17 @@
       "class": "io.github.semyonsinchenko.ladybug4j.expression.ScalarKernelsTest",
       "categories": [
         "text",
-        "error-text",
+        "error-outcome",
         "beyond-native"
       ],
-      "reason": "native IS_NULL, IS_NOT_NULL, CONTAINS, and TO_DATE results and TO_DATE error text of the expression fixtures"
+      "reason": "native IS_NULL, IS_NOT_NULL, CONTAINS, and TO_DATE results and TO_DATE error outcomes of the expression fixtures"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.testing.ExpressionCases",
       "categories": [
         "bounds",
         "ordering",
-        "error-text",
+        "error-outcome",
         "text",
         "floating-bits",
         "native-index-hash",
@@ -105,7 +105,7 @@
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.BinderOracleRecords",
       "categories": [
-        "error-text",
+        "error-outcome",
         "text",
         "beyond-native"
       ],
@@ -116,7 +116,7 @@
       "categories": [
         "bounds",
         "floating-bits",
-        "error-text"
+        "error-outcome"
       ],
       "reason": "native INT128 sum, count, and x87 AVG edge values and the overflow message of the pipeline fixture"
     },
@@ -124,7 +124,7 @@
       "class": "io.github.semyonsinchenko.ladybug4j.function.ExactAggregatesTest",
       "categories": [
         "bounds",
-        "error-text"
+        "error-outcome"
       ],
       "reason": "native SUM, AVG, COUNT, MIN and MAX of unsigned and 128-bit lists and the INT128 and UINT128 sum overflow messages of the pipeline fixture"
     },
@@ -138,9 +138,9 @@
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.FunctionMatcherTest",
       "categories": [
-        "error-text"
+        "error-outcome"
       ],
-      "reason": "native overload-mismatch error text of the binder oracle"
+      "reason": "native overload-mismatch error outcome of the binder oracle"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.ScalarFunctionsTest",
@@ -178,7 +178,7 @@
       "class": "io.github.semyonsinchenko.ladybug4j.function.DateParserSegmentTest",
       "categories": [
         "text",
-        "error-text"
+        "error-outcome"
       ],
       "reason": "native Date::fromCString results and the to-date-error fixture cases for the segment and tryParse overloads"
     },
@@ -188,24 +188,24 @@
         "ordering",
         "bounds",
         "text",
-        "error-text",
+        "error-outcome",
         "beyond-native"
       ],
-      "reason": "native expression-case values check every per-value definition, including comparison, AND, CONTAINS, and TO_DATE results and error text"
+      "reason": "native expression-case values check every per-value definition, including comparison, AND, CONTAINS, and TO_DATE results and error outcomes"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.kernel.IntegerDefinitionsTest",
       "categories": [
         "bounds",
-        "error-text"
+        "error-outcome"
       ],
-      "reason": "native int-compare, int-arith, int-negate and int-cast records check the integer-width definitions, including overflow and cast error text"
+      "reason": "native int-compare, int-arith, int-negate and int-cast records check the integer-width definitions, including overflow and cast error outcomes"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.function.kernel.ExactDefinitionsTest",
       "categories": [
         "bounds",
-        "error-text",
+        "error-outcome",
         "native-index-hash",
         "beyond-native"
       ],
@@ -215,7 +215,7 @@
       "class": "io.github.semyonsinchenko.ladybug4j.expression.ExactKernelsTest",
       "categories": [
         "bounds",
-        "error-text",
+        "error-outcome",
         "beyond-native"
       ],
       "reason": "native exact-compare, exact-arith, exact-negate and exact-cast records check the INT128, UINT128 and decimal interpreter kernels through the vector evaluators, including native's overflow and cast messages and the beyond-native outcomes"
@@ -224,7 +224,7 @@
       "class": "io.github.semyonsinchenko.ladybug4j.processor.testing.ExactReferenceTest",
       "categories": [
         "bounds",
-        "error-text",
+        "error-outcome",
         "beyond-native"
       ],
       "reason": "native exact-arith, exact-negate and exact-cast records check the row oracle's independent INT128, UINT128 and decimal semantics and messages"
@@ -234,10 +234,10 @@
       "categories": [
         "floating-bits",
         "ordering",
-        "error-text",
+        "error-outcome",
         "beyond-native"
       ],
-      "reason": "native float-compare, float-arith, float-power and float-cast records check the floating definitions bit for bit, including NaN results, the pow ulp differences and cast error text"
+      "reason": "native float-compare, float-arith, float-power and float-cast records check the floating definitions bit for bit, including NaN results, the pow ulp differences and cast error outcomes"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.processor.ExactOrderKeysTest",
@@ -273,7 +273,7 @@
       "class": "io.github.semyonsinchenko.ladybug4j.function.TimestampTextTest",
       "categories": [
         "text",
-        "error-text",
+        "error-outcome",
         "beyond-native"
       ],
       "reason": "native timestamp parse results, parse errors and value text of the v0.22.1 expression fixtures and binder captures"
@@ -282,7 +282,7 @@
       "class": "io.github.semyonsinchenko.ladybug4j.function.kernel.TimestampDefinitionsTest",
       "categories": [
         "bounds",
-        "error-text",
+        "error-outcome",
         "beyond-native"
       ],
       "reason": "native timestamp cast values and the beyond-native overflow messages of the v0.22.1 expression fixtures"
@@ -308,7 +308,7 @@
       "class": "io.github.semyonsinchenko.ladybug4j.function.IntervalTextTest",
       "categories": [
         "text",
-        "error-text",
+        "error-outcome",
         "beyond-native"
       ],
       "reason": "native INTERVAL parser and formatter text and error messages of v0.22.1, from the interval records of the expression cases"
@@ -318,7 +318,7 @@
       "categories": [
         "ordering",
         "bounds",
-        "error-text",
+        "error-outcome",
         "beyond-native"
       ],
       "reason": "native INTERVAL comparison and operator values and errors of v0.22.1 with the recorded divergences, from the interval records of the expression cases"
@@ -328,7 +328,7 @@
       "categories": [
         "ordering",
         "bounds",
-        "error-text",
+        "error-outcome",
         "beyond-native"
       ],
       "reason": "checks the independent row oracle against the native INTERVAL values and recorded divergences of v0.22.1, from the interval records of the expression cases"
@@ -512,7 +512,7 @@
     {
       "class": "io.github.semyonsinchenko.ladybug4j.main.binder.BinderOracleCorpusTest",
       "area": "semantic oracle",
-      "reason": "native column names, type IDs, folded values, error text and spans of the binder oracle corpus (design D4)"
+      "reason": "native column names, type IDs, folded values, error outcomes and spans of the binder oracle corpus (design D4)"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.main.client.ArrowBridgeStressTest",

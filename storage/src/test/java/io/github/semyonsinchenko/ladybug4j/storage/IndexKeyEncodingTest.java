@@ -106,8 +106,8 @@ class IndexKeyEncodingTest {
   }
 
   /**
-   * Change 124 (design I9): a physical INT64 key of another logical type, such as a timestamp or
-   * {@code DECIMAL(18, 2)}, is not the native INT64 key; its index is unavailable.
+   * A physical INT64 key of another logical type, such as a timestamp or {@code DECIMAL(18, 2)}, is
+   * not the native INT64 key; its index is unavailable.
    */
   @Test
   void physicalInt64KeysOfOtherLogicalTypesAreUnsupported() {

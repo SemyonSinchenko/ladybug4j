@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 
-/** Change 136: the aggregate state steps against exact 128-bit arithmetic. */
+/** The aggregate state steps against exact 128-bit arithmetic. */
 class AggregateDefinitionsTest {
 
   private static final BigInteger TWO_64 = BigInteger.ONE.shiftLeft(64);

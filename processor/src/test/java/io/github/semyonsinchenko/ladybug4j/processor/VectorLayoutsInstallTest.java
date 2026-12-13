@@ -13,7 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** A local state's installed vectors share one validity owner (change 104.5 design D3). */
+/** A local state's installed vectors share one validity owner. */
 class VectorLayoutsInstallTest {
 
   @Test

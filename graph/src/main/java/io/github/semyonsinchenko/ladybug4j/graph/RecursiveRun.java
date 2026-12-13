@@ -8,7 +8,7 @@ import java.util.Objects;
  * for a runtime's lifetime. {@code recordParents} asks the runtime to keep one parent record per
  * passing edge so a later path enumeration can follow them back. Under {@link
  * Activation#FIRST_VISIT} a node records only the edges of the level that first reaches it, every
- * one of them: the parents of its shortest paths (change 152).
+ * one of them: the parents of its shortest paths.
  */
 public record RecursiveRun(
     Activation activation,

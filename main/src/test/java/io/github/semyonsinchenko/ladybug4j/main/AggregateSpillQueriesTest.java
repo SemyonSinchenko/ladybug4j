@@ -26,18 +26,20 @@ import java.util.stream.Stream;
 import jdk.jfr.Recording;
 import jdk.jfr.consumer.RecordedEvent;
 import jdk.jfr.consumer.RecordingFile;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Change 138: grouped aggregates, {@code DISTINCT} aggregates and the distinct spill their state
- * under a small query limit with a spill directory and return the rows of the same query without
- * spilling, for every key and payload form, with one and several workers, in the interpreted, eager
- * and adaptive modes; a partition larger than the room merges in passes; a full spill quota fails
- * the query with the spill diagnostic; and no spill file or byte is left on any path.
+ * Grouped aggregates, {@code DISTINCT} aggregates and the distinct spill their state under a small
+ * query limit with a spill directory and return the rows of the same query without spilling, for
+ * every key and payload form, with one and several workers, in the interpreted, eager and adaptive
+ * modes; a partition larger than the room merges in passes; a full spill quota fails the query with
+ * the spill diagnostic; and no spill file or byte is left on any path.
  */
 @Timeout(900)
+@Tag("slow")
 class AggregateSpillQueriesTest {
 
   private static final int N = 300_000;

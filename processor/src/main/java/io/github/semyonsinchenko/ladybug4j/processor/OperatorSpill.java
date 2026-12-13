@@ -9,10 +9,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * The spill state of one operator in one execution (change 138, design D1): its memory plan, the
- * consumers its workers registered, a label for its spill files, and the counters of its profile.
- * Created with the operator's shared state when the execution spills; {@link #dropAll} drops every
- * run of every consumer before the state that holds their chunks closes.
+ * The spill state of one operator in one execution: its memory plan, the consumers its workers
+ * registered, a label for its spill files, and the counters of its profile. Created with the
+ * operator's shared state when the execution spills; {@link #dropAll} drops every run of every
+ * consumer before the state that holds their chunks closes.
  *
  * <p>Threading: consumers register from worker threads; runs are spilled by any thread; the
  * counters are atomic.
@@ -24,10 +24,10 @@ final class OperatorSpill {
   private final String label;
   private final MemoryMetrics metrics;
   private final List<SpillableConsumer> consumers = new CopyOnWriteArrayList<>();
-  // Change 140: the consumers whose runs moved to the archive, kept for the profile's counters.
+  // The consumers whose runs moved to the archive, kept for the profile's counters.
   private final List<SpillableConsumer> retired = new CopyOnWriteArrayList<>();
   private ArchiveConsumer archive;
-  // Runs no consumer holds, such as merge-pass outputs (change 139); dropped with the rest.
+  // Runs no consumer holds, such as merge-pass outputs; dropped with the rest.
   private final List<SpillableRun> passRuns = new CopyOnWriteArrayList<>();
   private final AtomicLong readBackBytes = new AtomicLong();
   private final AtomicLong mergePasses = new AtomicLong();
@@ -91,8 +91,7 @@ final class OperatorSpill {
 
   /**
    * Moves the runs of every consumer to the operator's archive consumer and finishes them with the
-   * plan, after every worker of a pass finished its sink (change 140, design D4); their counters
-   * stay in the profile.
+   * plan, after every worker of a pass finished its sink; their counters stay in the profile.
    */
   synchronized void archiveFinished() {
     if (archive == null) {
@@ -119,7 +118,7 @@ final class OperatorSpill {
 
   /**
    * Finishes every consumer with the plan, keeping its runs and counters: a reader that holds the
-   * runs now (change 140, design D3) leaves the planner's room to the next pipeline's consumers.
+   * runs now leaves the planner's room to the next pipeline's consumers.
    */
   void retire() {
     for (SpillableConsumer consumer : consumers) {

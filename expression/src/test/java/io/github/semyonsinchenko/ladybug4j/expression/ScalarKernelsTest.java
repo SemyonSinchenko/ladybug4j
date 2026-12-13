@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
+import static io.github.semyonsinchenko.ladybug4j.common.testing.NativeErrors.assertSameOutcome;
 import static io.github.semyonsinchenko.ladybug4j.expression.Descriptions.call;
 import static io.github.semyonsinchenko.ladybug4j.expression.Descriptions.ref;
 import static io.github.semyonsinchenko.ladybug4j.expression.Descriptions.string;
@@ -91,8 +92,8 @@ class ScalarKernelsTest {
     for (String[] row : ExpressionCases.records("row")) {
       strings.put(row[0], row[3]);
     }
-    // A beyond-native record holds native's false and Ladybug4j's true for an empty needle
-    // (change 135.17, D4); the expected value is the last field of both kinds.
+    // A beyond-native record holds native's false and Ladybug4j's true for an empty needle;
+    // the expected value is the last field of both kinds.
     List<String[]> cases = new ArrayList<>(ExpressionCases.records("contains"));
     cases.addAll(ExpressionCases.records("contains-beyond-native"));
     try (Batch batch = new Batch()) {
@@ -120,8 +121,8 @@ class ScalarKernelsTest {
       }
       assertTrue(sawEmptyNeedle);
     }
-    // The stage-08 byte-string edge cases: an empty needle, contained in every value beyond
-    // native (change 135.17, D4), and a needle longer than the value.
+    // The byte-string edge cases: an empty needle, contained in every value beyond
+    // native, and a needle longer than the value.
     try (Batch batch = new Batch()) {
       int chunk = batch.addChunk(3);
       batch.add(
@@ -187,7 +188,7 @@ class ScalarKernelsTest {
             batch.evaluator(call("TO_DATE", ref(LogicalTypeId.STRING, chunk, 0)));
         ExpressionEvaluationException failure =
             assertThrows(ExpressionEvaluationException.class, toDate::evaluate);
-        assertEquals(record[1], failure.nativeMessage());
+        assertSameOutcome(record[1], failure.nativeMessage());
         assertEquals(2, failure.row());
       }
     }
@@ -220,7 +221,7 @@ class ScalarKernelsTest {
           int first = positions[0] <= 2 ? 2 : positions[0];
           assertEquals(first, failure.row(), form + " skip " + skip);
           String message = first == 2 ? expected : messageOf(values.get(first - 2));
-          assertEquals(message, failure.nativeMessage(), form + " skip " + skip);
+          assertSameOutcome(message, failure.nativeMessage(), form + " skip " + skip);
         }
       }
     }

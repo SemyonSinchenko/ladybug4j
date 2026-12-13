@@ -13,11 +13,10 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * One sealed run of a full sort (change 139, design D1-D3): its rows in sorted order as physically
- * sorted blocks. Spilling writes one Arrow IPC stream with one record batch per block ({@link
- * SortRun#spillSchema}) and closes the blocks. The merge reads the run block by block: a block in
- * memory directly while the run is pinned, a spilled block through {@link #readBlock}, into a block
- * the reader owns.
+ * One sealed run of a full sort: its rows in sorted order as physically sorted blocks. Spilling
+ * writes one Arrow IPC stream with one record batch per block ({@link SortRun#spillSchema}) and
+ * closes the blocks. The merge reads the run block by block: a block in memory directly while the
+ * run is pinned, a spilled block through {@link #readBlock}, into a block the reader owns.
  *
  * <p>Threading: the blocks are touched by the thread that claimed the run (to spill it) or pinned
  * it (to read it); the run's state transitions order those accesses.

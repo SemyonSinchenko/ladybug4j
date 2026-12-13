@@ -5,8 +5,8 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * The partition of a classified stage IR into runs (design D4). A run is one loop over one row
- * domain, evaluated for the whole batch before the next run starts:
+ * The partition of a classified stage IR into runs. A run is one loop over one row domain,
+ * evaluated for the whole batch before the next run starts:
  *
  * <ul>
  *   <li>a rows run: consecutive scalar-lane nodes of one row domain, one fused loop over the
@@ -26,8 +26,8 @@ import java.util.List;
  * materialized in stage-owned scratch, unless a projection writes it, in which case the output
  * vector is its storage. Flat values live in frame batch slots.
  *
- * <p>Fused argument nodes (change 136, design D5) belong to no run: the aggregate update that the
- * region feeds evaluates them per row, and their writes are left unwritten.
+ * <p>Fused argument nodes belong to no run: the aggregate update that the region feeds evaluates
+ * them per row, and their writes are left unwritten.
  */
 final class Partition {
 

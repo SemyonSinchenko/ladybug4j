@@ -20,8 +20,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 122 end to end over the native fixture {@code floats-db}, with 1 and 3 workers in
- * interpreted, eager and adaptive execution. Floating cells compare as raw IEEE bits (lowercase
+ * Floating-point values end to end over the native fixture {@code floats-db}, with 1 and 3 workers
+ * in interpreted, eager and adaptive execution. Floating cells compare as raw IEEE bits (lowercase
  * hex, {@code FLOAT} as eight digits); stored values come from the fixture's {@code
  * expected-values.json} and {@code api-captures.json}, which the generator verified against
  * native's liblbug rows.
@@ -204,8 +204,7 @@ class FloatingQueriesTest {
 
   /**
    * IEEE comparisons: a NaN row passes no ordered filter and passes {@code <>}. Native's {@code <}
-   * is {@code !(>=)}, so a NaN row would pass {@code d < 0.0} there (change 135.17, D1, {@code
-   * beyond-native}).
+   * is {@code !(>=)}, so a NaN row would pass {@code d < 0.0} there ({@code beyond-native}).
    */
   @Test
   void nanFiltersFollowIeeeComparisons() {
@@ -288,7 +287,7 @@ class FloatingQueriesTest {
   /** Every NaN is one group key; -0.0 and 0.0 are one group. */
   @Test
   void groupingAndDistinctOnFloatingKeys() {
-    // Change 135.17, D2: every NaN is one group, emitted as the canonical NaN; native makes one
+    // Every NaN is one group, emitted as the canonical NaN; native makes one
     // group per NaN row.
     Map<String, Long> counts = new java.util.TreeMap<>();
     for (List<String> row : rowsF) {
@@ -302,18 +301,18 @@ class FloatingQueriesTest {
     assertRows(
         "MATCH (n:F) RETURN count(DISTINCT n.f_constchild), count(DISTINCT n.d_zero)",
         List.of(List.of(Integer.toString(groups.size()), "1")));
-    // S: 13 rows, -0.0 meets 0.0, the two NaNs are one value (change 135.17, D2; native keeps
+    // S: 13 rows, -0.0 meets 0.0, the two NaNs are one value (native keeps
     // them apart and counts 12), and the null is one value.
     assertRows("MATCH (n:S) WITH DISTINCT n.d AS d RETURN count(*)", List.of(List.of("11")));
   }
 
   /**
-   * Change 135.17, D3 ({@code beyond-native}): {@code ORDER BY} over {@code DOUBLE} and {@code
-   * FLOAT} keys follows {@link Double#compare} and {@link Float#compare} (numeric, -0.0 before 0.0,
-   * every NaN after +inf and tied with every other NaN), nulls last ascending and first descending,
-   * as full sort and as top-k with windows before, inside, across and beyond the NaN run, in every
-   * mode with 1 and 4 workers. Native's captures {@code order-by-S-*} put -0.0 first and -NaN among
-   * the negatives; they stay in the fixture as native evidence and are not the expectation here.
+   * {@code beyond-native}: {@code ORDER BY} over {@code DOUBLE} and {@code FLOAT} keys follows
+   * {@link Double#compare} and {@link Float#compare} (numeric, -0.0 before 0.0, every NaN after
+   * +inf and tied with every other NaN), nulls last ascending and first descending, as full sort
+   * and as top-k with windows before, inside, across and beyond the NaN run, in every mode with 1
+   * and 4 workers. Native's captures {@code order-by-S-*} put -0.0 first and -NaN among the
+   * negatives; they stay in the fixture as native evidence and are not the expectation here.
    */
   @Test
   void orderByFollowsTheTotalOrder() {
@@ -383,10 +382,10 @@ class FloatingQueriesTest {
   }
 
   /**
-   * Change 135.17, D3: {@code ORDER BY x LIMIT 1} returns {@code min(x)} and {@code ORDER BY x DESC
-   * LIMIT 1} over the non-null rows returns {@code max(x)}, up to the NaN payload ({@code MIN} and
-   * {@code MAX} return the canonical NaN), for data with NaNs of both signs, signed zeros and
-   * infinities, its NaN-free part and its zeros, in every mode with 1 and 4 workers.
+   * {@code ORDER BY x LIMIT 1} returns {@code min(x)} and {@code ORDER BY x DESC LIMIT 1} over the
+   * non-null rows returns {@code max(x)}, up to the NaN payload ({@code MIN} and {@code MAX} return
+   * the canonical NaN), for data with NaNs of both signs, signed zeros and infinities, its NaN-free
+   * part and its zeros, in every mode with 1 and 4 workers.
    */
   @Test
   void topOneAgreesWithMinAndMax() {
@@ -534,10 +533,10 @@ class FloatingQueriesTest {
   }
 
   /**
-   * Change 135.17, D2 ({@code beyond-native}): for grouping, {@code DISTINCT} and {@code
-   * COUNT(DISTINCT)} the S rows' NaN and -NaN are one value, emitted as the canonical NaN, in every
-   * mode with 1 and 4 workers; native makes one group per NaN row. Signed zeros stay one value.
-   * Join equality stays IEEE; Cypher reaches no value-keyed join, so {@code HashTableTest} pins it.
+   * {@code beyond-native}: for grouping, {@code DISTINCT} and {@code COUNT(DISTINCT)} the S rows'
+   * NaN and -NaN are one value, emitted as the canonical NaN, in every mode with 1 and 4 workers;
+   * native makes one group per NaN row. Signed zeros stay one value. Join equality stays IEEE;
+   * Cypher reaches no value-keyed join, so {@code HashTableTest} pins it.
    */
   @Test
   void everyNaNIsOneGroupingKey() {

@@ -11,12 +11,12 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
 /**
- * The adaptive binding of one operator's generated stage in one prepared statement (change 136):
- * the measured interpreted time its workers report, summed over every execution of the statement,
- * and once it reaches the adaptive budget one background request per class of the stage through the
- * database's {@link CompileService}. When every class compiled, the worker stage factory is
- * published with a volatile write, and workers adopt it at their next morsel boundary. A stage
- * whose classes are all cached starts generated.
+ * The adaptive binding of one operator's generated stage in one prepared statement: the measured
+ * interpreted time its workers report, summed over every execution of the statement, and once it
+ * reaches the adaptive budget one background request per class of the stage through the database's
+ * {@link CompileService}. When every class compiled, the worker stage factory is published with a
+ * volatile write, and workers adopt it at their next morsel boundary. A stage whose classes are all
+ * cached starts generated.
  *
  * <p>Lifetime: one prepared statement; shared by every worker and execution of the statement
  * (thread-safe).

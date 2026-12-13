@@ -15,8 +15,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The timestamp cast definitions against the native expression fixture's {@code temporal-cast}
- * records, and against {@link BigInteger} references at the {@code INT64} extremes (change 124,
- * task 3.1).
+ * records, and against {@link BigInteger} references at the {@code INT64} extremes.
  */
 class TimestampDefinitionsTest {
 

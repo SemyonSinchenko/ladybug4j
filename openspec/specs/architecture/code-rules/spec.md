@@ -92,8 +92,8 @@ Every method of a listed hand-written hot class (operators, storage decode, hash
 Every project in `settings.gradle.kts` SHALL be classified exactly once in `main/src/test/resources/dependency-edges.json` as a runtime, vendored third-party, or build/support project (`build-logic` is an included build), and that default-deny table SHALL allow only listed edges, with no package cycle across runtime modules. The edges SHALL keep the layering the "Preserved edges" scenario lists.
 
 #### Scenario: Unclassified project fails
-- **WHEN** a Gradle project is added without a classification, or a runtime module declares a dependency on `benchmark` or `spike`
-- **THEN** the architecture check fails naming the project, and `benchmark` and `spike` stay classified as build/support projects
+- **WHEN** a Gradle project is added without a classification, or a runtime module declares a dependency on `benchmark`
+- **THEN** the architecture check fails naming the project, and `benchmark` stays classified as a build/support project
 
 #### Scenario: Preserved edges
 - **WHEN** Gradle dependencies and compiled cross-module references are checked against the table
@@ -162,3 +162,14 @@ The inner loops of storage decode, validity reads, and string and comparison ker
 #### Scenario: Every unpack routine compiles at the profiling tier
 - **WHEN** a fresh JVM whose top JIT tier is C1's profiling tier calls every generated bit-unpack routine often enough to compile it
 - **THEN** no compilation of an unpack routine fails
+
+### Requirement: No change narration in code
+Comments in the Java and Kotlin sources of the subprojects SHALL NOT explain code by an OpenSpec change number, a stage number, or a design or task id; they state the invariant, layout fact, ownership rule or measured reason itself, with its scope. The human-owned contract package and its tests are exempt, because contract provenance cites change ids of `openspec/history/changes.md`. An architecture test run by `check` SHALL enforce this for comments; string literals are not scanned.
+
+#### Scenario: Narration in a comment fails the check
+- **WHEN** a comment in a subproject source outside the contract package contains `change 46`, `Change 135.23` or `stage-05`
+- **THEN** the architecture test fails naming the file, the line and the citation
+
+#### Scenario: Strings and contract provenance are not scanned
+- **WHEN** a string literal contains `change 71`, or a contract test comment names the change that authorized a contract row
+- **THEN** the architecture test passes

@@ -22,9 +22,9 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 112 storage bounds: the struct/map/union scan allocates a schema-sized constant per
- * morsel, fails a denied growth with the managed memory error, and honors interruption between
- * field and member decodes.
+ * Storage bounds: the struct/map/union scan allocates a schema-sized constant per morsel, fails a
+ * denied growth with the managed memory error, and honors interruption between field and member
+ * decodes.
  */
 class StructScanMemoryTest {
 

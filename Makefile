@@ -16,9 +16,9 @@ GRADLE := ./gradlew --no-daemon
 TIMEOUT := timeout --foreground
 
 .DEFAULT_GOAL := help
-.PHONY: help check-jdk build test allocation-test gc-test capacity-test integration-test check format check-format \
+.PHONY: help check-jdk build test allocation-test gc-test capacity-test integration-test check slow-check format check-format \
 	compatibility-fixtures differential-test dist fat-jar inspect inspect-usage support-matrix build-manifest \
-	python-test python-wheel jmh-smoke spike-smoke profile-query bench-jar bench-run repeat-test cli-py python-tui install clean-cli-py \
+	python-test python-wheel jmh-smoke profile-query bench-jar bench-run repeat-test cli-py python-tui install clean-cli-py \
 	ldbc-dataset ldbc-capture ldbc-compatibility hf-dataset temporal-dataset temporal-capture native-bench \
 	types-dataset types-queries fanout-dataset fanout-queries
 
@@ -26,11 +26,12 @@ help:
 	@echo "Build and test"
 	@echo "  build                   compile, test, and run every check (gradle build)"
 	@echo "  test                    unit tests"
-	@echo "  allocation-test         heap allocation checks, one at a time (part of check)"
+	@echo "  allocation-test         heap allocation checks, one at a time (part of slow-check)"
 	@echo "  gc-test                 checks that need a garbage collection (not part of check)"
 	@echo "  capacity-test           engine tests with 1024 and 16384 rows per batch (not part of check)"
 	@echo "  integration-test        generated-stage and vector smoke tests"
-	@echo "  check                   the full gate: formatting, then every check"
+	@echo "  check                   the quick gate: formatting, then every check except the slow tests"
+	@echo "  slow-check              the full gate: check, then the slow and allocation tests"
 	@echo "  format                  format Java sources"
 	@echo "  check-format            verify Java formatting"
 	@echo "  compatibility-fixtures  verify committed native fixtures"
@@ -44,7 +45,7 @@ help:
 	@echo "  support-matrix          regenerate support-matrix.json"
 	@echo "  build-manifest          regenerate build-manifest.json"
 	@echo "Python"
-	@echo "  python-test             pytest suite of the python/ package"
+	@echo "  python-test             pytest suite of the python/ package, slow tests included"
 	@echo "  python-wheel            build/python/dist/ladybug4j-<version>-py3-none-any.whl"
 	@echo "  cli-py                  one-file executable build/cli-py/dist/ladybug4j-cli"
 	@echo "  python-tui              one-file terminal interface build/cli-py/dist/ladybug4j-tui"
@@ -52,7 +53,6 @@ help:
 	@echo "  clean-cli-py            remove the executables' build directory"
 	@echo "Performance (local smoke only; full runs are maintainer-run)"
 	@echo "  jmh-smoke [INCLUDE=<regex>] [JFR=true] [PARAMS=\"name=a,b;other=c\"]"
-	@echo "  spike-smoke             check that the execution-model experiment runs (its numbers mean nothing)"
 	@echo "  profile-query DB=<file> QUERY=<text|@file> [CODEGEN=interpreted|eager|tiered|adaptive] [WARMUPS=<n>]"
 	@echo "  bench-jar               benchmark/build/libs/ladybug4j-<version>-bench.jar"
 	@echo "  bench-run DB=<file> QUERIES=<file> [MODES=interpreted,eager,tiered] [CPUS=0-3] [ARGS=\"...\"]"
@@ -108,6 +108,10 @@ check: check-jdk
 	$(TIMEOUT) 600s $(GRADLE) checkFormat
 	$(TIMEOUT) 1800s $(GRADLE) check
 
+slow-check: check-jdk
+	$(TIMEOUT) 600s $(GRADLE) checkFormat
+	$(TIMEOUT) 3600s $(GRADLE) slowCheck
+
 format: check-jdk
 	$(TIMEOUT) 600s $(GRADLE) format
 
@@ -140,16 +144,13 @@ build-manifest: check-jdk
 	$(TIMEOUT) 900s $(GRADLE) generateBuildManifest
 
 python-test: check-jdk
-	$(TIMEOUT) 1200s $(GRADLE) pythonTest -Ppython=$(PYTHON)
+	$(TIMEOUT) 1200s $(GRADLE) pythonTest pythonSlowTest -Ppython=$(PYTHON)
 
 python-wheel: check-jdk
 	$(TIMEOUT) 900s $(GRADLE) pythonWheel -Ppython=$(PYTHON)
 
 jmh-smoke: check-jdk
 	$(TIMEOUT) 3600s $(GRADLE) jmh -Ppreset=smoke $(if $(INCLUDE),-Pinclude='$(INCLUDE)') $(if $(JFR),-Pjfr=$(JFR)) $(if $(PARAMS),-Pparams='$(PARAMS)')
-
-spike-smoke: check-jdk
-	$(TIMEOUT) 1800s $(GRADLE) jmh -Ppreset=smoke -Pinclude='^io\.github\.semyonsinchenko\.ladybug4j\.spike\.'
 
 profile-query: check-jdk
 	@test -n "$(DB)" -a -n "$(QUERY)" || { echo "usage: make profile-query DB=<file> QUERY=<text|@file>"; exit 2; }

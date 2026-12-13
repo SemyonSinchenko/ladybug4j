@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function;
 
+import static io.github.semyonsinchenko.ladybug4j.common.testing.NativeErrors.assertSameOutcome;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -73,7 +74,7 @@ class IntervalTextTest {
       byte[] input = ExpressionCases.bytes(record[0]);
       FunctionValueException failure =
           assertThrows(FunctionValueException.class, () -> IntervalText.parse(input));
-      assertEquals(record[1], failure.nativeMessage(), ExpressionCases.text(record[0]));
+      assertSameOutcome(record[1], failure.nativeMessage(), ExpressionCases.text(record[0]));
     }
   }
 

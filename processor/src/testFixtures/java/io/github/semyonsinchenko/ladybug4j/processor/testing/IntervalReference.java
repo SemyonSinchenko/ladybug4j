@@ -16,9 +16,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The row oracle's {@code INTERVAL} comparisons and operators (change 144), computed with {@link
- * BigInteger} and {@link LocalDate}, independent of the interval kernels and their math helper.
- * Only operand text in error messages comes from the fixture-tested text formatters.
+ * The row oracle's {@code INTERVAL} comparisons and operators, computed with {@link BigInteger} and
+ * {@link LocalDate}, independent of the interval kernels and their math helper. Only operand text
+ * in error messages comes from the fixture-tested text formatters.
  *
  * <p>Two intervals compare by their exact total of microseconds with 30-day months. Fields add,
  * subtract and multiply one by one. Division truncates toward zero and carries the month remainder

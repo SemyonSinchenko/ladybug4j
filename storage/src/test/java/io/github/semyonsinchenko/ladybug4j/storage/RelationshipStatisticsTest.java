@@ -10,12 +10,12 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import org.junit.jupiter.api.Test;
 
 /**
- * Native format fact pinned by change 135.8 (design D1): after a native {@code COPY} and checkpoint
- * at v0.22.1, a relationship direction's persisted table statistics carry cardinality 0, one empty
- * HyperLogLog sketch per property column and no value range, while node tables carry all three. So
- * pass estimates for relationship properties cannot come from the persisted statistics; they come
- * from the column chunks' compression metadata. The same holds for the temporal and LDBC benchmark
- * databases (checked when this test was written).
+ * Native format fact: after a native {@code COPY} and checkpoint at v0.22.1, a relationship
+ * direction's persisted table statistics carry cardinality 0, one empty HyperLogLog sketch per
+ * property column and no value range, while node tables carry all three. So pass estimates for
+ * relationship properties cannot come from the persisted statistics; they come from the column
+ * chunks' compression metadata. The same holds for the temporal and LDBC benchmark databases
+ * (checked when this test was written).
  */
 class RelationshipStatisticsTest {
 

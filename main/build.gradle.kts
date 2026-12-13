@@ -79,8 +79,9 @@ val scannedSourceRoots = provider {
 }
 
 tasks.named<Test>("test") {
-    // About 10.2 minutes alone on the AWS c7i measurement host at change 132 (the 131.1 tree too).
     timeout = Duration.ofMinutes(15)
+    // Two test JVMs split the classes; slow suites run in slowTest, allocation budgets serially.
+    maxParallelForks = 2
     // Arrow C Data export wraps C structs as direct buffers; native access comes from the JVM plugin.
     jvmArgs("--add-opens=java.base/java.nio=ALL-UNNAMED")
     dependsOn(provider {
@@ -109,7 +110,7 @@ tasks.named<Test>("test") {
     // the benchmark queries from the root project.
     systemProperty("ladybug4j.rootDir", rootDir.absolutePath)
     systemProperty("ladybug4j.updateGoldens", System.getProperty("ladybug4j.updateGoldens", "false"))
-    // The stage-18 differential tests run a short seeded budget by default; maintainers raise it.
+    // The differential tests run a short seeded budget by default; maintainers raise it.
     systemProperty("ladybug4j.differentialSeeds", System.getProperty("ladybug4j.differentialSeeds", "200"))
     inputs.dir(rootProject.layout.projectDirectory.dir("benchmark/harness/workload/queries"))
     inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v49/binder"))
@@ -200,13 +201,13 @@ tasks.register("checkRuntimeDependencies") {
     }
 }
 
-// Design D4 of change 35-2: the self-contained distributable jar. Every input keeps its paths;
+// The self-contained distributable jar. Every input keeps its paths;
 // nothing is minimized, shaded, or relocated. Shared metadata is merged by mergeJarMetadata and
 // every other duplicate path fails the build.
 // The one published source of the required JVM options; see RequiredJvmOptions.
 val jvmOptionsResource = "io/github/semyonsinchenko/ladybug4j/main/jvm-options"
 val jvmOptionsFile = layout.projectDirectory.file("src/main/resources/$jvmOptionsResource")
-// The published client limits (change 40, design D4), read by launchers before a JVM starts.
+// The published client limits, read by launchers before a JVM starts.
 val clientLimitsResource = "io/github/semyonsinchenko/ladybug4j/main/client-limits"
 val clientLimitsFile = layout.projectDirectory.file("src/main/resources/$clientLimitsResource")
 
@@ -374,7 +375,7 @@ val checkFatJarSize = tasks.register("checkFatJarSize") {
 
 tasks.named("check") { dependsOn(checkFatJarSize) }
 
-// Design D6 of change 35-2: the smoke driver compiles against the fat jar alone, so it can use
+// The smoke driver compiles against the fat jar alone, so it can use
 // nothing the jar does not carry.
 val smoke = sourceSets.create("smoke") {
     compileClasspath = files(fatJar)

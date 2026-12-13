@@ -12,8 +12,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 130: a semi mask's words are governed off-heap memory, so building a mask over a large
- * table allocates no heap array sized by the table, and closing it returns its bytes.
+ * A semi mask's words are governed off-heap memory, so building a mask over a large table allocates
+ * no heap array sized by the table, and closing it returns its bytes.
  */
 class SemiMaskMemoryTest {
 

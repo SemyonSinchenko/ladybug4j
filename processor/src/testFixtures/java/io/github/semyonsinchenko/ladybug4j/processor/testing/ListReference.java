@@ -48,7 +48,7 @@ final class ListReference {
 
   /**
    * Whether {@code function} is evaluated here: a nested function, a nested comparison, or a string
-   * function of change 156, which writes its value through a {@link ValueWriter} as well.
+   * function, which writes its value through a {@link ValueWriter} as well.
    */
   static boolean handles(ScalarFunctionExpression function) {
     ScalarImplementation implementation = function.overload().scalarImplementation();
@@ -491,7 +491,7 @@ final class ListReference {
     return ((RowReferenceEvaluator.Str) arguments.get(index)).bytes();
   }
 
-  /** A string function of change 156 written at row 0; its native error when it fails. */
+  /** A string function written at row 0; its native error when it fails. */
   private static RuntimeException text(
       ScalarImplementation implementation,
       List<Object> arguments,

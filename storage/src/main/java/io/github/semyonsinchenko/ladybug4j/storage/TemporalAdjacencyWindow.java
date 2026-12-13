@@ -18,11 +18,10 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
  * than {@link #POSITION_LIMIT} is read plainly, which keeps the scratch bounded; its rows are the
  * same.
  *
- * <p>A recursive search narrows each bound node by its own range (change 150.1, design D5): {@link
- * #setNodeRanges} gives the inclusive range of every bound node of the next batch, and {@link
- * #beginNode} uses a node's own range in place of the fixed bounds until {@link #clearNodeRanges}.
- * A list too short to narrow reads every edge before any range lookup; a longer node whose own
- * range is empty reads no edge.
+ * <p>A recursive search narrows each bound node by its own range: {@link #setNodeRanges} gives the
+ * inclusive range of every bound node of the next batch, and {@link #beginNode} uses a node's own
+ * range in place of the fixed bounds until {@link #clearNodeRanges}. A list too short to narrow
+ * reads every edge before any range lookup; a longer node whose own range is empty reads no edge.
  *
  * <p>Lifetime: one scan, one worker ({@code WORKER_LOCAL}); it holds at most one pin, released by
  * {@link #release()} or {@link #close()}. The fixed bounds are immutable.
@@ -41,14 +40,14 @@ public final class TemporalAdjacencyWindow implements AutoCloseable {
   /**
    * The shortest list read through the structure. A shorter list decodes contiguously in one codec
    * call per column, which costs less than a binary search, a sort and one decode call per
-   * scattered in-range row (change 149 apply measurement).
+   * scattered in-range row (measured).
    */
   static final long MIN_NARROWED_LIST = 64;
 
   /**
    * Lists keeping more than one in this many edges in range read contiguously too: their in-range
-   * rows are dense enough that the plain read is cheaper. The change 149 AWS gate measured a 1 %
-   * window 20-29 % faster and a 10 % window 17-21 % slower than the plain read with a divisor of 8.
+   * rows are dense enough that the plain read is cheaper. An AWS gate measured a 1 % window 20-29 %
+   * faster and a 10 % window 17-21 % slower than the plain read with a divisor of 8.
    */
   static final long MAX_KEPT_SHARE_DIVISOR = 32;
 
@@ -161,7 +160,7 @@ public final class TemporalAdjacencyWindow implements AutoCloseable {
     long end = attached.entryEnd(node);
     long length = end - first;
     // A short list reads contiguously before any range lookup, so most nodes of a sparse graph
-    // pay nothing for per-node ranges (change 150.1 gate: about 10 edges per node).
+    // pay nothing for per-node ranges (measured on AWS with about 10 edges per node).
     if (length < minNarrowedList) {
       return -1;
     }

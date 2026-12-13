@@ -29,10 +29,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The distinct of change 44, a hash aggregate without aggregates, over hand-checked rows: key
- * equality with null as a value, every key type, multiplicity (task 2.1), the cap and its early
- * stop (task 3.1), cancellation beside a stopped worker (task 3.2), the worker and partition sweep
- * and the profile (task 4.1), and the memory-limit and cancellation cleanup (task 4.2).
+ * The distinct, a hash aggregate without aggregates, over hand-checked rows: key equality with null
+ * as a value, every key type, multiplicity, the cap and its early stop, cancellation beside a
+ * stopped worker, the worker and partition sweep and the profile, and the memory-limit and
+ * cancellation cleanup.
  */
 @Timeout(300)
 class DistinctOperatorTest {
@@ -450,7 +450,7 @@ class DistinctOperatorTest {
   }
 
   // ---------------------------------------------------------------------------------------------
-  // Change 113: payloads stored with their key.
+  // Payloads stored with their key.
 
   /** Two unflat chunks: an internal-ID key and an INT64 beside it, and one INT64 in chunk 1. */
   private static Source keyedPayloads() {

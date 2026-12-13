@@ -20,12 +20,12 @@ public enum KeyType {
   UINT16(ValueForm.FIXED_2, PhysicalTypeId.UINT16),
   UINT32(ValueForm.FIXED_4, PhysicalTypeId.UINT32),
   UINT64(ValueForm.FIXED_8, PhysicalTypeId.UINT64),
-  /** Change 123: two words, compared and hashed word by word; a 128-bit decimal included. */
+  /** Two words, compared and hashed word by word; a 128-bit decimal included. */
   INT128(ValueForm.FIXED_16, PhysicalTypeId.INT128),
   UINT128(ValueForm.FIXED_16, PhysicalTypeId.UINT128),
   /**
-   * Change 144: 16 native bytes that compare and hash by the normalized interval rule, never as raw
-   * words, so every dispatch names this type although its value form is {@code FIXED_16}.
+   * 16 native bytes that compare and hash by the normalized interval rule, never as raw words, so
+   * every dispatch names this type although its value form is {@code FIXED_16}.
    */
   INTERVAL(ValueForm.FIXED_16, PhysicalTypeId.INTERVAL),
   FLOAT(ValueForm.FIXED_4, PhysicalTypeId.FLOAT),
@@ -72,7 +72,7 @@ public enum KeyType {
       case INTERVAL -> INTERVAL;
       case FLOAT -> FLOAT;
       case DOUBLE -> DOUBLE;
-      // Native stores, compares and hashes JSON as a string (change 158).
+      // Native stores, compares and hashes JSON as a string.
       case STRING, JSON -> STRING;
       case INTERNAL_ID -> INTERNAL_ID;
       case ANY, ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, LIST, ARRAY, STRUCT, POINTER -> null;

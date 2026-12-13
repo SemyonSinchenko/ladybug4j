@@ -16,11 +16,11 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 135.20: a result stream's batches are slices of the stream's region. A closed batch, or
- * the release of its last publication retain, only marks its slices closed; the region's one arena
- * closes and its bytes return when the stream's token and every batch and retain are gone, in any
- * close order. Saved segments read until then and fail after. A consumer that keeps one batch while
- * it releases the rest pins at most the retention cap of released bytes per epoch.
+ * A result stream's batches are slices of the stream's region. A closed batch, or the release of
+ * its last publication retain, only marks its slices closed; the region's one arena closes and its
+ * bytes return when the stream's token and every batch and retain are gone, in any close order.
+ * Saved segments read until then and fail after. A consumer that keeps one batch while it releases
+ * the rest pins at most the retention cap of released bytes per epoch.
  */
 class ResultStreamRegionLifetimeTest {
 

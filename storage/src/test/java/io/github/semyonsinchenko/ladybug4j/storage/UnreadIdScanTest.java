@@ -12,9 +12,9 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 124.9 design D9: the unread internal-ID slot of a {@code count(*)} scan has the
- * internal-ID layout and every batch's rows, so the row counts equal those of a scan that writes
- * the IDs, across a full batch and the tail; it takes no pushed predicate.
+ * The unread internal-ID slot of a {@code count(*)} scan has the internal-ID layout and every
+ * batch's rows, so the row counts equal those of a scan that writes the IDs, across a full batch
+ * and the tail; it takes no pushed predicate.
  */
 class UnreadIdScanTest {
 

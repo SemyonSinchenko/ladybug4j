@@ -13,11 +13,10 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * The measurement-only engine options of {@code --engine-option <name>=<value>} (change 124.10,
- * design D4): an allowlist of existing internal settings, none of them a user setting. Every value
- * is validated by applying it to the default options, so the engine's own constraints decide (the
- * region chunk size, for example, stays within 64 KiB to 1 MiB). Nothing outside the allowlist can
- * be set.
+ * The measurement-only engine options of {@code --engine-option <name>=<value>}: an allowlist of
+ * existing internal settings, none of them a user setting. Every value is validated by applying it
+ * to the default options, so the engine's own constraints decide (the region chunk size, for
+ * example, stays within 64 KiB to 1 MiB). Nothing outside the allowlist can be set.
  */
 final class EngineOptions {
 
@@ -153,9 +152,9 @@ final class EngineOptions {
   }
 
   /**
-   * The temporal adjacency option of {@code adjacency.temporal} (change 149): {@code off}, {@code
-   * auto}, or {@code eager:<table.property,...>}. The eager names are checked only for their form
-   * here; the database open checks them against the catalog.
+   * The temporal adjacency option of {@code adjacency.temporal}: {@code off}, {@code auto}, or
+   * {@code eager:<table.property,...>}. The eager names are checked only for their form here; the
+   * database open checks them against the catalog.
    */
   private static TemporalAdjacencyOptions temporalAdjacency(String value) {
     if (value.equals("off")) {
@@ -176,9 +175,8 @@ final class EngineOptions {
   }
 
   /**
-   * The opt-in optimizer rules of {@code optimizer.rules} (change 161): a comma-separated list of
-   * built-in opt-in rule names, or empty for none. The names are checked by the sequence they
-   * build.
+   * The opt-in optimizer rules of {@code optimizer.rules}: a comma-separated list of built-in
+   * opt-in rule names, or empty for none. The names are checked by the sequence they build.
    */
   private static OptimizerRules optimizerRules(String value) {
     List<String> names = new ArrayList<>();

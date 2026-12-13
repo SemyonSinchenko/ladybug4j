@@ -19,12 +19,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Spec "Range-bounded expansion" (change 149, design D2, D9): an extend that reads through a
- * temporal adjacency returns the plain extend's rows in the plain extend's order, with the same
- * owned predicates, over in-memory tables and native CSR fixtures: ties, nulls, deleted and hidden
- * edges, parallel edges, both directions, empty lists, lists longer than a batch, windows below,
- * inside, above and across the data, inclusive and exclusive bounds, one-sided bounds, and every
- * supported type. Edges outside the window are never decoded and are counted as skipped.
+ * Spec "Range-bounded expansion": an extend that reads through a temporal adjacency returns the
+ * plain extend's rows in the plain extend's order, with the same owned predicates, over in-memory
+ * tables and native CSR fixtures: ties, nulls, deleted and hidden edges, parallel edges, both
+ * directions, empty lists, lists longer than a batch, windows below, inside, above and across the
+ * data, inclusive and exclusive bounds, one-sided bounds, and every supported type. Edges outside
+ * the window are never decoded and are counted as skipped.
  */
 class RangeBoundedScanTest {
 

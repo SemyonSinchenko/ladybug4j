@@ -51,7 +51,7 @@ class ArchitectureMapTest {
   void everySupportRegistryContractHasExactlyOneMapRow() throws IOException {
     String map = map();
     var registry = LadybugSupportRegistry.build();
-    assertTrue(registry.size() >= 50, "stage-02 inventory should cover every runtime module");
+    assertTrue(registry.size() >= 50, "the inventory should cover every runtime module");
     for (var entry : registry.entries()) {
       assertEquals(
           1,

@@ -33,7 +33,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-/** The aggregate state kernels of change 43 task 2.2 over hand-checked rows. */
+/** The aggregate state kernels over hand-checked rows. */
 class AggregateFunctionTest {
 
   private static final int CAPACITY = 64;
@@ -363,14 +363,14 @@ class AggregateFunctionTest {
     assertEquals(3, AggregateFunction.stateBytes(AggregateKind.MAX, PhysicalTypeId.INT16));
     assertEquals(5, AggregateFunction.stateBytes(AggregateKind.MAX, PhysicalTypeId.UINT32));
     assertEquals(9, AggregateFunction.stateBytes(AggregateKind.MIN, PhysicalTypeId.UINT64));
-    // Change 123: an unsigned SUM returns UINT128, and the 128-bit types aggregate.
+    // An unsigned SUM returns UINT128, and the 128-bit types aggregate.
     assertEquals(17, AggregateFunction.stateBytes(AggregateKind.SUM, PhysicalTypeId.UINT32));
     assertEquals(17, AggregateFunction.stateBytes(AggregateKind.MIN, PhysicalTypeId.INT128));
     assertEquals(24, AggregateFunction.stateBytes(AggregateKind.AVG, PhysicalTypeId.UINT128));
     assertThrows(
         IllegalArgumentException.class,
         () -> new AggregateFunction(AggregateKind.SUM, PhysicalTypeId.BOOL, 0));
-    // Change 122: the floating types aggregate; DOUBLE MIN keeps its eight bytes, FLOAT four.
+    // The floating types aggregate; DOUBLE MIN keeps its eight bytes, FLOAT four.
     assertEquals(9, AggregateFunction.stateBytes(AggregateKind.MIN, PhysicalTypeId.DOUBLE));
     assertEquals(5, AggregateFunction.stateBytes(AggregateKind.MAX, PhysicalTypeId.FLOAT));
     assertEquals(24, AggregateFunction.stateBytes(AggregateKind.AVG, PhysicalTypeId.FLOAT));
@@ -416,7 +416,7 @@ class AggregateFunctionTest {
       doubleBits[i] = i % 7 == 0 ? null : Double.doubleToRawLongBits(i * 0.25 - 3);
     }
     ValueVector doubles = keep(TestVectors.integers(state, governor, scope, 8, doubleBits));
-    // Change 123: 128-bit inputs, small enough that no measured iteration overflows a sum, with
+    // 128-bit inputs, small enough that no measured iteration overflows a sum, with
     // the high word in use for the negative INT128 values.
     ValueVector int128s =
         keep(
@@ -443,14 +443,14 @@ class AggregateFunctionTest {
         List.of(AggregateKind.SUM, AggregateKind.AVG, AggregateKind.MIN, AggregateKind.MAX)) {
       widthAreas.add(new Area(kind, PhysicalTypeId.INT8, CAPACITY));
       widthArguments.add(int8s);
-      // Change 123: an unsigned SUM returns UINT128.
+      // An unsigned SUM returns UINT128.
       widthAreas.add(new Area(kind, PhysicalTypeId.UINT64, CAPACITY));
       widthArguments.add(uint64s);
       widthAreas.add(new Area(kind, PhysicalTypeId.INT128, CAPACITY));
       widthArguments.add(int128s);
       widthAreas.add(new Area(kind, PhysicalTypeId.UINT128, CAPACITY));
       widthArguments.add(uint128s);
-      // Change 122: the floating state of every kind over a DOUBLE input.
+      // The floating state of every kind over a DOUBLE input.
       widthAreas.add(new Area(kind, PhysicalTypeId.DOUBLE, CAPACITY));
       widthArguments.add(doubles);
     }
@@ -504,10 +504,10 @@ class AggregateFunctionTest {
   }
 
   /**
-   * Change 135.11: {@code updateAll} keeps the entry's state in locals for a whole batch. Over
-   * several batches into one entry, it must leave exactly the state that offering the same rows one
-   * by one leaves: NaN and signed zeros, nulls, ties, inline and out-of-line strings, sparse
-   * positions, and floating sums with a multiplicity above one.
+   * {@code updateAll} keeps the entry's state in locals for a whole batch. Over several batches
+   * into one entry, it must leave exactly the state that offering the same rows one by one leaves:
+   * NaN and signed zeros, nulls, ties, inline and out-of-line strings, sparse positions, and
+   * floating sums with a multiplicity above one.
    */
   @Test
   void batchUpdatesLeaveTheStateOfRowByRowOffers() {
@@ -590,8 +590,8 @@ class AggregateFunctionTest {
   /**
    * Grouped {@code MIN}/{@code MAX} batches whose entries spread over three state areas, with
    * repeated groups and every fixed-width type, leave each group the state of offering its rows one
-   * by one (change 135.13's per-area loops). Batches of one size follow each other, so the
-   * per-batch grouping by area must be redone when the entries are re-pointed.
+   * by one (the per-area loops). Batches of one size follow each other, so the per-batch grouping
+   * by area must be redone when the entries are re-pointed.
    */
   @Test
   void groupedOffersOverSeveralStateAreasLeaveTheStateOfRowByRowOffers() {
@@ -671,7 +671,7 @@ class AggregateFunctionTest {
           for (int t = 0; t < tuples; t++) {
             Area reference = perRow[batchAreas[b][t]].at(0, batchGroups[b][t]);
             one[0] = batchPositions[b][t];
-            // The one-entry loop of updateAll (change 135.11), not the per-area loops under test.
+            // The one-entry loop of updateAll, not the per-area loops under test.
             reference.function.updateAll(
                 reference.entries, 0, argument, SelectionVector.all(0, rows), one, 1, 1);
           }
@@ -689,10 +689,10 @@ class AggregateFunctionTest {
   }
 
   /**
-   * Change 135.18: grouped COUNT, COUNT_STAR, SUM and AVG over every numeric type, and MIN and MAX
-   * over BOOL, INT128, UINT128 and STRING, update per state area (or, for strings, through local
-   * argument segments) and leave the state of single-row updates, with nulls, a base offset into
-   * the argument and multiplicities 1 and 3.
+   * Grouped COUNT, COUNT_STAR, SUM and AVG over every numeric type, and MIN and MAX over BOOL,
+   * INT128, UINT128 and STRING, update per state area (or, for strings, through local argument
+   * segments) and leave the state of single-row updates, with nulls, a base offset into the
+   * argument and multiplicities 1 and 3.
    */
   @Test
   void groupedUpdatesOverSeveralStateAreasLeaveTheStateOfRowByRowUpdates() {
@@ -837,8 +837,8 @@ class AggregateFunctionTest {
 
   /**
    * Null-free one-entry batches of every integer width, signed and unsigned, with each width's
-   * extremes, over contiguous and gapped positions, leave the state of single-row offers (change
-   * 135.14's batch extreme).
+   * extremes, over contiguous and gapped positions, leave the state of single-row offers (the batch
+   * extreme).
    */
   @Test
   void integerBatchExtremesLeaveTheStateOfRowByRowOffers() {
@@ -892,9 +892,9 @@ class AggregateFunctionTest {
   }
 
   /**
-   * Change 135.19: the one-entry integer path seeds an unseen entry from its first valid row and
-   * then runs the extreme loop. An all-null batch leaves the entry unseen, leading nulls are
-   * skipped, and a seen entry changes only when a row beats it, for every width and signedness.
+   * The one-entry integer path seeds an unseen entry from its first valid row and then runs the
+   * extreme loop. An all-null batch leaves the entry unseen, leading nulls are skipped, and a seen
+   * entry changes only when a row beats it, for every width and signedness.
    */
   @Test
   void oneEntryIntegerOffersSeedFromTheFirstValidRow() {
@@ -1116,7 +1116,7 @@ class AggregateFunctionTest {
   }
 
   // ---------------------------------------------------------------------------------------------
-  // Integer widths (change 121).
+  // Integer widths.
 
   /** An integer argument width: its physical type, byte width, and signedness. */
   private record Width(PhysicalTypeId type, int bytes, boolean signed) {
@@ -1408,7 +1408,7 @@ class AggregateFunctionTest {
     };
   }
 
-  // Change 122: FLOAT and DOUBLE aggregates.
+  // FLOAT and DOUBLE aggregates.
 
   private ValueVector doubles(double... values) {
     Long[] bits = new Long[values.length];
@@ -1454,9 +1454,9 @@ class AggregateFunctionTest {
   }
 
   /**
-   * Change 135.15, N2: {@code MIN} and {@code MAX} order by {@link Double#compare}, so a NaN orders
-   * after +inf whatever its position, and the result is the canonical NaN. Native gives {@code MIN}
-   * 2.0 and {@code MAX} 2.0 for 1.0, NaN, 2.0.
+   * {@code MIN} and {@code MAX} order by {@link Double#compare}, so a NaN orders after +inf
+   * whatever its position, and the result is the canonical NaN. Native gives {@code MIN} 2.0 and
+   * {@code MAX} 2.0 for 1.0, NaN, 2.0.
    */
   @Test
   void nanOrdersAfterInfinityWhateverItsPosition() {

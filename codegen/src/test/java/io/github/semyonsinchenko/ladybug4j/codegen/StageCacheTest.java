@@ -49,7 +49,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-/** The canonical key and the bounded single-flight stage cache (design D8). */
+/** The canonical key and the bounded single-flight stage cache. */
 class StageCacheTest {
 
   private static final Duration WAIT = Duration.ofSeconds(10);

@@ -9,11 +9,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * Enables {@code perf stat} counters only around a fork's measured executions (change 135.1): with
- * the system property {@code ladybug4j.bench.perfControl=<control fifo>,<ack fifo>}, the worker
- * writes {@code enable} before and {@code disable} after the measured window, each acknowledged, to
- * a {@code perf stat --delay=-1 --control fifo:<control>,<ack>} that runs the benchmark. Outside
- * the timed executions; without the property it does nothing.
+ * Enables {@code perf stat} counters only around a fork's measured executions: with the system
+ * property {@code ladybug4j.bench.perfControl=<control fifo>,<ack fifo>}, the worker writes {@code
+ * enable} before and {@code disable} after the measured window, each acknowledged, to a {@code perf
+ * stat --delay=-1 --control fifo:<control>,<ack>} that runs the benchmark. Outside the timed
+ * executions; without the property it does nothing.
  */
 final class PerfControl implements AutoCloseable {
 

@@ -18,7 +18,7 @@ import java.util.concurrent.RejectedExecutionException;
  * every one with the query deadline, and, only when no worker failed, finalizes the pipeline's
  * shared states once from the source to the sink. A pipeline of one worker runs it on the
  * coordinating thread instead, with no job and no wait, unless that thread is a scheduler thread;
- * its cancellation checks then watch the deadline and the coordinator's interrupt (change 124.13).
+ * its cancellation checks then watch the deadline and the coordinator's interrupt.
  *
  * <p>Each worker builds its result set from the pipeline descriptor and its operator instances from
  * the source up, with one region-stage state in place of the operators of each region the
@@ -32,11 +32,11 @@ import java.util.concurrent.RejectedExecutionException;
  * completion.
  *
  * <p>A spilled hash join probed in this pipeline plans its passes before the pipeline's shared
- * states are created (change 140, design D4). With more than one pass, the workers run once per
- * pass: worker {@code w} of pass {@code k} has index {@code k * maxThreads + w}, the source gets a
- * fresh shared state per pass while every other shared state stays, and the next pass loads after
- * every worker of the previous one ended. A failure or an early completion ends the passes;
- * finalize runs once, after the last pass.
+ * states are created. With more than one pass, the workers run once per pass: worker {@code w} of
+ * pass {@code k} has index {@code k * maxThreads + w}, the source gets a fresh shared state per
+ * pass while every other shared state stays, and the next pass loads after every worker of the
+ * previous one ended. A failure or an early completion ends the passes; finalize runs once, after
+ * the last pass.
  *
  * <p>Each task emits one JFR pipeline-task event and each worker one task-worker event; the
  * worker's sources report their morsels through its {@link MorselTracker}.
@@ -51,7 +51,7 @@ public final class Task {
   private final Pipeline pipeline;
   private final ExecutionContext context;
   private final PhysicalPlan plan;
-  // Change 140: the table of the spilled join whose passes this task runs; null with one pass.
+  // The table of the spilled join whose passes this task runs; null with one pass.
   private HashTable passDriver;
 
   Task(PhysicalPlan plan, Pipeline pipeline, ExecutionContext context) {
@@ -89,7 +89,7 @@ public final class Task {
     }
     int workers = pipeline.workerCount(context.options(), pipeline.source().exactWork(context));
     startSpillableSink(workers);
-    // Change 124.13, design D1: one worker runs on the coordinator itself, unless the coordinator
+    // One worker runs on the coordinator itself, unless the coordinator
     // is a scheduler thread, which must not hold its thread for a whole pipeline.
     boolean inline =
         workers == 1 && !iterativeSink && !scheduler.isWorkerThread(Thread.currentThread());
@@ -118,7 +118,7 @@ public final class Task {
       for (int pass = 0; pass < passes && stuck == null; pass++) {
         if (pass > 0) {
           // Every worker of the previous pass ended; a failure or an early completion ends the
-          // passes (design D4 of change 140).
+          // passes.
           if (context.firstError() != null
               || context.completion(pipeline.id()).completedThrough() >= 0
               || !endPass(pass - 1)
@@ -222,9 +222,8 @@ public final class Task {
 
   /**
    * Plans the probe passes of every spilled join probed in this pipeline, before its shared states
-   * exist (change 140, design D4): the first probe over a repeatable source, with no {@code LIMIT}
-   * or {@code SKIP} below it, may drive passes; every other one loads its whole table. Returns the
-   * number of passes.
+   * exist: the first probe over a repeatable source, with no {@code LIMIT} or {@code SKIP} below
+   * it, may drive passes; every other one loads its whole table. Returns the number of passes.
    */
   private int planJoinPasses(boolean iterativeSink) {
     boolean repeatable = !iterativeSink && pipeline.source().repeatableSource();
@@ -239,7 +238,7 @@ public final class Task {
         limited = true;
       }
       if (!(operator instanceof HashJoinProbe probe)) {
-        // An intersect or path-property probe never drives passes (change 141, design D5).
+        // An intersect or path-property probe never drives passes.
         loadWhole(operator, sinkWorkers);
         continue;
       }

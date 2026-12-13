@@ -15,10 +15,10 @@ import java.util.TreeSet;
 
 /**
  * The native {@code computeFactorizedSchema} and {@code getGroupsPosToFlatten*} rules of each
- * logical operator (design D1, D8). Schema derivation never checks scope or flatness, so a
- * flatten-free plan derives the schema native derives for it; {@link PlanValidator} runs the
- * checks. The flatten rules return only groups that are still unflat, so an operator whose inputs
- * were flattened by the planner sees an empty requirement.
+ * logical operator. Schema derivation never checks scope or flatness, so a flatten-free plan
+ * derives the schema native derives for it; {@link PlanValidator} runs the checks. The flatten
+ * rules return only groups that are still unflat, so an operator whose inputs were flattened by the
+ * planner sees an empty requirement.
  */
 final class OperatorSchemas {
 
@@ -178,7 +178,7 @@ final class OperatorSchemas {
     return schema.build();
   }
 
-  /** The union's columns, each once, in one new unflat group (change 154). */
+  /** The union's columns, each once, in one new unflat group. */
   static Schema union(List<BoundExpression> expressions) {
     SchemaBuilder schema = new SchemaBuilder();
     int pos = schema.createGroup();
@@ -205,7 +205,7 @@ final class OperatorSchemas {
   /**
    * Native {@code LogicalRecursiveExtend::computeFactorizedSchema}: one new group holding the bound
    * node's internal ID, the neighbour's internal ID and the relationship's path length; a tracked
-   * path adds its element IDs, and a weighted shortest path its cost last (change 152).
+   * path adds its element IDs, and a weighted shortest path its cost last.
    */
   static Schema recursiveExtend(
       NodeExpression boundNode, NodeExpression nbrNode, RelExpression rel, boolean trackPath) {

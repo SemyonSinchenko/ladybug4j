@@ -25,10 +25,10 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Change 135.19: {@code MIN}/{@code MAX} of one 2048-row batch into one entry through the per-row
- * replace step of the one-entry path ({@code AggregateFunction.offerAll} and its per-type loop),
- * the values in a batch declared to may hold nulls, so the null-free batch extreme does not take
- * it. A smoke measurement, not a benchmark conclusion.
+ * {@code MIN}/{@code MAX} of one 2048-row batch into one entry through the per-row replace step of
+ * the one-entry path ({@code AggregateFunction.offerAll} and its per-type loop), the values in a
+ * batch declared to may hold nulls, so the null-free batch extreme does not take it. A smoke
+ * measurement, not a benchmark conclusion.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)

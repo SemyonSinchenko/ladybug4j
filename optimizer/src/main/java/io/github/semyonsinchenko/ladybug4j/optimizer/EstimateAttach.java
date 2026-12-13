@@ -6,11 +6,11 @@ import java.util.SortedSet;
 import java.util.TreeSet;
 
 /**
- * Native {@code CardinalityUpdater} as estimate attach (design D3): after the last rewrite, every
- * operator of the final plan gets the {@link CardinalityEstimator.Mode#FINAL} cardinality, and the
- * native cost formulas evaluated over those final cardinalities for its subtree. Native runs it
- * only for {@code EXPLAIN LOGICAL} and recomputes no cost; the final-plan costs are a Ladybug4j
- * divergence, while join order is chosen with the planner-time {@link NativeCostModel}.
+ * Native {@code CardinalityUpdater} as estimate attach: after the last rewrite, every operator of
+ * the final plan gets the {@link CardinalityEstimator.Mode#FINAL} cardinality, and the native cost
+ * formulas evaluated over those final cardinalities for its subtree. Native runs it only for {@code
+ * EXPLAIN LOGICAL} and recomputes no cost; the final-plan costs are a Ladybug4j divergence, while
+ * join order is chosen with the planner-time {@link NativeCostModel}.
  */
 final class EstimateAttach extends NativePass {
 

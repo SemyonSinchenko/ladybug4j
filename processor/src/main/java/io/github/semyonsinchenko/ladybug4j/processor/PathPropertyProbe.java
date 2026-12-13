@@ -20,10 +20,10 @@ import java.util.List;
 
 /**
  * The path-property probe: native {@code PathPropertyProbe} ({@code
- * src/processor/operator/path_property_probe.cpp}) with path tracking, change 114 design D5. Above
- * the factorized-table scan of a path-tracking recursive extend, it writes each row's recursive
- * relationship value: a {@code RECURSIVE_REL} struct whose {@code _NODES} list holds the
- * intermediate nodes and whose {@code _RELS} list holds the relationships, in pattern order.
+ * src/processor/operator/path_property_probe.cpp}) with path tracking. Above the factorized-table
+ * scan of a path-tracking recursive extend, it writes each row's recursive relationship value: a
+ * {@code RECURSIVE_REL} struct whose {@code _NODES} list holds the intermediate nodes and whose
+ * {@code _RELS} list holds the relationships, in pattern order.
  *
  * <p>Per element: {@code _ID} is the extend's element ID; {@code _LABEL} is the table's label (a
  * relationship's group name), looked up in constant lists indexed by table ID; {@code _SRC} and
@@ -159,7 +159,7 @@ public final class PathPropertyProbe implements PhysicalOperator {
     if (build == null) {
       return null;
     }
-    // A spilled build is read back whole before this pipeline starts (change 141, design D5).
+    // A spilled build is read back whole before this pipeline starts.
     HashTable table = ((HashTable) worker.execution().sharedState(build.id())).probeTable();
     if (!table.isFinalized()) {
       throw new IllegalStateException(

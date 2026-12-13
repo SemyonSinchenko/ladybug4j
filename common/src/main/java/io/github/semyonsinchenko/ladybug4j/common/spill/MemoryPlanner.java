@@ -14,9 +14,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * The database's plan-aware memory planner (change 137 design D2-D5). It never reserves memory: the
- * {@link MemoryManager} stays the only budget. It decides how much each live spillable consumer may
- * hold, from measured bytes only:
+ * The database's plan-aware memory planner. It never reserves memory: the {@link MemoryManager}
+ * stays the only budget. It decides how much each live spillable consumer may hold, from measured
+ * bytes only:
  *
  * <ol>
  *   <li>the room is the budget minus client-result bytes, every query's pinned and working bytes,

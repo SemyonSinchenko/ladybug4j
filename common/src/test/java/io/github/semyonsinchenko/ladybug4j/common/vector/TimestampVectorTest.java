@@ -14,8 +14,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Timestamp vectors are 8-byte little-endian counts in the type's unit (change 124, vector-memory
- * delta "Timestamp values are INT64 ticks").
+ * Timestamp vectors are 8-byte little-endian counts in the type's unit (vector-memory "Timestamp
+ * values are INT64 ticks").
  */
 class TimestampVectorTest {
 

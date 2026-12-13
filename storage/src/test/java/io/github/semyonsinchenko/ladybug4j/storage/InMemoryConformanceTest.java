@@ -902,8 +902,7 @@ class InMemoryConformanceTest {
 
   /**
    * The shared test schemas that binder, planner, optimizer and {@code main} tests bind against
-   * equal the native schema-only catalogs of the same DDL, with complete logical types (change 146,
-   * design D3).
+   * equal the native schema-only catalogs of the same DDL, with complete logical types.
    */
   @Test
   @SuppressWarnings("unchecked")

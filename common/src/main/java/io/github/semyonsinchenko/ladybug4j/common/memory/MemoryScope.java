@@ -38,9 +38,9 @@ public final class MemoryScope implements AutoCloseable {
   private final ResidentSlots<BufferLease> leases = new ResidentSlots<>();
   private final List<WorkerMemoryCredit> credits = new ArrayList<>();
   // Written under this scope's lock; volatile so that isClosed, called per scan batch, reads it
-  // without taking the lock (change 129, design D5).
+  // without taking the lock.
   private volatile boolean closed;
-  // Change 138, design D6: every owner allocated in this scope or a child created after marking is
+  // Every owner allocated in this scope or a child created after marking is
   // spillable state, so it never joins an execution region.
   private volatile boolean spillable;
 
@@ -75,9 +75,9 @@ public final class MemoryScope implements AutoCloseable {
   }
 
   /**
-   * Marks this scope's state spillable (change 138): every later allocation in it, and in children
-   * created after this call, uses an owner arena, never an execution-region member, so a spilled or
-   * released buffer returns its bytes to the budget at once. Call before the first allocation.
+   * Marks this scope's state spillable: every later allocation in it, and in children created after
+   * this call, uses an owner arena, never an execution-region member, so a spilled or released
+   * buffer returns its bytes to the budget at once. Call before the first allocation.
    */
   public void markSpillable() {
     spillable = true;
@@ -273,9 +273,9 @@ public final class MemoryScope implements AutoCloseable {
    * Closes every lease still registered here so no native memory outlives the scope, and returns
    * the allocation identifiers of the leases that had escaped normal close. {@code RESULT} scopes
    * neither close nor report: their outstanding leases are the result holder's authority.
-   * Publication retains are deliberately not scope residents (design D2/D3): published authority
-   * legitimately outlives a discarded pool slot's scope, and the owner's lease state machine defers
-   * physical release until each retain closes.
+   * Publication retains are deliberately not scope residents: published authority legitimately
+   * outlives a discarded pool slot's scope, and the owner's lease state machine defers physical
+   * release until each retain closes.
    */
   private List<Long> closeAndCollectLeakedLeases(RuntimeException primaryFailure) {
     List<BufferLease> outstanding;

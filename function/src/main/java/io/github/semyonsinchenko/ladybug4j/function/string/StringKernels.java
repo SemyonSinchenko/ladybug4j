@@ -76,8 +76,8 @@ public final class StringKernels {
   /**
    * Whether {@code needle} occurs in {@code haystack}. Every haystack contains the empty needle, a
    * recorded divergence from native {@code v0.22.1}, whose {@code Find::operation} overwrites its
-   * empty-needle result with false (fixed upstream in {@code b786c7ea4}; change 135.17, D4). The
-   * length test runs once per value, before the candidate loop.
+   * empty-needle result with false (fixed upstream in {@code b786c7ea4}). The length test runs once
+   * per value, before the candidate loop.
    */
   public static boolean contains(
       MemorySegment haystack,

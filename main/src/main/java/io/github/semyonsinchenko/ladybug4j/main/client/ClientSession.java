@@ -130,9 +130,9 @@ public final class ClientSession implements AutoCloseable {
    * @param codegenMode exactly one of {@code INTERPRETED}, {@code EAGER}, {@code TIERED}, {@code
    *     ADAPTIVE}, and {@code VERIFY}, which is eager compilation with every batch verified against
    *     the scalar evaluators; case-sensitive
-   * @param optimizerRules the names of built-in opt-in optimizer rules to switch on (change 161),
-   *     each one of {@link #optInOptimizerRules()}; empty for none
-   * @param spillDirectory the spill directory (change 137); empty for spilling off
+   * @param optimizerRules the names of built-in opt-in optimizer rules to switch on, each one of
+   *     {@link #optInOptimizerRules()}; empty for none
+   * @param spillDirectory the spill directory; empty for spilling off
    * @param maxSpillBytes the spill quota in bytes; 0 for no quota; requires a spill directory
    * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a null or invalid path, a
    *     budget below the minimum, a negative worker count, another mode name, a null, unknown or
@@ -417,7 +417,7 @@ public final class ClientSession implements AutoCloseable {
 
   /**
    * Sets {@code name} to the {@code UUID} whose canonical 128-bit value is {@code high·2^64 +
-   * unsigned(low)} in {@code parameters}, replacing any value (change 158).
+   * unsigned(low)} in {@code parameters}, replacing any value.
    */
   public void setUuidParameter(long parameters, String name, long low, long high) {
     resolveParameters(parameters)
@@ -426,7 +426,7 @@ public final class ClientSession implements AutoCloseable {
 
   /**
    * Sets {@code name} to a {@code BLOB} of {@code value}'s bytes in {@code parameters}, replacing
-   * any value (change 158).
+   * any value.
    *
    * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a null value; the set is
    *     unchanged
@@ -441,12 +441,12 @@ public final class ClientSession implements AutoCloseable {
   }
 
   /**
-   * Sets {@code name} to a list in {@code parameters}, replacing any value (change 156.3). The list
-   * is given as nodes in pre-order, the encoding {@link ListConstant#fromNodes} documents: a kind
-   * per node ({@code 0} null, {@code 1} {@code BOOL}, {@code 2} {@code INT64}, {@code 3} {@code
-   * DOUBLE}, {@code 4} {@code STRING}, {@code 5} list), a list node's element count, the integer or
-   * floating value, and each node's running end in the UTF-8 bytes of the strings. The element type
-   * follows native's typing of a list parameter.
+   * Sets {@code name} to a list in {@code parameters}, replacing any value. The list is given as
+   * nodes in pre-order, the encoding {@link ListConstant#fromNodes} documents: a kind per node
+   * ({@code 0} null, {@code 1} {@code BOOL}, {@code 2} {@code INT64}, {@code 3} {@code DOUBLE},
+   * {@code 4} {@code STRING}, {@code 5} list), a list node's element count, the integer or floating
+   * value, and each node's running end in the UTF-8 bytes of the strings. The element type follows
+   * native's typing of a list parameter.
    *
    * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a null array, a malformed
    *     encoding, invalid UTF-8, or elements native cannot join (with native's message); the set is

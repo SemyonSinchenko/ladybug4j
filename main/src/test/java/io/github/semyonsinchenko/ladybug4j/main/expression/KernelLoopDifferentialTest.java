@@ -34,19 +34,21 @@ import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 124.9 ("Every fact combination agrees"): every implemented scalar overload with a
- * generated kernel over generatable types, in every operand flatness combination - unflat, unflat
- * and flat, flat and unflat - against the independent row oracle, through the scalar evaluators and
- * the generated stages. The seeded batches cover every selection form, nulls in every operand,
- * tails of 0, 1 and 63 rows, sliced unaligned bases, and values that make fallible kernels fail at
- * selected and at unselected rows; {@link #theSeedsCoverEveryBatchFact} pins that coverage.
+ * Scenario "Every fact combination agrees": every implemented scalar overload with a generated
+ * kernel over generatable types, in every operand flatness combination - unflat, unflat and flat,
+ * flat and unflat - against the independent row oracle, through the scalar evaluators and the
+ * generated stages. The seeded batches cover every selection form, nulls in every operand, tails of
+ * 0, 1 and 63 rows, sliced unaligned bases, and values that make fallible kernels fail at selected
+ * and at unselected rows; {@link #theSeedsCoverEveryBatchFact} pins that coverage.
  */
 @Timeout(1800)
+@Tag("slow")
 class KernelLoopDifferentialTest {
 
   /** Seeds per shape; raise with {@code -Dladybug4j.kernelLoopSeeds=<n>} for maintainer runs. */

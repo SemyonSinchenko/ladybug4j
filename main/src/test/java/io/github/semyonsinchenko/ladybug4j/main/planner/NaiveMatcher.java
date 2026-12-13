@@ -25,7 +25,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Direct evaluation of a bound statement without a plan (design D9): every assignment of nodes and
+ * Direct evaluation of a bound statement without a plan: every assignment of nodes and
  * relationships consistent with the query graphs, the whole predicate, then grouping, aggregation,
  * distinct, order, skip, and limit as the bound projection body states them.
  */

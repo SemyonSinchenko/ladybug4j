@@ -1,7 +1,7 @@
 /**
- * The graph-aware optimizer (stage 17): cost-based join order from a statistics snapshot with the
- * native estimator and cost model, then the native rewrite passes in native order over immutable
- * plans: pushdown, factorization, SIP, top-k, and the direct relationship count, with a Ladybug4j
+ * The graph-aware optimizer: cost-based join order from a statistics snapshot with the native
+ * estimator and cost model, then the native rewrite passes in native order over immutable plans:
+ * pushdown, factorization, SIP, top-k, and the direct relationship count, with a Ladybug4j
  * existence rewrite.
  *
  * <p>Native counterpart: {@code src/optimizer}, {@code src/include/optimizer}, and the estimator

@@ -33,11 +33,11 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * Mapping refusals over the native benchmark fixture database (stage 19, change 43): a deferred
- * operator, a hash join on a key that is not a node internal ID, a semi masker without a target in
- * its opposite subtree or mapped before its target, and an unavailable planned index access mode
- * fail at mapping with their diagnostics, before any governor reservation, buffer, or read snapshot
- * of the file. The mapping that succeeds is in {@link PhysicalMappingTest}.
+ * Mapping refusals over the native benchmark fixture database: a deferred operator, a hash join on
+ * a key that is not a node internal ID, a semi masker without a target in its opposite subtree or
+ * mapped before its target, and an unavailable planned index access mode fail at mapping with their
+ * diagnostics, before any governor reservation, buffer, or read snapshot of the file. The mapping
+ * that succeeds is in {@link PhysicalMappingTest}.
  */
 class PhysicalMappingSideEffectsTest {
 
@@ -125,7 +125,7 @@ class PhysicalMappingSideEffectsTest {
             subtree(1, LogicalOperatorType.SEMI_MASKER), "LBJ-processor-semi-masker");
     assertTrue(masker.getMessage().contains("SEMI_MASKER on"), masker.getMessage());
     LogicalOperator scan = subtree(1, LogicalOperatorType.SCAN_NODE_TABLE);
-    // Change 116: an unmarked optional accumulate maps like a regular one; a marked accumulate is
+    // An unmarked optional accumulate maps like a regular one; a marked accumulate is
     // not representable in the logical plan.
     assertDoesNotThrow(
         () -> fixture.mapFragment(new LogicalOperator.Accumulate(AccumulateType.OPTIONAL_, scan)));
@@ -139,7 +139,7 @@ class PhysicalMappingSideEffectsTest {
                         .uniqueName()
                         .equals(((LogicalOperator.ScanNodeTable) scan).node().uniqueName()));
     assertNotNull(other);
-    // Change 154: a cross product maps.
+    // A cross product maps.
     assertNotNull(fixture.mapFragment(new LogicalOperator.CrossProduct(scan, other)));
     LogicalPlan count = fixture.optimize("MATCH (a:Person)-[:knows]->(b:Person) RETURN count(*)");
     LogicalOperator countRel =

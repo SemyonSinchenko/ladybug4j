@@ -19,9 +19,9 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 124.12, designs D1 and D2: a batch reset costs the rows it makes valid and the validity
- * bits written since the last reset, not the capacity, and a batch vector refills its own view
- * shells instead of allocating a view per request.
+ * A batch reset costs the rows it makes valid and the validity bits written since the last reset,
+ * not the capacity, and a batch vector refills its own view shells instead of allocating a view per
+ * request.
  */
 class BatchResetAndViewShellTest {
 

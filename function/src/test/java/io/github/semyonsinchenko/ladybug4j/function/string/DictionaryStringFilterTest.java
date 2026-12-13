@@ -126,7 +126,7 @@ class DictionaryStringFilterTest {
     }
   }
 
-  /** Change 160: the counters hold no vector or scalar path and no path decision. */
+  /** The counters hold no vector or scalar path and no path decision. */
   @Test
   void countersNameNoStringPath() {
     for (java.lang.reflect.RecordComponent component :

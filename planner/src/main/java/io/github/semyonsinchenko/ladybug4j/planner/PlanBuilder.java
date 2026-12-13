@@ -54,16 +54,16 @@ final class PlanBuilder {
   private final Set<String> idOnlyNodes;
 
   /**
-   * The correlated expressions of a correlated optional leg (native {@code CORRELATED} planning,
-   * change 116), empty otherwise. The leg's correlated nodes are not scanned: an expressions scan
-   * of these expressions binds them.
+   * The correlated expressions of a correlated optional leg (native {@code CORRELATED} planning),
+   * empty otherwise. The leg's correlated nodes are not scanned: an expressions scan of these
+   * expressions binds them.
    */
   private final List<BoundExpression> correlatedExpressions;
 
   /** Unique names of the nodes the expressions scan binds. */
   private final Set<String> expressionsScanNodes;
 
-  /** The match clause's time-respecting conditions by recursive relationship (change 150). */
+  /** The match clause's time-respecting conditions by recursive relationship. */
   private final Map<String, TimeRespectingCondition> timeRespecting;
 
   PlanBuilder(
@@ -425,11 +425,10 @@ final class PlanBuilder {
   }
 
   /**
-   * Native {@code appendRecursiveExtend} with {@code TRACK_PATH} (change 114, D4): the
-   * path-property probe over the tracking extend, with a node build side scanning the intermediate
-   * node tables with the node value's properties, and a relationship build side extending from them
-   * with the relationship value's properties and {@code _ID}; each side only when its value has
-   * properties.
+   * Native {@code appendRecursiveExtend} with {@code TRACK_PATH}: the path-property probe over the
+   * tracking extend, with a node build side scanning the intermediate node tables with the node
+   * value's properties, and a relationship build side extending from them with the relationship
+   * value's properties and {@code _ID}; each side only when its value has properties.
    */
   private static LogicalOperator pathPropertyProbe(
       RecursiveExtend extend, RelExpression rel, NodeExpression bound, ExtendDirection direction) {

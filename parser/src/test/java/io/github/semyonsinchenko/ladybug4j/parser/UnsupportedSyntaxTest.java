@@ -61,7 +61,7 @@ class UnsupportedSyntaxTest {
         reject("MATCH (a) WITH a.x! AS x UNWIND [1] AS y RETURN x").feature());
   }
 
-  /** Change 153: {@code UNWIND} transforms into its expression and alias. */
+  /** {@code UNWIND} transforms into its expression and alias. */
   @Test
   void unwindTransforms() {
     var unwind =
@@ -71,7 +71,7 @@ class UnsupportedSyntaxTest {
     assertEquals("UNWIND [1, 2] AS x", unwind.span().textOf("UNWIND [1, 2] AS x RETURN x"));
   }
 
-  /** Change 157: an in-query CALL keeps its function, WHERE and YIELD items. */
+  /** An in-query CALL keeps its function, WHERE and YIELD items. */
   @Test
   void inQueryCallTransforms() {
     String query = "CALL table_info('Person') WHERE name <> 'ID' YIELD name AS n, type RETURN n";
@@ -99,8 +99,8 @@ class UnsupportedSyntaxTest {
   }
 
   /**
-   * Change 152: every shortest kind transforms, with its bounds, and a weighted kind with the
-   * property key of {@code WSHORTEST(...)}.
+   * Every shortest kind transforms, with its bounds, and a weighted kind with the property key of
+   * {@code WSHORTEST(...)}.
    */
   @Test
   void everyShortestKindTransforms() {

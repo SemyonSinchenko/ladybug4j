@@ -34,23 +34,21 @@ import java.time.Duration;
  *     pre-aggregation directory; the directory starts smaller and doubles when half full, and at
  *     this maximum the worker resets it after inserting half as many entries
  * @param singleWorkerPipelines whether every pipeline runs one worker whatever {@code maxThreads}
- *     and its source's parallelism; a measurement seam (change 104.6), not a user setting: the
- *     scheduler, the morsel planning, and the memory floor still follow {@code maxThreads}
+ *     and its source's parallelism; a measurement seam, not a user setting: the scheduler, the
+ *     morsel planning, and the memory floor still follow {@code maxThreads}
  * @param executionRegion whether execution governors use the {@code EXECUTION_REGION} segment
- *     lifetime mode, one shared arena per execution (change 124.8, the default); {@code false}
- *     gives every owner its own arena, a measurement seam, not a user setting
+ *     lifetime mode, one shared arena per execution (the default); {@code false} gives every owner
+ *     its own arena, a measurement seam, not a user setting
  * @param regionSettings the region sizes, or {@code null} for {@code
  *     ExecutionRegion.Settings.defaults} of the query's effective memory limit
  * @param rowsPerWorker a pipeline whose source reports its exact work, the rows its morsels cover,
- *     runs {@code min(maxThreads, ceil(work / rowsPerWorker))} workers, at least one (change 128,
- *     design D1)
+ *     runs {@code min(maxThreads, ceil(work / rowsPerWorker))} workers, at least one
  * @param vectorCapacity the row capacity of every execution vector and data chunk, a power of two
  *     in [{@value #MIN_VECTOR_CAPACITY}, {@value #MAX_VECTOR_CAPACITY}]; every operator, storage
  *     scan, and recursive runtime of the execution sizes its batches and per-batch scratch from it.
- *     Not a user setting: benchmarks set it (change 135.23); the default is {@link
- *     #DEFAULT_VECTOR_CAPACITY}
- * @param timeRespecting the time-respecting search mechanisms of change 150.1; not user settings:
- *     measurements and differential tests switch them, the defaults run every kept mechanism
+ *     Not a user setting: benchmarks set it; the default is {@link #DEFAULT_VECTOR_CAPACITY}
+ * @param timeRespecting the time-respecting search mechanisms; not user settings: measurements and
+ *     differential tests switch them, the defaults run every kept mechanism
  */
 public record ExecutionOptions(
     int maxThreads,
@@ -89,13 +87,13 @@ public record ExecutionOptions(
   /** The largest chunk shift: a partition then holds at most four chunks. */
   public static final int MAX_JOIN_CHUNK_SHIFT = 46;
 
-  /** Sixteen partitions per hash table (design D3). */
+  /** Sixteen partitions per hash table. */
   public static final int DEFAULT_HASH_PARTITION_BITS = 4;
 
   /** At most 256 partitions: the partition field is hash bits 52-59. */
   public static final int MAX_HASH_PARTITION_BITS = 8;
 
-  /** 65536 slots, 512 KiB, per worker aggregate directory (change 43 design D3). */
+  /** 65536 slots, 512 KiB, per worker aggregate directory. */
   public static final int DEFAULT_AGGREGATE_DIRECTORY_SLOTS = 1 << 16;
 
   /** The smallest worker aggregate directory; tests use it to force many resets. */
@@ -104,10 +102,10 @@ public record ExecutionOptions(
   /** The largest worker aggregate directory: 32 MiB. */
   public static final int MAX_AGGREGATE_DIRECTORY_SLOTS = 1 << 22;
 
-  /** The direct-address table may cover at most four offsets per build row (design D2). */
+  /** The direct-address table may cover at most four offsets per build row. */
   public static final int DEFAULT_DIRECT_JOIN_DENSITY = 4;
 
-  /** The measured rows per worker: 16 k beat 64 k in gate-128 (change 128, design D2). */
+  /** The measured rows per worker: 16 k beat 64 k in the worker-count gate. */
   public static final int DEFAULT_ROWS_PER_WORKER = 1 << 14;
 
   /** The largest rows per worker a measurement may set: 128 node groups. */
@@ -467,11 +465,11 @@ public record ExecutionOptions(
   }
 
   /**
-   * The mechanisms of the time-respecting search (change 150.1, design D1), each switchable so one
-   * build can run the ablation gate and the differential tests.
+   * The mechanisms of the time-respecting search, each switchable so one build can run the ablation
+   * gate and the differential tests.
    *
    * @param sourceBatch the most sources one search batch holds; {@code 0} means the execution's
-   *     vector capacity, {@code 1} is change 150's one search per source
+   *     vector capacity, {@code 1} is the original one search per source
    * @param resultForms whether an extend marked with a distinct result form emits one row per
    *     passing entry (and stops a distinct source at its first) instead of one per walk
    * @param dominance whether a marked extend drops dominated entries; needs {@code resultForms}
@@ -481,12 +479,12 @@ public record ExecutionOptions(
     /**
      * Batches of the vector capacity, result forms and dominance. Ordered steps are not an
      * execution setting: the opt-in optimizer rule {@code TimeRespectingOrderedSteps} marks the
-     * extends that use them (change 161).
+     * extends that use them.
      */
     public static final TimeRespectingSettings DEFAULTS = new TimeRespectingSettings(0, true, true);
 
-    /** Change 150's search: one source per batch, one row per walk. */
-    public static final TimeRespectingSettings CHANGE_150 =
+    /** The original search: one source per batch, one row per walk. */
+    public static final TimeRespectingSettings SINGLE_SOURCE_PER_WALK =
         new TimeRespectingSettings(1, false, false);
 
     public TimeRespectingSettings {

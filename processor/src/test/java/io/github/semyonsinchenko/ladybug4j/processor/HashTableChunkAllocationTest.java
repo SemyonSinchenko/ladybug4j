@@ -25,8 +25,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * "One allocation per chunk" (change 104.5): a hash-table chunk's entry region and the fixed-size
- * buffers of its key and payload columns share one owner; only string bytes own buffers.
+ * "One allocation per chunk": a hash-table chunk's entry region and the fixed-size buffers of its
+ * key and payload columns share one owner; only string bytes own buffers.
  */
 class HashTableChunkAllocationTest {
 
@@ -198,7 +198,7 @@ class HashTableChunkAllocationTest {
     }
   }
 
-  /** Change 124.7, "Chunks fill their rounded allocation". */
+  /** "Chunks fill their rounded allocation". */
   @Test
   void chunksFillTheirRoundedAllocationUpToTheRowBound() {
     for (PhysicalTypeId[] keys :

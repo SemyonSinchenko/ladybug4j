@@ -17,14 +17,14 @@ import java.util.List;
 import java.util.OptionalLong;
 
 /**
- * Ladybug4j step after native {@code TopKOptimizer} (design D6; native {@code v0.22.1} has no
- * existence rewrite): a keyless {@code COUNT} or {@code COUNT(DISTINCT)} consumed only as {@code >
- * 0} (the planner's existence candidate) reads {@code LIMIT 1 -> MULTIPLICITY_REDUCER -> input}.
- * When the counted expression is {@code *} or non-null on every row, a count over at most one row
- * is zero exactly when the input is empty, so the result is unchanged. The proof accepts an
- * internal ID, a property that is the existing primary key of every bound table, or a binder
- * non-null expression; otherwise the rewrite declines, since the optimizer creates no {@code IS NOT
- * NULL} filter. SIP decisions were taken on the unlimited plan, as for a user {@code LIMIT}.
+ * Ladybug4j step after native {@code TopKOptimizer} (native {@code v0.22.1} has no existence
+ * rewrite): a keyless {@code COUNT} or {@code COUNT(DISTINCT)} consumed only as {@code > 0} (the
+ * planner's existence candidate) reads {@code LIMIT 1 -> MULTIPLICITY_REDUCER -> input}. When the
+ * counted expression is {@code *} or non-null on every row, a count over at most one row is zero
+ * exactly when the input is empty, so the result is unchanged. The proof accepts an internal ID, a
+ * property that is the existing primary key of every bound table, or a binder non-null expression;
+ * otherwise the rewrite declines, since the optimizer creates no {@code IS NOT NULL} filter. SIP
+ * decisions were taken on the unlimited plan, as for a user {@code LIMIT}.
  */
 final class ExistenceRewriter implements OptimizerPass {
 
@@ -111,8 +111,8 @@ final class ExistenceRewriter implements OptimizerPass {
   }
 
   /**
-   * The design D6 non-null proof. Internal IDs and existing primary keys are non-null unless their
-   * variable was first bound by an {@code OPTIONAL MATCH}, whose null extension nulls both.
+   * The non-null proof. Internal IDs and existing primary keys are non-null unless their variable
+   * was first bound by an {@code OPTIONAL MATCH}, whose null extension nulls both.
    */
   private static boolean nonNull(BoundExpression expression) {
     if (expression instanceof PropertyExpression property) {

@@ -269,9 +269,9 @@ class NestedValuesTest {
     assertTrue(equalAt(ops, view, 0, view, 1), "0.0 == -0.0");
     assertEquals(hashAt(ops, view, 0), hashAt(ops, view, 1));
     assertFalse(equalAt(ops, view, 2, view, 3), "NaN is never equal, not even to itself");
-    // Change 122: leaves order as native composes GreaterThan and Equals; -0.0 and 0.0 tie, and a
-    // NaN leaf is less than any value in both operand orders. The scalar IEEE < (change 135.17,
-    // D1) does not change nested ordering.
+    // Leaves order as native composes GreaterThan and Equals; -0.0 and 0.0 tie, and a NaN leaf
+    // is less than any value in both operand orders. The scalar IEEE < does not change nested
+    // ordering.
     assertEquals(0, compareAt(ops, view, 0, view, 1));
     assertTrue(compareAt(ops, view, 2, view, 0) < 0);
     assertTrue(compareAt(ops, view, 0, view, 2) < 0);
@@ -349,7 +349,7 @@ class NestedValuesTest {
 
   @Test
   void unsupportedComparisonLeavesAndMismatchedSchemasAreRejected() {
-    // Change 121: integer-width leaves order; change 122: so do DOUBLE leaves.
+    // Integer-width and DOUBLE leaves order.
     LogicalType ints = LogicalType.list(LogicalType.of(LogicalTypeId.INT32));
     ValueVector vector = batch(ints, list(list(1), list(2)));
     NestedValues ops = track(new NestedValues(KeyShape.of(ints), governor));
@@ -367,8 +367,8 @@ class NestedValuesTest {
   }
 
   /**
-   * Change 124, design D8: timestamp leaves order numerically over the stored value, as signed
-   * {@code INT64}, and a {@code LIST(TIMESTAMP_NS)} never compares as a {@code LIST(INT64)}.
+   * Timestamp leaves order numerically over the stored value, as signed {@code INT64}, and a {@code
+   * LIST(TIMESTAMP_NS)} never compares as a {@code LIST(INT64)}.
    */
   @Test
   void timestampLeavesOrderAsSignedInt64() {

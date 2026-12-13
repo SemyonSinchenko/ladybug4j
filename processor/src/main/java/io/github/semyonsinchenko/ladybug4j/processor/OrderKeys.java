@@ -17,25 +17,23 @@ import java.lang.foreign.ValueLayout;
 import java.util.List;
 
 /**
- * The byte-comparable key records of an order-by (change 45 design D3), after native {@code
- * OrderByKeyEncoder} ({@code src/processor/operator/order_by/order_by_key_encoder.cpp}). A record
- * holds every key in key order, then the 8-byte little-endian row number of its row in the run.
- * Each key is a null byte ({@code 0x00} for a value; a null fills the key's whole width with {@code
- * 0xFF}) followed by:
+ * The byte-comparable key records of an order-by, after native {@code OrderByKeyEncoder} ({@code
+ * src/processor/operator/order_by/order_by_key_encoder.cpp}). A record holds every key in key
+ * order, then the 8-byte little-endian row number of its row in the run. Each key is a null byte
+ * ({@code 0x00} for a value; a null fills the key's whole width with {@code 0xFF}) followed by:
  *
  * <ul>
  *   <li>{@code BOOL}: one byte, 0 or 1;
  *   <li>{@code INT64}: 8 bytes, big-endian with the sign bit flipped;
  *   <li>{@code DATE}: 4 bytes, the int32 days big-endian with the sign bit flipped;
- *   <li>the timestamp types (change 124): the stored {@code INT64} value, encoded exactly as an
- *       {@code INT64} key; the key's logical type, not its bytes, tells them apart;
- *   <li>the other integer types and {@code SERIAL} (change 121): the type's byte width, big-endian,
- *       with the sign bit flipped for a signed type and unchanged for an unsigned one;
- *   <li>{@code DOUBLE} and {@code FLOAT} (change 135.17 D3, {@code beyond-native}): 8 or 4 bytes,
- *       big-endian, in the total order of {@code Double.compare}: every NaN canonical, then all
- *       bits inverted when the sign bit is set, otherwise the sign bit flipped. Native inverts by
- *       {@code value < 0} instead, which puts -0.0 before -inf and a negative NaN among the
- *       negatives;
+ *   <li>the timestamp types: the stored {@code INT64} value, encoded exactly as an {@code INT64}
+ *       key; the key's logical type, not its bytes, tells them apart;
+ *   <li>the other integer types and {@code SERIAL}: the type's byte width, big-endian, with the
+ *       sign bit flipped for a signed type and unchanged for an unsigned one;
+ *   <li>{@code DOUBLE} and {@code FLOAT} ({@code beyond-native}): 8 or 4 bytes, big-endian, in the
+ *       total order of {@code Double.compare}: every NaN canonical, then all bits inverted when the
+ *       sign bit is set, otherwise the sign bit flipped. Native inverts by {@code value < 0}
+ *       instead, which puts -0.0 before -inf and a negative NaN among the negatives;
  *   <li>{@code STRING}: 12 prefix bytes, zero-padded, then one length byte {@code min(length, 13)}.
  * </ul>
  *
@@ -112,7 +110,7 @@ final class OrderKeys {
       // The five timestamp types are physical INT64 and order numerically over the stored value.
       return ValueForm.FIXED_8;
     }
-    // BLOB and JSON order as unsigned bytes, as STRING does (change 158).
+    // BLOB and JSON order as unsigned bytes, as STRING does.
     if (type == LogicalTypeId.STRING || type == LogicalTypeId.BLOB || type == LogicalTypeId.JSON) {
       return ValueForm.UTF8;
     }

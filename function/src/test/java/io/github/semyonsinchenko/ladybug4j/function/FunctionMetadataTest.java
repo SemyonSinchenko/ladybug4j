@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** Descriptor and overload records and their metadata enums (task 3.1). */
+/** Descriptor and overload records and their metadata enums. */
 class FunctionMetadataTest {
 
   private static final List<Class<? extends Enum<?>>> ENUMS =

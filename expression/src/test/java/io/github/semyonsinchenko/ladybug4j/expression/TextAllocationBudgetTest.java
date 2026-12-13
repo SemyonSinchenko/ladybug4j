@@ -20,9 +20,8 @@ import org.junit.jupiter.api.Timeout;
 
 /**
  * Warmed {@code CONCAT}, {@code CONCAT_WS}, {@code STRING_SPLIT} and {@code LEVENSHTEIN} kernels
- * (change 156.2) and {@code LOWER}'s word-wise ASCII path (change 156.4) allocate no object per
- * value: a batch of 2048 rows allocates no more than a batch of 64 rows, both within the batch's
- * shell allowance.
+ * and {@code LOWER}'s word-wise ASCII path allocate no object per value: a batch of 2048 rows
+ * allocates no more than a batch of 64 rows, both within the batch's shell allowance.
  */
 @Timeout(600)
 class TextAllocationBudgetTest {
@@ -65,7 +64,7 @@ class TextAllocationBudgetTest {
             Descriptions.call(
                 "STRING_SPLIT", LogicalType.list(LogicalType.STRING), a, Descriptions.string(" "))),
         new Case("LEVENSHTEIN", Descriptions.call("LEVENSHTEIN", LogicalType.INT64, a, b)),
-        // Change 156.4: ASCII runs copied once and case-mapped eight bytes at a time.
+        // ASCII runs copied once and case-mapped eight bytes at a time.
         new Case("LOWER", Descriptions.call("LOWER", LogicalType.STRING, a)));
   }
 

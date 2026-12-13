@@ -20,13 +20,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Change 124 tasks 4.3 and 4.4 end to end over the native fixture {@code temporal-db}, with 1 and 3
- * workers in interpreted, eager and adaptive execution: {@code ORDER BY} on every timestamp type
- * against native's captured order with the result columns keeping their timestamp types, and the
- * timestamp window queries, one of which the zone maps answer without reading a page. Grouping,
- * {@code DISTINCT} and {@code MIN}/{@code MAX} over stored values are in {@link
- * TimestampGroupKeysTest}. Stored values come from the fixture's {@code expected-values.json} and
- * {@code api-captures.json}, which the generator verified against native's liblbug rows.
+ * Timestamp keys end to end over the native fixture {@code temporal-db}, with 1 and 3 workers in
+ * interpreted, eager and adaptive execution: {@code ORDER BY} on every timestamp type against
+ * native's captured order with the result columns keeping their timestamp types, and the timestamp
+ * window queries, one of which the zone maps answer without reading a page. Grouping, {@code
+ * DISTINCT} and {@code MIN}/{@code MAX} over stored values are in {@link TimestampGroupKeysTest}.
+ * Stored values come from the fixture's {@code expected-values.json} and {@code api-captures.json},
+ * which the generator verified against native's liblbug rows.
  */
 @Timeout(900)
 class TimestampKeysFixtureQueriesTest {

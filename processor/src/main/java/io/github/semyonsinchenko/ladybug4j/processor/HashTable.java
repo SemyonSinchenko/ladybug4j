@@ -177,7 +177,7 @@ public final class HashTable implements OperatorSharedState {
   private final int partitionCount;
 
   private volatile int pipelineId = -1;
-  // Change 138: set before the first worker opens its partitions; see enableSpill.
+  // Set before the first worker opens its partitions; see enableSpill.
   boolean spillEnabled;
   // Whether worker partitions lease in spillable scopes: a spilling table's and a pass table's.
   private boolean spillableScopes;
@@ -187,7 +187,7 @@ public final class HashTable implements OperatorSharedState {
   private int[] entryColumnWidths;
   private boolean finalized;
   private boolean closed;
-  // Change 140: a join table's spill state, null without spilling; its probe plan once planned;
+  // A join table's spill state, null without spilling; its probe plan once planned;
   // whether finalize may choose the direct variant (a pass table's may not); the merged build
   // facts the direct variant needs, kept from a deferred finalize.
   private OperatorSpill joinSpill;
@@ -433,12 +433,11 @@ public final class HashTable implements OperatorSharedState {
   }
 
   /**
-   * Makes the table's worker partitions spillable (change 138): their scopes are spillable, seals
-   * close their chunks, string stores and list stores into runs, and {@link #finalizeRuns} reads no
-   * chunk buffer until a reader pins the partition. {@code stateWidths} are the widths of the state
+   * Makes the table's worker partitions spillable: their scopes are spillable, seals close their
+   * chunks, string stores and list stores into runs, and {@link #finalizeRuns} reads no chunk
+   * buffer until a reader pins the partition. {@code stateWidths} are the widths of the state
    * columns in entry order, summing to the state bytes. A chained table's links are not spilled;
-   * loading a partition rebuilds them (change 140, design D1). Called once, before any worker opens
-   * its partitions.
+   * loading a partition rebuilds them. Called once, before any worker opens its partitions.
    */
   void enableSpill(int[] stateWidths) {
     int sum = 0;
@@ -469,8 +468,8 @@ public final class HashTable implements OperatorSharedState {
   }
 
   /**
-   * Makes a join table spill (change 140, design D1-D2): its workers' partitions spill as runs of
-   * {@code spill}, and {@link #finalizeState} defers the probe structure to {@link #planProbe}.
+   * Makes a join table spill: its workers' partitions spill as runs of {@code spill}, and {@link
+   * #finalizeState} defers the probe structure to {@link #planProbe}.
    */
   void enableJoinSpill(OperatorSpill spill) {
     enableSpill(new int[0]);
@@ -487,7 +486,7 @@ public final class HashTable implements OperatorSharedState {
     return context;
   }
 
-  /** A join build's finished workers' runs move to one archive consumer (change 140). */
+  /** A join build's finished workers' runs move to one archive consumer. */
   @Override
   public void passEnded() {
     if (joinSpill != null) {
@@ -503,10 +502,10 @@ public final class HashTable implements OperatorSharedState {
   }
 
   /**
-   * Plans the probe passes of a spilling join on the coordinating thread and loads the first
-   * (design D3): one pass over the whole table unless {@code drive}, else as many as the room
-   * needs. {@code sinkWorkers} is the number of spillable consumers the probe pipeline's sink
-   * registers. Returns the number of passes.
+   * Plans the probe passes of a spilling join on the coordinating thread and loads the first: one
+   * pass over the whole table unless {@code drive}, else as many as the room needs. {@code
+   * sinkWorkers} is the number of spillable consumers the probe pipeline's sink registers. Returns
+   * the number of passes.
    *
    * @throws io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException if a
    *     pass does not fit
@@ -537,8 +536,8 @@ public final class HashTable implements OperatorSharedState {
   }
 
   /**
-   * A one-partition chained table of this join table's schema for a sub-partition pass (change 140,
-   * design D6): its partitions lease in spillable scopes and it never chooses the direct variant.
+   * A one-partition chained table of this join table's schema for a sub-partition pass: its
+   * partitions lease in spillable scopes and it never chooses the direct variant.
    */
   HashTable joinPassTable() {
     HashTable pass =
@@ -561,9 +560,9 @@ public final class HashTable implements OperatorSharedState {
   }
 
   /**
-   * A table of this table's schema with one partition, for a merge pass over a sub-partition
-   * (change 138, design D5): its worker partitions take copies of this table's stored entries
-   * through {@link WorkerPartitions#appendStored} and finalize with {@link #finalizeRuns}.
+   * A table of this table's schema with one partition, for a merge pass over a sub-partition: its
+   * worker partitions take copies of this table's stored entries through {@link
+   * WorkerPartitions#appendStored} and finalize with {@link #finalizeRuns}.
    */
   HashTable passTable() {
     HashTable pass =
@@ -597,9 +596,9 @@ public final class HashTable implements OperatorSharedState {
   private static final MemorySegment NO_BUFFER = MemorySegment.NULL;
 
   /**
-   * The Arrow schema of this table's spilled chunks (change 138, design D3): {@code hash}, one
-   * field per entry column (list starts and counts, change 140, then state columns), then the key
-   * and payload columns in their row-buffer spill form.
+   * The Arrow schema of this table's spilled chunks: {@code hash}, one field per entry column (list
+   * starts and counts, then state columns), then the key and payload columns in their row-buffer
+   * spill form.
    */
   SpillSchema spillSchema() {
     SpillSchema.Builder schema = SpillSchema.builder().fixed("hash", Long.BYTES, false);
@@ -718,7 +717,7 @@ public final class HashTable implements OperatorSharedState {
 
   /**
    * Reads the current buffers of every chunk of merged partition {@code p} after its runs were
-   * pinned or read back (change 138).
+   * pinned or read back.
    */
   void refreshPartition(int p) {
     if (partitions[p] != null) {
@@ -877,8 +876,8 @@ public final class HashTable implements OperatorSharedState {
   }
 
   /**
-   * Loads a spilling join's whole table after every run was pinned or read back (change 140, design
-   * D2): the probe structure as without spilling.
+   * Loads a spilling join's whole table after every run was pinned or read back: the probe
+   * structure as without spilling.
    */
   void loadWhole() {
     for (int p = 0; p < partitionCount; p++) {
@@ -1098,7 +1097,7 @@ public final class HashTable implements OperatorSharedState {
 
   /**
    * The scope of the table's directories and direct array, and of a spilling join's read-back runs;
-   * spillable when the table's partitions are (change 140, design D7).
+   * spillable when the table's partitions are.
    */
   MemoryScope tableScope() {
     if (tableScope == null) {
@@ -2018,8 +2017,8 @@ public final class HashTable implements OperatorSharedState {
     boolean released;
 
     /**
-     * @param fill whether to read the chunks' buffers now; a table that spills (change 138) reads
-     *     them only in {@link #refresh}, after its reader pinned the partition's runs
+     * @param fill whether to read the chunks' buffers now; a table that spills reads them only in
+     *     {@link #refresh}, after its reader pinned the partition's runs
      */
     Partition(List<Chunk> merged, long rows, boolean fill) {
       this.chunkCount = merged.size();
@@ -2081,11 +2080,11 @@ public final class HashTable implements OperatorSharedState {
    * starts, list counts, state), its key columns, and its flat payload columns. The region and the
    * fixed-size buffers of the key and payload columns are one allocation under {@code owner}; only
    * string bytes have owners of their own. The list stores belong to the worker partition, and the
-   * string store to the chunks appended between two seals of the worker partition (change 138).
+   * string store to the chunks appended between two seals of the worker partition.
    *
-   * <p>Spilling (change 138): a sealed chunk's buffers are written and released by the thread that
-   * spills its run ({@link #release}), and restored from a read-back batch into new owners of the
-   * same capacity ({@link #restore}) by the thread that pinned the run; the run's state transitions
+   * <p>Spilling: a sealed chunk's buffers are written and released by the thread that spills its
+   * run ({@link #release}), and restored from a read-back batch into new owners of the same
+   * capacity ({@link #restore}) by the thread that pinned the run; the run's state transitions
    * order those writes before any reader. A chunk restored this way owns its key and payload
    * buffers itself, and its region holds only the entry region.
    */
@@ -2105,7 +2104,7 @@ public final class HashTable implements OperatorSharedState {
     RowBuffer payloads;
     final RowBuffer[] lists;
     int rows;
-    // Change 138: no entry is appended after a seal; a spilled chunk holds no buffers.
+    // No entry is appended after a seal; a spilled chunk holds no buffers.
     boolean sealed;
     boolean resident = true;
 
@@ -2205,13 +2204,13 @@ public final class HashTable implements OperatorSharedState {
    */
   private static final class WorkerPartition {
     final List<Chunk> chunks = new ArrayList<>();
-    // The list stores of the chunks appended since the last seal (change 140); the chunks of a
+    // The list stores of the chunks appended since the last seal; the chunks of a
     // sealed run keep the array they were created with.
     RowBuffer[] lists;
-    // The store of the chunks appended since the last seal (change 138); one store without seals.
+    // The store of the chunks appended since the last seal; one store without seals.
     PartitionStrings strings;
     long rows;
-    // Change 138: the chunks before this index belong to sealed runs; the bytes of the open chunks
+    // The chunks before this index belong to sealed runs; the bytes of the open chunks
     // before the last one, which no longer grow; and the bytes a next chunk would take.
     int sealedChunks;
     long fullOpenBytes;
@@ -2328,7 +2327,7 @@ public final class HashTable implements OperatorSharedState {
     private final WorkerPartition[] partitions;
     private final int batchCapacity;
     private int[] kept = HeapScratch.emptyInts();
-    // Change 138: the bytes of a partition's first chunk; computed once when the table spills.
+    // The bytes of a partition's first chunk; computed once when the table spills.
     private final long firstChunkBytes;
     private long[] storedRows = HeapScratch.emptyLongs();
     private long[] listRows = HeapScratch.emptyLongs();
@@ -2365,7 +2364,7 @@ public final class HashTable implements OperatorSharedState {
     private int[] pendingIndexes = HeapScratch.emptyInts();
     private long[] pendingHandles = HeapScratch.emptyLongs();
 
-    // Key words (change 135.3): when every key is integer-like and the keys fit KEY_WORDS words,
+    // Key words: when every key is integer-like and the keys fit KEY_WORDS words,
     // the directory also keeps each entry's keys as `keyWords` words per handle index, written when
     // the entry is inserted. A call whose key views hold no null compares those words with the
     // tuple's words instead of reading the stored entry; a directory word with NULL_KEY_MARK set
@@ -2451,13 +2450,13 @@ public final class HashTable implements OperatorSharedState {
     }
 
     /**
-     * Seals the entries appended since the last seal (change 138, design D2): resets the directory,
-     * so no handle refers to an older entry, and turns the chunks since the last seal of the
-     * partitions with the most open bytes into one run of {@code home} each, with the string store
-     * they reference, until at most {@code keepOpenBytes} stay open; a sealed partition's later
-     * entries go to new chunks and a new store. The partitions left open keep appending to their
-     * chunks; their older entries are no longer found, so a key may get another entry there, as
-     * after any directory reset. Called by the owning worker at a batch boundary.
+     * Seals the entries appended since the last seal: resets the directory, so no handle refers to
+     * an older entry, and turns the chunks since the last seal of the partitions with the most open
+     * bytes into one run of {@code home} each, with the string store they reference, until at most
+     * {@code keepOpenBytes} stay open; a sealed partition's later entries go to new chunks and a
+     * new store. The partitions left open keep appending to their chunks; their older entries are
+     * no longer found, so a key may get another entry there, as after any directory reset. Called
+     * by the owning worker at a batch boundary.
      */
     List<HashTableRun> seal(HashTableRun.Home home, long keepOpenBytes) {
       if (directory != null) {
@@ -2537,14 +2536,14 @@ public final class HashTable implements OperatorSharedState {
     /**
      * An upper bound of the chunk bytes one batch of at most {@code batch} entries may open: per
      * partition, the next chunk's bytes when its last chunk has fewer free rows than the batch.
-     * String and nested buffer growth is not included (change 138, design D1).
+     * String and nested buffer growth is not included.
      */
     long growthBytes(int batch) {
       // A full directory below its maximum doubles within one batch.
       long total = directory != null && slots < maxSlots ? 2 * directoryOwner.size() : 0;
       // One string store's next buffer: a batch's strings rarely fill several stores at once, and
-      // a denial beyond the bound spills sealed runs (design D1). Likewise one partition's list
-      // stores doubling (change 140).
+      // a denial beyond the bound spills sealed runs. Likewise one partition's list
+      // stores doubling.
       long strings = 0;
       for (WorkerPartition part : partitions) {
         if (part == null) {
@@ -2570,8 +2569,7 @@ public final class HashTable implements OperatorSharedState {
      * Appends copies of the stored entries {@code rows[0..count)} of one chunk of another table of
      * this table's schema: their keys, payloads and hashes, with zeroed state, each to the
      * partition of its hash. The worker handle of the copy of {@code rows[t]} lands at {@code
-     * handlesOut[t]}. A merge pass (change 138, design D5) copies the state with the aggregate's
-     * combine.
+     * handlesOut[t]}. A merge pass copies the state with the aggregate's combine.
      */
     void appendStored(
         RowBuffer keys,
@@ -2622,8 +2620,8 @@ public final class HashTable implements OperatorSharedState {
     /**
      * Appends copies of the entries {@code rows[0..count)} of {@code source}, a resident chunk of a
      * chained table of this table's schema, to partition 0: their keys, payloads, hashes and list
-     * rows (change 140, design D6). Consecutive entries with one list start share one copy of their
-     * list rows. Only a one-partition join pass table calls it.
+     * rows. Consecutive entries with one list start share one copy of their list rows. Only a
+     * one-partition join pass table calls it.
      */
     void appendFromChunk(Chunk source, long[] rows, int count) {
       WorkerPartition partition = partition(0);
@@ -3388,7 +3386,7 @@ public final class HashTable implements OperatorSharedState {
         int[] listCounts,
         long[] handlesOut) {
       boolean trackIds = table.keyTypes[0] == KeyType.INTERNAL_ID;
-      // Change 135.6: each per-entry loop is its own small method, so this method runs one
+      // Each per-entry loop is its own small method, so this method runs one
       // iteration per chunk and C2 never compiles it on stack replacement, whose size depended on
       // the early profile (70-94 KB of code against 11-13 KB in a normal compilation).
       int done = 0;
@@ -3561,7 +3559,7 @@ public final class HashTable implements OperatorSharedState {
         // The open run's last chunk is full; it no longer grows.
         partition.fullOpenBytes += chunks.getLast().bytes();
       }
-      // After a seal (change 138) the capacities start over, so a run's first chunk is small.
+      // After a seal the capacities start over, so a run's first chunk is small.
       int capacity =
           table.nextChunkCapacity(
               chunks.isEmpty() || chunks.getLast().sealed ? 0 : chunks.getLast().capacity);

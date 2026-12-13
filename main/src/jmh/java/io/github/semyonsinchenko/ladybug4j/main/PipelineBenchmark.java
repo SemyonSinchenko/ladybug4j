@@ -18,9 +18,9 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 
 /**
- * Stage-19 smoke case: one whole execution of a prepared scan, extend, and result-collector plan
- * ({@code MATCH (a:Person)-[:knows]->(b:Person) RETURN a.ID}) on the optimizer fixture database
- * {@code benchmark-small-db} per operation, with one or four workers. Each operation includes the
+ * Smoke case: one whole execution of a prepared scan, extend, and result-collector plan ({@code
+ * MATCH (a:Person)-[:knows]->(b:Person) RETURN a.ID}) on the optimizer fixture database {@code
+ * benchmark-small-db} per operation, with one or four workers. Each operation includes the
  * per-execution transaction, shared states, worker result sets, and result transfer; the GC
  * profiler reports B/op. A smoke measurement, not a benchmark conclusion.
  */

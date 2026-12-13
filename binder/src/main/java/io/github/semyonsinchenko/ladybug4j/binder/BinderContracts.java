@@ -48,7 +48,7 @@ public final class BinderContracts {
               + " folded by native's interval parser, native's operators over DATE, TIMESTAMP and"
               + " INTERVAL, and INTERVAL * INT64 in both orders beyond native, BLOB, UUID and JSON"
               + " with native's casts to and from STRING, BLOB(), UUID(), OCTET_LENGTH, ENCODE and"
-              + " DECODE (change 158), and"
+              + " DECODE, and"
               + " LIST, ARRAY, STRUCT, MAP and UNION values whose every descendant is admitted,"
               + " node and relationship values of directed patterns with the native field order and"
               + " the LABEL rewrite for _LABEL, keyed by their internal ID for DISTINCT and"
@@ -191,7 +191,7 @@ public final class BinderContracts {
           "sealed over BoundMatchClause, BoundUnwindClause and BoundCallClause, dispatched"
               + " exhaustively by every consumer");
 
-  /** A bound in-query CALL of a table function (change 157). */
+  /** A bound in-query CALL of a table function. */
   public static final SupportEntry BOUND_CALL_CLAUSE =
       implemented(
           "binder",
@@ -202,7 +202,7 @@ public final class BinderContracts {
               + " CALL and the session, storage and projected-graph table functions are not"
               + " implemented");
 
-  /** A bound UNWIND clause (change 153). */
+  /** A bound UNWIND clause. */
   public static final SupportEntry BOUND_UNWIND_CLAUSE =
       implemented(
           "binder",
@@ -294,7 +294,7 @@ public final class BinderContracts {
           "parameter values by name: untyped null (ANY), BOOL, every integer width from INT8 to"
               + " UINT64, INT128, DECIMAL(p, s) with its precision and scale in the signature,"
               + " DOUBLE, FLOAT, DATE, STRING, BLOB, UUID, and lists of BOOL, INT64, DOUBLE or"
-              + " STRING at any depth typed as native types a list parameter (change 156.3)");
+              + " STRING at any depth typed as native types a list parameter");
 
   /** Parameter names and supplied types of a bound statement. */
   public static final SupportEntry PARAMETER_SIGNATURE =
@@ -315,7 +315,7 @@ public final class BinderContracts {
           "native walk, trail and ACYCLIC kinds as bound from the pattern keyword; every"
               + " shortest-path kind is ACYCLIC");
 
-  /** The search kind of a recursive relationship (change 152). */
+  /** The search kind of a recursive relationship. */
   public static final SupportEntry RECURSIVE_SEARCH =
       implemented(
           "binder",
@@ -336,7 +336,7 @@ public final class BinderContracts {
               + " predicates, and the virtual INT64 path length; a shortest-path kind's search,"
               + " and a weighted one's weight property and virtual DOUBLE cost");
 
-  /** A recognized time-respecting path condition (change 150). */
+  /** A recognized time-respecting path condition. */
   public static final SupportEntry TIME_RESPECTING_CONDITION =
       implemented(
           "binder",

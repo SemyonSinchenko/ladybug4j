@@ -27,7 +27,7 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
-/** Join-order alternatives of every benchmark query graph (task 4.2). */
+/** Join-order alternatives of every benchmark query graph. */
 class JoinOrderEnumerationTest {
 
   /** Pinned complete-plan counts and per-level truncation counts under canonical retention. */
@@ -66,15 +66,15 @@ class JoinOrderEnumerationTest {
 
   /**
    * SHA-256 of each query's canonical plan list (explain texts in order, NUL-separated), computed
-   * with the stage-13 enumerator at commit ae12f60. Change 88 recomputed the queries that count a
-   * primary key, q11-q16, q18-q20, and q22-q30: {@code COUNT(n.pk)} counts {@code n._ID}, so the
-   * node scans no key column, and a node left without properties also changes the plan counts. q30
-   * also gains three plans from the rel-endpoint WCOJ connectivity rule. Change 124.5 recomputed
-   * q07, q09, q10, q12-q19, q22-q28, and q30: native {@code isNodeSequentialOnPlan} extends from a
-   * node bound by an extension only when a filter sits inside the chain, so unfiltered chains of
-   * two or more hops leave the space (the seeded reference plan stays).
+   * with the first join-order enumerator. Recomputed later for the queries that count a primary
+   * key, q11-q16, q18-q20, and q22-q30: {@code COUNT(n.pk)} counts {@code n._ID}, so the node scans
+   * no key column, and a node left without properties also changes the plan counts. q30 also gains
+   * three plans from the rel-endpoint WCOJ connectivity rule. Recomputed again for q07, q09, q10,
+   * q12-q19, q22-q28, and q30: native {@code isNodeSequentialOnPlan} extends from a node bound by
+   * an extension only when a filter sits inside the chain, so unfiltered chains of two or more hops
+   * leave the space (the seeded reference plan stays).
    */
-  private static final Map<Integer, String> STAGE_13_PLAN_LISTS =
+  private static final Map<Integer, String> PLAN_LIST_DIGESTS =
       Map.ofEntries(
           Map.entry(1, "291463c4e8969a14fba2166d02e11a0091cf0ba8e6d8fbae860c32ace958f9a3"),
           Map.entry(2, "ba64b48798a30876bdb1b63f2c66adcc72ac104b3a60491fa425297b0e97810e"),
@@ -159,7 +159,7 @@ class JoinOrderEnumerationTest {
                       Pinned pinned = PINNED.get(query);
                       assertEquals(pinned.plans(), plans.plans().size(), "complete plans");
                       assertEquals(
-                          STAGE_13_PLAN_LISTS.get(query), planListDigest(plans), "plan list");
+                          PLAN_LIST_DIGESTS.get(query), planListDigest(plans), "plan list");
                       assertEquals(
                           pinned.truncatedPerLevel(),
                           plans.truncatedPerLevel().toString().replaceAll("[\\[\\]]", ""),

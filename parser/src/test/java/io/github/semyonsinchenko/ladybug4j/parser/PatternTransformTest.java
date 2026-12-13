@@ -126,7 +126,7 @@ class PatternTransformTest {
     assertEquals(List.of("Person", "db.Place"), node.tableNames());
   }
 
-  // Variable-length relationships and named paths (change 111).
+  // Variable-length relationships and named paths.
 
   private static RelPattern recursive(String query) {
     PatternElement element = Parsed.match(Parsed.single(query)).patternElements().get(0);

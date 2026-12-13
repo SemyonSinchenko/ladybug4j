@@ -25,9 +25,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Scan predicates with late materialization (change 126 design D2): the predicate slots decode
- * first, the rest only at the rows that pass, and the emitted rows equal a scan followed by the
- * same filter.
+ * Scan predicates with late materialization: the predicate slots decode first, the rest only at the
+ * rows that pass, and the emitted rows equal a scan followed by the same filter.
  */
 class NodeScanRowFilterTest {
 
@@ -321,7 +320,7 @@ class NodeScanRowFilterTest {
     try (PageFile file = opened.file();
         opened) {
       // The first 2048-row batch is dropped inside the same call that then decodes the second,
-      // whose string slot must restart from an empty vector (gate run 3 of change 126, q08).
+      // whose string slot must restart from an empty vector (a past failure on LDBC q08).
       Scanned filtered = scan(opened.table(), null, new DeclinesAfterFirst());
       assertEquals(expected(i -> i >= 2048), filtered.rows());
     }

@@ -29,11 +29,11 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 124, design D6: timestamp values run in {@code long} slots and {@code DATE} values in
- * {@code int} slots, the temporal casts' unit conversions are inlined like any other definition,
- * the logical type (and so the unit) is part of the stage cache key, and timestamp constants live
- * in typed slots, never in the source. Every generated result, null, selection and first error
- * equals the scalar evaluators'.
+ * Timestamp values run in {@code long} slots and {@code DATE} values in {@code int} slots, the
+ * temporal casts' unit conversions are inlined like any other definition, the logical type (and so
+ * the unit) is part of the stage cache key, and timestamp constants live in typed slots, never in
+ * the source. Every generated result, null, selection and first error equals the scalar
+ * evaluators'.
  */
 class TimestampStageTest {
 
@@ -102,7 +102,7 @@ class TimestampStageTest {
       }
     }
     assertEquals(3, casts, "the casts of d, ns and the projected ns");
-    // Each cast is a call of its definition method in the fused run (change 151.1).
+    // Each cast is a call of its definition method in the fused run.
     List<String> invoked = ClassShapes.invoked(ClassShapes.bytes(compiled, "Probe"));
     for (StageIR.Node node : compiled.ir.nodes()) {
       if (node.kernel() != null && node.kernel().implementation().isTemporalCast()) {

@@ -24,9 +24,9 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
- * The ORDER BY keys of every integer width (change 121): pinned bytes, the encoded order against a
- * {@link BigInteger} reference order with nulls, and the delta's {@code INT8} and {@code UINT64}
- * orders. A signed key flips its sign bit; an unsigned key keeps its bits.
+ * The ORDER BY keys of every integer width: pinned bytes, the encoded order against a {@link
+ * BigInteger} reference order with nulls, and the delta's {@code INT8} and {@code UINT64} orders. A
+ * signed key flips its sign bit; an unsigned key keeps its bits.
  */
 class IntegerOrderKeysTest {
 

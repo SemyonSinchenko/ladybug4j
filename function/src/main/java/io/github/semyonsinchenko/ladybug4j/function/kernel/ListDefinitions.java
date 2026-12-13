@@ -176,7 +176,7 @@ public final class ListDefinitions {
     return ListKernels.rangeFailure(start, end, step);
   }
 
-  // Ranges over the other integer widths (change 121): the values are widened to long, and the
+  // Ranges over the other integer widths: the values are widened to long, and the
   // list writes each element at the width's size; UINT64 values stay unsigned bit patterns.
 
   public static boolean rangeInt32(

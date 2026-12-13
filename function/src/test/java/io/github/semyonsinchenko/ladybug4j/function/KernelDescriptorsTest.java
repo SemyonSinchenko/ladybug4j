@@ -70,7 +70,7 @@ class KernelDescriptorsTest {
             KernelDescriptors.forOverload(overload)
                 .orElseThrow(() -> new AssertionError("no descriptor for " + overload));
         // A temporal cast's descriptors of one target share the physical input type; the logical
-        // source picks the definition (change 124).
+        // source picks the definition.
         long exact =
             KernelDescriptors.all().stream()
                 .filter(d -> d.implementation() == descriptor.implementation())
@@ -86,7 +86,7 @@ class KernelDescriptorsTest {
         assertEquals(overload.sideEffect(), descriptor.sideEffect(), overload.toString());
         assertEquals(overload.vectorCapability(), descriptor.capability(), overload.toString());
         assertEquals(overload.codegenAbiVersion(), descriptor.kernelAbiVersion());
-        // A JSON result is computed by its STRING kernel (change 158).
+        // A JSON result is computed by its STRING kernel.
         PhysicalTypeId output = overload.returnType().physicalType();
         assertEquals(
             output == PhysicalTypeId.JSON ? PhysicalTypeId.STRING : output,
@@ -138,7 +138,7 @@ class KernelDescriptorsTest {
         KernelDescriptors.lookup(ScalarImplementation.IS_NOT_NULL, List.of(PhysicalTypeId.STRING))
             .orElseThrow();
     assertEquals(List.of(PhysicalTypeId.ANY), isNotNull.inputTypes());
-    // Change 123: one equality definition serves both 128-bit types.
+    // One equality definition serves both 128-bit types.
     assertEquals(
         "equalsInt128",
         KernelDescriptors.lookup(
@@ -147,7 +147,7 @@ class KernelDescriptorsTest {
             .orElseThrow()
             .definition()
             .method());
-    // Change 122: "=" over the floating types names the equality bodies change 106 left in place.
+    // "=" over the floating types names the existing equality bodies.
     assertEquals(
         "equalsDouble",
         KernelDescriptors.lookup(
@@ -158,10 +158,10 @@ class KernelDescriptorsTest {
   }
 
   /**
-   * Change 124: a temporal cast's kernel follows its logical source and target, never only the
-   * shared physical {@code INT64}; timestamp comparisons and MIN are the {@code INT64} kernels.
+   * A temporal cast's kernel follows its logical source and target, never only the shared physical
+   * {@code INT64}; timestamp comparisons and MIN are the {@code INT64} kernels.
    */
-  /** Change 144, design D3: these share the physical inputs of integer {@code SUBTRACT}. */
+  /** These share the physical inputs of integer {@code SUBTRACT}. */
   @Test
   void dateAndTimestampDifferencesAreNotIntegerSubtraction() {
     KernelDescriptor dates =
@@ -190,7 +190,7 @@ class KernelDescriptorsTest {
     }
   }
 
-  /** Change 144: the {@code (list, ANY)} position kernel would report "not found". */
+  /** The {@code (list, ANY)} position kernel would report "not found". */
   @Test
   void anIntervalElementHasItsOwnListAndMapKernels() {
     List<PhysicalTypeId> inputs = List.of(PhysicalTypeId.LIST, PhysicalTypeId.INTERVAL);
@@ -321,7 +321,7 @@ class KernelDescriptorsTest {
                   .orElseThrow(() -> new AssertionError(left + " * " + right)));
         }
       }
-      // Change 135.17 (D13): a narrow decimal times an integer operand's DECIMAL(d, 0) past
+      // A narrow decimal times an integer operand's DECIMAL(d, 0) past
       // precision 38, capped at 38 and checked, in both operand orders.
       LogicalType capped = LogicalType.decimal(38, 0);
       for (int narrow : new int[] {4, 9, 18}) {
@@ -339,7 +339,7 @@ class KernelDescriptorsTest {
     }
     if (implementation.isComparison()
         && !parameters.equals(List.of(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL))) {
-      // Change 135.17 (D5): an exact comparison of a decimal with a 128-bit integer, whose
+      // An exact comparison of a decimal with a 128-bit integer, whose
       // decimal operand the binder casts to precision 38; at scale 0 it is the INT128 kernel.
       for (LogicalType decimal : List.of(LogicalType.decimal(38, 0), LogicalType.decimal(38, 10))) {
         List<LogicalType> inputs = new ArrayList<>();
@@ -353,8 +353,7 @@ class KernelDescriptorsTest {
       return out;
     }
     if (implementation.isComparison()) {
-      // Two decimals at different scales compare through the DECIMAL_* kernels (change 135.17,
-      // D5).
+      // Two decimals at different scales compare through the DECIMAL_* kernels.
       out.add(
           KernelDescriptors.forTypes(
                   implementation,
@@ -406,7 +405,7 @@ class KernelDescriptorsTest {
     StringBuilder actual = new StringBuilder();
     StringBuilder temporal = new StringBuilder();
     for (KernelDescriptor descriptor : KernelDescriptors.all()) {
-      // Change 145: pinned as one block, with the definition, since several share inputs.
+      // Pinned as one block, with the definition, since several share inputs.
       if (!descriptor.definition().isNone()
           && descriptor.definition().owner().equals("TemporalDefinitions")) {
         temporal
@@ -498,10 +497,10 @@ class KernelDescriptorsTest {
         .append("NOT[BOOL] -> v1\n")
         .append("IS_NOT_NULL[ANY] -> v1\n")
         .append("IS_NULL[ANY] -> v1\n")
-        // 135.17 (D4): the empty needle is contained.
+        // The empty needle is contained.
         .append("CONTAINS[STRING, STRING] -> v2\n")
         .append("TO_DATE[STRING] -> v1\n");
-    // Change 121: the narrow and unsigned comparisons follow the original compared types.
+    // The narrow and unsigned comparisons follow the original compared types.
     for (String comparison :
         List.of(
             "EQUALS",
@@ -522,7 +521,7 @@ class KernelDescriptorsTest {
       for (String arithmetic : List.of("ADD", "SUBTRACT", "MULTIPLY", "DIVIDE", "MODULO")) {
         expected.append(arithmetic).append("[" + type + ", " + type + "] -> v1\n");
       }
-      // Change 135.17 (D10): unsigned negation is checked, version 2.
+      // Unsigned negation is checked, version 2.
       expected.append("NEGATE[" + type + "] -> " + (type.startsWith("U") ? "v2" : "v1") + "\n");
     }
     for (String target :
@@ -639,8 +638,8 @@ class KernelDescriptorsTest {
         expected.append(minOrMax).append("[" + type + "] -> v1\n");
       }
     }
-    // Change 122 appends the floating kernels; every earlier line above is unchanged. Change
-    // 135.17 (D1) makes < and <= IEEE: version 2.
+    // The floating kernels follow; every earlier line above is unchanged. IEEE < and <= are
+    // version 2.
     for (String comparison :
         List.of(
             "EQUALS",
@@ -670,7 +669,7 @@ class KernelDescriptorsTest {
       expected.append("CAST_TO_" + target + "[FLOAT] -> v1\n");
       expected.append("CAST_TO_" + target + "[DOUBLE] -> v1\n");
     }
-    // Change 135.17 (D11): the rounded value is range-checked, version 2.
+    // The rounded value is range-checked, version 2.
     for (String target : integerWidths) {
       for (String source : List.of("FLOAT", "DOUBLE")) {
         expected.append("CAST_TO_" + target + "[" + source + "] -> v2\n");
@@ -681,7 +680,7 @@ class KernelDescriptorsTest {
         expected.append(aggregate).append("[" + type + "] -> v1\n");
       }
     }
-    // Change 123 appends the exact numeric kernels; every earlier line above is unchanged.
+    // The exact numeric kernels follow; every earlier line above is unchanged.
     List<String> wide = List.of("INT128", "UINT128");
     for (String comparison :
         List.of(
@@ -695,8 +694,8 @@ class KernelDescriptorsTest {
         expected.append(comparison).append("[" + type + ", " + type + "] -> v1\n");
       }
     }
-    // Change 135.17: INT128_MIN operands and results are exact (D11), and UINT128 negation and
-    // floating casts to UINT128 change (D10, D11), version 2.
+    // INT128_MIN operands and results are exact; UINT128 negation and floating casts to UINT128
+    // differ from native: version 2.
     for (String type : wide) {
       for (String arithmetic : List.of("ADD", "SUBTRACT", "MULTIPLY", "DIVIDE", "MODULO")) {
         boolean exactMinimum = type.equals("INT128") && !arithmetic.equals("ADD");
@@ -755,7 +754,7 @@ class KernelDescriptorsTest {
             "INT128, INT64] -> INT128")) {
       expected.append("DECIMAL_MULTIPLY[" + pair.replace("] -> ", "] -> v1 ") + "\n");
     }
-    // Change 135.17 (D13): products capped at precision 38, checked.
+    // Products capped at precision 38, checked.
     for (String narrow : List.of("INT16", "INT32", "INT64")) {
       expected.append("DECIMAL_MULTIPLY_CAPPED[" + narrow + ", INT128] -> v1 INT128\n");
       expected.append("DECIMAL_MULTIPLY_CAPPED[INT128, " + narrow + "] -> v1 INT128\n");
@@ -774,12 +773,12 @@ class KernelDescriptorsTest {
     }
     for (String source : decimalWidths) {
       for (String target : numeric) {
-        // Change 135.17 (D11): an INT128-backed decimal casts to UINT128, version 2.
+        // An INT128-backed decimal casts to UINT128, version 2.
         String version = source.equals("INT128") && target.equals("UINT128") ? "v2" : "v1";
         expected.append("CAST_FROM_DECIMAL[" + source + "] -> " + version + " " + target + "\n");
       }
     }
-    // Change 135.17 (D5): the exact comparisons between mismatched exact types.
+    // The exact comparisons between mismatched exact types.
     for (String comparison :
         List.of(
             "EQUALS",
@@ -801,7 +800,7 @@ class KernelDescriptorsTest {
     for (String type : List.of("UINT64", "UINT32", "UINT16", "UINT8")) {
       expected.append("SUM[" + type + "] -> v1\n");
     }
-    // Change 124: the temporal casts by source, TIMESTAMP_TZ last; a cast from TIMESTAMP_TZ to
+    // The temporal casts by source, TIMESTAMP_TZ last; a cast from TIMESTAMP_TZ to
     // another unit is the TIMESTAMP descriptor.
     expected
         .append("CAST_TO_TIMESTAMP[INT32] -> v1 castDateToMicros\n")
@@ -830,7 +829,7 @@ class KernelDescriptorsTest {
         .append("CAST_TO_TIMESTAMP_MS[INT64] -> v1 castNanosToMillis\n")
         .append("CAST_TO_TIMESTAMP_TZ[INT64] -> v1 castNanosToMicros\n")
         .append("CAST_TO_TIMESTAMP[INT64] -> v1 castInt64ToInt64\n");
-    // Change 144: the interval comparisons and operators, after every earlier descriptor.
+    // The interval comparisons and operators, after every earlier descriptor.
     for (String comparison :
         List.of(
             "EQUALS",
@@ -861,7 +860,7 @@ class KernelDescriptorsTest {
         .append("LIST_CONTAINS[LIST, INTERVAL] -> v1\n")
         .append("LIST_POSITION[LIST, INTERVAL] -> v1\n")
         .append("MAP_EXTRACT[LIST, INTERVAL] -> v1\n");
-    // Change 156: the string functions, after every earlier descriptor.
+    // The string functions, after every earlier descriptor.
     expected
         .append("STARTS_WITH[STRING, STRING] -> v1\n")
         .append("ENDS_WITH[STRING, STRING] -> v1\n")
@@ -883,7 +882,7 @@ class KernelDescriptorsTest {
         .append("STRING_LIST_EXTRACT[STRING, INT64] -> v1\n")
         .append("STRING_SIZE[STRING] -> v1\n")
         .append("SPLIT_PART[STRING, STRING, INT64] -> v1\n")
-        // Change 156.2: the remaining string functions, after SPLIT_PART.
+        // The remaining string functions, after SPLIT_PART.
         .append("CONCAT[ANY] -> v1\n")
         .append("CONCAT_WS[ANY] -> v1\n")
         .append("STRING_SPLIT[STRING, STRING] -> v1\n")
@@ -895,7 +894,7 @@ class KernelDescriptorsTest {
         .append("COPY_TEXT[STRING] -> v1\n")
         .append("OCTET_LENGTH[STRING] -> v1\n")
         .append("DECODE[STRING] -> v1\n");
-    // Change 156.1: the regex functions, after every earlier descriptor.
+    // The regex functions, after every earlier descriptor.
     expected
         .append("REGEXP_FULL_MATCH[STRING, STRING] -> v1\n")
         .append("REGEXP_MATCHES[STRING, STRING] -> v1\n")
@@ -908,17 +907,14 @@ class KernelDescriptorsTest {
         .append("REGEXP_EXTRACT_ALL[STRING, STRING] -> v1\n")
         .append("REGEXP_EXTRACT_ALL[STRING, STRING, INT64] -> v1\n")
         .append("REGEXP_SPLIT_TO_ARRAY[STRING, STRING] -> v1\n");
-    // Change 135.17 D2 and D3: the grouping equality, canonical NaN hash and total-order floating
-    // order-key bodies have no descriptor. D5 adds the exact mixed comparison bodies; D10 and D11
-    // change the versioned bodies above. Change 144 adds the interval bodies, change 136 the
-    // aggregate state steps, which have no descriptor. Change 156 adds the string bodies, change
-    // 156.1 the regex bodies, change 156.2 the concatenation, split and distance bodies.
-    expected.append("bodies=630c4e517d9574a3cb4be1ba19545e80da3e4cc1fd31b5d557fd0eb214da6478\n");
+    // The fingerprint also covers the bodies without a descriptor: the grouping equality, the
+    // canonical NaN hash, the total-order floating order keys and the aggregate state steps.
+    expected.append("bodies=b762f79117d783aa072f974e4056e1618da429f3f858890d8b340953a1324098\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }
 
-  /** Every named definition exists with the D1 parameter list and the descriptor's return type. */
+  /** Every named definition exists with its descriptor's parameter list and return type. */
   @Test
   void everyDescriptorNamesAnExistingDefinition() throws Exception {
     for (KernelDescriptor descriptor : KernelDescriptors.all()) {

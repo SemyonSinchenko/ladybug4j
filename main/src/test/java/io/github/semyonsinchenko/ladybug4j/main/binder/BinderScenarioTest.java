@@ -159,7 +159,7 @@ class BinderScenarioTest {
         ((LiteralExpression) columns.get(0).expression()).value());
   }
 
-  /** Change 123: INT128 is a query type, so its constants are inputs like any other. */
+  /** INT128 is a query type, so its constants are inputs like any other. */
   @Test
   void int128IsAnInput() {
     for (String query :
@@ -193,7 +193,7 @@ class BinderScenarioTest {
         snapshot,
         REGISTRY,
         TestConstants.evaluator());
-    // Change 109: a list or array of query leaves binds with its complete type.
+    // A list or array of query leaves binds with its complete type.
     for (String property : new String[] {"l", "a"}) {
       BoundStatement bound =
           Binder.bind(
@@ -209,7 +209,7 @@ class BinderScenarioTest {
           type,
           property);
     }
-    // Change 112: STRUCT, MAP and UNION, and lists holding them, bind with their complete types.
+    // STRUCT, MAP and UNION, and lists holding them, bind with their complete types.
     for (String property : new String[] {"s", "m", "u", "n"}) {
       BoundStatement bound =
           Binder.bind(
@@ -240,7 +240,7 @@ class BinderScenarioTest {
           };
       assertEquals(expected, type, property);
     }
-    // Change 123: decimals are query types, filtered and returned with their precision and scale.
+    // Decimals are query types, filtered and returned with their precision and scale.
     Binder.bind(
         BinderFixtures.parse("MATCH (t:T) WHERE t.d > 1 RETURN t.id"),
         snapshot,
@@ -313,7 +313,7 @@ class BinderScenarioTest {
     }
   }
 
-  /** Change 156: native lowers the operators to the string functions. */
+  /** Native lowers the operators to the string functions. */
   @Test
   void startsWithAndEndsWithBindToTheirFunctions() {
     BoundExpression predicate =
@@ -640,7 +640,7 @@ class BinderScenarioTest {
     assertEquals("COUNT(p.ID)", key.projectionExpressions().get(0).render());
   }
 
-  /** Change 43 "Result types and nullability": native result types; only COUNT is non-null. */
+  /** Scenario "Result types and nullability": native result types; only COUNT is non-null. */
   @Test
   void sumAvgMinMaxBindWithNativeResultTypesAndNullableResults() {
     BoundProjectionBody body =
@@ -677,7 +677,7 @@ class BinderScenarioTest {
             .nullable());
   }
 
-  /** Change 43 "No native overload": the native argument-mismatch message. */
+  /** Scenario "No native overload": the native argument-mismatch message. */
   @Test
   void sumOverStringAndMinOverNodeFailWithTheNativeMismatchMessage() {
     BinderException sum =
@@ -699,13 +699,11 @@ class BinderScenarioTest {
         min.getMessage());
   }
 
-  /**
-   * Change 43 "Native overload over a type that is not QUERY": the unsupported-types diagnostic.
-   */
+  /** Scenario "Native overload over a type that is not QUERY": the unsupported-types diagnostic. */
   @Test
   void sumAndMinOverATypeThatIsNotQueryFailWithUnsupportedTypes() {
-    // POINTER is a catalog-only type: its MIN and MAX overloads stay unimplemented (UUID became
-    // QUERY in change 158).
+    // POINTER is a catalog-only type: its MIN and MAX overloads stay unimplemented (UUID, by
+    // contrast, is a query type).
     CatalogSnapshot base =
         new TestCatalog()
             .node(
@@ -805,7 +803,7 @@ class BinderScenarioTest {
     assertFalse(star.nullable());
   }
 
-  /** Change 118, native capture: the ID rewrite binds a pattern to its internal-ID property. */
+  /** Native capture: the ID rewrite binds a pattern to its internal-ID property. */
   @Test
   void idBindsAPatternToItsInternalIdProperty() {
     BoundRegularQuery query = bind("MATCH (a:Person) RETURN id(a)");
@@ -930,10 +928,10 @@ class BinderScenarioTest {
   }
 
   /**
-   * A constant empty needle is decided at bind time (change 135.17, D4): {@code x CONTAINS ''}
-   * binds as {@code IS_NOT_NULL(x) OR NULL}, true for a non-null and null for a null {@code x},
-   * keeping the call's unique name, nullability and column name. A parameter needle and a non-empty
-   * literal stay calls; a constant haystack folds.
+   * A constant empty needle is decided at bind time: {@code x CONTAINS ''} binds as {@code
+   * IS_NOT_NULL(x) OR NULL}, true for a non-null and null for a null {@code x}, keeping the call's
+   * unique name, nullability and column name. A parameter needle and a non-empty literal stay
+   * calls; a constant haystack folds.
    */
   @Test
   void aConstantEmptyNeedleBindsAsANullPreservingTest() {

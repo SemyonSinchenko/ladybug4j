@@ -48,9 +48,8 @@ final class PropertyCollector {
 
   /**
    * The unique names of the nodes whose whole value the single query reads; such a node is never
-   * planned as trivial (change 113, D3). The set also holds the unique name of every recursive
-   * relationship whose value is read, directly or through a named path, which its recursive extend
-   * tracks (change 114, D4).
+   * planned as trivial. The set also holds the unique name of every recursive relationship whose
+   * value is read, directly or through a named path, which its recursive extend tracks.
    */
   static Set<String> valueNodes(NormalizedSingleQuery single) {
     PropertyCollector collector = new PropertyCollector();
@@ -101,7 +100,7 @@ final class PropertyCollector {
       add(property);
       return;
     }
-    // A whole node or relationship value needs every child of the value (change 113, D3): the
+    // A whole node or relationship value needs every child of the value: the
     // node's properties, or the relationship's _ID and properties. Its label reads only _ID.
     if (expression instanceof BoundExpression.NodeExpression node) {
       valueNodes.add(node.uniqueName());

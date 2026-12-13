@@ -4,8 +4,8 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.VariableExpres
 import java.util.Objects;
 
 /**
- * Native {@code BoundUnwindClause} (change 153): the bound list expression and the variable each of
- * its elements binds, typed by the list's element type.
+ * Native {@code BoundUnwindClause}: the bound list expression and the variable each of its elements
+ * binds, typed by the list's element type.
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */

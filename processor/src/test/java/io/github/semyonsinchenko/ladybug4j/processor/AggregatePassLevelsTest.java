@@ -6,9 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 138, hash-aggregate "Partitions larger than the room merge in passes": the levels of
- * sub-partition passes add 4 hash bits each from bit 51 down, never reach the directory's bits
- * below 22, and stop after at most 7 levels.
+ * Hash-aggregate "Partitions larger than the room merge in passes": the levels of sub-partition
+ * passes add 4 hash bits each from bit 51 down, never reach the directory's bits below 22, and stop
+ * after at most 7 levels.
  */
 class AggregatePassLevelsTest {
 

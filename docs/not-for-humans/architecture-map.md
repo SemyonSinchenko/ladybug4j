@@ -30,7 +30,6 @@ Native source directories are `ladybug/src/<layer>` (implementation) and
 | `:tools` | runtime layer, JVM-specific | counterparts are the native repo-root tools, not `src/` layers |
 | `:re2j` | vendored third-party library | RE2/J 1.9 renamed and patched (`re2j/provenance.yaml`), standing for native's bundled `third_party/re2`; only `:function` depends on it |
 | `:benchmark` | build/support project | Python benchmark harness packaging; outside the runtime graph |
-| `:spike` | build/support project | stage-01 feasibility module; test-only since stage 05 relocated the sanctioned Arrow boundary into `:common` |
 | `build-logic` | build/support (included build) | convention plugins; not a runtime module |
 
 ## 2. Native-to-Java layer mapping
@@ -49,11 +48,10 @@ Native source directories are `ladybug/src/<layer>` (implementation) and
   native `src/` counterpart (tools counterpart: native repo-root `tools/`).
 - `re2j` is vendored RE2/J standing for native's `third_party/re2`, the engine of
   native's regex functions; it is not a `src/` layer and has no runtime contracts.
-- `spike` is retained from stage 01 as a test-only acceptance harness; since
-  stage 05 the sanctioned Arrow-address boundary lives in `common.memory.internal`
-  (the audited `common.memory.internal.ArrowSegments` class is the only code allowed to
-  extract an Arrow address or form a raw-address segment), and spike smoke tests run
-  against the production owner/lease boundary. It contributes no runtime contracts.
+- The sanctioned Arrow-address boundary lives in `common.memory.internal` (the audited
+  `common.memory.internal.ArrowSegments` class is the only code allowed to extract an Arrow
+  address or form a raw-address segment); its address-stability smoke tests are in
+  `common.memory.smoke`.
 
 ## 3. State ownership vocabulary
 
@@ -84,7 +82,7 @@ both Gradle dependencies and compiled bytecode):
    tools link storage; it still never depends on `main`.
 6. `parser` never references `processor` or `codegen`; storage code never references Arrow;
    generated-code packages never reference storage or buffer-adapter internals.
-7. `benchmark` and `spike` sit outside the runtime graph; runtime modules cannot depend on them.
+7. `benchmark` sits outside the runtime graph; runtime modules cannot depend on it.
 8. `planner` sees `parser` and `function` because the bound model's signatures carry parser enums
    (`ExpressionType`, `MatchClauseType`, `SourceSpan`) and resolved function overloads, as native
    `src/planner` includes `function/` and `parser/` headers. It never sees `storage`: index
@@ -344,7 +342,6 @@ native counterpart to claim.
 | `LBJ-function-utf8-constant` | `function.string.Utf8Constant` | JVM parser/plan constant | immutable encoded literal with native hash |
 | `LBJ-function-utf8-constant-pool` | `function.string.Utf8ConstantPool` | JVM parser/plan constant pool | one encoding per distinct literal |
 | `LBJ-function-utf8proc-tables` | `function.string.Utf8procTables` | `third_party/utf8proc` (utf8proc 2.4.0) | generated case and grapheme boundary tables, Unicode 12.1.0 |
-| `LBJ-graph-graph-entry` | `graph.GraphEntry` | `src/include/graph/graph_entry.h` | graph entry |
 | `LBJ-graph-recursive-graph` | `graph.RecursiveGraph` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
 | `LBJ-graph-recursive-run` | `graph.RecursiveRun` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
 | `LBJ-graph-activation` | `graph.Activation` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
@@ -363,7 +360,6 @@ native counterpart to claim.
 | `LBJ-graph-path-enumerator` | `graph.PathEnumerator` | `PathsOutputWriter::dfsSlow` in `src/function/gds/output_writer.cpp`, parent records of `src/function/gds/bfs_graph.cpp` | path enumeration with native output checks and deterministic ACYCLIC self-loop handling |
 | `LBJ-graph-edge-step-factory` | `graph.EdgeStepFactory` | edge-compute hook of `src/function/gds/rec_joins.cpp` | one predicate edge step per relationship step |
 | `LBJ-graph-multiplicity-overflow` | `graph.MultiplicityOverflow` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
-| `LBJ-graph-path` | `graph.GraphPath` | path surface of `src/include/graph` | graph path |
 | `LBJ-main-arrow-export` | `main.client.ArrowExport` | `ArrowConverter` in `src/include/common/arrow/arrow_converter.h`; `QueryResult::getArrowSchema`/`getNextArrowChunk` in `src/include/main/query_result.h` | A0 Arrow C stream export of results and session tables; views of result buffers, BOOL as one counted interop copy |
 | `LBJ-main-arrow-export-type` | `main.client.ArrowExportType` | `ArrowConverter` in `src/include/common/arrow/arrow_converter.h` | deferred: Arrow export of logical types without a mapping |
 | `LBJ-main-client-error-codes` | `main.client.ClientErrorCodes` | JVM-specific (native `c_api` is the closest surface) | stable codes of the client facade's own errors |
@@ -597,7 +593,7 @@ native counterpart to claim.
 | `LBJ-storage-rel-group` | `storage.RelGroup` | `src/include/catalog/catalog_entry/rel_group_catalog_entry.h`, `StorageManager::serialize` | one inner relationship table per catalog node pair with validated directions |
 | `LBJ-storage-rel-table` | `storage.RelTable` | `src/include/storage/table/rel_table.h`, `src/storage/table/rel_table.cpp` | directional relationship scans, internal-ID columns, and degree helpers |
 | `LBJ-storage-rel-table-scan-state` | `storage.RelTableScanState` | `CSRNodeGroupScanState::tryScanCachedTuplesPacked` | owned packed descriptor (ordered parent positions + prefix offsets) on the output chunk, cursor resume, neighbor mask, and exact degree/count helpers |
-| `LBJ-storage-csr-placeholders` | `storage.CsrPlaceholders` | unsupported CSR write/traversal surface of `src/include/storage` | deterministic refusals for recursive/path expansion, writes, checkpoint merging, index-backed access, multi-inner scans, relationship predicates, local rows, and update overlays before any page read or durable allocation |
+| `LBJ-storage-csr-placeholders` | `storage.CsrPlaceholders` | unsupported CSR write/traversal surface of `src/include/storage` | deterministic refusals for writes, checkpoint merging, index-backed access, multi-inner scans, predicate-filtered counts, local rows, and update overlays before any page read or durable allocation |
 | `LBJ-storage-index` | `storage.StorageIndex` | `src/include/storage/index/index.h` (+ `hash_index.h`, `art_index.h`) | read-only native-shaped equality/range contract with mutation placeholders |
 | `LBJ-storage-index-info` | `storage.IndexInfo` | `IndexInfo` in `src/include/storage/index/index.h` | decoded declaration fields; metadata only |
 | `LBJ-storage-index-codes` | `storage.IndexCodes` | `IndexConstraintType`, `IndexDefinitionType`, and the builtin `IndexType` names of `src/include/storage/index/index.h`, `hash_index.h`, `art_index.h` | by-code and by-name lookups over the contract index tables; unknown codes are format errors |
@@ -643,7 +639,6 @@ native counterpart to claim.
 | `LBJ-storage-page-file` | `storage.PageFile` | read-only file access of `src/include/common/file_system/file_info.h` | positioned page reads with bounded, exactly-once leases; no raw-address or writable API |
 | `LBJ-storage-page-range` | `storage.PageRange` | `src/include/storage/page_range.h` | uint32 range with `INVALID_PAGE_IDX`; overflow rejected at construction |
 | `LBJ-storage-page-range-reader` | `storage.PageRangeReader` | native Serializer/Deserializer over checkpoint page ranges | bounded little-endian virtual stream over one header PageRange; no data-page access |
-| `LBJ-storage-spilling` | `storage.Spilling` | out-of-core paths of `src/include/storage/buffer_manager` | deferred: operator spilling (changes 138-140); spill files and the memory planner are the `LBJ-common-spill-*` and `LBJ-common-memory-planner` contracts |
 | `LBJ-storage-table` | `storage.NodeTableSource` | `src/include/storage/table/node_table.h` | node-table read contract of the scan and lookup operators; served by `NodeTable` and by in-memory test fixtures |
 | `LBJ-storage-wal` | `storage.WriteAheadLog` | `src/include/storage/wal/wal.h` | durable WAL manager; the write side stays a placeholder |
 | `LBJ-storage-wal-input` | `storage.wal.WalInput` | read-only file access of `src/include/common/file_system/file_info.h` | positioned bounded WAL reads over a snapshotted length |

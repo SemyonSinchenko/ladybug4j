@@ -11,9 +11,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The measurement seam of change 104.6 (design D2, setting 2): a 4-thread database whose pipelines
- * are capped at one worker runs every pipeline with one worker, where the uncapped database fans
- * out, and returns the same rows.
+ * The single-worker measurement seam: a 4-thread database whose pipelines are capped at one worker
+ * runs every pipeline with one worker, where the uncapped database fans out, and returns the same
+ * rows.
  */
 @Timeout(120)
 class SingleWorkerPipelinesTest {

@@ -24,8 +24,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Integer-width binding over the {@code int-widths} catalog (change 121) beyond the native corpus,
- * which pins names, types, values and native errors: the bound shapes and the stable diagnostics.
+ * Integer-width binding over the {@code int-widths} catalog beyond the native corpus, which pins
+ * names, types, values and native errors: the bound shapes and the stable diagnostics.
  */
 class IntegerWidthBindingTest {
 
@@ -98,7 +98,7 @@ class IntegerWidthBindingTest {
 
   @Test
   void aUint64WithAnInt64CombinesToInt128() {
-    // Change 123: the INT128 common type is a query type, so both operands are cast to it.
+    // The INT128 common type is a query type, so both operands are cast to it.
     BoundStatement bound =
         Binder.bind(
             BinderFixtures.parse("MATCH (n:T) RETURN n.u64 + 1"),
@@ -111,7 +111,7 @@ class IntegerWidthBindingTest {
 
   @Test
   void anUnsignedSumIsUint128() {
-    // Change 123: UINT128 is a query type, so an unsigned sum binds.
+    // UINT128 is a query type, so an unsigned sum binds.
     assertEquals(
         LogicalType.of(LogicalTypeId.UINT128),
         Binder.bind(

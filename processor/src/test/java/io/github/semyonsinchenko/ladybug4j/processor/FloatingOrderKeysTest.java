@@ -28,12 +28,11 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
- * {@code FLOAT} and {@code DOUBLE} order keys (change 122, total order since change 135.17 D3): the
- * encoding pinned byte for byte for the special values, and the encoded order of every special
- * value of {@code floats-db}'s table {@code S} equal to {@link Double#compare} and {@link
- * Float#compare}, nulls last ascending and first descending. Native's {@code ORDER BY}, captured
- * through liblbug, differs only in placing -0.0 and the NaN with the sign bit set ({@code
- * beyond-native}).
+ * {@code FLOAT} and {@code DOUBLE} order keys (a total order): the encoding pinned byte for byte
+ * for the special values, and the encoded order of every special value of {@code floats-db}'s table
+ * {@code S} equal to {@link Double#compare} and {@link Float#compare}, nulls last ascending and
+ * first descending. Native's {@code ORDER BY}, captured through liblbug, differs only in placing
+ * -0.0 and the NaN with the sign bit set ({@code beyond-native}).
  */
 class FloatingOrderKeysTest {
 
@@ -104,7 +103,7 @@ class FloatingOrderKeysTest {
               return order != 0 ? order : Integer.compare(id(a), id(b));
             });
         assertEquals(ids(reference), ids(encoded), suffix + " descending=" + descending);
-        // Native's captured order differs from the total order (change 135.17 D3).
+        // Native's captured order differs from the total order.
         List<String[]> nativeOrder =
             rows(text, "order-by-S-" + suffix + (descending ? "-desc" : ""), 2);
         assertNotEquals(ids(nativeOrder), ids(encoded), suffix + " descending=" + descending);

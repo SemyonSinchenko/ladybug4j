@@ -10,10 +10,9 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * The probe passes of a spilled hash join (change 140, design D3-D6): which partitions, or which
- * sub-partition of one partition, each pass loads, and the runs the loaded pass holds pinned or
- * read back. Pass 0 also decides null keys. With one pass the whole table is loaded and the probe
- * has no filter.
+ * The probe passes of a spilled hash join: which partitions, or which sub-partition of one
+ * partition, each pass loads, and the runs the loaded pass holds pinned or read back. Pass 0 also
+ * decides null keys. With one pass the whole table is loaded and the probe has no filter.
  *
  * <p>Threading: planned, loaded and released by the probe pipeline's coordinating thread between
  * passes; the probe's workers only read the loaded table and the filter.
@@ -62,8 +61,8 @@ final class JoinPasses {
   }
 
   /**
-   * Plans the passes of {@code table} (design D3): one whole pass unless {@code drive} and the runs
-   * and directories do not fit the room.
+   * Plans the passes of {@code table}: one whole pass unless {@code drive} and the runs and
+   * directories do not fit the room.
    */
   static JoinPasses plan(HashTable table, int pipelineId, boolean drive, int sinkWorkers) {
     OperatorSpill spill = table.joinSpill();
@@ -154,7 +153,7 @@ final class JoinPasses {
   /**
    * Pass 0 takes the partitions with the most resident bytes first while they fit; the rest go,
    * largest first, to the first pass with room; a partition larger than the room gets sub-partition
-   * passes of their own (design D3, D6).
+   * passes of their own.
    */
   private static void planPasses(long[] need, long[] resident, long room, List<Pass> passes) {
     int count = need.length;
@@ -307,7 +306,7 @@ final class JoinPasses {
 
   /**
    * Builds the pass table of a sub-partition pass: each run of the partition in turn is pinned or
-   * read back, its entries of the sub-partition copied, and released again (design D6).
+   * read back, its entries of the sub-partition copied, and released again.
    */
   private void loadSubPass(Pass pass) {
     int p = pass.partitions()[0];

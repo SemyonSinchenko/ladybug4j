@@ -29,9 +29,9 @@ public class QueryExecutionException extends RuntimeException {
   public static final String MEMORY_LIMIT = "LBJ-processor-memory-limit";
 
   /**
-   * The stable diagnostic of a failed spill (change 137): the spill quota or the disk is exhausted,
-   * a spill file failed a validation check, or the file system failed; the cause chain holds the
-   * {@link SpillException}. It is never a memory denial.
+   * The stable diagnostic of a failed spill: the spill quota or the disk is exhausted, a spill file
+   * failed a validation check, or the file system failed; the cause chain holds the {@link
+   * SpillException}. It is never a memory denial.
    */
   public static final String SPILL_FAILED = "LBJ-processor-spill-failed";
 

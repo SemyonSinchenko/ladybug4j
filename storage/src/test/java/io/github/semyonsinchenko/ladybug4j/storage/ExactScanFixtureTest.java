@@ -25,14 +25,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Change 123: {@code exact-db} holds {@code INT128}, {@code UINT128} and {@code DECIMAL} columns of
- * every physical width in every form native writes: bit-packed at widths below and above 64, with a
- * frame of reference, all-negative, uncompressed (including {@code INT128_MIN}), constant with a
- * non-zero high word, and {@code UINT128} uncompressed, with nulls. The expected values are
- * native's text, which the generator verified against liblbug rows and its own 128-bit reference
- * decoder. A width-91 column holds 360 values per page, so scans start inside 32-value chunks and
- * pages end on partial chunks. Derived negative cases mutate a copy at offsets the manifest
- * records.
+ * {@code exact-db} holds {@code INT128}, {@code UINT128} and {@code DECIMAL} columns of every
+ * physical width in every form native writes: bit-packed at widths below and above 64, with a frame
+ * of reference, all-negative, uncompressed (including {@code INT128_MIN}), constant with a non-zero
+ * high word, and {@code UINT128} uncompressed, with nulls. The expected values are native's text,
+ * which the generator verified against liblbug rows and its own 128-bit reference decoder. A
+ * width-91 column holds 360 values per page, so scans start inside 32-value chunks and pages end on
+ * partial chunks. Derived negative cases mutate a copy at offsets the manifest records.
  */
 class ExactScanFixtureTest {
 

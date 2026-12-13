@@ -14,7 +14,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Change 152: the weighted shortest search over a projected {@code ts} weight. */
+/** The weighted shortest search over a projected {@code ts} weight. */
 class WeightedShortestSearchTest {
 
   @TempDir Path directory;

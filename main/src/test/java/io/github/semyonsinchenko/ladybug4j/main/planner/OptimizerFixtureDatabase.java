@@ -34,10 +34,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * The stage-17 optimizer fixture database ({@code tools/generate-optimizer-fixtures.py}) opened
- * through the production read path after a manifest hash check, with every node table, relationship
- * group, an index store, and a {@link PlannerStatisticsCollector}; statements bind against its own
- * catalog so table IDs agree with its statistics.
+ * The optimizer fixture database ({@code tools/generate-optimizer-fixtures.py}) opened through the
+ * production read path after a manifest hash check, with every node table, relationship group, an
+ * index store, and a {@link PlannerStatisticsCollector}; statements bind against its own catalog so
+ * table IDs agree with its statistics.
  */
 public final class OptimizerFixtureDatabase implements AutoCloseable {
 

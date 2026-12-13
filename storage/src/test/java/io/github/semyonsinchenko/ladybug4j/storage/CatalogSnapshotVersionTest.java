@@ -11,7 +11,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Durable catalog identity of {@link CatalogReader#readSnapshot} (task 4.1). */
+/** Durable catalog identity of {@link CatalogReader#readSnapshot}. */
 class CatalogSnapshotVersionTest {
 
   @SuppressWarnings("unchecked")
