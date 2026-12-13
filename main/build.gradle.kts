@@ -354,7 +354,7 @@ tasks.named("check") { dependsOn(checkJvmOptions) }
 
 val checkFatJarSize = tasks.register("checkFatJarSize") {
     group = "verification"
-    description = "Fails when the fat jar exceeds fat-jar-budget-bytes in runtime-dependencies.json."
+    description = "Fails when the fat jar or its own code exceeds its budget in runtime-dependencies.json."
     inputs.file(runtimeDependenciesFile)
     inputs.files(fatJar).withPropertyName("fatJar")
     doLast {
@@ -370,6 +370,28 @@ val checkFatJarSize = tasks.register("checkFatJarSize") {
             )
         }
         logger.lifecycle("${jar.name}: $size bytes, budget $budget bytes")
+        // Own code: the compressed bytes of the project's own classes and resources, so type
+        // breadth shows apart from dependency updates.
+        val ownBudget = (runtimeAllowlist()["own-code-budget-bytes"] as Number).toLong()
+        val ownSizes = mutableMapOf<String, Long>()
+        ZipFile(jar).use { zip ->
+            for (entry in zip.entries()) {
+                if (entry.name.startsWith("io/github/semyonsinchenko/ladybug4j/")) {
+                    val module = entry.name.split('/').getOrElse(4) { "" }
+                    ownSizes.merge(module, entry.compressedSize, Long::plus)
+                }
+            }
+        }
+        val own = ownSizes.values.sum()
+        if (own > ownBudget) {
+            val largest = ownSizes.entries.sortedByDescending { it.value }.take(5)
+                .joinToString("\n  ") { "${it.key} ${it.value} bytes" }
+            throw GradleException(
+                "${jar.name} carries $own bytes of own code, over the budget of $ownBudget bytes in " +
+                    "runtime-dependencies.json; largest packages:\n  $largest"
+            )
+        }
+        logger.lifecycle("${jar.name}: $own bytes of own code, budget $ownBudget bytes")
     }
 }
 

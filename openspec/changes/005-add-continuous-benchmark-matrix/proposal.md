@@ -103,6 +103,11 @@ Re-measure list (each item: the current evidence scope):
   (T = 1/32, set after one a02 regression). Mechanisms that lose as defaults become opt-in rules (012), not
   removals (maintainer decision 2026-12-13).
 
+- Report JMH cells fork by fork, not only as means: change 004's gate (AWS c7i.4xlarge, full preset, 6
+  forks per tree) found `KernelLoopBenchmark` `contains` at 95 % selectivity bimodal by fork, about 17 µs
+  or 35 µs per batch, in every tree, and the share of slow forks moved with an unrelated generator change.
+  Find the cause (a JIT decision in the string kernel's loop) before such a cell backs a decision.
+
 ## Non-goals
 
 - Pass/fail gates on native ratios; ratios are reported, not gated.

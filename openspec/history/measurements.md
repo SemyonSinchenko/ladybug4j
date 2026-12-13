@@ -2098,3 +2098,24 @@ Scope: AWS host B, c7i, Intel Xeon Platinum 8488C; OpenJDK 25.0.4.1; JMH `smoke`
 | ASCII scan word-wise | mixed | 2.9 (4.1×) | 7.8 (3.1×) | 7.9 (3.0×) |
 
 Source: openspec/changes/archive/2026-12-10-156-4-measure-ascii-word-fast-path/design.md:39-58
+
+## After the reset
+
+### 004 — kernel classes per family, KernelLoopBenchmark (2026-12-13)
+Scope: AWS c7i.4xlarge (Xeon Platinum 8488C, 16 vCPU), Linux 7.0 aws, JDK 25.0.4.1, C1E/C6 disabled, JMH pinned to CPUs 4-7, `full` preset (3 forks, 5 x 2 s warm-up, 10 x 2 s), 6 forks per tree per cell (two runs, ABBA), nulls 0; ratio = shipped tree / HEAD of mean per-fork means; * outside 2 se.
+
+| Shape | Sel. | Host A | Host C |
+|---|---|---|---|
+| add INDEXED | 10 | 1.024* | 1.019* |
+| add INDEXED | 95 | 1.008* | 0.997 |
+| and INDEXED | 10 | 0.998 | 0.999 |
+| and INDEXED | 95 | 1.003* | 1.002 |
+| eq-string INDEXED | 10 | 0.994* | 0.992* |
+| eq-string INDEXED | 95 | 1.000 | 1.000 |
+| id-eq INDEXED | 10 | 1.021* | 1.013* |
+| id-eq INDEXED | 95 | 1.013* | 1.001 |
+| lt-filter INDEXED | 10 | 1.027* | 1.029* |
+| lt-filter INDEXED | 95 | 1.003 | 1.001 |
+| geomean without contains | | 1.0090 | 1.0052 |
+
+The rejected `int` form code (one class per overload) against HEAD on the same cells: `id-eq` INDEXED 95 1.089* / 1.097*, `and` INDEXED 95 1.020* / 1.020*, other cells within about 1.5 %. `contains` 95 % is bimodal by fork (about 17 or 35 µs) in every tree. Cold `GeneratedKernels` initialization, fresh JVM, 20 interleaved runs: HEAD 185.6 ms, shipped 94.3 ms (median). Fat jar 12,674,635 -> 10,607,839 B.

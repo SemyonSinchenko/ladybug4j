@@ -149,7 +149,7 @@ Changes run strictly one at a time, in the order of this table (ordered on 2026-
 | 001 | `001-reset-roadmap-and-compact-specs` (archived 2026-12-13) | R reset |
 | 002 | `002-split-test-tiers-and-fix-flaky-tests` (archived 2026-12-13) | R reset |
 | 003 | `003-strip-narration-and-restructure-packages` (archived 2026-12-13) | R reset |
-| 004 | `004-generate-per-type-kernel-families` | R reset |
+| 004 | `004-generate-per-type-kernel-families` (archived 2026-12-13) | R reset |
 | 005 | `005-add-continuous-benchmark-matrix` | M measure |
 | 006 | `006-add-scenario-workloads-beyond-joins` | M measure |
 | 007 | `007-close-popular-benchmark-gaps` | G1 parity |

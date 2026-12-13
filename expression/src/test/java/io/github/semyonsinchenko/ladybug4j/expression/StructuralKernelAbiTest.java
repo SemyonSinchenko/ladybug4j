@@ -36,8 +36,20 @@ class StructuralKernelAbiTest {
     assertTrue(descriptors.size() > 40, "structural descriptors: " + descriptors.size());
     for (KernelDescriptor descriptor : descriptors) {
       Class<?> kernel = GeneratedKernels.lookup(descriptor).getClass();
+      // A family class holds only its signature index, the decimal constants it was built with,
+      // and the static totality flags of its dense loops, all final primitives: no buffer, writer
+      // or worker state.
       for (Field field : kernel.getDeclaredFields()) {
-        throw new AssertionError(kernel.getSimpleName() + " declares field " + field);
+        boolean statics = Modifier.isStatic(field.getModifiers());
+        boolean index =
+            !statics && field.getName().equals("signature") && field.getType() == int.class;
+        boolean constant =
+            !statics && field.getName().startsWith("constant") && field.getType() == long.class;
+        boolean total =
+            statics && field.getName().startsWith("TOTAL$") && field.getType() == boolean.class;
+        assertTrue(
+            (index || constant || total) && Modifier.isFinal(field.getModifiers()),
+            kernel.getSimpleName() + " declares field " + field);
       }
       assertTrue(Modifier.isFinal(kernel.getModifiers()), kernel.getSimpleName());
       Method run =
@@ -57,10 +69,10 @@ class StructuralKernelAbiTest {
   }
 
   @Test
-  void eachDefinitionSignatureHasItsOwnKernelClass() {
-    Map<Class<?>, KernelDescriptor> seen = new HashMap<>();
+  void eachDefinitionSignatureHasItsOwnKernelLoops() throws ReflectiveOperationException {
+    Map<String, KernelDescriptor> seen = new HashMap<>();
     for (KernelDescriptor descriptor : structural()) {
-      Class<?> kernel = GeneratedKernels.lookup(descriptor).getClass();
+      String kernel = loops(GeneratedKernels.lookup(descriptor));
       KernelDescriptor previous = seen.put(kernel, descriptor);
       // Overloads sharing one definition (LIST_CREATION and ARRAY_VALUE) share its batch loop;
       // the output shape comes from the evaluator's borrowed writer, not from the class.
@@ -68,7 +80,7 @@ class StructuralKernelAbiTest {
           && !(previous.definition().equals(descriptor.definition())
               && previous.inputTypes().equals(descriptor.inputTypes()))) {
         throw new AssertionError(
-            kernel.getSimpleName()
+            kernel
                 + " serves both "
                 + previous.implementation()
                 + previous.inputTypes()
@@ -77,6 +89,13 @@ class StructuralKernelAbiTest {
                 + descriptor.inputTypes());
       }
     }
+  }
+
+  /** The family class and signature index of {@code kernel}: the loops it runs. */
+  static String loops(Kernel kernel) throws ReflectiveOperationException {
+    Field signature = kernel.getClass().getDeclaredField("signature");
+    signature.setAccessible(true);
+    return kernel.getClass().getSimpleName() + "#" + signature.getInt(kernel);
   }
 
   @Test

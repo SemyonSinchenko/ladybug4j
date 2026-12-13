@@ -321,20 +321,21 @@ class TimestampKernelsTest {
    * their physical input type.
    */
   @Test
-  void everyTemporalCastHasItsOwnInterpreterKernel() {
-    java.util.Set<Class<?>> kernels = new java.util.HashSet<>();
+  void everyTemporalCastHasItsOwnInterpreterKernel() throws ReflectiveOperationException {
+    java.util.Set<String> kernels = new java.util.HashSet<>();
     int descriptors = 0;
     for (var descriptor : io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors.all()) {
       if (descriptor.implementation().isTemporalCast()) {
         assertFalse(descriptor.definition().isNone(), descriptor.toString());
-        Class<?> kernel = GeneratedKernels.lookup(descriptor).getClass();
+        Kernel kernel = GeneratedKernels.lookup(descriptor);
         String method = descriptor.definition().method();
+        String suffix = Character.toUpperCase(method.charAt(0)) + method.substring(1);
+        // The family class runs this cast's own loops, named after its definition.
         assertTrue(
-            kernel
-                .getSimpleName()
-                .endsWith(Character.toUpperCase(method.charAt(0)) + method.substring(1) + "Kernel"),
-            kernel.getSimpleName());
-        kernels.add(kernel);
+            java.util.Arrays.stream(kernel.getClass().getDeclaredMethods())
+                .anyMatch(m -> m.getName().startsWith("run$") && m.getName().endsWith(suffix)),
+            kernel.getClass().getSimpleName() + " has no loops of " + method);
+        kernels.add(StructuralKernelAbiTest.loops(kernel));
         descriptors++;
       }
     }

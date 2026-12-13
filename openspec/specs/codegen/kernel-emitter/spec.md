@@ -7,11 +7,11 @@ Derives, from the one per-value definition of each operation, both the build-tim
 ## Requirements
 
 ### Requirement: Build-time generated interpreter kernels
-Scalar evaluators SHALL run each scalar overload through a build-time generated kernel, one class per operation and physical input types, dispatching once per batch on exact facts (operand flatness and may-have-nulls flags, selection form) to a counted dense loop over final local segments or a per-row loop over selected positions; no hand-written per-operation batch loop SHALL exist. Loops SHALL write Boolean and validity words 64 bits at a time, a filter its selection in the same pass.
+Each scalar overload SHALL run through a build-time generated kernel: one class per operation family, each overload with its own loops, dispatching once per batch on the overload's index and exact facts (operand flatness, nulls, selection form) to a counted dense loop over final local segments or a per-row loop over selected positions. No hand-written per-operation batch loop SHALL exist. Loops SHALL write Boolean and validity words 64 bits at a time, a filter its selection in the same pass.
 
 #### Scenario: Interpreter kernels are generated
 - **WHEN** the expression module is built from a clean checkout
-- **THEN** every implemented scalar overload's kernel class is a generated build output, and no main source file of the expression module contains a per-operation batch loop
+- **THEN** every implemented scalar overload's kernel is a generated build output, and no main source file of the expression module contains a per-operation batch loop
 
 #### Scenario: Every fact combination agrees
 - **WHEN** each implemented scalar overload is evaluated over every combination of operand flatness, nulls and selection form, with tails of 0, 1 and 63 rows and an unaligned sliced base
@@ -20,6 +20,10 @@ Scalar evaluators SHALL run each scalar overload through a build-time generated 
 #### Scenario: One-pass filter loop
 - **WHEN** the generated `INT64` less-than kernel filters an unflat column against a flat constant over an `ALL` selection
 - **THEN** it writes the surviving positions in one pass without a separate Boolean vector or selection pass, and the result equals the row reference evaluator's
+
+#### Scenario: No class per overload
+- **WHEN** the expression module's generated kernels are compiled
+- **THEN** there is one kernel class per operation family, every overload of the family runs its own loop methods, and each family has at most one synthetic switch-map class
 
 ### Requirement: Reproducible kernel generation
 Generated kernel sources and extracted definition bodies SHALL be build outputs that are never committed or hand-edited. Generating them twice from the same definitions SHALL produce byte-identical files, and the build's verification SHALL fail otherwise.

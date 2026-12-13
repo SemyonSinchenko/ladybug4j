@@ -146,7 +146,7 @@ def support_matrix() -> dict:
 
 
 def runtime_dependencies() -> dict:
-    """The committed runtime dependency allowlist and fat-jar size budget."""
+    """The committed runtime dependency allowlist and the fat-jar and own-code size budgets."""
     path = REPO / "runtime-dependencies.json"
     if not path.is_file():
         print("FAIL: runtime-dependencies.json is missing")
@@ -155,6 +155,7 @@ def runtime_dependencies() -> dict:
     return {
         "source": "runtime-dependencies.json",
         "fat-jar-budget-bytes": allowlist["fat-jar-budget-bytes"],
+        "own-code-budget-bytes": allowlist["own-code-budget-bytes"],
         "artifacts": allowlist["artifacts"],
     }
 

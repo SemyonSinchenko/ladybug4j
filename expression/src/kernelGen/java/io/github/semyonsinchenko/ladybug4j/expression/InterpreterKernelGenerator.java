@@ -15,14 +15,19 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
- * Generates the interpreter's batch kernels at build time: one class per scalar descriptor, plus
- * the {@code GeneratedKernels.lookup} table. Every loop calls the descriptor's definition through
- * {@link KernelEmitter}, as calls of the definition methods:
+ * Generates the interpreter's batch kernels at build time: one class per operation family (the
+ * descriptors of one implementation), holding each descriptor's loops as methods named after the
+ * descriptor and dispatching once per batch on the descriptor's index, plus the {@code
+ * GeneratedKernels.lookup} table. One class per family rather than per descriptor keeps the class
+ * count and the jar small: per-class files repeat their constant pools. Every loop calls the
+ * descriptor's definition through {@link KernelEmitter}, as calls of the definition methods:
  *
  * <ul>
  *   <li>a kernel over one or two fixed-width or Boolean operands has one dense loop per operand
@@ -72,18 +77,31 @@ public final class InterpreterKernelGenerator {
     lookup.append(" * and physical input types. Do not edit.\n");
     lookup.append(" */\n");
     lookup.append("final class GeneratedKernels {\n\n");
+    // Declared before KERNELS, which its initializer reads.
+    lookup.append("  private static final long[] NO_CONSTANTS = new long[0];\n\n");
     lookup.append(
         "  private static final Map<String, Function<long[], Kernel>> KERNELS = kernels();\n\n");
     lookup.append("  private static Map<String, Function<long[], Kernel>> kernels() {\n");
     lookup.append("    return Map.ofEntries(\n");
+    Map<String, List<KernelDescriptor>> families = new LinkedHashMap<>();
+    for (KernelDescriptor descriptor : descriptors) {
+      families.computeIfAbsent(familyName(descriptor), family -> new ArrayList<>()).add(descriptor);
+    }
+    for (Map.Entry<String, List<KernelDescriptor>> family : families.entrySet()) {
+      Files.writeString(
+          directory.resolve(family.getKey() + ".java"),
+          familySource(family.getKey(), family.getValue()),
+          StandardCharsets.UTF_8);
+    }
     for (int i = 0; i < descriptors.size(); i++) {
       KernelDescriptor descriptor = descriptors.get(i);
-      String name = className(descriptor);
-      String source = kernelSource(descriptor, name);
-      Files.writeString(directory.resolve(name + ".java"), source, StandardCharsets.UTF_8);
+      String family = familyName(descriptor);
+      int index = families.get(family).indexOf(descriptor);
       // A kernel without constants is shared; one with constants is built per evaluator.
       String factory =
-          descriptor.constants().isEmpty() ? "shared(new " + name + "())" : name + "::new";
+          descriptor.constants().isEmpty()
+              ? "shared(new " + family + "(" + index + ", NO_CONSTANTS))"
+              : "constants -> new " + family + "(" + index + ", constants)";
       lookup
           .append("        Map.entry(")
           .append(javaString(key(descriptor)))
@@ -148,85 +166,190 @@ public final class InterpreterKernelGenerator {
             : "");
   }
 
-  private static String kernelSource(KernelDescriptor descriptor, String name) {
-    StringBuilder out = new StringBuilder();
-    out.append("package ").append(PACKAGE).append(";\n\n");
-    out.append("import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;\n");
-    out.append("import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;\n");
-    out.append("import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;\n");
-    out.append("import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;\n");
-    out.append("import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;\n");
-    out.append("import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;\n");
-    boolean structural = descriptor.capability() == VectorCapability.STRUCTURAL;
-    if (structural) {
-      for (String type : STRUCTURAL_TYPES) {
-        out.append("import io.github.semyonsinchenko.ladybug4j.function.kernel.")
-            .append(type)
-            .append(";\n");
+  /**
+   * The class of one operation family: the members of each descriptor, suffixed with {@code $} and
+   * the descriptor's name, a {@code run} that dispatches once per batch on the descriptor's index,
+   * and the decimal constants of the evaluator that built it.
+   */
+  private static String familySource(String family, List<KernelDescriptor> descriptors) {
+    Set<String> imports = new java.util.TreeSet<>();
+    imports.add("io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts");
+    imports.add("io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm");
+    imports.add("io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector");
+    imports.add("io.github.semyonsinchenko.ladybug4j.common.vector.Validity");
+    imports.add("io.github.semyonsinchenko.ladybug4j.common.vector.VectorView");
+    imports.add("io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink");
+    imports.add("java.lang.foreign.MemorySegment");
+    int constants = 0;
+    List<String> filters = new ArrayList<>();
+    for (int i = 0; i < descriptors.size(); i++) {
+      KernelDescriptor descriptor = descriptors.get(i);
+      if (descriptor.capability() == VectorCapability.STRUCTURAL) {
+        for (String type : STRUCTURAL_TYPES) {
+          imports.add("io.github.semyonsinchenko.ladybug4j.function.kernel." + type);
+        }
+      }
+      for (String owner : owners(descriptor)) {
+        imports.add("io.github.semyonsinchenko.ladybug4j.function.kernel." + owner);
+      }
+      constants = Math.max(constants, descriptor.constants().size());
+      if (writer(descriptor) == null && descriptor.outputType() == PhysicalTypeId.BOOL) {
+        filters.add("case " + i);
       }
     }
-    out.append("import java.lang.foreign.MemorySegment;\n");
-    for (String owner : owners(descriptor)) {
-      out.append("import io.github.semyonsinchenko.ladybug4j.function.kernel.")
-          .append(owner)
-          .append(";\n");
+    StringBuilder out = new StringBuilder();
+    out.append("package ").append(PACKAGE).append(";\n\n");
+    for (String imported : imports) {
+      out.append("import ").append(imported).append(";\n");
     }
+    out.append("\n/**\n * Generated batch kernels of ")
+        .append(descriptors.getFirst().implementation())
+        .append(". Do not edit.\n *\n * <ol start=\"0\">\n");
+    for (KernelDescriptor descriptor : descriptors) {
+      out.append(" *   <li>")
+          .append(memberSuffix(descriptor))
+          .append(": ")
+          .append(descriptor.inputTypes())
+          .append(" -> ")
+          .append(descriptor.outputType())
+          .append("; ")
+          .append(loops(descriptor, writer(descriptor), dense(descriptor)))
+          .append("\n");
+    }
+    out.append(" * </ol>\n */\n");
+    out.append("final class ").append(family).append(" implements Kernel {\n\n");
+    out.append("  /** The index of this kernel's descriptor in the list above. */\n");
+    out.append("  private final int signature;\n");
+    for (int i = 0; i < constants; i++) {
+      out.append("  private final long constant").append(i).append(";\n");
+    }
+    out.append("\n  ").append(family).append("(int signature, long[] constants) {\n");
+    out.append("    this.signature = signature;\n");
+    for (int i = 0; i < constants; i++) {
+      out.append("    this.constant")
+          .append(i)
+          .append(" = constants.length > ")
+          .append(i)
+          .append(" ? constants[")
+          .append(i)
+          .append("] : 0L;\n");
+    }
+    out.append("  }\n\n");
+    if (!filters.isEmpty()) {
+      out.append("  @Override\n");
+      out.append("  public boolean filters() {\n");
+      if (filters.size() == descriptors.size()) {
+        out.append("    return true;\n");
+      } else {
+        out.append("    return switch (signature) {\n");
+        out.append("      ")
+            .append(String.join(", ", filters).replace(", case", ","))
+            .append(" -> true;\n");
+        out.append("      default -> false;\n");
+        out.append("    };\n");
+      }
+      out.append("  }\n\n");
+    }
+    out.append("  @Override\n");
+    out.append("  public int run(\n");
+    out.append(RUN_PARAMETERS);
+    out.append(" {\n");
+    if (descriptors.size() == 1) {
+      out.append("    return run")
+          .append(memberSuffix(descriptors.getFirst()))
+          .append(RUN_ARGUMENTS)
+          .append(";\n");
+    } else {
+      // One dispatch per batch; the signature is a closed index fixed by the lookup table.
+      out.append("    return switch (signature) {\n");
+      for (int i = 0; i < descriptors.size(); i++) {
+        out.append("      case ")
+            .append(i)
+            .append(" -> run")
+            .append(memberSuffix(descriptors.get(i)))
+            .append(RUN_ARGUMENTS)
+            .append(";\n");
+      }
+      out.append(
+          "      default -> throw new IllegalStateException(\"kernel signature \" + signature);\n");
+      out.append("    };\n");
+    }
+    out.append("  }\n");
+    for (KernelDescriptor descriptor : descriptors) {
+      out.append('\n').append(kernelMembers(descriptor, memberSuffix(descriptor)));
+    }
+    out.append("}\n");
+    return out.toString();
+  }
+
+  private static final String RUN_PARAMETERS =
+      """
+            Operand[] operands,
+            SelectionVector selection,
+            VectorView out,
+            MemorySegment survivors,
+            int mode,
+            RowOutput rows,
+            StructuralContext context,
+            SourceRef source,
+            ErrorSink errors$)\
+      """;
+
+  private static final String RUN_ARGUMENTS =
+      "(operands, selection, out, survivors, mode, rows, context, source, errors$)";
+
+  /** The suffix of one descriptor's members in its family class: {@code $} and its name. */
+  private static String memberSuffix(KernelDescriptor descriptor) {
+    String name = className(descriptor);
+    return "$" + name.substring(0, name.length() - "Kernel".length());
+  }
+
+  /** The family class of {@code descriptor}: its implementation name followed by Kernels. */
+  private static String familyName(KernelDescriptor descriptor) {
+    StringBuilder name = new StringBuilder();
+    for (String part : descriptor.implementation().name().split("_")) {
+      name.append(Character.toUpperCase(part.charAt(0)))
+          .append(part.substring(1).toLowerCase(java.util.Locale.ROOT));
+    }
+    return name.append("Kernels").toString();
+  }
+
+  /** The members of one descriptor's kernel, named with {@code suffix}, inside its family class. */
+  private static String kernelMembers(KernelDescriptor descriptor, String suffix) {
+    StringBuilder out = new StringBuilder();
     String writer = writer(descriptor);
     boolean dense = dense(descriptor);
     boolean booleanResult = writer == null && descriptor.outputType() == PhysicalTypeId.BOOL;
     int arity = descriptor.inputTypes().size();
-    out.append("\n/**\n * Generated batch kernel of ")
+    out.append("  // ")
         .append(descriptor.implementation())
         .append(descriptor.inputTypes())
-        .append(". Do not edit.\n *\n * <p>Loops: ")
-        .append(loops(descriptor, writer, dense))
-        .append(".\n */\n");
-    out.append("final class ").append(name).append(" implements Kernel {\n\n");
-    if (booleanResult) {
-      out.append("  @Override\n");
-      out.append("  public boolean filters() {\n");
-      out.append("    return true;\n");
-      out.append("  }\n\n");
-    }
+        .append(" -> ")
+        .append(descriptor.outputType())
+        .append("\n\n");
     if (dense) {
       out.append("  /** Whether the definition is total, so dense loops may read every lane. */\n");
-      out.append("  private static final boolean TOTAL = ")
+      out.append("  private static final boolean TOTAL")
+          .append(suffix)
+          .append(" = ")
           .append(descriptor.total())
           .append(";\n\n");
     }
     int constants = descriptor.constants().size();
     StringBuilder constantArguments = new StringBuilder();
     StringBuilder constantParameters = new StringBuilder();
-    if (constants > 0) {
-      // The decimal constants of one evaluator, read once per batch into the loop's locals.
-      for (int i = 0; i < constants; i++) {
-        out.append("  private final long constant").append(i).append(";\n");
-        constantArguments.append(", constant").append(i);
-        constantParameters.append(",\n      long constant").append(i);
-      }
-      out.append("\n  ").append(name).append("(long[] constants) {\n");
-      for (int i = 0; i < constants; i++) {
-        out.append("    this.constant").append(i).append(" = constants[").append(i).append("];\n");
-      }
-      out.append("  }\n\n");
+    for (int i = 0; i < constants; i++) {
+      constantArguments.append(", constant").append(i);
+      constantParameters.append(",\n      long constant").append(i);
     }
-    out.append("  @Override\n");
-    out.append("  public int run(\n");
-    out.append("      Operand[] operands,\n");
-    out.append("      SelectionVector selection,\n");
-    out.append("      VectorView out,\n");
-    out.append("      MemorySegment survivors,\n");
-    out.append("      int mode,\n");
-    out.append("      RowOutput rows,\n");
-    out.append("      StructuralContext context,\n");
-    out.append("      SourceRef source,\n");
-    out.append("      ErrorSink errors$) {\n");
+    out.append("  private int run").append(suffix).append("(\n");
+    out.append(RUN_PARAMETERS);
+    out.append(" {\n");
     List<OperandLocal> locals = operandLocals(descriptor, false);
     if (writer != null) {
       writerLoops(out, constants, locals, writerBody(descriptor, writer));
       out.append("    return 0;\n");
       out.append("  }\n");
-      out.append("}\n");
       return out.toString();
     }
     for (int i = 0; i < constants; i++) {
@@ -237,7 +360,7 @@ public final class InterpreterKernelGenerator {
           .append(";\n");
     }
     if (dense) {
-      denseDispatch(out, descriptor, constantArguments);
+      denseDispatch(out, descriptor, constantArguments, suffix);
     }
     out.append("    rows.begin(mode, out, survivors, ").append(booleanResult).append(");\n");
     if (!booleanResult) {
@@ -246,13 +369,13 @@ public final class InterpreterKernelGenerator {
     hoist(out, locals);
     perRowLoops(out, valueBody(descriptor, booleanResult));
     out.append("    return rows.finish();\n");
-    out.append("  }\n\n");
+    out.append("  }\n");
     if (dense) {
       for (boolean[] flatness : flatnesses(arity)) {
-        denseLoop(out, descriptor, flatness, constantParameters);
+        out.append('\n');
+        denseLoop(out, descriptor, flatness, constantParameters, suffix);
       }
     }
-    out.append("}\n");
     return out.toString();
   }
 
@@ -355,7 +478,10 @@ public final class InterpreterKernelGenerator {
   }
 
   private static void denseDispatch(
-      StringBuilder out, KernelDescriptor descriptor, StringBuilder constantArguments) {
+      StringBuilder out,
+      KernelDescriptor descriptor,
+      StringBuilder constantArguments,
+      String suffix) {
     int arity = descriptor.inputTypes().size();
     StringBuilder nulls = new StringBuilder();
     StringBuilder operands = new StringBuilder();
@@ -371,7 +497,9 @@ public final class InterpreterKernelGenerator {
       }
     }
     // Every dense loop reads the first operand unflat.
-    out.append("    if (!o0.flat\n        && KernelLoops.dense(selection, TOTAL, ")
+    out.append("    if (!o0.flat\n        && KernelLoops.dense(selection, TOTAL")
+        .append(suffix)
+        .append(", ")
         .append(nulls)
         .append(", out)\n        && KernelLoops.wordsReadable(operands, ")
         .append(booleanOperands)
@@ -394,10 +522,16 @@ public final class InterpreterKernelGenerator {
         }
       }
       if (condition == null) {
-        out.append("      return dense").append(flatnessName(flatness)).append(arguments);
+        out.append("      return dense")
+            .append(flatnessName(flatness))
+            .append(suffix)
+            .append(arguments);
       } else {
         out.append("      if (").append(condition).append(") {\n");
-        out.append("        return dense").append(flatnessName(flatness)).append(arguments);
+        out.append("        return dense")
+            .append(flatnessName(flatness))
+            .append(suffix)
+            .append(arguments);
         out.append("      }\n");
       }
     }
@@ -429,12 +563,16 @@ public final class InterpreterKernelGenerator {
       StringBuilder out,
       KernelDescriptor descriptor,
       boolean[] flatness,
-      StringBuilder constantParameters) {
+      StringBuilder constantParameters,
+      String suffix) {
     int arity = descriptor.inputTypes().size();
     PhysicalTypeId output = descriptor.outputType();
     boolean booleanResult = output == PhysicalTypeId.BOOL;
     boolean propagate = descriptor.nullRule() == NullRule.PROPAGATE;
-    out.append("  private static int dense").append(flatnessName(flatness)).append("(\n");
+    out.append("  private static int dense")
+        .append(flatnessName(flatness))
+        .append(suffix)
+        .append("(\n");
     for (int i = 0; i < arity; i++) {
       out.append("      Operand o").append(i).append(",\n");
     }

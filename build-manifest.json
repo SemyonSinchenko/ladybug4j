@@ -5848,7 +5848,8 @@
   },
   "runtime-dependencies": {
     "source": "runtime-dependencies.json",
-    "fat-jar-budget-bytes": 13631488,
+    "fat-jar-budget-bytes": 11141120,
+    "own-code-budget-bytes": 5636096,
     "artifacts": [
       {
         "module": "com.fasterxml.jackson.core:jackson-annotations",

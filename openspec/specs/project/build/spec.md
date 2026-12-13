@@ -73,15 +73,19 @@ The repository SHALL document and provide one standard command each for: build, 
 - **THEN** it compiles every JMH source set but runs no JMH benchmark and no query profile
 
 ### Requirement: Build manifest and jar size budget
-The build SHALL emit a machine-readable manifest containing every pinned version, platform assumptions, compatibility levels, the Ladybug source tag, grammar checksums, workload and per-query checksums, schema revision, benchmark revision, the runtime dependency allowlist, and the distributable jar size budget. The budget SHALL be a committed byte count set from the measured size with small headroom, raised only by a reviewed edit; `check` SHALL fail when the built jar exceeds it.
+The build SHALL emit a machine-readable manifest of the pinned versions, platform assumptions, compatibility levels, source tag, checksums and revisions listed below, the runtime dependency allowlist, and two size budgets: the jar's and its own code's (compressed bytes of the project's classes and resources). Each SHALL be a committed byte count, the measured size plus small headroom, changed only by a reviewed edit; `check` SHALL fail when either is exceeded.
 
 #### Scenario: Manifest contents are complete
 - **WHEN** the build manifest is generated
-- **THEN** it lists all pinned versions, platform assumptions, compatibility levels, source tag, grammar checksums, query checksums, schema revision, benchmark revision, every allowlisted runtime artifact with its version and reason, and the jar size budget, and the manifest check fails when they differ from the committed allowlist
+- **THEN** it lists all pinned versions, platform assumptions, compatibility levels, source tag, grammar checksums, query checksums, schema revision, benchmark revision, every allowlisted runtime artifact with its version and reason, and both size budgets, and the manifest check fails when they differ from the committed allowlist
 
 #### Scenario: Jar size checked
 - **WHEN** the built jar is larger than the recorded budget, and when it is at or below it
 - **THEN** `check` fails reporting the measured size, the budget, and the largest bundled artifacts; otherwise the size check passes reporting the measured size and the budget
+
+#### Scenario: Own code checked apart from dependencies
+- **WHEN** the project's own classes and resources in the built jar compress to more bytes than the own-code budget, while the jar as a whole stays within its budget
+- **THEN** `check` fails reporting the own-code size, its budget and the largest own packages
 
 ### Requirement: Smoke coverage
 CI SHALL run smoke coverage for the standard build, the Arrow/FFM address-stability smoke, Vector API launch, ANTLR generation, emitted-stage access to approved helper APIs, and attribution-file presence. `check` SHALL start a bounded separate JVM of the pinned JDK on the distributable jar alone, plus a smoke driver compiled only against that jar, running the JDK `java` launcher, never a native oracle: it MUST NOT spawn `lbug_cli` or load `liblbug`.
