@@ -1,0 +1,282 @@
+# numeric Specification
+
+## Purpose
+
+Defines numeric typing and evaluation: implicit casts and common types, explicit casts, arithmetic overloads and result types, and the checked evaluation of integer, floating, 128-bit and decimal arithmetic and casts with their errors.
+
+## Requirements
+
+### Requirement: Implicit casts and common types
+Overload resolution SHALL use the cast-cost table of "Numeric implicit cast table", which only widens. The common type of two numeric types SHALL be the max-logical-type result of the native type system, including its argument-order dependence for `SERIAL` and `INT64`, except as "Exact numeric common types" and "Exact comparisons of mismatched exact types" state. Each operand of another type SHALL be wrapped in a runtime cast rendered `CAST(<expr>, <type>)`.
+
+#### Scenario: Narrow column compared with a literal
+- **WHEN** `MATCH (n:T) WHERE n.i8 = 1 RETURN n.i8` is bound with an `INT8` property `i8`
+- **THEN** the comparison binds the `INT64` overload over `CAST(n.i8, INT64)` and the literal, and the literal is not narrowed
+
+#### Scenario: Mixed-sign common types
+- **WHEN** an `INT8` is compared with a `UINT8`, an `INT32` with a `UINT32`, and a `UINT32` with an `INT64`
+- **THEN** the comparisons bind over `INT16`, `INT64` and `INT64` operands respectively, with casts only on the operands of a different type
+
+#### Scenario: No implicit narrowing
+- **WHEN** `RANGE(n.i8, n.id)` is bound with an `INT8` `i8` and an `INT64` `id`, and `RANGE(1.5, 3)` is bound
+- **THEN** the first selects the `SERIAL` overload, casting both arguments to `SERIAL`, with result `LIST(SERIAL)`, and the second fails with the argument-mismatch binder error
+
+#### Scenario: Common type outside the narrow types
+- **WHEN** a `UINT64` property is compared with an `INT64` literal, or added to one
+- **THEN** the common type is `INT128`, both operands are cast to `INT128`, and the sum is typed `INT128`
+
+#### Scenario: Integer and floating common types
+- **WHEN** `n.i64 > 1.5`, `n.i64 + n.f`, `n.u64 = n.f`, `n.f * n.d` and `n.f < 0.5` are bound with `INT64` `i64`, `UINT64` `u64`, `FLOAT` `f` and `DOUBLE` `d`
+- **THEN** the first binds the `DOUBLE` overload over `CAST(n.i64, DOUBLE)`, the next two bind over `FLOAT` operands with a `FLOAT` sum, and the last two over `CAST(n.f, DOUBLE)` with a `DOUBLE` product
+
+### Requirement: Numeric implicit cast table
+An integer type SHALL cast implicitly only to wider integer types able to hold it, to `INT128` (cost 103), `DECIMAL` (104), `DOUBLE` (105) and `FLOAT` (110); `SERIAL` like `INT64`. `FLOAT` SHALL cast to `DOUBLE`; nothing casts implicitly from `DOUBLE`, or from a floating type to an integer type. `INT128` SHALL cast only to `DECIMAL`, `DOUBLE` and `FLOAT`, and `DECIMAL` only to `DOUBLE` and `FLOAT`. Nothing casts implicitly to `UINT128`, and `UINT128` to no numeric type.
+
+#### Scenario: Integer argument to a decimal overload
+- **WHEN** `n.d + n.i32` is bound with `d` a `DECIMAL(9, 2)` and `i32` an `INT32`
+- **THEN** the integer operand is cast to the decimal type of "Decimal addition and subtraction types", and the selected overload and casts equal the binder corpus capture
+
+#### Scenario: UINT128 without a common type
+- **WHEN** a `UINT128` property is compared with a `UINT64` property
+- **THEN** binding fails with a binder error naming both types
+
+### Requirement: Exact numeric common types
+Two decimals SHALL have the common type with scale `max(s1, s2)` and precision `max(p1 − s1, p2 − s2) + scale`; a decimal and an integer `DECIMAL(max(d + s, p), s)`, `d` the integer type's digit count (3, 5, 10, 19 or 20). A precision above 38, or a decimal with a floating or 128-bit operand, gives `DOUBLE`. An `INT64` and an `INT128` give `INT128`.
+
+#### Scenario: Decimal comparisons across scales
+- **WHEN** a `DECIMAL(10, 2)` property is compared with a `DECIMAL(12, 4)` property and with an `INT32` property
+- **THEN** the first comparison binds over `DECIMAL(12, 4)` with a cast on the first operand, and the second over `DECIMAL(12, 2)` with casts on both operands
+
+#### Scenario: Decimal with a floating operand
+- **WHEN** a `DECIMAL(18, 2)` is compared with a `DOUBLE`
+- **THEN** it binds the `DOUBLE` overload over a `DOUBLE` cast of the decimal
+
+### Requirement: Exact comparisons of mismatched exact types
+A comparison of two exact operands (integer, `SERIAL`, 128-bit or decimal) whose common type would be `DOUBLE`, or of `INT128` with `UINT128`, SHALL instead cast an integer of at most 64 bits to `INT128` and a decimal of precision at most 18 to `DECIMAL(38, s)`, and bind the exact comparison overload, typed `BOOL`, without an alias. `INT128` and `UINT128` compare exactly without casts.
+
+#### Scenario: Exact comparison bindings
+- **WHEN** a `DECIMAL(38, 20)` is compared with an `INT64`, a `DECIMAL(18, 2)` with an `INT128`, and an `INT128` with a `UINT128`
+- **THEN** they bind `EQUALS(n.g,CAST(n.i64, INT128))`, `EQUALS(CAST(n.s2, DECIMAL(38, 2)),n.h)`, and an exact comparison of `n.h` and `n.u` without casts
+
+#### Scenario: Exact comparison values
+- **WHEN** `RETURN CAST(9007199254740993 AS UINT128) = 9007199254740992, CAST(-1 AS INT128) < CAST(0 AS UINT128), CAST(0.1 AS DECIMAL(38, 38)) < CAST(1 AS DECIMAL(38, 0))` is bound
+- **THEN** the items fold to false, true and true
+
+#### Scenario: Exact comparisons in every tier
+- **WHEN** each mismatched exact pair is compared with each operator over columns holding the 128-bit limits, values one unit around 2^53, 2^63 and 2^64, negative against unsigned values, decimals at different scales and nulls, as a filter and as a projection, in interpreted, eager and adaptive execution
+- **THEN** every result equals the exact comparison of the values, and a null operand gives null
+
+#### Scenario: Unaliased exact comparison in WITH
+- **WHEN** `MATCH (n:T) WITH n.h = n.u RETURN 1` is bound with `h` an `INT128` and `u` a `UINT128`
+- **THEN** binding fails with the unaliased-`WITH`-expression binder error
+
+### Requirement: Arithmetic overloads and result types
+`+`, `-`, `*`, `/`, `%`, `^` and `NEGATE` SHALL register every native overload in native order, then `*` over `(INTERVAL, INT64)` and `(INT64, INTERVAL)`, resolving by summed cast cost and registration order; the result type is the selected overload's (`SERIAL` when a narrower integer meets `INT64`). An unimplemented resolved overload SHALL fail as unsupported after its arguments bind; no match, with the argument-mismatch binder error. Identity simplification needs result type = operand type.
+
+#### Scenario: INT64 arithmetic
+- **WHEN** `MATCH (p:Person) RETURN p.ID + 1, p.ID % 7, -p.ID` is bound
+- **THEN** the columns are `INT64`, named `+(p.ID,1)`, `%(p.ID,7)` and `NEGATE(p.ID)`
+
+#### Scenario: Unimplemented overloads
+- **WHEN** `p.firstName + "x"`, `p.ID ^ 2` and `p.ID + 9223372036854775808` are bound
+- **THEN** each resolves its overload, then fails with a stable unsupported diagnostic
+
+#### Scenario: Mismatches
+- **WHEN** `true - 1` and `true + 1` are bound
+- **THEN** each fails with the argument-mismatch binder error naming the operator and `(BOOL,INT64)`, also when the string overload of `+` wins the match
+
+#### Scenario: Narrow integer operands
+- **WHEN** `MATCH (n:T) RETURN n.i8 + 1, n.u32 * 2, n.i16 + n.i8, n.i8 + 0` is bound
+- **THEN** each item's type and column name equal the native capture recorded in the binder corpus, and `n.i8 + 0` is simplified only if the selected overload's result type is `INT8`
+
+### Requirement: Decimal addition and subtraction types
+For decimal `+`, `-` and `*`, an integer column or expression operand SHALL take `DECIMAL(d, 0)`, `d` its type's digit count (3, 5, 10, 19 signed and `SERIAL`; 3, 5, 10, 20 unsigned; 38 for 128-bit), and an integer constant `DECIMAL(d, 0)` with `d` its value's digit count, at least 1. `+` and `-` SHALL give `DECIMAL(min(c, i + s + 1), s)`, `i = max(p1 − s1, p2 − s2)`, `s = max(s1, s2)`, cap `c` 18 when both precisions are at most 18, else 38.
+
+#### Scenario: Result types
+- **WHEN** `n.a + n.b` and `n.a - 1` are bound with `a` a `DECIMAL(10, 2)` and `b` a `DECIMAL(6, 4)`
+- **THEN** they are `+(CAST(n.a, DECIMAL(13, 4)),CAST(n.b, DECIMAL(13, 4)))` of type `DECIMAL(13, 4)` and `-(CAST(n.a, DECIMAL(11, 2)),CAST(1, DECIMAL(11, 2)))` of type `DECIMAL(11, 2)`
+
+#### Scenario: Added integer digit
+- **WHEN** `RETURN CAST(9.5 AS DECIMAL(2, 1)) + CAST(0.5 AS DECIMAL(2, 1))` is bound
+- **THEN** it folds to 10.0 of type `DECIMAL(3, 1)`
+
+#### Scenario: Precision-18 cap
+- **WHEN** two `DECIMAL(18, 2)` properties are added, and `RETURN CAST(999999999999999999 AS DECIMAL(18, 0)) + CAST(1 AS DECIMAL(18, 0))` is bound
+- **THEN** the sum's type is `DECIMAL(18, 2)`, backed by `INT64`, and the folded sum fails with the decimal-addition overflow error
+
+#### Scenario: Integer operands
+- **WHEN** `n.a + 1`, `n.a + n.i64`, `n.a * 100` and `RETURN CAST(1.5 AS DECIMAL(4, 2)) * 100` are bound with `a` a `DECIMAL(10, 2)` and `i64` an `INT64`
+- **THEN** the types are `DECIMAL(11, 2)` backed by `INT64`, `DECIMAL(22, 2)` backed by `INT128` and `DECIMAL(14, 2)` backed by `INT64`, and the last folds to 150.00 of type `DECIMAL(8, 2)`
+
+### Requirement: Decimal multiplication, remainder and division types
+Decimal `*` SHALL give `DECIMAL(p1 + p2 + 1, s1 + s2)` without casting a decimal. Above 38, a product with an integer operand whose decimal precision `p` has `2p + 1 ≤ 38` SHALL be `DECIMAL(38, s1 + s2)`, failing at run time from magnitude `10^38`; any other SHALL fail at binding with an overflow error naming the precision limit 38. `%` SHALL give `DECIMAL(min(38, min(p1 − s1, p2 − s2) + max(s1, s2)), max(s1, s2))` over operands cast to it; `NEGATE` keeps the type; `/` binds `DOUBLE`.
+
+#### Scenario: Multiplication result type
+- **WHEN** a `DECIMAL(10, 2)` is multiplied by a `DECIMAL(6, 4)`
+- **THEN** the result type is `DECIMAL(17, 6)`, and neither operand is cast
+
+#### Scenario: Multiplication beyond precision 38
+- **WHEN** two `DECIMAL(20, 2)` properties are multiplied, and a `DECIMAL(20, 2)` property by an `INT64` property
+- **THEN** both fail at binding with the decimal-multiplication precision overflow error
+
+#### Scenario: Capped integer product
+- **WHEN** a `DECIMAL(4, 1)` property is multiplied by an `INT128` property, and a `UINT64` property by a `DECIMAL(18, 2)` property
+- **THEN** they bind as `DECIMAL(38, 1)` and `DECIMAL(38, 2)`
+
+#### Scenario: Remainder, negation and division
+- **WHEN** `n.d4 % n.i64`, `-n.a` and `n.a / n.b` are bound with `d4` a `DECIMAL(4, 1)`, `i64` an `INT64`, `a` a `DECIMAL(10, 2)` and `b` a `DECIMAL(6, 4)`
+- **THEN** the first is `%(n.d4,CAST(n.i64, DECIMAL(4, 1)))` of type `DECIMAL(4, 1)`, the second `NEGATE(n.a)` of type `DECIMAL(10, 2)`, and the third `/(CAST(n.a, DOUBLE),CAST(n.b, DOUBLE))` of type `DOUBLE`
+
+### Requirement: Explicit casts and type names
+`CAST(x AS T)`, `CAST(x, 'T')`, `TO_INT8` … `TO_UINT64`, `TO_SERIAL`, `TO_FLOAT`, `TO_DOUBLE`, `TO_INT128` and `TO_UINT128` SHALL bind among integer, `SERIAL`, 128-bit, decimal and floating types where the native type system defines the cast, with native result types and names; there is no `TO_DECIMAL`. `REAL`/`FLOAT4` mean `FLOAT`, `FLOAT8` `DOUBLE`, `DECIMAL`/`NUMERIC(p, s)` `DECIMAL(p, s)` (bare: `(18, 3)`). Constants fold; an out-of-range value fails naming value and target.
+
+#### Scenario: Casts of columns
+- **WHEN** `CAST(n.id AS INT8)`, `to_uint16(n.i8)`, `CAST(n.d AS INT32)`, `to_float(n.i8)`, `CAST(n.f, 'DOUBLE')`, `CAST(n.i64 AS DECIMAL(20, 2))`, `to_int128(n.u64)` and `to_uint128(n.i8)` are bound
+- **THEN** the items are typed `INT8`, `UINT16`, `INT32`, `FLOAT`, `DOUBLE`, `DECIMAL(20, 2)`, `INT128` and `UINT128` with native's column names
+
+#### Scenario: Type names
+- **WHEN** `CAST(1 AS REAL)`, `CAST(1 AS FLOAT4)`, `CAST(1, 'float8')`, `CAST(1 AS DECIMAL(10, 2))`, `CAST(1, 'NUMERIC(4,1)')` and `CAST(1 AS DECIMAL)` are bound
+- **THEN** they resolve to `FLOAT`, `FLOAT`, `DOUBLE`, `DECIMAL(10, 2)`, `DECIMAL(4, 1)` and `DECIMAL(18, 3)`
+
+#### Scenario: Invalid decimal types
+- **WHEN** `CAST(1, 'DECIMAL(39, 0)')`, `CAST(1, 'DECIMAL(5, 6)')` and `CAST(1, 'DECIMAL(5)')` are bound
+- **THEN** each fails at binding with a binder error naming the invalid decimal type
+
+#### Scenario: Folding overflow
+- **WHEN** `RETURN CAST(300 AS INT8)`, `RETURN CAST(-1 AS UINT32)`, `RETURN CAST(300.5 AS INT8)` and `RETURN CAST(-0.6 AS UINT32)` are bound
+- **THEN** each fails with an overflow error naming the value and the target type
+
+#### Scenario: Folding into the range
+- **WHEN** `RETURN CAST(-0.5 AS UINT32)` and `RETURN CAST(170141183460469231731687303715884105727 AS DOUBLE)` are bound
+- **THEN** the first folds to the `UINT32` 0 and the second to the `DOUBLE` nearest the value
+
+#### Scenario: Exact folding failures
+- **WHEN** `RETURN CAST(1000 AS DECIMAL(4, 1))`, `RETURN CAST(CAST(99.99 AS DECIMAL(4, 2)) AS DECIMAL(3, 1))`, `RETURN CAST(-1 AS UINT128)` and `RETURN CAST(170141183460469231731687303715884105728 AS INT128)` are bound
+- **THEN** each fails with an error naming that value and target
+
+#### Scenario: Unknown and absent casts
+- **WHEN** `RETURN CAST(1 AS TINYINT)`, `RETURN to_decimal(1)` and `MATCH (n:T) RETURN to_int64(n.d)` with `d` a `DECIMAL(18, 3)` are bound
+- **THEN** the first fails with a binder error naming the unknown type `TINYINT`, the second with one naming the unknown function, and the third binds or fails as overload selection decides, as the binder corpus records
+
+### Requirement: Checked integer arithmetic
+Integer and `SERIAL` `+`, `-`, `*` SHALL fail on overflow of the overload's type, never wrap. `/` truncates toward zero, `%` takes the dividend's sign, a zero divisor fails with a divide- or modulo-by-zero runtime error. Signed minimum `/` or `%` `-1` and its negation SHALL fail as overflow; negating a non-zero unsigned value fails as `0 - x`, 0 gives 0. An overflow error SHALL name the operands (unsigned ones unsigned), the operator and the type.
+
+#### Scenario: Truncation and sign
+- **WHEN** `-7 / 2`, `7 / -2`, `-7 % 2` and `7 % -2` are evaluated over columns
+- **THEN** the results are `-3`, `-3`, `-1` and `1`
+
+#### Scenario: Overflow
+- **WHEN** `9223372036854775807 + 1`, `-9223372036854775808 - 1`, `4611686018427387904 * 2`, `-9223372036854775808 / -1`, `-9223372036854775808 % -1` and the negation of `-9223372036854775808` are evaluated over columns
+- **THEN** each fails, and no result of the batch is published, the first naming `9223372036854775807`, `+`, `1` and `INT64`, and the fourth `-9223372036854775808`, `/`, `-1` and `INT64`
+
+#### Scenario: Narrow and unsigned overflow
+- **WHEN** `INT8` 127 + 1, `INT16` -32768 / -1, `UINT8` 1 - 2, `UINT32` 65536 * 65536, `UINT64` 18446744073709551615 + 1 and a `SERIAL` addition overflow over columns
+- **THEN** each fails as overflow of its own type, naming its operands in the form of that type, and no result of the batch is published
+
+#### Scenario: Unsigned negation
+- **WHEN** the negations of `UINT8` 24, `UINT64` 18446744073709551615 and `UINT8` 0 are evaluated over a column in interpreted, eager and adaptive execution
+- **THEN** the first two fail with overflow errors naming `0 - 24` and `UINT8`, and `0 - 18446744073709551615` and `UINT64`, and the last gives 0
+
+#### Scenario: Folding and execution errors
+- **WHEN** `RETURN 1 / 0`, `RETURN 9223372036854775807 + 1` and an unsigned `0 - 5` over `UINT8` are bound, and a query projecting `p.id * 9223372036854775807` overflows in interpreted, eager or adaptive execution
+- **THEN** binding fails with a divide-by-zero runtime error and overflow errors naming their operands and type, and the query fails with an overflow error naming `* 9223372036854775807` and `INT64`
+
+### Requirement: Integer and floating cast evaluation
+An integer cast SHALL keep the value, widening never failing. A cast into a floating type SHALL round to nearest-even and never fail (beyond `FLOAT` range: infinity; `FLOAT` to `DOUBLE` exact). A floating-to-integer cast SHALL round half to even and fail when the result is out of range, NaN or infinite. Out-of-range values SHALL fail with an overflow error naming the value (floats in `%f` text) and target, `SERIAL` named `INT64`. Null casts to null.
+
+#### Scenario: Widening and narrowing values
+- **WHEN** `INT8` -1 is cast to `INT64` and to `INT16`, `UINT8` 255 to `INT16`, and `INT64` 100 to `UINT8`
+- **THEN** the results are -1, -1, 255 and 100
+
+#### Scenario: Out-of-range integer casts
+- **WHEN** `INT64` 300 is cast to `INT8`, `INT8` -1 to `UINT64`, and `UINT64` 18446744073709551615 to `INT64` over columns
+- **THEN** each fails with an overflow error naming that value and target, and no result of the batch is published
+
+#### Scenario: Rounding to integers
+- **WHEN** the `DOUBLE` values 2.5, 3.5, -2.5 and 127.4 are cast to `INT8`
+- **THEN** the results are 2, 4, -2 and 127
+
+#### Scenario: Out-of-range and NaN
+- **WHEN** the `DOUBLE` values 128.0, 127.6, NaN and +inf are cast to `INT8`, and -0.6 to `UINT8`, over columns
+- **THEN** each fails, the first two naming `128.000000` and `127.600000` with `INT8`, and no result of the batch is published
+
+#### Scenario: Rounding into the range
+- **WHEN** the `DOUBLE` values -128.4, -128.5 and -128.6 are cast to `INT8`, and -0.4 and -0.5 to `UINT8`, in interpreted, eager and adaptive execution
+- **THEN** the results are -128, -128, a failure naming `-128.600000` and `INT8`, 0 and 0
+
+#### Scenario: Unsigned and wide integer sources
+- **WHEN** `UINT64` 18446744073709551615 and `INT64` 9007199254740993 are cast to `DOUBLE`
+- **THEN** the results are 18446744073709551616.0 and 9007199254740992.0
+
+### Requirement: Floating arithmetic follows IEEE 754 without errors
+`+`, `-`, `*` and `/` over `FLOAT` and `DOUBLE` SHALL compute in the overload's type with IEEE 754 round-to-nearest-even, `%` SHALL be C `fmod`, `NEGATE` SHALL flip the sign, also of zero and NaN, and `^` SHALL equal C `pow` for the expression fixture pairs. No floating operation SHALL fail: overflow gives an infinity, and a zero divisor an infinity or NaN.
+
+#### Scenario: Division and modulo by zero
+- **WHEN** `1.0 / 0.0`, `-1.0 / 0.0`, `0.0 / 0.0` and `5.5 % 0.0` are evaluated over columns
+- **THEN** the results are +inf, -inf, NaN and NaN, and no error is raised
+
+#### Scenario: Overflow to infinity
+- **WHEN** the largest finite `DOUBLE` is multiplied by 2, and the largest finite `FLOAT` is added to itself
+- **THEN** the results are +inf in their own types, and no error is raised
+
+#### Scenario: Single precision
+- **WHEN** an `INT64` column holding 16777217 is added to a `FLOAT` column holding 0.0
+- **THEN** the result is the `FLOAT` 16777216, because the integer is cast to `FLOAT` first
+
+#### Scenario: Negating zero
+- **WHEN** the negation of the `DOUBLE` 0.0 is evaluated over a column
+- **THEN** the result is -0.0
+
+### Requirement: 128-bit arithmetic and casts are checked
+128-bit `+ - * / %` and `NEGATE` SHALL compute exactly, truncating toward zero; an unrepresentable result SHALL fail with an overflow error naming the type and the operation (add, subtract, multiply, or negating `INT128_MIN`), a zero divisor with a runtime error. Casts among `INT128`, `UINT128`, narrower integers and floats SHALL be exact where the value fits, round as integer and floating casts do, and fail for out-of-range values, NaN and negatives to `UINT128`, naming value and target.
+
+#### Scenario: Carries and overflow
+- **WHEN** `2^64 − 1 + 1`, `2^127 − 1 + 1` and `2^127 − 1 * 2` are evaluated over `INT128` columns
+- **THEN** the first gives 2^64, and the others fail with the `INT128` add and multiply overflow errors
+
+#### Scenario: Unsigned limits
+- **WHEN** `2^128 − 1 + 1`, `0 − 1`, `-(1)` and `-(0)` are evaluated over `UINT128` columns
+- **THEN** the first fails with the `UINT128` add overflow error, the next two with the `UINT128` subtract overflow error, and the last gives 0
+
+#### Scenario: Division
+- **WHEN** `-7 / 2`, `-7 % 2`, `x / 0` and `-2^127 / -1` are evaluated over `INT128` columns
+- **THEN** the results are -3 and -1, then the zero-divisor error, then the `INT128_MIN` negation overflow error
+
+#### Scenario: INT128_MIN results and operands
+- **WHEN** `-2^127 - 0`, `-1 - (2^127 − 1)`, `-2^127 * 1`, `-2^127 * 0`, `-2^127 / 1`, `-2^127 % 3`, `-2^127 % -1`, `-2^127 * -1`, `-2^127 / -1` and `-2^127 - 1` are evaluated over `INT128` columns
+- **THEN** the first seven give `-2^127`, `-2^127`, `-2^127`, 0, `-2^127`, -2 and 0; the next two fail with the `INT128_MIN` negation overflow error, and the last with the subtract overflow error
+
+#### Scenario: Narrowing and sign
+- **WHEN** the `INT128` values 2^63 and -1 are cast to `INT64` and to `UINT128`, and the `UINT128` 2^127 to `INT128`
+- **THEN** 2^63 to `INT64` fails naming `9223372036854775808` and `INT64`, -1 to `INT64` gives -1, -1 to `UINT128` fails naming the negative value `-1`, and 2^127 to `INT128` fails naming `170141183460469231731687303715884105728` and `INT128`
+
+#### Scenario: Floating sources beyond the range
+- **WHEN** the `DOUBLE` values 1e39, -1e39, NaN and 2.5 are cast to `INT128` over a column
+- **THEN** the first three fail with the narrowing overflow error, and 2.5 gives 2
+
+### Requirement: Decimal arithmetic and cast evaluation
+Decimal `+`, `-`, `*` SHALL compute scaled integers in the result's physical type, failing with an overflow error naming the operation once the magnitude reaches `10^p`; `%` truncates (a zero divisor fails), `NEGATE` negates. Casts to, between and from decimals SHALL scale by powers of ten rounding half away from zero (to a float: dividing in that type). A negative value to `UINT128` SHALL fail before rounding; an out-of-range result fails naming value and target, never wrapping.
+
+#### Scenario: Exact decimal results
+- **WHEN** `a + b`, `a * b` and `a % b` are evaluated over `DECIMAL(4, 2)` columns with `a` = -1.10 and `b` = 2.25
+- **THEN** the results are 1.15 as `DECIMAL(5, 2)`, -2.4750 as `DECIMAL(9, 4)` and -1.10 as `DECIMAL(4, 2)`
+
+#### Scenario: Precision overflow
+- **WHEN** `99.9 + 0.1` over two `DECIMAL(4, 1)` columns, `99.99 + 0.01` over two `DECIMAL(4, 2)` columns, `(10^18 − 1) + 1` over two `DECIMAL(18, 0)` columns and `(10^38 − 1) + (10^38 − 1)` over two `DECIMAL(38, 0)` columns are evaluated
+- **THEN** the first two give 100.0 as `DECIMAL(5, 1)` and 100.00 as `DECIMAL(5, 2)`, and the last two fail with the decimal-addition overflow error at the caps 18 and 38
+
+#### Scenario: Capped product
+- **WHEN** a `DECIMAL(4, 2)` column is multiplied by an `INT128` column, typed `DECIMAL(38, 2)`, over the rows 1.50 × 10^35, 0.01 × (10^38 − 1) and a row whose scaled product reaches 10^38, on every tier
+- **THEN** the first two products are exact, and the third fails with the decimal-multiplication overflow error
+
+#### Scenario: Rounding half away from zero
+- **WHEN** `DECIMAL(6, 3)` values 123.125, -123.125 and 0.005 are cast to `DECIMAL(5, 2)`, and the `DECIMAL(3, 1)` values 2.5 and -2.5 to `INT8`
+- **THEN** the results are 123.13, -123.13 and 0.01, then 3 and -3
+
+#### Scenario: Range failures
+- **WHEN** the `INT64` 1000 is cast to `DECIMAL(4, 1)`, the `DECIMAL(5, 1)` 1000.0 to `DECIMAL(4, 1)`, the `DECIMAL(4, 1)` 200.0 to `INT8`, and the `INT64` 65541 to `DECIMAL(4, 0)` over columns
+- **THEN** each fails with an error naming the value (`1000`, `1000.0`, `200.0`, `65541`) and the target type, and no result of the batch is published
+
+#### Scenario: UINT128 casts of decimals
+- **WHEN** the `DECIMAL(38, 10)` values 0, 1.5, 2.5 and -0.5 and the `DECIMAL(4, 2)` values -0.01 and 1.25 are cast to `UINT128` over columns
+- **THEN** the results are 0, 2, 3, a negative-value failure although -0.5 would round to zero, the same failure, and 1

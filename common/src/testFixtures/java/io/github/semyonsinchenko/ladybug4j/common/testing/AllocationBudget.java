@@ -4,7 +4,7 @@ import java.lang.management.ManagementFactory;
 import java.util.function.LongSupplier;
 
 /**
- * Steady-state heap allocation measurement for hot-path budget tests (project/baseline
+ * Steady-state heap allocation measurement for hot-path budget tests (project/test-policy
  * "Steady-state allocation measurement"). Measures the bytes the current thread allocates through
  * {@code com.sun.management.ThreadMXBean} around a body that runs one unit (a batch, a row, a
  * morsel, a bound node) per call.

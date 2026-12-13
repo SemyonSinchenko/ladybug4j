@@ -2,11 +2,11 @@
 
 ## Purpose and current state
 
-Ladybug4j is a read-only Java library for Ladybug databases. It aims at feature parity with the read path of the pinned C++ Ladybug (`v0.22.1`, storage version 49) and ships a companion Python package (`python/`) that embeds the JVM, offers a TUI, and returns Arrow results. Code generation is the project's research thesis: one kernel definition feeds a build-time generated interpreter and query-specific fused stages, and execution tiers between them adaptively. The thesis is stated, with its gates, in the “Research thesis” section of `openspec/README.md`. Every mechanism still earns its place through measurements against native Ladybug, and a mechanism that loses its gate is narrowed or removed.
+Ladybug4j is a pure-JVM, read-only graph query engine (Cypher) with pluggable storage. Native Ladybug databases (`v0.22.1`, storage version 49) are its first storage provider and native Ladybug is its reference oracle for format and for semantics native gets right. It ships a companion Python package (`python/`) that embeds the JVM, offers a TUI, and returns Arrow results. Code generation is the project's research thesis: one kernel definition feeds a build-time generated interpreter and query-specific fused stages, and execution tiers between them adaptively. The direction set on 2026-12-10 is: a public SPI for storage providers, functions and optimizer rules that the built-ins use themselves; more storage formats (icebug-disk and Apache GraphAr first); several native storage versions through pinned format profiles; a small public API; Arrow/Parquet type breadth including spatial data; and plans beyond native that play to fusion and code generation. A small dependency footprint and no native code in the engine are product requirements. The current goals, in order (2026-12-13): geomean parity with native on LDBC and LSQB on a warm JVM; finding and proving where code generation, fusion and aggressive optimization win outside join-heavy suites, which every engine is already tuned for; and a catalog of opt-in rules and flags, each with the scenarios where it pays and where it does not. Every mechanism still earns its place through measurements, and a mechanism that loses its gate is narrowed or removed.
 
-History: OpenSpec stages 01–21 are archived under `openspec/changes/archive/` and are the implemented baseline. They were planned as a benchmark-driven hypothesis test; that framing is retired. The old stages 22–24 were withdrawn and exist only in git history; do not implement them. Work now proceeds as one strictly sequential series of changes numbered from 25, in the order table of `openspec/README.md`. On 2026-11-01 the active drafts were renumbered into 100–151 in execution order, and the deferred drafts into 200–205. On 2026-11-03 the analytic query features moved forward and the later drafts were renumbered into 108–152; the order table's “Until 2026-11-03” column maps those numbers. Archived documents cite the former numbers; the order table's “Former” column maps them.
+History: 182 changes were implemented between 2026-10-12 and 2026-12-10, first as a native-parity port, then with code generation as the thesis. On 2026-12-11 their archive directories were removed from the tree. `openspec/history/changes.md` indexes every one of them (contract rows cite change ids from it), `openspec/history/decisions.md` keeps the decisions that still explain today's code, and `openspec/history/measurements.md` keeps the measurement tables worth having. Git history before the reset may be squashed. Work proceeds as one sequential series of changes in the order table of `openspec/README.md`; new changes take the next free number listed there.
 
-Do not trust any prose, including this guide, for what exists today. `support-matrix.json` is the authoritative list of capability claims. `openspec/changes/archive/` and `openspec/specs/` are the record of what was accepted. Archived `design.md` files are history: they explain past decisions, and they do not instruct current work.
+Do not trust any prose, including this guide, for what exists today. `support-matrix.json` is the authoritative list of capability claims. `openspec/specs/` is the record of what is binding. `openspec/history/` is non-normative: it explains past decisions and does not instruct current work.
 
 ## OpenSpec is the source of truth
 
@@ -24,6 +24,13 @@ Do not trust any prose, including this guide, for what exists today. `support-ma
   - escalate to the maintainer with the conflicting texts quoted (file and line), and your recommended resolution with its reason;
   - never choose the convenient interpretation silently, and never edit a main spec to remove the conflict on your own initiative.
 - **Change constraints through spec deltas.** A constraint changes through a change's spec delta (`ADDED`/`MODIFIED`/`REMOVED` requirements), synced into the main specs when the change is archived. Main specs are edited outside a change only when the maintainer directs it.
+
+## Rules learned from the first 182 changes
+
+- **Follow-ups become draft stubs.** A follow-up, deferred idea or open question that a change hands to the maintainer becomes a draft change directory (a `proposal.md` stub with its evidence) in the same change, listed in the roadmap's backlog. Free text in a design is where ideas were lost.
+- **Native is the oracle, not the specification.** Copy native behaviour for format and for semantics native gets right. Do not copy a native defect, a native performance limit, or a native plan choice because it is native; record a known defect in `fixtures/native-v49/provenance/upstream-defects.md`.
+- **Name the scope of every measured conclusion.** A rule or default derived from a measurement states its scope (host and CPU type, idle-state setting, scale, workers, forks, warm or cold, workloads) and what would re-open it. One query, one scale, one session, a laptop or a JMH-only result never becomes a project rule. Compare against native and against the same tree in the same session (a HEAD-vs-HEAD noise cell), with at least four forks per cell where forks are used.
+- **Kill ideas by their best implementation, not by a first prototype.** A rejected mechanism records whether the prototype was a fair implementation; an unfair one leaves the idea open.
 
 ## Two audiences: write for people or for agents, never both
 
@@ -47,7 +54,7 @@ Optimize for:
 4. human-readable code;
 5. measured performance.
 
-Do not add production ceremony that the prototype does not need. In particular, do not add migration frameworks, rolling-upgrade support, compatibility shims, deprecated aliases, abstract extension systems, or complicated backward-compatibility paths unless the user explicitly requests them. Internal Ladybug4j APIs may change freely; update callers and tests in the same change.
+Do not add production ceremony that the prototype does not need. In particular, do not add migration frameworks, rolling-upgrade support, compatibility shims, deprecated aliases, or complicated backward-compatibility paths unless the user explicitly requests them. A public extension point (SPI) is allowed only when the roadmap schedules it and the built-in implementations use the same SPI in the same change (no SPI without an in-tree implementation, no second internal path beside it). Internal Ladybug4j APIs may change freely; update callers and tests in the same change.
 
 The project is a research prototype at version 0.0.0.x, and its shape changes on the fly. No API is stable yet, including `main` (`Database`, `Connection`, `PreparedStatement`, `QueryResult`, `DatabaseOptions`), the Arrow export contract, and the Python package API. Change them like internal APIs, and update callers and tests in the same change. Do not produce compatibility-tracking artifacts of any kind:
 - no `CHANGELOG.md` or other changelog file;
@@ -65,13 +72,13 @@ Read these before implementing a change:
 
 1. `openspec/README.md` — normative architecture, target, capability levels, change order, and invariants.
 2. The main specs under `openspec/specs/` for every capability the change touches.
-3. The relevant `openspec/changes/<nn>-<slug>/` proposal, design, and tasks, and the archived changes it depends on.
+3. The relevant `openspec/changes/<nn>-<slug>/` proposal, design, and tasks, and the entries of `openspec/history/decisions.md` for the areas it touches.
 4. Ladybug tag `v0.22.1` source and generated golden fixtures for native behavior.
 5. `fixtures/native-v49/` manifests and `fixtures/native-v49/provenance/` for native format facts already verified at the tag.
 
 If prose, pinned source, and fixtures disagree, stop and investigate. Do not guess a layout or silently choose the convenient interpretation. Record the resolution in a spec delta or a fixture manifest.
 
-Work on exactly one change at a time, in the order table of `openspec/README.md`. Do not start the next change until the current one is archived. A change may use only the archived stage 01–21 baseline and changes earlier in the order table. Do not solve a dependency by quietly implementing a large part of a later change. If a dependency is missing, stop and propose a new change to the maintainer, who assigns it the next free number and its place in the order table.
+Work on exactly one change at a time, in the order table of `openspec/README.md`. Do not start the next change until the current one is archived. A change may use only the implemented baseline (everything indexed in `openspec/history/changes.md`) and changes earlier in the order table. Do not solve a dependency by quietly implementing a large part of a later change. If a dependency is missing, stop and propose a new change to the maintainer, who assigns it the next free number and its place in the order table.
 
 ## Repository boundaries
 
@@ -97,9 +104,9 @@ Prefer straightforward Java over framework-shaped or “enterprise” Java.
 
 - Use small concrete classes, records for immutable data, enums for stable finite values, and ordinary methods.
 - Introduce an interface only for a real boundary: multiple implementations, an ownership boundary, a backend contract, or a useful test seam.
-- Prefer explicit control flow and data flow over reflection, annotations with hidden behavior, service locators, dependency-injection containers, or runtime classpath discovery.
+- Prefer explicit control flow and data flow over reflection, annotations with hidden behavior, service locators, dependency-injection containers, or runtime classpath discovery. Exception: a scheduled public SPI may be discovered through the platform `ServiceLoader` (JPMS `provides`/`uses`), with explicit registration still available.
 - Avoid an interface/abstract base/factory/builder/implementation stack for one concrete type.
-- Avoid deep inheritance, visitor hierarchies where a clear switch is enough, generic repository layers, DTO-to-DTO mapping chains, and speculative plugin APIs.
+- Avoid deep inheritance, visitor hierarchies where a clear switch is enough, generic repository layers, DTO-to-DTO mapping chains, and speculative plugin APIs (a scheduled SPI that the built-ins use is not speculative).
 - Do not mechanically translate C++ header/source separation, templates, pointer wrappers, or class hierarchy into Java.
 - Preserve recognizable Ladybug terminology and responsibilities, but model them idiomatically.
 - Keep state ownership visible in fields and constructors. Avoid mutable global state and hidden singletons.
@@ -120,6 +127,7 @@ Changes 28–29 create the contract files (`contract` package: `Types.java`, `Na
 - Do not change them unless the user explicitly asks for that contract change. A test checks the committed `contract.sha256`; never update it on your own initiative. If a task seems to need a contract change, stop and propose it.
 - Every behavioral `switch` over a contract enum or a sealed type is a switch expression or pattern switch with no `default`, so the compiler reports every place a contract change affects. `default` is allowed only for open domains, such as raw native codes read from bytes, and must then fail deterministically or return a value that only means "unknown" (never a member of the closed domain).
 - Structure-specific binary offsets stay next to their decoder and its fixture tests. They do not belong in the contract surface.
+- Physical types stay a closed domain. Logical types may gain one open `EXTENSION` form (a logical name over an existing physical type, with its handlers), once a scheduled change and the maintainer's contract edit introduce it; switches over physical types stay exhaustive.
 
 ## Comments and documentation
 
@@ -264,7 +272,7 @@ A hot path is any loop that runs per row, value, edge, page, or steady-state bat
 
 ## Native format and safety
 
-- The native target is Ladybug tag `v0.22.1`, storage version 49, normal non-`DESER_DEBUG` little-endian LP64 on x86-64 Linux/POSIX.
+- The native storage provider targets Ladybug tag `v0.22.1`, storage version 49, normal non-`DESER_DEBUG` little-endian LP64. Reading further storage versions comes through pinned format profiles: each profile names its tag, its released oracle binary and its own fixture corpus, and a field is read only as that profile's verified layout defines it. Released storage versions are 39, 40, 41, 42, 43, 47 and 49 (44–46 and 48 never shipped).
 - Treat native bytes as hostile input. Bound reads and allocations before acting on declared lengths or counts.
 - Reject unsupported versions, geometry, enum tags, codecs, index layouts, impossible references, malformed UTF-8 where required, and checksum mismatches.
 - Never infer unknown binary fields from a newer specification.
@@ -382,6 +390,7 @@ OpenSpec state and git state are different things. Archiving a change under `ope
 - the implementation and its tests;
 - committed fixtures with their manifests;
 - the archived change documents and any synced `openspec/specs/` deltas;
+- its row in `openspec/history/changes.md`, and its entries in `openspec/history/decisions.md` (and `measurements.md` when it measured something worth keeping), so the archive directory can be compacted away later;
 - the regenerated `support-matrix.json` and `build-manifest.json`.
 
 Never commit dependents without the code they reference. A commit where tracked code imports untracked classes, or whose committed support matrix claims behavior the committed code cannot perform, is a broken delivery even when the working tree builds. Before reporting a change complete, run `git status --porcelain` and confirm nothing belonging to the change is left untracked, and verify that the committed tree alone — not the working tree — builds and passes its tests. A green working-tree build says nothing about what a fresh clone sees.

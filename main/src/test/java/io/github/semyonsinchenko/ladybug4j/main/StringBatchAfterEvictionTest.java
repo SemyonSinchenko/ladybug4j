@@ -26,10 +26,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Requirement "Measured string decode strategy" (storage/native-node-scan), scenario "Batch
- * outlives the pages": string batches own their bytes, so evicting the pages they were decoded from
- * and reusing the freed frames for other pages changes none of their values, neither in a held
- * batch nor in an exported Arrow array that the client has not imported yet.
+ * Requirement "Measured string decode strategy" (storage/native-ladybug), scenario "Batch outlives
+ * the pages": string batches own their bytes, so evicting the pages they were decoded from and
+ * reusing the freed frames for other pages changes none of their values, neither in a held batch
+ * nor in an exported Arrow array that the client has not imported yet.
  */
 class StringBatchAfterEvictionTest {
 

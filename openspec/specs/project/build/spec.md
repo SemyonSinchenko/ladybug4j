@@ -1,0 +1,219 @@
+# build Specification
+
+## Purpose
+
+Defines the reproducible toolchain, pinned dependencies, standard commands, hermetic gates, licensing and
+provenance records, launch checks, and the self-contained distributable jar of Ladybug4j.
+
+## Requirements
+
+### Requirement: Clean-checkout reproducible build
+A clean checkout SHALL build and run its smoke tests on a supported host using only the checked-in Gradle wrapper (current: Gradle 9.8.1), a JDK 25 toolchain, and pinned dependencies. The build MUST NOT require the `ladybug/` native checkout, a system Gradle installation, or previously generated artifacts. The root build SHALL publish under group `io.github.semyonsinchenko` with root artifact `ladybug4j`.
+
+#### Scenario: Clean checkout builds without the native checkout
+- **WHEN** a clean checkout that does not contain the `ladybug/` native checkout runs the standard build and smoke-test commands on little-endian x86-64 Linux
+- **THEN** the build succeeds, the smoke tests pass without reading any native Ladybug source tree, and the root artifact is published as `io.github.semyonsinchenko:ladybug4j`
+
+### Requirement: Pinned and locked dependencies
+Every build, test, generated-stage, Python-harness, and Python-package dependency (runtime, optional, build, and test) SHALL be pinned to an exact version recorded in the lockfiles and build manifest, and locked so repeated resolutions produce identical artifacts; Python entries also pin the hash of every distribution. Builds MUST NOT resolve dynamic versions. After dependencies have been resolved once, builds SHALL run offline.
+
+#### Scenario: Offline rebuild after one resolution
+- **WHEN** dependencies have been resolved once and a rebuild runs with network access disabled
+- **THEN** the build succeeds from the local dependency cache without fetching anything
+
+#### Scenario: Unpinned declarations rejected
+- **WHEN** a build or harness configuration declares a dynamic (range, latest, or floating) dependency version, or a Python lockfile entry lacks an exact version or a distribution hash
+- **THEN** the build or `check` fails naming the offending declaration or entry
+
+### Requirement: Required JVM options at launch
+Production startup SHALL check every JVM option the engine needs (today: the `jdk.incubator.vector` module, native access for the application, and the `java.base/java.nio` opening) against one Java-side list, and fail before any query processing with one diagnostic naming each missing option exactly as passed on the command line. Production launch and all compile, test, and generated-stage test runs SHALL enable `jdk.incubator.vector` consistently.
+
+#### Scenario: Vector module missing from a jar launch
+- **WHEN** the distributable jar is started with `java -jar` and no `--add-modules jdk.incubator.vector`
+- **THEN** it exits non-zero and the diagnostic names `--add-modules jdk.incubator.vector`
+
+#### Scenario: Several or all options
+- **WHEN** the launcher starts on the class path without the vector module, native access, and the `java.nio` opening, and again with every required option on a supported JDK 25 host
+- **THEN** the first prints one diagnostic listing all three options in the order of the required-option list; the second passes startup validation and executes vector operations through `jdk.incubator.vector`
+
+### Requirement: Platform validation before native file access
+Before opening any native database, WAL, or shadow file, the system SHALL validate that it runs on little-endian x86-64 Linux/POSIX, and SHALL reject an unsupported architecture or byte order with a deterministic error and no file access.
+
+#### Scenario: Native file on an unsupported byte order
+- **WHEN** a command that opens a native file runs on a big-endian JVM
+- **THEN** it fails with a deterministic unsupported-platform error before opening the file
+
+### Requirement: Licensing and attribution
+Original Ladybug4j code SHALL be licensed under WTFPL version 2. The repository SHALL contain `THIRD_PARTY_NOTICES.md` plus vendored license texts covering Ladybug MIT material, openCypher Apache-2.0 material, the MIT-licensed benchmark workload, and LDBC/GDC data attribution under CC BY 4.0. Copied or adapted third-party material MUST retain its upstream notices and provenance.
+
+#### Scenario: Attribution files present in a fresh checkout
+- **WHEN** the CI attribution check runs on a clean checkout
+- **THEN** `THIRD_PARTY_NOTICES.md` and every required vendored license text exist and cover all four third-party sources
+
+### Requirement: Copied grammar provenance
+Grammar inputs derived from Ladybug tag `v0.22.1` SHALL be copied into the repository, not linked as a submodule. A provenance record SHALL state the upstream URL, tag, commit, source paths, checksums, generated-versus-source status, and every Java-target modification. The Java build MUST NOT require the `ladybug/` checkout.
+
+#### Scenario: Grammar provenance is complete
+- **WHEN** the provenance record for copied grammar files is checked and compared with `scripts/antlr4/Cypher.g4` at tag `v0.22.1`
+- **THEN** every copied grammar file has a recorded upstream path and checksum, every local modification is listed, the record names tag `v0.22.1`, its commit and the upstream checksum, and the copied grammar matches that file except for the listed modifications
+
+### Requirement: Standard commands
+The repository SHALL document and provide one standard command each for: build, unit/integration tests, repeated runs of one test class, formatting, committed-fixture verification, opt-in native-oracle runs, launcher distribution, JMH microbenchmarks, single-query profiling, and every later activity such as the Python package. CI and later work MUST use these commands, not ad-hoc scripts. No command run by `check` SHALL invoke a native binary.
+
+#### Scenario: Standard commands exist and are documented
+- **WHEN** a contributor follows the repository documentation
+- **THEN** each listed activity has exactly one standard command that runs successfully
+
+#### Scenario: Measurement commands are the documented ones
+- **WHEN** a contributor looks up how to run microbenchmarks or profile one query
+- **THEN** the documentation names `./gradlew jmh -Ppreset=<preset>` and `./gradlew :benchmark:profileQuery` as the only standard measurement commands, and no per-module or ad-hoc benchmark command is documented beside them
+
+#### Scenario: Measurement is not part of check
+- **WHEN** the task graph of `check`, `build`, `test`, or `integrationTest` is computed
+- **THEN** it compiles every JMH source set but runs no JMH benchmark and no query profile
+
+### Requirement: Build manifest and jar size budget
+The build SHALL emit a machine-readable manifest containing every pinned version, platform assumptions, compatibility levels, the Ladybug source tag, grammar checksums, workload and per-query checksums, schema revision, benchmark revision, the runtime dependency allowlist, and the distributable jar size budget. The budget SHALL be a committed byte count set from the measured size with small headroom, raised only by a reviewed edit; `check` SHALL fail when the built jar exceeds it.
+
+#### Scenario: Manifest contents are complete
+- **WHEN** the build manifest is generated
+- **THEN** it lists all pinned versions, platform assumptions, compatibility levels, source tag, grammar checksums, query checksums, schema revision, benchmark revision, every allowlisted runtime artifact with its version and reason, and the jar size budget, and the manifest check fails when they differ from the committed allowlist
+
+#### Scenario: Jar size checked
+- **WHEN** the built jar is larger than the recorded budget, and when it is at or below it
+- **THEN** `check` fails reporting the measured size, the budget, and the largest bundled artifacts; otherwise the size check passes reporting the measured size and the budget
+
+### Requirement: Smoke coverage
+CI SHALL run smoke coverage for the standard build, the Arrow/FFM address-stability smoke, Vector API launch, ANTLR generation, emitted-stage access to approved helper APIs, and attribution-file presence. `check` SHALL start a bounded separate JVM of the pinned JDK on the distributable jar alone, plus a smoke driver compiled only against that jar, running the JDK `java` launcher, never a native oracle: it MUST NOT spawn `lbug_cli` or load `liblbug`.
+
+#### Scenario: CI smoke suite covers the baseline
+- **WHEN** CI runs on a push to a clean environment
+- **THEN** all six smoke checks execute and must pass for the pipeline to succeed
+
+#### Scenario: Launcher output from the jar
+- **WHEN** the smoke run starts the jar with `-jar` and `--version`, then with `--support-matrix`
+- **THEN** both exit zero, the first output names the build version, and the second equals the committed `support-matrix.json`
+
+#### Scenario: Query with a generated stage exported through the Arrow C stream
+- **WHEN** the smoke driver opens a committed fixture database, runs one filter query whose stage is emitted as a generated class, and imports the result through the Arrow C stream
+- **THEN** the imported rows equal the hand-checked expected rows, the profile reports at least one compiled generated stage, and every exported array is released before the JVM exits
+
+#### Scenario: Failures are reported
+- **WHEN** an excluded or unlisted artifact is needed by a class the smoke run loads, or a smoke JVM does not exit within its timeout
+- **THEN** the smoke run fails with the class-loading error, or is stopped and `check` fails naming the step
+
+### Requirement: Arrow and FFM address-stability smoke
+A smoke test SHALL prove, under production module flags, that Arrow-owned fixed-width buffers keep identical addresses through bounded `MemorySegment` views and Vector API loads and stores, that buffers are released only after their final lease closes, and that a stage emitted through the JDK ClassFile API as a hidden class, or a versioned helper, can operate on them. It MUST NOT use `MemorySegment.ofAddress`, `ArrowBuf.memoryAddress()`, or internal Netty APIs from kernels.
+
+#### Scenario: Address stability and ordered release
+- **WHEN** the smoke allocates an Arrow-owned fixed-width buffer, views it through a bounded `MemorySegment`, operates on it with Vector API load/store, and closes the final lease
+- **THEN** every access observed the same base address and physical release happened only after the final lease closed
+
+#### Scenario: Emitted-stage access under production flags
+- **WHEN** a stage emitted through the ClassFile API or a versioned helper runs under the production JVM flags
+- **THEN** it reads and writes the Arrow-owned buffers through the sanctioned view without falling back to forbidden APIs
+
+### Requirement: No native process or foreign library from compiled code
+No class in a subproject's main or test output SHALL start an operating-system process or load a native library outside the running JDK, except: one sanctioned test helper that starts the running JDK's `java` for scenarios needing a fresh JVM, and the benchmark worker launcher and pinning probe (below). None SHALL start a native oracle such as `lbug_cli`. A build check run by `check` SHALL scan compiled classes and fail on any other call site.
+
+#### Scenario: Process start or library load is rejected
+- **WHEN** a main or test class other than the sanctioned child-JVM helper, the benchmark worker launcher, and the benchmark pinning probe contains a call that starts a process (`ProcessBuilder` start, `Runtime.exec`), or any class loads a native library by name or path (`System.load`, `System.loadLibrary`, the `Runtime` equivalents, `SymbolLookup.libraryLookup`)
+- **THEN** `check` fails and names the class, method, and forbidden call
+
+#### Scenario: Sanctioned child JVM is allowed
+- **WHEN** a test needs a fresh JVM, such as one that exits with live exports or one that never loaded a JNI library, and starts it through the sanctioned helper
+- **THEN** the scan reports no hit for the helper, the child runs the running JDK's `java` with the published required JVM options and the test class path, and a child that does not end within its bounded wait is killed and fails the test
+
+#### Scenario: Benchmark worker launcher starts only the running JDK
+- **WHEN** the benchmark worker launcher is given a command whose program, after an optional `taskset -c <list>` prefix, is not the running JDK's `java`
+- **THEN** it refuses before starting any process; a launched child or the pinning probe `taskset -c <list> true` runs under a bounded wait that stops it when it does not end in time, and the scan reports no hit for the launcher or the probe
+
+#### Scenario: Clean tree passes
+- **WHEN** `check` runs on the committed tree
+- **THEN** the scan covers every subproject's main and test classes, reports how many classes it scanned, and finds no forbidden call site outside the three sanctioned ones
+
+### Requirement: Native oracle stays out of the gates
+Tasks that fetch, build, or run the native oracle, or regenerate native fixtures, SHALL NOT be dependencies of `check`, `build`, `test`, or `integrationTest`. Every fixture or manifest verifier `check` depends on SHALL run under a guard that fails on starting a process or loading a foreign library through `ctypes`; oracle identity checks that need the native binary SHALL run only in opt-in generation paths.
+
+#### Scenario: Check task graph excludes oracle tasks
+- **WHEN** the task graph of `check` is computed
+- **THEN** it contains none of the fetch, native-build, fixture-generation, or native differential tasks
+
+#### Scenario: Verifier starting a process fails
+- **WHEN** a verifier run by `check` tries to start a process, including the cached `lbug_cli` with `--version`, or `check` depends on an external-command task that does not run under the guard
+- **THEN** the guard stops it with a non-zero exit and a diagnostic naming the verifier and the attempted command, or the build fails before running the task and names it
+
+#### Scenario: Cached oracle present on the machine
+- **WHEN** `check` runs on a machine whose local build cache contains the oracle binary and release tarball
+- **THEN** the catalog and node-scan verifiers check the tarball only by its recorded SHA-256 and never execute the binary
+
+### Requirement: Runtime dependency allowlist
+The repository SHALL commit a list of every external artifact (group, name, version) allowed on the distributable's runtime classpath, each with a non-empty reason and its license-text source. `check` SHALL fail when the resolved runtime classpath and the list differ in either direction or in version. Build-time generators and their dependencies MUST NOT reach that classpath; transitive artifacts serving only code paths Ladybug4j never calls SHALL be excluded by explicit, commented build rules.
+
+#### Scenario: Allowlist and classpath differ
+- **WHEN** a dependency change adds an external artifact to the resolved runtime classpath without an allowlist entry, an allowlisted artifact no longer appears, a resolved version differs from its entry, or an entry lacks a reason or license source
+- **THEN** `check` fails naming the added artifact, the stale entry, the artifact with both versions, or the incomplete entry
+
+#### Scenario: Only needed runtime artifacts
+- **WHEN** the runtime classpath of the distributable is resolved
+- **THEN** it contains `org.antlr:antlr4-runtime` and none of `org.antlr:antlr4`, `org.antlr:ST4`, `org.antlr:antlr-runtime`, `com.ibm.icu:icu4j`, `org.abego.treelayout:org.abego.treelayout.core`, `com.fasterxml.jackson.datatype:jackson-datatype-jsr310` or `commons-codec:commons-codec`, and every query, export, and test that passed before the exclusions still passes
+
+#### Scenario: Grammar generation is unchanged
+- **WHEN** the parser is generated twice by the build-time ANTLR tool
+- **THEN** both outputs are byte-identical and their normalized hash equals the committed generation record
+
+### Requirement: Self-contained distributable jar
+The build SHALL produce one reproducible jar, `ladybug4j-<version>-all.jar`, containing the project's runtime classes and every allowlisted artifact, with `Main-Class` set to the launcher, `Multi-Release: true`, and the `Add-Opens` and `Enable-Native-Access` attributes the engine needs. Classes MUST NOT be minimized, shaded, or relocated. Module descriptors and jar signatures SHALL be dropped.
+
+#### Scenario: Jar runs with only the vector module flag
+- **WHEN** the jar is started as `java --add-modules jdk.incubator.vector -jar ladybug4j-<version>-all.jar --support-matrix` on the pinned JDK
+- **THEN** startup validation passes and the printed matrix equals the committed `support-matrix.json` byte for byte
+
+#### Scenario: Deterministic assembly
+- **WHEN** two bundled artifacts register providers for the same `META-INF/services` interface, two inputs carry the same non-service path, and the jar is built twice from the same tree
+- **THEN** the service file lists both providers once each in a deterministic order; the build keeps the first input in a fixed classpath order or fails for a path the duplicate policy does not name; and the two jars are byte-identical
+
+#### Scenario: Module descriptors and signatures are dropped
+- **WHEN** the jar is assembled
+- **THEN** it contains no `module-info.class` at any versioned or unversioned path and no jar signature files
+
+### Requirement: Distributable jar license obligations
+The distributable jar SHALL carry `LICENSE`, `THIRD_PARTY_NOTICES.md`, the vendored `licenses/` texts, each distinct license text of the bundled artifacts once, and one combined `NOTICE` holding every bundled artifact's notice content. A bundled artifact that ships no license text SHALL have a vendored text named by its allowlist entry. No license text SHALL be silently dropped.
+
+#### Scenario: Identical license texts are stored once
+- **WHEN** several bundled artifacts ship byte-identical license texts
+- **THEN** the jar contains that text once, and `THIRD_PARTY_NOTICES.md` maps every bundled artifact to the license text it uses
+
+#### Scenario: Notices are combined, not overwritten
+- **WHEN** bundled artifacts ship `NOTICE` files with different contents
+- **THEN** the jar's single combined `NOTICE` contains each distinct notice text once, under a heading naming the artifacts that ship it, in a deterministic order
+
+#### Scenario: Differing license texts at one path
+- **WHEN** two bundled artifacts ship license files at the same path with different contents
+- **THEN** both texts are kept under distinct names, or the build fails naming the path
+
+#### Scenario: Artifact without bundled license
+- **WHEN** an allowlisted artifact's jar contains no license file
+- **THEN** its allowlist entry names a vendored text under `licenses/`, that file exists, it is packed into the jar, and `THIRD_PARTY_NOTICES.md` lists the artifact
+
+### Requirement: Python package standard commands
+The build SHALL provide one standard command that vendors the distributable jar into the Python package, one that builds the wheel, and one that runs the pytest suite in an environment installed from the lockfiles against the JDK 25 toolchain. `check` SHALL depend on the pytest command, which SHALL be skipped with a message naming what is missing, without failing `check`, when no CPython 3.11 or newer is available.
+
+#### Scenario: Pytest runs in check
+- **WHEN** `check` runs on a host with CPython 3.11 or newer
+- **THEN** the jar is vendored, the pytest suite runs, and a failing pytest test fails `check`
+
+#### Scenario: Python absent
+- **WHEN** `check` runs on a host without a CPython 3.11 or newer interpreter
+- **THEN** the pytest command is skipped with a message naming the missing interpreter and how to provide one, and every other check runs
+
+#### Scenario: Wheel contains the jar of the tree
+- **WHEN** the wheel command runs
+- **THEN** it vendors the jar built from the same tree first and produces a wheel containing it
+
+### Requirement: Python tests are bounded and hermetic
+The pytest suite SHALL run under a per-test timeout and an overall timeout of its Gradle task. It SHALL use only committed fixtures, MUST NOT start `lbug_cli` or load `liblbug`, and MAY start a child process only through one sanctioned helper that runs the current Python interpreter under a bounded wait that kills a child that does not end in time.
+
+#### Scenario: Hanging test or forbidden process
+- **WHEN** a pytest test exceeds its per-test timeout, or starts a process other than through the sanctioned helper, or loads `liblbug`
+- **THEN** the test fails with a timeout diagnostic naming it while the suite ends within the task's overall timeout, or the suite's guard fails it naming the attempted command or library

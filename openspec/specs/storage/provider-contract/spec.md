@@ -1,0 +1,381 @@
+# provider-contract Specification
+
+## Purpose
+
+The provider-neutral read contracts that the native Ladybug tables and the in-memory test sources implement today: projected node scans, visibility, masks and scan predicates, relationship adjacency and degree helpers, index lookups, statistics, and access-path disclosure.
+
+## Requirements
+
+### Requirement: Projected morsel scans
+A node table SHALL expose scans that take a column projection and emit ordered batches of at most the execution vector capacity, honouring the source's group boundaries, and synthesize the internal-ID column from the table ID and offsets as table-ID and offset struct-of-arrays buffers, without reading any page or creating an object per row. Unprojected columns MUST NOT be decoded, as decode counters show.
+
+#### Scenario: Full projection matches native output
+- **WHEN** all columns of a fixture node table are scanned
+- **THEN** emitted values, including nulls, equal the native oracle's read of the same table
+
+#### Scenario: Partial projection skips column decode
+- **WHEN** a scan projects one column of a multi-column table
+- **THEN** the decode counters show zero pages and zero values read for unprojected columns
+
+#### Scenario: Internal-ID column is synthesized
+- **WHEN** a scan includes the internal-ID column
+- **THEN** IDs are dense `(table ID, offset)` pairs derived from group geometry without page reads, and per-batch heap allocation does not grow with the batch's row count
+
+### Requirement: Committed visibility
+Node and relationship scans SHALL apply checkpointed committed visibility (per-vector insertion and deletion version records) before column decode or publishing children, so deleted rows never surface and untracked vectors are fully visible; relationship scans SHALL also honour deletions compacted into CSR header lengths and gaps. Transaction-local rows, update overlays, and visibility requiring WAL replay SHALL fail with the stable unsupported-feature diagnostic before any read.
+
+#### Scenario: Deleted rows never surface
+- **WHEN** fixture node and relationship tables have checkpointed deletions
+- **THEN** scans return exactly the surviving rows in a compacted ordered selection, and expansions and degrees omit exactly the deleted relationships, matching native output
+
+#### Scenario: Fully invisible morsel skips column decode
+- **WHEN** a morsel's rows are all invisible under committed visibility
+- **THEN** the scan emits no rows for it and the counters show no column pages read
+
+#### Scenario: Version records hide a relationship row
+- **WHEN** synthesized relationship version records mark a row deleted inside a valid CSR list
+- **THEN** the scan skips it and the cursor does not stall
+
+#### Scenario: Transaction-local reads are placeholders
+- **WHEN** a node or relationship scan is asked for transaction-local rows or update overlays
+- **THEN** it fails with the stable unsupported-feature diagnostic before any read
+
+### Requirement: Selection and semi-mask intersection
+A node scan SHALL accept pushed column predicates and an enabled semi mask, intersect them with committed visibility, and use chunked-group merged statistics (zone maps) to skip whole chunked groups before any page read. A range whose mask holds no masked offset MUST be skipped without column I/O, and predicate-driven scans MUST agree with native results.
+
+#### Scenario: Zone-map skip avoids decoding
+- **WHEN** a scan carries a pushed predicate proven false by a chunked group's merged statistics
+- **THEN** the group's pages are not read and the skip is reported in the counters
+
+#### Scenario: Semi-mask restricts output
+- **WHEN** a scan runs with an enabled semi mask covering a subset of offsets, and a morsel range contains no masked offset
+- **THEN** only masked rows are emitted, matching native output for the same predicate set, and no column page is read for the empty range, with the skip counted
+
+### Requirement: Scan accounting
+Every node and relationship scan SHALL count its I/O and copies (pages read and skipped with reason, chunked groups and segments skipped, bytes read, decompressed, and copied with a stable copy reason, values decoded, morsels or batches emitted, rows dropped by visibility, selection, masks, or predicates) and expose the counters per scan and in inspection reports. Repeated identical scans MUST report identical counters, and no copy SHALL go uncounted.
+
+#### Scenario: Counters are stable and complete
+- **WHEN** the same scan, and the same expansion and degree read, run twice over one fixture
+- **THEN** both runs report identical snapshots covering pages read and skipped with reasons, bytes read, decompressed and copied with reasons, values decoded, rows dropped by visibility and by neighbor masks, parents served, children emitted, and batches emitted
+
+#### Scenario: Copy counters reconcile
+- **WHEN** a fixture scan completes
+- **THEN** the sum of copied bytes by reason equals the bytes written into output buffers from page memory, as recomputed by the test from the emitted batches
+
+#### Scenario: Mask drops are attributed
+- **WHEN** a neighbor mask removes children from a batch
+- **THEN** the dropped-row count is recorded separately from visibility and predicate drops
+
+### Requirement: One-row node lookup
+A node table scan SHALL read the single row at a node offset, decoding its projected columns there only, applying committed visibility (no row when invisible), ignoring the semi mask and row filter, and leaving the opened range unchanged. An offset outside the table or a closed scan SHALL be rejected before any page access. The primary-key lookup operator SHALL read each resolved key's properties through it, so per-key cost does not grow with the window.
+
+#### Scenario: Lookup equals the scanned row
+- **WHEN** a scan looks up offsets in descending order across windows and node groups of a table with deleted rows, natively and through the in-memory source of the same fixture table
+- **THEN** each visible offset yields exactly the sequential scan's row of that offset, each deleted offset yields no row, both sources agree, and an opened range still emits its rows afterwards
+
+#### Scenario: Properties of looked-up nodes
+- **WHEN** a query extends from persons over `hasInterest` and returns `t.name`, planned as a primary-key lookup on `Tag` keyed by `t._ID`
+- **THEN** the plan keeps that lookup, and every key decodes only its own row of `t.name`
+
+### Requirement: Scan predicates with late materialization
+A node scan, and an extend's relationship scan, SHALL evaluate their scan predicates inside the scan: per batch they decode only the predicate columns, run fixed-width comparisons and null tests before string predicates, each class by ascending estimated pass fraction, ties in application order, and decode other projected columns only at survivors. Failing relationships drop with their neighbour IDs; a parent left without rows is not served, and no empty batch is published while input remains.
+
+#### Scenario: Selective string predicate
+- **WHEN** a scan of `Comment` carries the scan predicates `c.length > 1000` and `c.content CONTAINS 'World War II'`
+- **THEN** the length test runs first, `content` is decoded only for rows whose length passes, and the result equals the result without scan predicates
+
+#### Scenario: No row survives
+- **WHEN** no row of a batch passes the scan predicates
+- **THEN** no other projected column of that batch is decoded and no batch is emitted for it
+
+#### Scenario: Selective predicate runs first
+- **WHEN** a node scan carries two fixed-width scan predicates and the statistics estimate that the later-applied one keeps fewer rows
+- **THEN** the scan evaluates the later-applied one first, `EXPLAIN` lists the scan predicates in that order, and the result equals the result in application order
+
+#### Scenario: Parent whose relationships all fail
+- **WHEN** every relationship of one bound node fails the scan predicates and other bound nodes have passing relationships
+- **THEN** the batch's packed slices do not list that node, and the emitted rows equal an unfiltered extend followed by the same filter
+
+### Requirement: Sampled and owned scan predicates
+A node scan's predicates SHALL be sampled, with the filters above still applying each conjunct, or owned like an extend's error-free predicates: their filters are removed, `EXPLAIN` lists them on the scan, and they apply to every batch. Every other filter above a scan SHALL remain. Current default sampling: a worker stops applying sampled predicates once its sampled batches kept more than half their input, decodes the whole projection, and still samples every sixteenth batch.
+
+#### Scenario: Unselective sampled predicate
+- **WHEN** a node scan predicate that the filters above apply again keeps nine of every ten rows, under the default sampling policy
+- **THEN** after the first batch the scan applies it to one batch in sixteen, and the query's result is unchanged
+
+#### Scenario: Unselective owned predicates
+- **WHEN** an extend's owned predicate keeps nine of every ten relationships, and a node scan owns an error-free predicate that keeps nine of every ten rows
+- **THEN** both apply them to every batch, no filter above the node scan applies that conjunct, `EXPLAIN` lists it on the scan, and the results equal the unfused plans'
+
+#### Scenario: Filter over an extend disappears
+- **WHEN** `MATCH (a:F)-[e:E]->(b:G) WHERE e.weight < 100 RETURN count(*)` is mapped
+- **THEN** the physical plan has no filter between the extend and the aggregate, the extend lists `predicates=[...]` with the comparison, and the count equals the count with the filter applied above the extend
+
+### Requirement: Scan predicate pass estimates
+Scan predicate order SHALL come from one deterministic pass estimate, current default `1/NDV` or `0.01` for equalities, the `[min, max]` fraction for an ordered comparison with a folded literal (one column's comparisons estimated together over their intersection), `0.1` otherwise, from node-table statistics or a relationship table's unioned chunk statistics. Relationship column statistics SHALL feed only this order, never logical estimates or join or filter order; order never changes results.
+
+#### Scenario: Time window before amount threshold
+- **WHEN** an extend owns `t.ts >= timestamp('2024-10-01 00:00:00')`, `t.ts < timestamp('2024-10-03 00:00:00')` and `t.amount * 1.08 > 10000` over a relationship table with timestamp statistics
+- **THEN** the extend's `predicates=[...]` lists the two `t.ts` comparisons first and adjacent, `amount` is decoded only at relationships inside the window, and the result equals the result in application order
+
+#### Scenario: Two-sided window on one column
+- **WHEN** a scan carries `x >= 10` and `x < 20` over a column with range `[0, 100]`, and another fixed-width predicate estimated at `0.1`
+- **THEN** the two comparisons are estimated together at `0.1` as the fraction of `[min, max]` inside their intersection, run as adjacent stages in application order, and `x` is decoded once per batch
+
+#### Scenario: Parameter bound
+- **WHEN** an owned predicate compares a relationship property with a parameter
+- **THEN** it is estimated at the fixed selectivity and keeps its application order among ties
+
+#### Scenario: Logical plan unchanged
+- **WHEN** a query with filters over relationship properties is optimized with relationship column statistics present
+- **THEN** its logical estimates and its filter order equal those computed without them
+
+### Requirement: Conjuncts that may raise stay behind their guards
+Only conjuncts of the filters directly above a scan that read its output SHALL become scan predicates. A conjunct that may raise SHALL be taken by a node scan or an extend only together with every conjunct of its chain that precedes it in application order, evaluated after them on the rows they kept, so it never raises at a row where the filters alone would not evaluate it. Results, row counts, and errors SHALL equal the unfused plan's, the row reported as a decoded-window position.
+
+#### Scenario: A guard and the conjunct it guards are both owned
+- **WHEN** `MATCH (a:Person)-[s:studyAt]->(o:Organisation) WHERE s.classYear > 2000 AND s.classYear / 0 > 1 RETURN a.ID` is mapped, and a node scan owns `a.y > 0` then `a.x / a.y > 1`
+- **THEN** no filter stays, the extend lists `predicates=[GREATER_THAN(s.classYear,2000), GREATER_THAN(/(s.classYear,0),1)]` in that order, each division runs only where its guard holds, and a row with `a.y = 0` raises no error
+
+#### Scenario: A false or null guard keeps a failing conjunct from raising
+- **WHEN** an extend owns `e.x > 0.0` and then `1000 / e.w > 1`, and every relationship with `e.w = 0` has `e.x` null or negative, and a bound-side guard `e.w > a.id` precedes the division
+- **THEN** the query returns the rows of the filters alone and raises no error, the bound-side guard being owned with the division in that order
+
+#### Scenario: A failure at a kept row raises the unfused error
+- **WHEN** an extend owns `e.x IS NULL` and then `e.w * 1000000000000000 > 5`, and a relationship with a null `e.x` has `e.w = 10000000`
+- **THEN** the query fails with the same `LBJ-expression-evaluation-exception` error, naming the overflowing expression, that the unfused filters raise, and no batch of the extend is published
+
+#### Scenario: A guard the scan cannot take keeps the conjunct in its filter
+- **WHEN** a conjunct that may raise follows one the scan cannot take, such as `CASE WHEN id(e) <> id(a) THEN e.w ELSE 0 END > 0` over an ID layout before `1000 / e.w > 1` and the error-free `e.x > 10.0`, or a guard applied below a `WITH` projection
+- **THEN** both stay in their filters, the extend owns only `e.x > 10.0`, no scan predicate evaluates the division at an unguarded row, and the query fails or succeeds exactly as with the filters alone
+
+### Requirement: Scan predicate stages short-circuit
+Inside a scan, scan predicates SHALL be evaluated as successive stages with short-circuit semantics: a later stage sees only the rows earlier stages kept. For one plan and input, the row reference evaluator, the interpreted kernels, and the fused stages SHALL fail on the same queries with the same diagnostic, the row reference evaluator defining the reported node and row. `EXPLAIN` SHALL list scan predicates on the scan in evaluation order.
+
+#### Scenario: Backends report the same error
+- **WHEN** a scan owns a conjunct that may raise and that conjunct fails at several rows of a batch it is evaluated on
+- **THEN** the row reference evaluator, the interpreted kernels and the fused stages fail with `LBJ-expression-evaluation-exception` naming the same failing expression and row position, the node and row that the row reference evaluator reports
+
+### Requirement: Extend owns its predicates
+An extend SHALL own every conjunct of the filters directly above it that reads one of its relationship properties and otherwise only literals, parameters, and bound-side values (properties of another group that are flat or single-state there), `CASE` over them included, except conjuncts over a nested or ID layout value. Conjuncts reading another unflat group stay in their filter. Owned predicates run on every batch, listed by `EXPLAIN` as `predicates=[...]`.
+
+#### Scenario: A CASE score is owned
+- **WHEN** an extend sits under two timestamp comparisons and a `CASE ... END >= 2` conjunct over its relationship properties
+- **THEN** the extend owns all three conjuncts, and the result equals the oracle's
+
+#### Scenario: A relation predicate over the bound node is owned
+- **WHEN** a query filters `t.ts - a.createdAt < INTERVAL('7 days')` over an extend from `a` over `t`
+- **THEN** no filter stays above the extend, the extend lists the comparison in `predicates=[...]`, and the counts equal those of the filter applied above the extend
+
+#### Scenario: Flat and sibling relationships
+- **WHEN** a chain `(a)-[t1]->(b)-[t2]->(c)` flattens `t1`'s group before `t2` extends under `t2.w > t1.w`, and another plan extends `t1` and `t2` from the same bound node with a conjunct relating them
+- **THEN** the extend of `t2` owns the first conjunct, the second stays in a filter, and both results equal the unfused plans'
+
+### Requirement: Generated evaluation of owned extend predicates
+In the eager, tiered, and adaptive code generation modes each owned predicate stage of an extend SHALL be lowered by the kernel emitter to one fused stage bound once per worker; interpreted mode uses the build-time kernels. Bound-side values enter as flat inputs over one served parent's rows at a time, never copied per row. A stage the emitter cannot generate falls back to its interpreted evaluator with its reason reported. Both paths SHALL keep the same rows, validity, counters, and errors.
+
+#### Scenario: Generated and interpreted extend predicates agree
+- **WHEN** an extend owns error-free, raising, and bound-side predicate stages over a graph with hubs at, around, and above the batch capacity, null properties and bound values, bound nodes without relationships, windows shared by many low-degree parents, and failing rows behind false and null guards, in both directions
+- **THEN** the interpreted, eager and adaptive modes return the unfused plan's rows and, where a kept row fails, the same error at the same node and row
+
+#### Scenario: Eager mode binds one kernel per owned stage
+- **WHEN** a query whose extend owns two predicate stages is prepared in eager mode
+- **THEN** the code generation report lists both stages under the extend as generated, the extend stays a visible operator, and interpreted mode binds none
+
+#### Scenario: No allocation per window
+- **WHEN** a warm eager or interpreted execution evaluates owned predicates, bound-side stages included
+- **THEN** its worker allocates at most the batch shell budget per operator per served bound node and no native buffer per batch
+
+### Requirement: Relationship direction resolution
+A relationship table SHALL resolve its inner tables through the catalog, map `FWD` to bound source and neighbour destination and `BWD` to the reverse, and materialize only stored directions; self-relationships keep both directions distinct, and every resolved node table ID MUST exist in the snapshot. A direction not stored, and foreign, scan-function, or non-native relationship storage, MUST fail with the unsupported-feature diagnostic before allocating rows or reading pages.
+
+#### Scenario: Both directions expand correctly
+- **WHEN** a relationship table stores both directions, including one connecting a node table to itself
+- **THEN** `FWD` returns destination and `BWD` source neighbours for the same rows, each reads its own CSR collection, and neighbour IDs carry the correct endpoint table ID
+
+#### Scenario: One-direction storage is honored
+- **WHEN** a relationship table declares only `FWD` or only `BWD`, and a `FWD`-only table is asked to expand in `BWD`
+- **THEN** only the persisted direction is materialized without reading a second direction record, and the `BWD` request fails with the unsupported-feature diagnostic reading no relationship page
+
+#### Scenario: Unknown endpoint table is rejected
+- **WHEN** an inner relationship table references a node table absent from the decoded catalog or metadata
+- **THEN** opening the relationship group fails deterministically with the offending table and source location
+
+#### Scenario: Foreign relationship storage is unsupported
+- **WHEN** a relationship group declares a scan function, `ICEBUG_DISK` or `LANCE` storage, or another non-native format
+- **THEN** opening it fails with the stable unsupported-feature diagnostic before allocating rows or reading pages
+
+### Requirement: Packed one-hop expansion
+A relationship scan SHALL expand one selected bound internal-ID batch over contiguous adjacency ranges, serving parents in ascending offset order per node group, duplicates preserved, at most the vector capacity of children per batch, a longer list resuming on the next call. Each batch SHALL publish ordered parent positions over the bound domain (`ALL`, ordered `INDEXED`, or flat) with monotonic prefix offsets from zero, never flattening parents. The neighbour-ID column is mandatory.
+
+#### Scenario: High-degree list spans batches
+- **WHEN** a bound parent has a list longer than one output batch
+- **THEN** consecutive batches return every child exactly once in adjacency order and the parent resumes before the next parent is served
+
+#### Scenario: Multiple parents pack into one batch
+- **WHEN** several bound parents have short lists that fit in one output batch, some with no incident relationship, and one bound node appears at several selected positions
+- **THEN** their children pack into one batch with one ordered slice per served parent, empty parents appear in no slice, and the repeated node is served once per occurrence
+
+#### Scenario: Bound selection forms
+- **WHEN** the bound vector carries an ordered filtered selection, or is flat with one selected position
+- **THEN** the published parent positions refer to that bound domain with the children correctly associated, or the batch publishes one parent slice and its children
+
+#### Scenario: Flattened equivalence
+- **WHEN** a packed batch is explicitly flattened using its parent selection and prefix offsets
+- **THEN** the flattened rows equal a row-by-row reference expansion, and stale packed slices are unobservable in a later batch
+
+#### Scenario: Projection without neighbor ID is rejected
+- **WHEN** an expansion projection omits the neighbor-ID column
+- **THEN** the scan is rejected before any page read instead of publishing unidentifiable children
+
+### Requirement: Bound capture skipping nulls and other tables
+A relationship scan SHALL offer a capture mode in which null bound IDs and bound IDs of other node tables are skipped instead of rejected, so an extend can capture a whole bound batch once and serve only its own table's nodes; the strict mode SHALL keep rejecting them.
+
+#### Scenario: Mixed batch
+- **WHEN** a bound batch holds nodes of the scan's bound table, nodes of another table and a null
+- **THEN** the matching capture serves only the bound table's nodes and the strict capture fails before serving any
+
+### Requirement: Neighbor masks and projected relationship properties
+A relationship scan SHALL accept an enabled semi mask over neighbour offsets, short-circuit a mask with no masked offset before any decode, and intersect it after decoding neighbour IDs and before projected properties, emitting only masked children. It SHALL decode only projected property columns for surviving children, preserving nulls, never opening unprojected columns; rows between survivors that a dense row span covers MAY be decoded with them and count as decoded values.
+
+#### Scenario: Mask restricts packed children
+- **WHEN** a neighbor mask selects a subset of neighbor offsets, and another enabled mask has no masked offset
+- **THEN** only children with masked neighbors are emitted with prefix offsets describing the emitted slices, and the empty mask decodes no neighbor or property page, with the skip counted
+
+#### Scenario: Property projection skips unprojected columns
+- **WHEN** a scan projects one relationship property of a multi-property table, null for some relationships
+- **THEN** the counters show zero pages and values read for unprojected columns, and null children are marked null without reading bytes for a null string
+
+### Requirement: Degree and count helpers
+Helpers SHALL return the exact visible degree of a node in a stored direction and the sum of exact degrees over a contiguous bound-node range. A helper MAY read stored list lengths only when committed visibility tracks no hidden row and no neighbour mask applies, serving them from batch-decoded headers without data pages; otherwise it MUST count visible, masked rows. A helper MUST NOT claim a predicate-filtered count unless the predicate provably keeps every visible row.
+
+#### Scenario: Degree is exact after deletes and hidden rows
+- **WHEN** a deleted relationship was checkpointed out of a list, version records hide a row inside a list, or an enabled neighbor mask applies
+- **THEN** the degree equals the remaining native degree, counts only visible rows although the stored length is larger, or counts only masked visible neighbors
+
+#### Scenario: Range count matches expanded rows
+- **WHEN** a count helper is compared with the number of children produced by expanding the same node range
+- **THEN** both values agree for that direction and mask state
+
+#### Scenario: Unmasked count reads only header pages
+- **WHEN** a range count runs over a group whose visibility tracks no hidden row and no mask is enabled
+- **THEN** the counters show header pages read and no neighbor or property data page read
+
+### Requirement: Extend predicate compaction
+When a stage of an extend's predicates drops rows, the relationship scan SHALL move the values and validity of every fixed-width slot it already decoded to the surviving rows in place, with the rows, neighbour IDs, and prefix offsets it compacts, and SHALL NOT decode those slots again for the batch; variable-width slots decode again at the survivors. Moved bytes SHALL count as `COMPACT` copies, and freed validity bits SHALL be zero.
+
+#### Scenario: Two stages over a nullable property
+- **WHEN** two predicate stages over a nullable INT64 relationship property each drop rows of a batch that spans parents with long and short lists, one keeping the null rows and some valid rows
+- **THEN** the emitted rows, values and nulls equal an unfiltered scan followed by the same predicates, every kept null stays null and every kept value its own, and the scan reports a positive `COMPACT` byte count
+
+### Requirement: Read-only index contracts and key domain
+Index contracts SHALL cover constraints, definition types, index and storage info, entries, state, lookups, visibility, finalize, and checkpoint hooks; insert, delete, update, finalize-for-write, and checkpoint MUST fail as unsupported before durable state or files are touched. Keys SHALL be native physical values and order-preserving bytes, no `String` or boxed value per key; null keys never match; keys outside the accepted matrix make the index unavailable before reading it.
+
+#### Scenario: Contract inventory is complete
+- **WHEN** the storage support inventory is inspected and index mutation is invoked
+- **THEN** it names the read-only index contract, its vocabulary, storage info/entries, lookups, and lifecycle hooks, and the mutation fails before allocating a durable identifier or touching a file
+
+#### Scenario: Integer, date, and string keys
+- **WHEN** lookups use an `INT64` identifier, an `INT32` date key, and a `STRING` key or range bound
+- **THEN** numeric keys are compared in their native width without object conversion, and string equality and ordering use the UTF-8 byte view and the pinned native key encoding
+
+#### Scenario: Null and unsupported keys
+- **WHEN** a key vector position is null, and an index declares a key type outside the accepted matrix
+- **THEN** the lookup reports no match without probing index pages, and the index is marked unavailable before any content is read
+
+### Requirement: Equality lookups
+A primary-key lookup SHALL return the visible row offset for the key, a secondary lookup every visible offset in ascending node-offset order with duplicates across rows preserved; an absent key SHALL be a deterministic miss without error or fabricated offset, and a null primary key never matches. Duplicate visible primary keys and out-of-range offsets MUST fail.
+
+#### Scenario: Existing and missing keys
+- **WHEN** primary and secondary lookups run for keys that visible rows hold and for keys no visible row holds
+- **THEN** the primary lookup returns the row offset, the secondary every matching offset in ascending order, and the missing keys report a miss without an error
+
+#### Scenario: Duplicate primary key is corruption
+- **WHEN** a native or rebuilt primary index contains two visible rows for one key
+- **THEN** the lookup fails deterministically instead of choosing one
+
+#### Scenario: One duplicate is deleted
+- **WHEN** one row with a shared secondary key is invisible and another is visible
+- **THEN** only the visible row offset is returned
+
+### Requirement: Ordered range lookup
+An ordered index SHALL scan inclusive or exclusive lower and upper bounds, where an absent bound is unbounded, a present null-valued bound or a lower bound above the upper yields no rows, and a finite cap returns a deterministic key-then-offset prefix with the truncation reported. Range support SHALL be reported per index; a range lookup on an index without range support, a placeholder, or a `SCAN` fallback MUST fail with the unsupported-feature error before reading index content.
+
+#### Scenario: Bounds
+- **WHEN** range scans use inclusive and exclusive bounds, one absent bound, a null-valued bound, and a lower bound above the upper
+- **THEN** exactly the visible rows in the interval are returned, the absent side is unbounded, the null bound returns no rows without reading index content, and the inverted range returns no rows without error
+
+#### Scenario: Finite result cap
+- **WHEN** the range contains more rows than the requested cap
+- **THEN** a deterministic prefix under the index's key-then-offset order is returned and the truncation is reported
+
+#### Scenario: Hash primary index has no range
+- **WHEN** a range is requested from a hash-only primary index
+- **THEN** the index reports range unsupported and no hash slots are decoded
+
+### Requirement: Index visibility and row bounds
+Every index result SHALL be checked against the target table's row range and committed visibility before publication. Invisible rows MUST never surface, and a visible duplicate behind an invisible entry MUST still be returned.
+
+#### Scenario: Deleted row is hidden
+- **WHEN** the index points at a row hidden by checkpointed committed visibility, and an invisible and a visible entry share the requested key
+- **THEN** the hidden offset is not returned and the hidden-entry count is recorded, while the visible entry is returned
+
+#### Scenario: Out-of-range offset is rejected
+- **WHEN** an index entry points outside the target table's decoded row range
+- **THEN** the lookup fails deterministically before publishing that result
+
+### Requirement: Planning access-path metadata
+Each index SHALL expose planning metadata: target table and column, uniqueness, key type, equality and range support, declaration status, planned and effective access mode, and rebuild cost estimate; each node table SHALL report its effective primary-key mode `NATIVE`, `REBUILT`, or `SCAN` with the reason for `SCAN`. Reading metadata MUST NOT build or load an index. Opaque, unsupported, or unestablished indexes SHALL be unavailable for selection.
+
+#### Scenario: Equality and range metadata
+- **WHEN** a planner inspects a primary hash index and an ordered secondary index
+- **THEN** it sees unique equality without range support for the first, and non-unique equality and range support with the declared key type for the second
+
+#### Scenario: Opaque index is unavailable
+- **WHEN** an index type or layout is not established
+- **THEN** its metadata marks it unavailable and the planner cannot select it
+
+#### Scenario: Rebuild estimate without side effects
+- **WHEN** primary-key availability and index metadata are read for a table with a rebuildable index that is not yet built
+- **THEN** the metadata exposes the planned `REBUILT` mode and a rebuild memory estimate, and no rebuild memory is reserved
+
+### Requirement: Honest access-path disclosure
+An index's effective mode SHALL become `NATIVE` or `REBUILT` only after its load or rebuild completes, and be `SCAN` with the reason before first use, after eviction, and after a denied rebuild (entry limit included); a lookup on an index ended in `SCAN` MUST fail with the unsupported-feature error, never a miss. Every reported index or temporal-adjacency use SHALL name its mode, structure, and fallback reason; temporal adjacency is never `NATIVE`, which requires validated native pages.
+
+#### Scenario: Before first use and after eviction
+- **WHEN** a descriptor is read before any lookup, and after its rebuilt index was evicted and before the next lookup
+- **THEN** its planned mode is `NATIVE` or `REBUILT` and its effective mode `SCAN`, the second reason stating that the index was evicted and rebuilds on next use
+
+#### Scenario: Reported paths
+- **WHEN** lookups use a validated native index, an in-process rebuilt index, and no usable index or a denied rebuild
+- **THEN** the reports identify `NATIVE` with the index name, `REBUILT` with the rebuild reason, and `SCAN` with the precise fallback reason
+
+#### Scenario: No silent path switch
+- **WHEN** a native index fails or is unavailable
+- **THEN** the report discloses the resulting path rather than continuing to claim `NATIVE`, and query results agree across paths
+
+### Requirement: Temporal adjacency run-time fallback
+An extend or time-respecting search planned to use a temporal adjacency SHALL read every edge through the plain extend when the structure cannot be used at run time (memory denied, evicted between plan and use, or a build wait that timed out), with unchanged rows, and its operator profile SHALL report `SCAN` with the reason.
+
+#### Scenario: Memory denied or unavailable at start
+- **WHEN** the derived pool denies the memory of an extend's planned temporal adjacency, or a time-respecting search finds its temporal adjacency unavailable at its start
+- **THEN** it reads every edge, returns the same rows, and its profile reports `SCAN` with the reason
+
+### Requirement: Storage statistics
+A storage source SHALL report each node table's cardinality and per column an optional distinct-value estimate and an optional minimum and maximum, never guessed; a column without an estimate has an empty optimizer entry marked `HEURISTIC`. Per relationship table and stored direction it SHALL report row count, bound nodes with at least one edge, maximum degree, and whether every bound node has at most one edge, degrees counted with committed visibility.
+
+#### Scenario: Cardinality and directions match the fixture
+- **WHEN** statistics are read for every node and relationship table of the benchmark fixture database
+- **THEN** each cardinality and row count equals the manifest's count, and the maximum degree and active-node count equal those obtained by expanding every bound node
+
+#### Scenario: Missing estimate or range
+- **WHEN** a column's statistics have no distinct-value estimate, or no minimum and maximum, as for native `STRING` columns and columns with no non-null value
+- **THEN** the column reports none, its entry's source is `HEURISTIC` when the estimate is missing, and no value is guessed
+
+#### Scenario: Unique bound keys
+- **WHEN** a direction's maximum degree is at most one
+- **THEN** it reports unique bound keys
+
+#### Scenario: Header-only reads
+- **WHEN** native direction statistics are computed for a direction whose visibility tracks no hidden row
+- **THEN** the counters show only CSR header pages read

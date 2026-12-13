@@ -85,7 +85,7 @@ class NativeCatalogComparisonTest {
   }
 
   /**
-   * {@code storage/planner-statistics} "Column range matches native": Person's persisted ranges
+   * {@code storage/provider-contract} "Column range matches native": Person's persisted ranges
    * equal, bit for bit, the doubles native {@code v0.22.1} wrote, and its STRING columns persist
    * none.
    */

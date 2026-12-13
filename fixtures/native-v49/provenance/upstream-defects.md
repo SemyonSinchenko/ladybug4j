@@ -1,0 +1,70 @@
+# Native Ladybug v0.22.1 defects found while building Ladybug4j
+
+One table of the native defects Ladybug4j found, with their upstream status and what Ladybug4j does
+instead. Native is the oracle for format and for questions native answers correctly; it is not the
+specification where it is wrong. Status as last recorded (2026-12-10); "to report" means no upstream
+issue is known. When an upstream fix lands in a release that Ladybug4j targets, update the row.
+
+## Correctness risk inherited by the native reader
+
+| Defect | Upstream | Ladybug4j today |
+|---|---|---|
+| Hash-index slots written by a v0.22.1 checkpoint can make primary-key lookups miss | Fixed on upstream main after the tag, commit `e38232146` | **Inherited**: Ladybug4j probes native hash slots the way native does, so a lookup that misses natively also misses here. A rebuilt index (`I0`) does not have the defect. Not yet covered by a fixture or test |
+
+## Semantic defects (Ladybug4j diverges)
+
+| Defect | Upstream | Ladybug4j |
+|---|---|---|
+| `CASE x WHEN NULL` matches every row | #1549, fixed by PR #1554 (merged 2026-11-10, unreleased) | Standard semantics |
+| CASE evaluates every branch on all rows, so errors depend on other rows | #1549, fixed by PR #1558 | Each branch runs only on its own rows |
+| AND/OR without short-circuit; `x = 0 OR 10/x > 1` fails, depending on filter order | #1660, open | Own short-circuit rules; only error-free conjuncts move |
+| CASE simplification drops an aggregate | #1484, fixed | Guard |
+| `'abc' CONTAINS ''` returns false | Fixed upstream (`b786c7ea4`, before the tag) | Returns true |
+| NaN `<` / `<=` return true (`!(a >= b)`); zone maps prune NaN depending on neighbouring rows | to report | IEEE comparison |
+| GROUP BY / DISTINCT make one group per NaN row | to report | NaN equals NaN for grouping (top level; nested list keys still compare NaN unequal) |
+| ORDER BY puts -0.0 before -inf; `-nan` sorts among negatives | to report | Total order |
+| Exact numeric `=` goes through DOUBLE (`2^53+1 = 2^53`) | to report | Exact comparison |
+| `WITH a AS k, a AS j` returns columns `j, j` | to report | `k, j` |
+| List functions over ARRAY keep the ARRAY type | fixed upstream | `LIST(child)` |
+| `RETURN 5.x` silently returns `5`; unsigned negation wraps; INT128_MIN edge cases and casts wrap | to report | Fail or checked overflow |
+| ACYCLIC returns paths that reuse a node (upstream test pins 54 rows) | ask upstream | GQL ACYCLIC over v0..vL |
+| DECIMAL `+`/`-` never grow the integer digits (`9.5 + 0.5` overflows DECIMAL(2,1)) | to report | +1 integer digit, capped at 18 for INT64-backed decimals |
+| `TIMESTAMP('...+02')` ignores the UTC offset (other units apply it) | to report | Offset applied |
+| COALESCE fails depending on other rows in the batch | to report | Evaluated only where needed |
+| Top-k drops -0.0 depending on thread timing; top-k null boundary filter drops nulls | to report | Top-k = sort + window; nulls kept |
+| SIP semi mask placed below `ORDER BY ... LIMIT` in a WITH: 30 rows instead of 6 (repro below) | report status unknown | Semi masks never go below LIMIT, SKIP or top-k |
+| INTERSECT pairs parallel edges one to one (2 instead of 4 rows) | maintainer reporting; no issue number recorded | Cypher n x m |
+| INTERVAL `/ 0` crashes (SIGFPE), micros overflow crashes (SIGSEGV), `/ -1` gives 00:00:00, day counts wrap int32; DATE - DATE and TS - TS wrap | #1690, #1691, #1692 (maintainer) | Checked errors (Spark temporal semantics) |
+| Timestamp unit conversions wrap silently on overflow | to report | Fail |
+| Unflat mark-join probe drops rows with a null key (`discardNull`) | source-read only | Writes false |
+| `MAP_EXTRACT` and same-typed UNION export lose information | to report | Information kept (stored union tag wins) |
+| Negative small-precision decimals probably export wrongly through Arrow; some casts wrap | to report | Correct value or range error |
+| `CastToInt128` from floating point ignores the conversion result (undefined behaviour); C API nested DOUBLE goes through `std::stod("%f")` | to report | Fixtures captured with `lbug_value_get_double` |
+| `WITH p RETURN length(p)` fails at execution ("Cannot evaluate ... PROPERTY") | to report | Works |
+| Shared-expression alias mutation for `id(a) AS x` | quirk, not reported | Not reproduced |
+
+## Performance and robustness (no divergence needed)
+
+| Behaviour | Note |
+|---|---|
+| INT128 division loops bit by bit | `u64-expr` 34 s vs 0.57 s, `i128` 62 s vs 1.5 s on the typed workload; exclude from thesis geomeans |
+| Variable-length paths enumerate all paths before filtering | length-4 temporal class C queries exceed 600 s natively |
+| Buffer pool exhaustion on temporal `b02_fan_in_window_ctl` at `large`; timeouts at 4/16 load clients | native limits, not Ladybug4j defects |
+| q3 LSQB plan depends on libstdc++ `unordered_map` iteration order | accident, not copied |
+| Native times include about 10 % libcrypto checksum work; PROFILE timings are inflated | skews native-relative ratios slightly in native's disfavour |
+
+## Reproduction: SIP below a WITH top-k
+
+Run with the released `lbug_cli` v0.22.1 on an empty database; native returns 30 rows, the correct
+answer is 6.
+
+```cypher
+CREATE NODE TABLE P(id INT64, PRIMARY KEY(id));
+CREATE NODE TABLE Q(id INT64, PRIMARY KEY(id));
+CREATE REL TABLE LIKES(FROM P TO Q);
+UNWIND range(0, 2499) AS i CREATE (:P {id: i});
+UNWIND range(0, 39) AS i CREATE (:Q {id: i});
+MATCH (p:P), (q:Q) WHERE p.id < 200 AND p.id % 5 = 0 AND q.id = (p.id / 5) % 40 CREATE (p)-[:LIKES]->(q);
+CHECKPOINT;
+MATCH (a:P) WITH a ORDER BY a.id LIMIT 30 MATCH (a)-[:LIKES]->(q:Q) RETURN a.id, q.id ORDER BY a.id;
+```

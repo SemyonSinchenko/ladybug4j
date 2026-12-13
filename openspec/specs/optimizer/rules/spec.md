@@ -1,0 +1,475 @@
+# rules Specification
+
+## Purpose
+
+Turns a validated planner-output plan into an optimized logical plan through a deterministic sequence of rewrite passes (by default the native Ladybug `v0.22.1` pass order) plus configured opt-in and user rules: pushdowns, access paths, factorization, sideways information passing, top-k and specialized count and existence plans, all bound by the result guarantee.
+
+## Requirements
+
+### Requirement: Optimizer entry point
+The optimizer SHALL turn one bound statement and one statistics snapshot into one optimized logical plan, or throw. It MUST NOT mutate the bound statement, statistics or any input plan, access storage or allocate native memory. The returned plan SHALL have passed the before-physical-mapping checkpoint and carry estimates when statistics were usable. A pass whose plan fails a checkpoint SHALL fail optimization naming that pass and the checkpoint, keeping the cause.
+
+#### Scenario: Golden queries optimize
+- **WHEN** each golden query is optimized with statistics of the benchmark fixture database
+- **THEN** each result passes the before-physical-mapping checkpoint and carries a cardinality and cost estimate for every operator
+
+#### Scenario: Failure returns nothing
+- **WHEN** a pass produces a plan that fails a checkpoint
+- **THEN** optimization throws a planner invariant error naming the last pass that changed the plan and the checkpoint, keeping the original failure as its cause, and no partial plan is returned
+
+### Requirement: Default pass sequence
+The default pass sequence SHALL be the native `v0.22.1` `Optimizer::optimize` passes in native order, each implemented, partial or a placeholder, with optimizer-specific steps at fixed positions; the optimizer fixture manifest records every departure from native order. Every sequence SHALL be fixed and deterministic, strip every flatten before the rewrites, reconstruct factorization after every pass that adds, removes or replaces an operator, keep the checkpoint positions, and preserve results.
+
+#### Scenario: Pass list matches the recorded order
+- **WHEN** the optimizer's pass list is compared with the native pass order recorded in the optimizer fixture manifest
+- **THEN** every native pass appears once, in native order, with its native name and status, except where the manifest records a departure
+
+#### Scenario: Factorization follows distinct removal
+- **WHEN** the pass list is read
+- **THEN** the factorization rewrite runs after the aggregate-key-dependency pass and the unnecessary-distinct removal, so no flatten is placed for a removed distinct, and before the unnecessary-order-by removal
+
+#### Scenario: A reordered sequence keeps results
+- **WHEN** a test optimizes the golden queries with a sequence that repeats a pass or moves one later, keeping the ordering constraints
+- **THEN** every optimized plan passes the checkpoints, returns the reference result, and has the same explain text and trace on every run
+
+#### Scenario: No extra flattens
+- **WHEN** an optimized plan is stripped and reconstructed again
+- **THEN** the result is structurally equal to the optimized plan, flattens appearing only where an operator's flatten rule requires them or above SIP roots
+
+### Requirement: Validation checkpoint positions
+Validation SHALL run at the flatten-free checkpoint right before factorization reconstruction, at the after-factorization checkpoint after it, and before physical mapping at the end (planner/logical-query "Named validation checkpoints"). Checkpoints belong to positions, not to passes: a replaced pass keeps its position's checkpoint, and a pass inserted after a checkpointed position runs before that checkpoint.
+
+#### Scenario: Checkpoints run
+- **WHEN** a test pass inserted after factorization reconstruction removes a flatten-required operator's input flatness, and one inserted before it leaves a flatten in the plan
+- **THEN** the after-factorization and flatten-free checkpoints reject the plans, each naming the pass
+
+### Requirement: Pass trace
+Each optimization SHALL produce a deterministic trace listing every pass and configured rule in order with its status (implemented, partial, placeholder; built-in opt-in or user rule), whether it changed the plan (it returned a different root), and one reason line per decision taken or declined. A placeholder returns its input unchanged, is used only where skipping preserves results, and is listed by native name in the optimizer support output.
+
+#### Scenario: Unchanged pass
+- **WHEN** a pass whose rules match nothing runs
+- **THEN** it returns the same root object and the trace reports it as unchanged
+
+#### Scenario: Decision reasons
+- **WHEN** a query with a primary-key equality and hash joins is optimized
+- **THEN** the trace records the primary-key scan choice with its index mode, and each SIP decision with its direction or the rule that declined it
+
+#### Scenario: Deterministic trace
+- **WHEN** a query is optimized repeatedly and concurrently with equal statistics
+- **THEN** every result has identical explain text, estimates and trace
+
+#### Scenario: Placeholders listed
+- **WHEN** the optimizer support entries are read
+- **THEN** each native pass has exactly one entry, marked implemented, partial or placeholder as the trace reports it, a partial entry lists its placeholder sub-rules, the placeholders include the unwind, foreign-join, order-by pushdown and aggregate-key dependency passes, and the group-key predicate and correlated-subquery passes are implemented
+
+#### Scenario: Placeholder preserves results and user rules are listed
+- **WHEN** a plan is optimized with every placeholder pass, and a query with one user rule registered
+- **THEN** the interpreter returns the reference result, and the trace lists the user rule at its placement with its reason lines
+
+### Requirement: Optimization preserves results
+Every optimized plan SHALL return the reference plan's statement result on the seeded in-memory graphs, bags as bags and ordered results as sequences, for every pass prefix completed by factorization. Every built-in pass and opt-in rule SHALL preserve results; user rules are not bound by it, but every checkpoint SHALL still apply to their plans.
+
+#### Scenario: Golden equivalence
+- **WHEN** each golden query runs with its reference plan and its optimized plan on seeded graphs, including empty tables, nulls and cycles
+- **THEN** every pair returns the same statement result
+
+#### Scenario: Every pass preserves subquery results
+- **WHEN** every prefix of the default pass sequence, completed by factorization, runs over unnested, correlated, nested, negated and count subquery plans on seeded graphs with and without statistics
+- **THEN** each result equals the unoptimized plan's interpreter result
+
+#### Scenario: Opt-in built-in rules preserve results
+- **WHEN** the golden queries and the time-respecting differential queries run with every opt-in built-in rule enabled
+- **THEN** every result equals the reference result
+
+### Requirement: Only error-free conjuncts move
+Every filter chain SHALL have a reference order: the order the unoptimized plan applies its conjuncts, lowest first (bound order within one `WHERE` at one operator). A conjunct whose functions are all declared error-free MAY be reordered, pushed, fused and moved through deterministic projections freely. A conjunct that may raise SHALL raise only at rows where every preceding conjunct evaluable in its scope holds. Estimates and tie-breaks order only the free conjuncts.
+
+#### Scenario: A guard written first applies first
+- **WHEN** `MATCH (a:F) WHERE a.y <> 0 AND a.x / a.y = 2 RETURN a.x` is optimized with statistics or without them, over rows that include `a.y = 0`
+- **THEN** the division applies after `a.y <> 0`, although it is an equality, and the query returns its rows without an error
+
+#### Scenario: An error-free conjunct moves ahead of one that may raise
+- **WHEN** `MATCH (a:F) WHERE a.x / a.y = 2 AND a.id = 7 RETURN a.x` is optimized with statistics that estimate `a.id = 7` to keep fewer rows
+- **THEN** `a.id = 7` applies first, the division is evaluated only at the rows it keeps, and the rows equal those of the reference order
+
+#### Scenario: Conjuncts that may raise keep their written order
+- **WHEN** `MATCH (a:F) WHERE 10 / a.x > 1 AND 10 / a.y > 1 RETURN a.x` is optimized with statistics that estimate the second conjunct to keep fewer rows
+- **THEN** `10 / a.x > 1` applies first and `10 / a.y > 1` is evaluated only at the rows it keeps
+
+#### Scenario: Short-circuit guards
+- **WHEN** `WHERE t.x <> 0 AND 10 / t.x > 1` and `WHERE t.x = 0 OR 10 / t.x > 1` run over rows with `t.x = 0`
+- **THEN** both succeed
+
+### Requirement: Boolean folding
+The optimizer SHALL constant-fold `NOT`, `AND` and `OR` over literal Boolean and null operands with three-valued logic. A filter that folds to `true` SHALL be removed; one that folds to `false` or null SHALL replace its subtree with an empty result keeping the subtree's schema.
+
+#### Scenario: Contradiction
+- **WHEN** a plan filters on `p.lastName = "A" AND false`
+- **THEN** the filtered subtree becomes an empty result and the interpreter returns an empty result
+
+#### Scenario: Tautology
+- **WHEN** a plan filters on `true OR p.lastName = "A"`
+- **THEN** the filter is removed and results are unchanged
+
+### Requirement: Filter pushdown
+The optimizer SHALL push each filter down through filters, cross products and extensions to the lowest operator whose scope evaluates it. Re-applied filters SHALL be applied one at a time, each next the free conjunct with the lowest estimated output cardinality; ties, and every choice without statistics, keep equalities first, then the others, each in top-down plan order, the first applied lowest. A recursive extend and an `OPTIONAL_` cross product are barriers.
+
+#### Scenario: Filter reaches its scan
+- **WHEN** a plan applies a filter on `pl.name` above an extension
+- **THEN** after pushdown the filter sits directly above the scan of `pl`
+
+#### Scenario: Tied filters keep plan order
+- **WHEN** two non-equality filters on `c` (`c.length > 1000` above a `CONTAINS`) are re-applied, with statistics or without them
+- **THEN** `c.length > 1000`, the upper filter of the planner's chain, is applied first, below the `CONTAINS` filter, and results are unchanged
+
+#### Scenario: Filter order by selectivity
+- **WHEN** two equality filters on `p2.firstName` and `p2.lastName` are re-applied with statistics where `lastName` has more distinct values
+- **THEN** the `lastName` filter is applied first, and results are unchanged
+
+#### Scenario: Optional cross product is a barrier
+- **WHEN** a plan with a filter on the build side's variable directly above an `OPTIONAL_` cross product is optimized
+- **THEN** the filter stays above the cross product, which keeps its `OPTIONAL_` type and is not replaced by a hash join, while a `REGULAR` cross product keeps its push-down and replacement
+
+### Requirement: Filters stay above a WITH projection
+By default filter pushdown MUST NOT move a filter from above a projection to below it. A pass MAY move a conjunct below a projection by substituting each alias it reads with the projected expression when every substituted expression is deterministic, side-effect free and calls no random function, never past a skip, limit, top-k order-by, distinct or aggregate, under "Only error-free conjuncts move". The trace records each move.
+
+#### Scenario: Predicate over a plain carried value
+- **WHEN** `MATCH (a:Person) WITH a.ID AS id WHERE id = 1 RETURN id` is optimized with the default passes
+- **THEN** the filter `id = 1` stays directly above the first part's projection, and the scan of `a` carries no pushed predicate from it
+
+#### Scenario: Substitution through a deterministic projection
+- **WHEN** the same query is optimized with a pass that substitutes projected expressions
+- **THEN** the conjunct `a.ID = 1` may apply below the projection, the trace records the move, and the result equals the default plan's
+
+#### Scenario: Non-deterministic projected expression
+- **WHEN** a `WITH` projects an expression whose function is non-deterministic or calls a random function, and its `WHERE` reads that alias
+- **THEN** the conjunct stays above the projection
+
+#### Scenario: Operators that keep rows by position or group
+- **WHEN** `MATCH (a:Person) WITH a.ID AS id ORDER BY id LIMIT 3 WHERE id > 1 RETURN id` and `MATCH (a:Person) WITH DISTINCT a.firstName AS name WHERE name <> 'Jan' RETURN name` are optimized with a substituting pass
+- **THEN** the first filter stays above the limit, the second above the distinct, and both results equal the default plans'
+
+#### Scenario: Fallible conjunct stays behind an earlier filter
+- **WHEN** `MATCH (a:Person) WHERE a.ID <> 0 WITH a.ID AS id WHERE 100 / id > 1 RETURN id` is optimized with a substituting pass over a table holding a person with `ID` 0
+- **THEN** a moved `100 / a.ID > 1` is applied only to rows that passed `a.ID <> 0`, no division-by-zero error is raised, and the result equals the default plan's
+
+### Requirement: Group-key predicate pushdown
+For a filter above zero or more projections above an aggregate with grouping keys, the optimizer SHALL move every conjunct that reads only grouping keys and calls no random function below the aggregate, keeping the others above. A keyless aggregate MUST NOT receive a conjunct.
+
+#### Scenario: Key conjunct moves below the aggregate
+- **WHEN** `MATCH (a:Person)-[:knows]->(b:Person) WITH a.firstName AS name, COUNT(*) AS c WHERE name = 'Jan' AND c > 1 RETURN name, c` is optimized
+- **THEN** a filter `a.firstName = 'Jan'` applies below the aggregate and pushdown moves it to the scan of `a`, the filter `c > 1` stays above the projection, and results are unchanged
+
+#### Scenario: Keyless aggregate keeps its filter
+- **WHEN** `MATCH (a:Person) WITH COUNT(*) AS c WHERE c > 100 RETURN c` is optimized over a table of fewer than 100 rows
+- **THEN** the filter stays above the aggregate and the result is empty, not one row
+
+### Requirement: Index scan selection
+A single-table node scan with a primary-key equality to a constant SHALL become a primary-key scan when statistics report the index mode `NATIVE` or `REBUILT`, recording the mode and removing the equality filter and lookup candidate. A scan still plain SHALL become a secondary index scan on the first equality conjunct, in written order, of a non-primary-key property with a `NATIVE` or `REBUILT` ART index, removing that conjunct only. Otherwise scan and filter stay and the trace says why.
+
+#### Scenario: Native primary-key scan
+- **WHEN** a query filtering `post.ID = 962077547172` is optimized with a `NATIVE` primary-key index for `Post`
+- **THEN** the `post` scan is a primary-key scan with mode `NATIVE`, no filter applies `post.ID`, and the interpreter reads fewer property values than for the reference plan
+
+#### Scenario: Scan fallback
+- **WHEN** the same query is optimized with mode `SCAN`
+- **THEN** the scan and its filter stay, and the trace reports the scan fallback
+
+#### Scenario: Secondary index on a first name
+- **WHEN** a query matching `Person {firstName: "Justine"}` and filtering `lastName` is optimized with a native `Person_firstName_art` index
+- **THEN** the `p` scan is a secondary index scan on that index with key `"Justine"`, `lastName` stays a filter, and the estimate is unchanged
+
+#### Scenario: No index on the property
+- **WHEN** a scan's equality property has no ART index, or the statistics report mode `SCAN`
+- **THEN** the scan and its filter stay, and the trace says why
+
+### Requirement: Zone-map predicate hints
+The optimizer SHALL attach pushed predicates to node scans and extensions for every filter conjunct the column-predicate conversion accepts: a comparison of an operator's own property (without a cast) with a literal of its type in either operand order, timestamp constants folded from `timestamp('…')` or string casts included, and `IS NULL`/`IS NOT NULL`. `INTERVAL` properties get none. The filter applying each conjunct SHALL remain.
+
+#### Scenario: Hint attached
+- **WHEN** a query filtering `c.length > 100` is optimized
+- **THEN** the scan of `c` carries the pushed predicate `c.length > 100`, and a filter still applies it
+
+#### Scenario: Timestamp window on an extension
+- **WHEN** `MATCH (a:Account)-[t:Transfer]->(:Account) WHERE t.ts >= timestamp('2024-06-01 00:00:00') AND t.ts < timestamp('2024-06-02 00:00:00') RETURN count(*)` is optimized
+- **THEN** the extension carries both pushed predicates over `t.ts`, and filters still apply them
+
+#### Scenario: No hint
+- **WHEN** a filter compares two properties, uses `CONTAINS`, compares a `DATE` property with a `TIMESTAMP` constant, or compares `t.i > interval('1 day')` over an `INTERVAL` property
+- **THEN** no pushed predicate is attached for it, and the filter applies the comparison
+
+### Requirement: Projection pushdown
+After the other pushdowns, the optimizer SHALL remove from scans and extensions every property no operator above uses, keeping internal IDs needed by joins, masks or results and what an expressions scan reads in its accumulate.
+
+#### Scenario: Key property no longer read
+- **WHEN** a query is optimized with a primary-key scan of `post`
+- **THEN** the `post` scan no longer reads `post.ID`, and the interpreter reads fewer property values
+
+### Requirement: Limit pushdown
+When a literal limit sits above a distinct through projections, multiplicity reducers and accumulates only, the skip and limit SHALL be recorded on the distinct; when it sits above an inner hash join whose probe is a recursive extend and every source matches exactly one build row (build-to-probe SIP masks the input node, or the join was removed), skip plus limit SHALL be recorded on the extend. A lower limit caps at the upper skip plus limit. Limit operators remain; overflow records nothing.
+
+#### Scenario: Distinct cap
+- **WHEN** `RETURN DISTINCT p.firstName, p.lastName LIMIT 10` is optimized
+- **THEN** its distinct carries limit 10, the `LIMIT 10` operator remains, and the interpreter returns a result the naive evaluator accepts
+
+#### Scenario: Limit reaches the recursive extend
+- **WHEN** `MATCH (a:Person)-[:knows*1..3]->(b:Person) WHERE a.ID = 1 RETURN b.ID LIMIT 5` is optimized, and then with SIP prohibited for that join
+- **THEN** the first recursive extend carries limit 5 with the `LIMIT 5` remaining and 5 accepted rows, and the second carries no limit and the trace states why
+
+#### Scenario: Nested limits
+- **WHEN** `MATCH (a:Person) WITH DISTINCT a.firstName AS name LIMIT 10 RETURN name LIMIT 3` is optimized
+- **THEN** the distinct carries limit 3, both limit operators remain, and the result has 3 rows
+
+#### Scenario: Overflowing limits
+- **WHEN** skip plus limit overflows
+- **THEN** nothing is recorded and the trace states the overflow
+
+### Requirement: Top-k rewrite
+The optimizer SHALL fold a literal `LIMIT` above a multiplicity reducer above an optional projection above an order-by into that order-by as its skip and limit. A limit without a count SHALL stay.
+
+#### Scenario: Top-1 queries
+- **WHEN** queries ending in `ORDER BY … LIMIT 1` are optimized
+- **THEN** each order-by carries limit 1, no `LIMIT` or multiplicity reducer remains above it, and the interpreter returns the reference sequence
+
+### Requirement: Semi-mask SIP selection
+For each hash join not marked `PROHIBIT` whose probe child is not an accumulate, the optimizer SHALL apply build-to-probe SIP to an inner join when the build side has a filter or index scan or the probe cardinality exceeds the SIP ratio times the build's; otherwise, unless `PROHIBIT_PROBE_TO_BUILD` or the probe contains a recursive extend, probe-to-build SIP to an inner, left, mark or count join when probe qualification holds and the probe is the smaller side.
+
+#### Scenario: Filtered build masks the probe
+- **WHEN** a query whose hash-join build sides filter on names is optimized with fixture statistics
+- **THEN** each such join has build-to-probe SIP with a semi masker keyed on the join node, targeting scans of that node on the probe side
+
+#### Scenario: SIP reduces work
+- **WHEN** plans with SIP and the same plans without SIP run on seeded graphs where the build side filters keys
+- **THEN** both return the reference result, and the SIP plans produce strictly fewer probe-scan rows or expanded edges
+
+#### Scenario: Prohibited join
+- **WHEN** a hash join is marked `PROHIBIT`
+- **THEN** no semi masker is added for it and the trace names the prohibition
+
+#### Scenario: Left, mark and count joins
+- **WHEN** unnested optional legs and `EXISTS` subqueries whose build sides filter, and unnested optional legs, `EXISTS` and `COUNT` subqueries whose probe sides are smaller, are optimized with statistics
+- **THEN** the first get no probe-side masker, the second get probe-to-build SIP, and every result equals the plan without SIP for 1 and 3 workers
+
+#### Scenario: Correlated leg keeps the solver's SIP
+- **WHEN** a correlated expressions-scan optional leg or subquery is optimized
+- **THEN** the SIP pass adds no semi masker for its join
+
+#### Scenario: Probe-to-build is not chosen over a recursive extend
+- **WHEN** a recursive pattern's join qualifies for probe-to-build SIP and not for build-to-probe SIP
+- **THEN** no accumulate is added, the trace names the reason, and results equal the reference
+
+### Requirement: Semi-mask targets
+Targets SHALL be, in the owning join's opposite subtree: recursive extends whose bound node is the key node (`RECURSIVE_EXTEND_INPUT_NODE`), else whose neighbour is (`RECURSIVE_EXTEND_OUTPUT_NODE`); then plain key-node scans and extensions to it, never primary-key scans. For probe-to-build SIP, extensions below the minimum extend output (default 10,000) are dropped and untargeted. Intersections get probe-to-build node-scan masks, or build-to-probe probe-side masks when `PROHIBIT_PROBE_TO_BUILD`.
+
+#### Scenario: Index scan is not a target
+- **WHEN** the only scan of the key node in the opposite subtree is a primary-key scan
+- **THEN** no semi masker is added and the trace reports that no target exists
+
+#### Scenario: Small extension is not a target
+- **WHEN** probe-to-build SIP applies and the build side extends to the key node once above and once below the threshold
+- **THEN** the semi masker targets only the extension above the threshold, and results are unchanged
+
+#### Scenario: Recursive input and output nodes are masked
+- **WHEN** `MATCH (a:Person)-[:knows*1..2]->(b:Person) WHERE a.ID = 1 RETURN b.ID` is optimized with fixture statistics, and a recursive extend's neighbour is the key of a join whose other side filters it
+- **THEN** the first build side has a masker keyed on `a._ID` with target `RECURSIVE_EXTEND_INPUT_NODE` and the extend runs one source, and the second masker has target `RECURSIVE_EXTEND_OUTPUT_NODE`
+
+#### Scenario: Intersection build-to-probe masks
+- **WHEN** a cyclic query's chosen plan has an intersection marked `PROHIBIT_PROBE_TO_BUILD`, one of whose probe-side scans another masker already targets
+- **THEN** its probe-side node scans carry the build-to-probe maskers the optimizer fixture manifest records, the doubly targeted key gets no masker with the trace naming the declined mask, and results equal the plan without SIP
+
+### Requirement: Semi masks stay above operators that keep rows by position
+The semi-mask pass MUST NOT place a mask on a scan or extension below a limit, a skip, a top-k order-by, or a distinct capped at a number of groups, because filtering their input changes which rows they keep.
+
+#### Scenario: Top-k of a WITH followed by a join
+- **WHEN** `MATCH (a:P) WITH a ORDER BY a.id LIMIT 30 MATCH (a)-[:LIKES]->(q:Q) RETURN a.id, q.id` runs on the graph-values fixture database
+- **THEN** it returns the likes of the first 30 persons (6 rows)
+
+#### Scenario: Skip and limit of a WITH followed by a join
+- **WHEN** `MATCH (a:P) WITH a ORDER BY a.id SKIP 5 LIMIT 10 MATCH (a)-[:L]->(o:O) RETURN a.id` runs over an in-memory graph where only every fifth person has an `L` edge, with statistics that choose a build-to-probe semi mask
+- **THEN** the result is the persons 5 and 10, with 1 and 3 workers
+
+### Requirement: Redundant work removal
+The optimizer SHALL drop the side of an inner hash join that is a bare node scan with no properties, unless the kept side's join key may be null, and SHALL remove an order-by under a keyless aggregate of only `COUNT(*)` aggregates with no filter between them, keeping any top-k limit as a limit above a multiplicity reducer.
+
+#### Scenario: Bare join side dropped
+- **WHEN** a hash join's build side is a plain scan of a node with no properties
+- **THEN** that side is dropped and the interpreter returns the reference result
+
+#### Scenario: Bare side over an optional key kept
+- **WHEN** a plan whose inner hash join has a bare scan of `b` as one side and a left join adding `b._ID` as a build column as the other is optimized
+- **THEN** the inner join is not removed, and the result equals the unoptimized plan's
+
+#### Scenario: Order-by under a keyless aggregate
+- **WHEN** an order-by sits under a keyless aggregate of only `COUNT(*)` aggregates, with no filter in between, and then with another aggregate or a filter between them
+- **THEN** in the first case the order-by is removed with any top-k limit kept as a limit above a multiplicity reducer, and in the second it remains
+
+### Requirement: Unnecessary distinct removal
+The optimizer SHALL remove a distinct whose keys are internal IDs, or primary keys of a single-table scan, over a non-multiplying chain to a plain scan, running on the unfactorized plan before the factorization rewrite. A distinct over a primary key of a multi-table scan stays, since a primary key is unique only within its table.
+
+#### Scenario: Unnecessary distinct removed
+- **WHEN** a statement returns `DISTINCT p.ID` directly from a scan of `p`
+- **THEN** the distinct is removed, no flatten that only it required remains, and the interpreter returns the same bag
+
+#### Scenario: Distinct kept
+- **WHEN** a distinct over a multiplying chain, or `DISTINCT n.ID` from a scan of an unlabeled `n`, is optimized
+- **THEN** the distinct remains and the interpreter returns the reference result, also on graphs where tables share ID values
+
+### Requirement: Direct relationship count
+A keyless aggregate with one non-distinct `COUNT(*)` or count of the relationship ID, over a filter-free one-direction extension of a single-label relationship from a node scan with no properties, SHALL become `COUNT_REL_TABLE`; a keyless `COUNT(*)` over a filter-free linear chain of single-label extensions `COUNT_EXTEND_CHAIN`; and the two-hop negated-closing-edge shape `COUNT_ANTI_EDGE_CHAIN`. Recursive extends never qualify; the trace names a declining condition.
+
+#### Scenario: Direct count
+- **WHEN** `MATCH (a:Person)-[k:knows]->(b:Person) RETURN COUNT(*)` is optimized, and the same with a filter on `a`
+- **THEN** the first plan root's input is a `COUNT_REL_TABLE` for `knows` returning the edge count, and the second has none
+
+#### Scenario: Extend chain
+- **WHEN** a `COUNT(*)` over a chain of seven single-label hops without filters is optimized, and the same with a filter on an intermediate node
+- **THEN** the first root's input is a `COUNT_EXTEND_CHAIN` with the hand count and no path enumeration, and the second has none, the trace naming the filter
+
+#### Scenario: Anti-edge chain
+- **WHEN** a two-hop chain with a negated closing edge, an internal-ID inequality and a further hop under `COUNT(*)` is optimized, over a graph with a self-loop closing both ends, and then with a filter on the further hop's node
+- **THEN** the first root's input is a `COUNT_ANTI_EDGE_CHAIN` whose count equals the plan without the rewrite, and the second keeps its mark join and `NOT` filter with the trace naming the filter
+
+#### Scenario: Count over a recursive pattern
+- **WHEN** `MATCH (a:Person)-[:knows*1..2]->(b:Person) RETURN count(*)` is optimized
+- **THEN** no `COUNT_REL_TABLE` is created and the interpreter returns the reference count
+
+### Requirement: Existence rewrite
+For a keyless aggregate with one `COUNT` or `COUNT(DISTINCT)` consumed only as `> 0`, whose counted expression is `*` or provably non-null, the optimizer SHALL insert a limit of one row below the aggregate and remove the existence candidate. It MUST NOT apply when the counted expression may be null, including anything an optional match introduces, nor over a recursive extend.
+
+#### Scenario: Early exit
+- **WHEN** the self-reply existence query is optimized, and run on seeded graphs with and without a match and with many self-replies
+- **THEN** its aggregate reads from a `LIMIT 1` over the cycle-closing plan with the candidate gone and the rewrite in the trace, it returns the reference result, and it expands strictly fewer edges than the reference plan
+
+#### Scenario: Nullable count
+- **WHEN** an aggregate counting a nullable property, and `MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) RETURN COUNT(b) > 0`, are optimized
+- **THEN** no limit is inserted, and the trace states that the counted expression may be null
+
+### Requirement: Null-extending, mark and count joins in rewrites
+Every rewrite SHALL treat a `LEFT` join's build columns and the columns of an `OPTIONAL_` accumulate or cross product as possibly null. Limit and group-key pushdown SHALL stop at `LEFT`, `MARK` and `COUNT` joins; filters over a mark or count stay above their join; mark and count joins are never removed. Projection pushdown prunes unused `LEFT` build properties but not node IDs, projects no mark-join payload, and leaves `OPTIONAL_` accumulates unchanged.
+
+#### Scenario: Limit stops at a left or mark join
+- **WHEN** `MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) RETURN a.ID, b.ID LIMIT 3` and `MATCH (a:Person) WHERE NOT (a)-[:knows]->(:Person) RETURN a.ID LIMIT 3` are optimized
+- **THEN** no limit is pushed below either join, and the second returns three people without a `knows` edge
+
+#### Scenario: Unused optional payload pruned
+- **WHEN** `MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) RETURN a.ID` is optimized
+- **THEN** the left join carries no build property payload, its node internal IDs stay, and the result holds one row per match and one per unmatched person
+
+#### Scenario: Mark join kept and its filter stays above
+- **WHEN** `MATCH (a:Person) WHERE (a)-[:knows]->(:Person) RETURN a.ID`, and a plan filtering on `NOT` of a mark, are optimized
+- **THEN** the mark join remains, the filter stays above it, and the result equals the unoptimized plan's
+
+### Requirement: Correlated subquery unnest solver
+The `CorrelatedSubqueryUnnestSolver` pass SHALL, for each hash join (left, mark or count) whose probe child is an accumulate, set the dependency to `BUILD_DEPENDS_ON_PROBE` and the direction to `PROBE_TO_BUILD`, link every expressions scan in the build side to that accumulate, then solve the accumulate's child with the enclosing accumulate. An expressions scan left without an accumulate SHALL fail as a planner invariant violation.
+
+#### Scenario: Correlated optional leg is linked
+- **WHEN** `MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) RETURN a.ID, b.ID` is optimized
+- **THEN** the left join carries `BUILD_DEPENDS_ON_PROBE` and `PROBE_TO_BUILD`, its build side's expressions scan reads the probe side's accumulate, and the trace reports the pass as implemented
+
+#### Scenario: Chained and nested correlation
+- **WHEN** two chained correlated optional legs, correlated `EXISTS` and `COUNT` subqueries, and a correlated subquery nested in another are optimized
+- **THEN** each expressions scan is linked to the accumulate of its own join, never to another's
+
+#### Scenario: Unlinked expressions scan
+- **WHEN** a hand-built plan has an expressions scan outside the build side of a hash join over an accumulate
+- **THEN** the pass fails with a planner invariant error, never a user diagnostic
+
+### Requirement: Windowed extend access path
+With temporal adjacency `AUTO` or `EAGER`, an extend that owns a range conjunct on a supported relationship property SHALL plan the temporal adjacency when the conjunct's estimated pass fraction is at most the configured threshold, or when a bound is a parameter. The choice SHALL change no row, and `EXPLAIN` SHALL show it on the extend as `adjacency=REBUILT(<property>)`.
+
+#### Scenario: Narrow window
+- **WHEN** an extend owns `t.ts >= timestamp('2024-10-01') AND t.ts < timestamp('2024-10-03')` on a timestamp property and temporal adjacency is `AUTO`
+- **THEN** its `EXPLAIN` line shows `adjacency=REBUILT(ts)` and the query returns the rows of the plain extend
+
+#### Scenario: Whole-range window
+- **WHEN** the estimated pass fraction of the owned range is above the threshold, such as a window over the whole year of the data
+- **THEN** the extend reads every edge and its `EXPLAIN` line shows no adjacency
+
+#### Scenario: Predicate not owned
+- **WHEN** the range conjunct stays in a filter above the extend, because it reads a sibling list or may raise before it
+- **THEN** no temporal adjacency is planned for that extend
+
+### Requirement: Time-respecting path rewrite
+Before planning, each recognized, error-free time-respecting conjunct (graph/time-respecting-expansion) of a `MATCH` predicate SHALL move onto its recursive relationship's extend, so a path read only by those conjuncts is not tracked. The bound statement and every other conjunct stay unchanged.
+
+#### Scenario: The path-property probe disappears
+- **WHEN** a time-respecting path query with an increasing order and a window is planned
+- **THEN** the plan has no `PATH_PROPERTY_PROBE`, no path build sides and no `FILTER` over the path, and its `RECURSIVE_EXTEND` carries the condition
+
+#### Scenario: Endpoint filters stay
+- **WHEN** the same query with `a.id < 1000` is planned
+- **THEN** the `a.id` conjunct is still applied to the scan of `a`, and the extend carries the time-respecting condition
+
+### Requirement: Result form of a time-respecting extend
+A rewritten extend SHALL be marked only when every consumer is insensitive to multiplicity (a distinct projection, or an aggregate of only `DISTINCT`, `min` or `max` functions), looking only through filters, projections, node property reads, flattens and inner and optional hash joins: distinct-sources when nothing above reads its neighbour or length, else distinct-endpoints. Anything else, `LIMIT` and `SKIP` included, leaves it unmarked.
+
+#### Scenario: Forms are marked
+- **WHEN** a time-respecting query counting distinct sources, one returning a row-counting aggregate, and one returning distinct endpoints are explained
+- **THEN** their `RECURSIVE_EXTEND` lines show `form=distinct-sources`, no form, and `form=distinct-endpoints`
+
+#### Scenario: Row-counting consumers keep the walks
+- **WHEN** a marked form is changed to `count(*)`, to `sum(b.id)`, or to a `LIMIT` below its `DISTINCT`
+- **THEN** the extend is unmarked and the result equals enumerate-then-filter
+
+#### Scenario: Endpoint property read through a filter
+- **WHEN** the distinct-endpoints query with an added `WHERE b.id > 5` is explained
+- **THEN** its extend shows `form=distinct-endpoints` and the result equals enumerate-then-filter
+
+#### Scenario: An unknown operator blocks the mark
+- **WHEN** a `SKIP` or an `ORDER BY ... LIMIT` sits between a time-respecting extend and its `DISTINCT`
+- **THEN** the extend is unmarked
+
+### Requirement: Optimizer rule interface
+An optimizer rule SHALL have a unique name, a placement and a rewrite from plan root to plan root that reads only the plan and a read-only context (the statistics snapshot, the bound statement and the trace's reason lines; nothing reaching storage, native memory, execution state or another rule's state), and MUST NOT mutate its input. Built-in opt-in rules (currently `TimeRespectingOrderedSteps`, then `GeneratedTopK`) and user rules use it; default-sequence passes are not rules.
+
+#### Scenario: Opt-in rules are listed
+- **WHEN** the built-in opt-in rules are listed
+- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, each with its placement, and no pass of the default sequence appears in it
+
+#### Scenario: A rule cannot reach storage
+- **WHEN** the rule context type is inspected by the architecture test
+- **THEN** it exposes no storage, memory, governor or execution type
+
+### Requirement: Rule configuration per database
+The database options SHALL enable opt-in built-in rules by name and register user rule objects explicitly, each placed before or after a named pass of the default sequence (its anchor), rules at one anchor in registration order, never between a validation checkpoint and the pass it follows. An unknown rule name or anchor, or a name used twice or equal to a default-sequence pass, SHALL fail the open naming it, before any query runs.
+
+#### Scenario: Opt-in by name
+- **WHEN** a database is opened with the opt-in rule `TimeRespectingOrderedSteps` enabled
+- **THEN** the trace of a time-respecting path query lists that rule as changed, and the extend's `EXPLAIN` line shows `orderedSteps`
+
+#### Scenario: A rule name clashes
+- **WHEN** a user rule is named `FilterPushDownOptimizer`, or two user rules share a name
+- **THEN** the open fails naming the clashing name
+
+#### Scenario: Two rules at one anchor
+- **WHEN** two user rules are registered after the anchor of the top-k rewrite, first `x` then `y`
+- **THEN** the trace lists the top-k rewrite, then `x`, then `y`
+
+#### Scenario: Unknown anchor
+- **WHEN** a rule names an anchor the sequence does not have
+- **THEN** the database open fails naming the rule and the anchor, before any query runs
+
+### Requirement: A failing rule fails the query
+A rule that throws, or returns a plan that fails a validation checkpoint, SHALL fail the query with a planner error naming the rule, keeping the original failure as its cause; no partial plan SHALL be executed.
+
+#### Scenario: Throwing user rule
+- **WHEN** a user rule throws an unchecked exception for one query
+- **THEN** that query fails with the planner error naming the rule, and the next query that the rule leaves unchanged succeeds
+
+### Requirement: Configured sequences are deterministic
+For one database configuration the rule sequence SHALL be fixed, a statement's plan SHALL depend only on the statement, the statistics and that sequence, and no cached plan or generated stage SHALL be shared between databases with different rule sets. The configured rule set SHALL have an identity that discloses it, and removing the configured rules gives the default sequence in order.
+
+#### Scenario: Different rule sets do not share plans
+- **WHEN** one statement is prepared on two databases over the same files, one with an opt-in rule enabled
+- **THEN** the two plans differ where the rule applies, each database keeps planning with its own rules whichever prepared first, and both return equal results
+
+#### Scenario: A configured sequence keeps the default order
+- **WHEN** the pass list of a database with one opt-in rule and one user rule enabled is compared with the default sequence
+- **THEN** removing the two rules from it gives the default sequence in its order
+
+### Requirement: Generated top-k rule
+The built-in opt-in rule `GeneratedTopK`, placed after `TimeRespectingResultForm`, SHALL mark every top-k order-by, and the physical top-k sink of a marked order-by SHALL show `generatedStage` on its `EXPLAIN` line in every compilation mode. The mark SHALL choose only whether code generation builds the top-k stage (codegen/fused-stages), never the rows.
+
+#### Scenario: Top-k marked
+- **WHEN** `MATCH (t:T) RETURN t.id ORDER BY t.d DESC, t.id LIMIT 25` is optimized with `GeneratedTopK` enabled
+- **THEN** the trace lists the rule as changed with a reason line for the order-by, the sink's explain line ends with `generatedStage`, and the rows equal those without the rule

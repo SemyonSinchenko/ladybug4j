@@ -1,0 +1,54 @@
+# Proposal
+
+Depends on: 012-add-optimizer-rule-spi-v2, 005-add-continuous-benchmark-matrix.
+
+Status: draft stub from the 2026-12-11 reset; scope to be designed. Replaces draft 143.
+
+## Why
+
+Small containers, Spark executors and CLI use make cold start and preparation first-class costs
+again; the maintainer called cold start "an area of a clear win of native" (2026-11-17). Change
+150.0 measured, LDBC SF1, medians over 20 cold processes per query, one AWS session:
+
+- spawn to exit 1,107 ms at 4 workers against native 164 ms (6.8x): JVM to open 277 ms, open 162,
+  prepare 327, first execution 271;
+- at 1 worker 2,694 ms (16.4x): prepare 873 ms and first execution 627 ms, with C1 and C2 sharing
+  the CPU;
+- with a trained JDK AOT cache 762 ms (4.7x): open 114, prepare 222, first execution 115. Temporal
+  medium: 4,484 ms against 514 (8.7x), 4.0 s with the cache. Earlier sessions agree (124.1: 1,869 to
+  1,139 ms; 124.10: q17 992 to 609 ms). The cache was never adopted.
+
+Warm preparation also costs: prepare is 3.5-17 ms per query and q03h prepares in 10 ms but executes
+in 1.1 ms (150.0); on change 47's SF0.1 profiles the optimize phase alone took 2.6-38.1 ms (q07
+38.1, q10 25.9; draft 143). Draft 143's candidate hot spots were never audited: structural
+`equals`/`hashCode` on plan trees during enumeration, repeated subplan costing and cardinality
+estimation, allocation in the join-order dynamic program. Other unfollowed leads: a phase table in
+the session profile (change 42 risks), ANTLR SLL-first parsing and DFA warm-up (change 11), and a
+cold first-execution regression (q01 83 to 117 ms) dropped in change 132.
+
+## What Changes
+
+- Ship a trained JDK AOT cache with the distribution and the CLI; the training workload and its
+  refresh are part of the build.
+- A phase table (parse, bind, plan, optimize, map, codegen) in the profile and the client session.
+- Fix measured planner hot spots under the plan-time hot-path rules; an enumeration-work budget
+  (subplans enumerated and costed) pinned per regression shape, not time.
+- Prepared re-execution skips planning; a test checks it.
+- Measure single-worker cold compile contention and parser warm-up; fix what the profile shows.
+
+## Non-goals
+
+- Native image (assessed in 011, re-measured in 005); plan changes for speed (018).
+- Retaining operator state across executions (008).
+
+## Capabilities
+
+### Modified Capabilities
+- `main/client-session`, `main/observability`: phase table.
+- `optimizer/rules`, `planner/logical-query`: enumeration-work budget, cached identities.
+- `parser/cypher`: parser warm-up, if adopted.
+- `project/build`, `python/cli`: AOT cache in the distribution and CLI.
+
+## Impact
+
+`main`, `planner`, `optimizer`, `parser`, `build-logic`, `python` (CLI launcher), `benchmark` (cold cells).

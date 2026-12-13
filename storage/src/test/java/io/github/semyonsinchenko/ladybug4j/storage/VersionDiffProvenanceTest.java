@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
- * The {@code format/native-v49} "Audited paths are complete" scenario: {@code
+ * The {@code format/ladybug-profiles} "Audited paths are complete" scenario: {@code
  * provenance/version-47-to-49-diff.md} names every decoded serialization path either as changed,
  * with a committed exercising fixture, or as audited and unchanged.
  */

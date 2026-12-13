@@ -27,9 +27,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * The `function/byte-strings` row-domain requirements over the build-time string kernels that
- * queries run: position-preserving projections, selection-refining filters, explicit counted
- * compaction, sliced inputs, selection-form equivalence and cancellation between batches.
+ * The `function/strings` row-domain requirements over the build-time string kernels that queries
+ * run: position-preserving projections, selection-refining filters, explicit counted compaction,
+ * sliced inputs, selection-form equivalence and cancellation between batches.
  */
 class StringPredicateRowDomainTest {
 

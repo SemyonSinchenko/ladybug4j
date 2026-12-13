@@ -11,20 +11,16 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
  * Pins the contract type tables against Ladybug {@code v0.22.1} (citations in {@code
  * fixtures/native-v49/provenance/contract-types-native-facts.md}) and the support assignment
- * against the archived changes.
+ * against the change history index.
  */
 class TypesTest {
 
@@ -143,8 +139,6 @@ class TypesTest {
       EnumSet.of(LogicalTypeId.ANY, LogicalTypeId.POINTER);
   private static final Set<LogicalTypeId> NONE = EnumSet.noneOf(LogicalTypeId.class);
 
-  private static final Path CHANGES = Path.of("../openspec/changes");
-
   @Test
   void logicalCodesNamesPhysicalTypesAndArrowFormatsMatchTheTag() {
     assertEquals(LOGICAL.length, LogicalTypeId.values().length);
@@ -249,12 +243,7 @@ class TypesTest {
 
   @Test
   void provenanceNamesExactlyOneChangeDirectory() throws IOException {
-    List<String> directories = new ArrayList<>();
-    try (Stream<Path> archived = Files.list(CHANGES.resolve("archive"));
-        Stream<Path> active = Files.list(CHANGES)) {
-      archived.filter(Files::isDirectory).forEach(p -> directories.add(p.getFileName() + ""));
-      active.filter(Files::isDirectory).forEach(p -> directories.add(p.getFileName() + ""));
-    }
+    List<String> directories = ChangeDirectories.names();
     for (LogicalTypeId id : LogicalTypeId.values()) {
       String change = id.since().replace('.', '-');
       String pattern = "(\\d{4}-\\d{2}-\\d{2}-)?" + change + "-[a-z].*";

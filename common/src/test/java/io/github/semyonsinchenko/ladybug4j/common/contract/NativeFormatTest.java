@@ -14,22 +14,17 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexTyp
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.MaskPolarity;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
  * Pins the native format table against Ladybug {@code v0.22.1} (citations in {@code
  * fixtures/native-v49/provenance/contract-format-and-limits-native-facts.md}) and the codec support
- * assignment against the archived changes.
+ * assignment against the change history index.
  */
 class NativeFormatTest {
-
-  private static final Path CHANGES = Path.of("../openspec/changes");
 
   @Test
   void formatConstantsMatchTheTag() {
@@ -125,12 +120,7 @@ class NativeFormatTest {
 
   @Test
   void codecProvenanceNamesExactlyOneChangeDirectory() throws IOException {
-    List<String> directories = new ArrayList<>();
-    try (Stream<Path> archived = Files.list(CHANGES.resolve("archive"));
-        Stream<Path> active = Files.list(CHANGES)) {
-      archived.filter(Files::isDirectory).forEach(p -> directories.add(p.getFileName() + ""));
-      active.filter(Files::isDirectory).forEach(p -> directories.add(p.getFileName() + ""));
-    }
+    List<String> directories = ChangeDirectories.names();
     for (CompressionType row : CompressionType.values()) {
       String pattern = "(\\d{4}-\\d{2}-\\d{2}-)?" + row.since().replace('.', '-') + "-[a-z].*";
       long matches = directories.stream().filter(name -> name.matches(pattern)).count();

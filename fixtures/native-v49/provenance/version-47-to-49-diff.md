@@ -3,7 +3,7 @@
 This file is the complete list of serialization paths Ladybug4j decodes, audited between tags
 `v0.21.1` and `v0.22.1` of the `ladybug/` checkout with `git -C ladybug diff v0.21.1 v0.22.1 --
 <paths>` and by reading every serialize/deserialize body at `v0.22.1`. A test checks it for the
-"Audited paths are complete" scenario of `format/native-v49`: the table must keep one row per
+"Audited paths are complete" scenario of `format/ladybug-profiles`: the table must keep one row per
 decoded path, `Status` is exactly `changed` or `audited-unchanged`, and every `changed` row names at
 least one existing path under `fixtures/native-v49/` in backticks. Source locations are paths
 relative to `ladybug/` with line numbers at `v0.22.1`. The gate column gives the storage version

@@ -15,7 +15,7 @@ location or an `EXPLAIN` capture in each `## H<n>` section.
 
 Verdict H1: rejected
 
-The verdict follows the rule of the `benchmark/temporal-workload` spec (requirement
+The verdict follows the rule of the `benchmark/workloads` spec (requirement
 "Adjacency order and relationship statistics facts", scenario "Statistics prune edges"):
 native rel scans do skip a relationship chunk by its merged minimum and maximum. The skip unit
 is a whole node group, so in practice it skips nothing for a window inside the data's range;

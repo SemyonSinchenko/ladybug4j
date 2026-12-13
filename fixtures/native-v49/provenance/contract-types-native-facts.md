@@ -163,7 +163,7 @@ for the logical/physical pairing").
 ### Provenance
 
 - `SCAN` = `"07"`: the archived 07 spec
-  (`archive/2026-10-21-07-read-node-columns/specs/storage/native-node-scan/spec.md:60`) decodes "the
+  (`archive/2026-10-21-07-read-node-columns/specs/storage/native-ladybug/spec.md:60`) decodes "the
   benchmark fixed-width column types `INT64` and `DATE`, plus any other fixed-width physical type
   whose value body the shared serialized-type vocabulary already supports". `git log -S
   LOGICAL_UINT8 -- storage/src/main` first shows the unsigned/float pairings in commit `62efbbe`
@@ -184,7 +184,7 @@ non-decoded rows as declared property types:
 The archived record and the fixtures claim less:
 
 - The archived 06 spec
-  (`archive/2026-10-19-06-read-catalog-and-metadata/specs/catalog/native-metadata-read/spec.md:94-98`)
+  (`archive/2026-10-19-06-read-catalog-and-metadata/specs/storage/native-ladybug/spec.md:94-98`)
   decodes "`INT64`, `STRING`, and `DATE` as concrete metadata-only types, and `TIMESTAMP` as a parsed
   frame with explicit value-unsupported status". It names no other metadata-only type.
 - When this decision was taken (change 28), the catalog fixtures declared only `INT64`, `STRING`,
