@@ -1,0 +1,77 @@
+{
+  "schema": "ladybug4j.benchmark-queries/1",
+  "queries": [
+    {
+      "name": "ic01-friends-by-name",
+      "path": "ic01-friends-by-name.cypher"
+    },
+    {
+      "name": "ic02-recent-friend-posts",
+      "path": "ic02-recent-friend-posts.cypher"
+    },
+    {
+      "name": "ic03-fof-posts-in-countries",
+      "path": "ic03-fof-posts-in-countries.cypher"
+    },
+    {
+      "name": "ic04-friend-post-tags",
+      "path": "ic04-friend-post-tags.cypher"
+    },
+    {
+      "name": "ic05-fof-forums",
+      "path": "ic05-fof-forums.cypher"
+    },
+    {
+      "name": "ic06-fof-tag-cooccurrence",
+      "path": "ic06-fof-tag-cooccurrence.cypher"
+    },
+    {
+      "name": "ic07-recent-likers",
+      "path": "ic07-recent-likers.cypher"
+    },
+    {
+      "name": "ic08-recent-replies",
+      "path": "ic08-recent-replies.cypher"
+    },
+    {
+      "name": "ic09-fof-recent-comments",
+      "path": "ic09-fof-recent-comments.cypher"
+    },
+    {
+      "name": "ic11-fof-job-referral",
+      "path": "ic11-fof-job-referral.cypher"
+    },
+    {
+      "name": "ic12-friend-expert-replies",
+      "path": "ic12-friend-expert-replies.cypher"
+    },
+    {
+      "name": "ic13-shortest-path",
+      "path": "ic13-shortest-path.cypher"
+    },
+    {
+      "name": "bi01-comment-length-buckets",
+      "path": "bi01-comment-length-buckets.cypher"
+    },
+    {
+      "name": "bi02-tag-window",
+      "path": "bi02-tag-window.cypher"
+    },
+    {
+      "name": "bi03-top-commenters",
+      "path": "bi03-top-commenters.cypher"
+    },
+    {
+      "name": "bi04-country-tag-pairs",
+      "path": "bi04-country-tag-pairs.cypher"
+    },
+    {
+      "name": "bi05-forum-post-likes",
+      "path": "bi05-forum-post-likes.cypher"
+    },
+    {
+      "name": "bi06-reply-chains",
+      "path": "bi06-reply-chains.cypher"
+    }
+  ]
+}

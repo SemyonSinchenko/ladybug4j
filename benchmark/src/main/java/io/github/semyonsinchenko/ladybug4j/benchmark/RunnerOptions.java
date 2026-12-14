@@ -200,7 +200,8 @@ record RunnerOptions(
                                  For measurements only. Names:
                                  region.chunkBytes, join.chunkShift,
                                  join.hashPartitionBits, join.directDensity,
-                                 join.directEnabled, aggregate.directorySlots,
+                                 join.directEnabled, join.vectorIdHash,
+                                 aggregate.directorySlots,
                                  codegen.tieredThreshold,
                                  codegen.adaptiveTimeBudgetMillis,
                                  codegen.vectorFlavors,

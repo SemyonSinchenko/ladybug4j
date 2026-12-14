@@ -1,7 +1,7 @@
 # benchmark/perf-harness Specification
 
 ## Purpose
-Defines the bounded, reproducible measurement harness: the JMH command with presets, the single-query profile command, the engine-neutral benchmark runner protocol that the Java runner and the native Ladybug runner both follow, the result documents, the dataset manifest with its offline check, the compatibility check, and the remote session kit's checked rules.
+Defines the bounded, reproducible measurement harness: the JMH command with presets, the single-query profile command, the engine-neutral benchmark runner protocol that the Java runner and the native Ladybug runner both follow, the result documents, the dataset manifest with its offline check, the compatibility check, and the benchmark matrix kit that runs both engines side by side from committed plans, with its report and warm attribution profiles.
 
 ## Requirements
 
@@ -106,11 +106,11 @@ The Java runner SHALL accept a per-query memory limit in measurement and load mo
 
 #### Scenario: Allowlist
 - **WHEN** the runner's accepted engine options are listed, and the runner is started with `--engine-option buffer.pool=1g`
-- **THEN** they are exactly `region.chunkBytes`, `join.chunkShift`, `join.hashPartitionBits`, `join.directDensity`, `join.directEnabled`, `aggregate.directorySlots`, `codegen.tieredThreshold`, `codegen.adaptiveTimeBudgetMillis`, `codegen.vectorFlavors`, `scheduler.rowsPerWorker`, `execution.vectorCapacity`, `database.exclusiveReads`, `adjacency.temporal` and `optimizer.rules`, and the unknown option exits with an error naming them and runs no query
+- **THEN** they are exactly `region.chunkBytes`, `join.chunkShift`, `join.hashPartitionBits`, `join.directDensity`, `join.directEnabled`, `join.vectorIdHash`, `aggregate.directorySlots`, `codegen.tieredThreshold`, `codegen.adaptiveTimeBudgetMillis`, `codegen.vectorFlavors`, `scheduler.rowsPerWorker`, `execution.vectorCapacity`, `database.exclusiveReads`, `adjacency.temporal`, `graph.timeRespecting.sourceBatch`, `graph.timeRespecting.resultForms`, `graph.timeRespecting.dominance` and `optimizer.rules`, and the unknown option exits with an error naming them and runs no query
 
 #### Scenario: Options reach every process
-- **WHEN** the runner runs with `region.chunkBytes=1048576`, `scheduler.rowsPerWorker=65536`, `database.exclusiveReads=true`, or `adjacency.temporal=off`
-- **THEN** every process uses that chunk size, one worker per 65,536 source rows up to the thread count, exclusive reads, or temporal adjacency `OFF`, the document's settings list the option, and a rows-per-worker value outside 1 to 16,777,216 or an adjacency value other than `off`, `auto` or `eager:<table.property,...>` is rejected before any query
+- **WHEN** the runner runs with `region.chunkBytes=1048576`, `scheduler.rowsPerWorker=65536`, `database.exclusiveReads=true`, `join.vectorIdHash=true`, or `adjacency.temporal=off`
+- **THEN** every process uses that chunk size, one worker per 65,536 source rows up to the thread count, exclusive reads, the vector internal-ID hash in hash joins, or temporal adjacency `OFF`, the document's settings list the option, and a rows-per-worker value outside 1 to 16,777,216 or an adjacency value other than `off`, `auto` or `eager:<table.property,...>` is rejected before any query
 
 ### Requirement: Query file
 A query file SHALL list named queries; each entry has a unique name, its Cypher text inline or as a path relative to the query file, and optional parameter values: a JSON integer is an `INT64`, a string a `STRING`, a Boolean a `BOOL`, `null` an untyped null, and `{"date": "YYYY-MM-DD"}` a `DATE`. A malformed file, a duplicate or empty name, an entry with both or neither text form, or an unreadable query path SHALL fail with code 2 before any fork, naming the entry.
@@ -353,15 +353,15 @@ A load run SHALL write one JSON document, schema `ladybug4j.load-result/1`, with
 - **THEN** one worker process runs four native connections concurrently, and the load document has `engine` set to `native` and the same fields as the Java runner's
 
 ### Requirement: Noise rule for recorded numbers
-A recorded performance number SHALL carry its spread and its session's stability verdict. A session SHALL be stable when every calibration median is within the configured median drift of the first and each calibration's spread is at most the configured spread. A number outside the acceptance rule of the comparison covering it, or from an unstable session, or uncovered with spread above the configured spread, SHALL be labelled noisy. No decision SHALL rest on a noisy number.
+A recorded performance number SHALL carry its spread and its session's stability verdict. A matrix session SHALL be stable for a workload when the geomean of its noise twin against its cell is within the configured median drift of 1. A number outside the acceptance rule of the comparison covering it, or from an unstable session, or uncovered with spread above the configured spread, SHALL be labelled noisy. No decision SHALL rest on a noisy number.
 
 #### Scenario: Noisy number
 - **WHEN** a query's `(p95 - median) / median` is 8 % in a stable session, under a configured spread of 5 %, and no comparison covers the number
 - **THEN** the report lists the number with its spread and the label noisy, and no decision rests on it
 
 #### Scenario: Drifting session
-- **WHEN** the last calibration's median is 6 % above the first's, under a configured median drift of 3 %
-- **THEN** every number of the session is labelled noisy
+- **WHEN** a workload's noise twin measures a geomean of 1.06 against its cell, under a configured median drift of 3 %
+- **THEN** every number of that workload in the session is labelled noisy
 
 #### Scenario: Comparison states its own rule
 - **WHEN** a comparison accepts a ratio from per-fork medians when every fork stays within its stated threshold, and one fork exceeds it
@@ -448,61 +448,94 @@ A query the engine cannot run yet SHALL be listed in the manifest as excluded wi
 - **WHEN** an excluded query no longer fails with its listed diagnostic, or a known failure matches its native result
 - **THEN** the check fails and tells the user to capture and record the native result, or to remove the known-failure entry
 
-### Requirement: Session kit profiles
-The remote session kit SHALL support named profiles, each fixing ordered phases with bounds, a session bound, a drop order, never-dropped phases, and the datasets each phase reads. Before each phase, while pending bounds exceed the remaining time, it SHALL drop pending items in drop order, recording each; never-dropped phases still run. The dataset phase SHALL build only the datasets its phases read. A cell whose longest time exceeds the rest of its phase SHALL be skipped, recording why.
-
-#### Scenario: Budget runs short
-- **WHEN** a profile's pending bounds exceed the remaining session time before a phase, until the drop order is exhausted
-- **THEN** the first pending item of the drop order is dropped and recorded and the check repeats before the phase starts, and the phases marked never-dropped still run, each under its own bound
-
-#### Scenario: Profile consistency
-- **WHEN** the kit's offline check, run by `check`, reads a profile
-- **THEN** every item in its drop order names a phase, phase part or declared tag, no never-dropped phase is in the drop order, phase names are unique, and every phase names the datasets it reads
-
-#### Scenario: Only needed datasets and cells
-- **WHEN** a profile none of whose phases reads temporal `medium` or `large` runs its dataset phase, and a typed cell whose longest time is 50 minutes would start with 10 minutes left in its phase
-- **THEN** neither dataset is built, and the cell does not start, its skip is recorded with both times, and the phase's next cell is considered
-
 ### Requirement: Session idle-state record
-A remote session SHALL disable the CPU idle states the harness configuration names, record the idle states (names and disable flags) at its start, before and after every phase, and at its end, restore the instance's initial idle states when it ends or stops, and label each cell with the idle states it ran under.
+A matrix run SHALL disable the CPU idle states the harness configuration names (or the plan's own list), record the idle states (names and disable flags) at its start, before every round and at its end, restore the instance's initial idle states when it ends or stops, and label each cell with the idle states it ran under through the round's machine record.
 
 #### Scenario: Restored after a stop
-- **WHEN** a session that disabled C1E and C6 is stopped by the operator
-- **THEN** the next start of the kit restores the recorded initial states before any phase, and the record shows both changes
+- **WHEN** a matrix run that disabled C1E and C6 is stopped by the operator
+- **THEN** the next start of the kit restores the recorded initial states before any round, and the record shows both changes
 
-### Requirement: Session timing windows
-Every timing cell of a checkpoint session, native and Ladybug4j alike, SHALL run with at least the configured checkpoint minimum warm-up, the compile-quiescent warm-up rule, and at least the configured checkpoint runs and measurement time. The two sides of every ratio the report computes SHALL use the same warm-up and measuring windows; the report SHALL flag a ratio whose sides differ or use shorter windows, and label a comparison with a session whose windows differ as context.
+### Requirement: Benchmark matrix plans
+The matrix kit (`benchmark/harness/matrix/matrix.py`) SHALL run committed plans (`benchmark/harness/matrix/plans/*.json`, schema `ladybug4j.matrix-plan/1`). A plan SHALL name its windows, its round count, its workloads (dataset, query file, optional parameter file and query selection) and its cells; a cell is one engine (`native`, or `ladybug4j` with a code generation mode and a named tree) on one workload at one worker count and CPU list, with optional measurement-only engine options.
 
-#### Scenario: Typed cell
-- **WHEN** a checkpoint session runs a typed `medium` cell
-- **THEN** both the native and the Ladybug4j cell warm up for at least the configured checkpoint minimum until compile-quiescent and measure at least the configured checkpoint runs and time
+#### Scenario: Cell identity
+- **WHEN** a plan has a native and an interpreted Ladybug4j cell of workload `ldbc-sf1` at 1 worker
+- **THEN** their identities are `ldbc-sf1-native-t1` and `ldbc-sf1-interpreted-t1`, and each writes its own result documents
 
-#### Scenario: Mismatched windows
-- **WHEN** the report compares an adaptive-mode cell with its interpreted baseline, and a ratio with a previous session whose typed cells warmed up for 2-5 s
-- **THEN** the first ratio is flagged unless both cells used the same windows, and the previous value is shown labelled context and not counted as a change
+### Requirement: Matrix plan offline check
+An offline check in `check` SHALL reject a plan with an unknown workload, engine, mode or tree, a missing query or parameter file, two cells with the same identity, a native cell with a mode or engine options, or windows below the configured floors.
 
-### Requirement: Session report against native
-The report SHALL compute every Ladybug4j / native ratio from the native cell of the same query, dataset, worker count and session, labelling a ratio from another session's cells as context and naming a query without a native cell as unpaired. Where no committed capture exists, each Ladybug4j cell SHALL be cross-checked against that native cell by rows and order-insensitive checksum; a disagreement SHALL be listed and kept out of every timing table, and an unpaired cell marked unchecked.
+#### Scenario: Plan consistency
+- **WHEN** the offline check reads a plan whose two cells differ only in their CPU list, and a plan whose warm-up minimum is 5 s under a configured floor of 10 s
+- **THEN** it reports both plans, naming the shared cell identity and the warm-up floor
+
+#### Scenario: Native cell takes no engine options
+- **WHEN** a plan gives a native cell an engine option or a code generation mode
+- **THEN** the offline check rejects the plan naming the cell
+
+### Requirement: Matrix rounds
+Every round SHALL run one fork of every cell of the plan, in the plan's cell order rotated by the round number and reversed on even rounds, each cell under a bound of its fork timeout times its query count, and each cell-round SHALL write its own result document.
+
+#### Scenario: Rotation
+- **WHEN** a plan has cells A, B and C
+- **THEN** round 1 runs A, B, C; round 2 runs A, C, B (B, C, A reversed); and round 3 runs C, A, B
+
+### Requirement: Matrix resumption and machine record
+A results directory SHALL be resumable, keeping and skipping finished cell-rounds, and SHALL receive a `DONE.json` marker only when every round and profile ended. The kit SHALL record the machine facts (CPU model, AVX-512 presence, load average, idle states, running `perf` and Java processes) at the start, before every round and at the end.
+
+#### Scenario: Interrupted run resumes
+- **WHEN** a run of a 4-round plan is stopped during round 3 and started again on the same results directory
+- **THEN** the finished cell-rounds are not run again, the unfinished ones run, and `DONE.json` appears only after round 4
+
+### Requirement: Matrix timing windows
+Both runners SHALL run every cell of a plan with the plan's warm-up minimum and maximum, run count, measuring minimum and maximum and fork timeout, which SHALL be at least the configured floors (`matrix.floor.warmupMinMillis`, `matrix.floor.runs`, `matrix.floor.measureMinMillis`), and the compile-quiescent warm-up rule of the Java runner. Native and Ladybug4j cells of one plan SHALL therefore use the same windows.
+
+#### Scenario: Same windows on both sides
+- **WHEN** a plan with a 10 s warm-up minimum, 10 runs and a 5 s measuring minimum runs a native and a Ladybug4j cell
+- **THEN** both result documents record those windows
+
+### Requirement: Matrix report against native
+The matrix report (`benchmark/harness/matrix/report.py`) SHALL compute every Ladybug4j / native ratio from the native cell of the same workload and worker count in the same results directory, from the median of the per-fork warm medians of each side, and list per query both medians, both slowest-to-fastest fork-median ratios, peak RSS and heap allocation per execution.
+
+#### Scenario: Fork spread
+- **WHEN** one fork of a query measures 8 ms and another 150 ms
+- **THEN** the report shows the cell's fork spread of about 19 beside its median
+
+### Requirement: Matrix report exclusions
+A query whose order-insensitive checksum or row count differs from native's, whose forks disagree among themselves, or that has no native cell SHALL be listed with the reason and kept out of every ratio and geomean of the matrix report.
 
 #### Scenario: Disagreement with native
-- **WHEN** an LDBC SF1 query's Ladybug4j checksum differs from the native cell of the same session
-- **THEN** the report lists the query, both checksums and row counts, and the Ladybug4j cell appears in no timing table
+- **WHEN** a Ladybug4j query's checksum differs from the native cell's in the same results directory
+- **THEN** the report lists both checksums and row counts, and the query is in no ratio or geomean
 
-#### Scenario: No native cell
-- **WHEN** a dataset has no committed capture for a query and the session has no native cell for it
-- **THEN** the report marks the Ladybug4j cell as unchecked and names the query as unpaired, with no ratio and in no table a decision may rest on
+### Requirement: Fixed-cost and data groups
+The matrix report SHALL split every workload's queries into a fixed-cost group (native warm median below a stated threshold, 2 ms by default) and a data group, and give every geomean for all queries and for each group, so that a ratio dominated by per-execution setup is never read as a ratio of work that grows with the data.
 
-#### Scenario: Host drift between sessions
-- **WHEN** native's times differ by more than the noise rule between this session and the previous one
-- **THEN** every ratio in the report still comes from this session's native and Ladybug4j cells
+#### Scenario: Split geomean
+- **WHEN** a workload has 20 queries below 2 ms native and 10 above
+- **THEN** the report gives the geomean of all 30 ratios, of the 20 fixed-cost ratios and of the 10 data ratios, each with its query count
 
-### Requirement: Session report comparisons and fork spread
-Given a previous session's results, the report SHALL list per shared cell the new and previous value and their ratio, with native's change beside each Ladybug4j ratio, labelling a cell noisy when either session failed its stability verdict or the shared cells differ beyond the noise rule. For cells with two or more forks it SHALL list per query the slowest-to-fastest fork-median ratio, flag those above the configured fork-spread flag, and show the forks' recompilation storms.
+### Requirement: Same-session noise cells
+A cell labelled `noise` that differs from another cell only by its label SHALL be that cell's noise twin. The report SHALL give, per noise twin, the geomean, minimum and maximum of the per-query twin ratios, and the session's stability verdict for that workload from it. A labelled cell with engine options SHALL likewise be compared with the cell of the same tree and mode without options.
 
-#### Scenario: Comparison with the previous round
-- **WHEN** the report runs with the previous round's results, and when the previous session failed its stability verdict
-- **THEN** every shared cell lists both values and their ratio with native's ratio between the sessions beside it, and in the second case every compared cell is labelled noisy
+#### Scenario: Noise band
+- **WHEN** a plan has an interpreted 1-worker cell and its twin labelled `noise`
+- **THEN** the report gives the twin/cell geomean and range over the queries both ran
 
-#### Scenario: Bimodal query
-- **WHEN** one fork of a query measures 8 ms and the other 150 ms, under a configured flag of 1.3
-- **THEN** the report flags the query with a spread of about 19 and lists any storm of either fork
+#### Scenario: Switch against its default
+- **WHEN** a plan has an interpreted cell and a cell labelled `vector-hash` with `join.vectorIdHash=true`, same tree and mode
+- **THEN** the report gives the switched/default geomean and range, and the stability verdict ignores it
+
+### Requirement: Warm attribution profiles
+A plan's profiles SHALL run one fork per query and engine with a warm-up longer than the sampling window, and attach a sampler once the fork's worker process has run for the profile's warm time: async-profiler CPU (collapsed stacks) for a Ladybug4j worker, and `perf record` reduced to a per-symbol report for a native worker. A profile MAY also record native's `PROFILE` output and a Ladybug4j flight recording with the project's events. Profiled timings SHALL NOT be used in a timing comparison.
+
+#### Scenario: Profiled query
+- **WHEN** a profile with tools `asprof-cpu` and `perf-native`, warm time 20 s and window 20 s runs query q20 on one Ladybug4j and one native cell
+- **THEN** the profile directory holds `q20.cpu.collapsed` sampled from second 20 to 40 of the Ladybug4j worker and `q20.perf.txt` from the native worker, and no timing table reads them
+
+### Requirement: Per-dataset query parameters
+A workload MAY name a committed parameter file mapping dataset names to values. Before any fork, the kit SHALL replace every `{{name}}` placeholder of the query texts with the dataset's value, write the literal texts and their query file under the results directory, and give the same texts to both engines; a text that keeps a placeholder SHALL fail the run before any fork.
+
+#### Scenario: Scale-specific person
+- **WHEN** the LDBC-shaped workload runs on `ldbc-snb-sf10`
+- **THEN** both engines run texts with the SF10 person of the parameter file, and the results directory holds those texts

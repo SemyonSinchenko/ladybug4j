@@ -20,7 +20,8 @@ TIMEOUT := timeout --foreground
 	compatibility-fixtures differential-test dist fat-jar inspect inspect-usage support-matrix build-manifest \
 	python-test python-wheel jmh-smoke profile-query bench-jar bench-run repeat-test cli-py python-tui install clean-cli-py \
 	ldbc-dataset ldbc-capture ldbc-compatibility hf-dataset temporal-dataset temporal-capture native-bench \
-	types-dataset types-queries fanout-dataset fanout-queries
+	types-dataset types-queries fanout-dataset fanout-queries scenario-dataset scenario-queries \
+	bench-matrix bench-report
 
 help:
 	@echo "Build and test"
@@ -60,6 +61,11 @@ help:
 	@echo "                          (ARGS takes more runner options; see ARGS=--help)"
 	@echo "  native-bench DB=<file> QUERIES=<file> [THREADS=1] [CPUS=0-3] [ARGS=\"...\"]"
 	@echo "                          measure the same queries on the original Ladybug library"
+	@echo "  bench-matrix PLAN=<name> RESULTS=<dir>"
+	@echo "                          run a benchmark plan (benchmark/harness/matrix/plans/<name>.json):"
+	@echo "                          ladybug4j and the original Ladybug side by side; resumable"
+	@echo "  bench-report RESULTS=<dir> [OUT=<file.md>]"
+	@echo "                          compare the two engines query by query from a plan's results"
 	@echo "Datasets (downloads go to .build-cache/datasets/, never committed)"
 	@echo "  ldbc-dataset [SCALE=0.1]"
 	@echo "                          download and build the LDBC social network database"
@@ -74,6 +80,8 @@ help:
 	@echo "  types-queries                   regenerate the typed experiment query files and pins"
 	@echo "  fanout-dataset                  the fan-out database: nodes with 1 to 1024 neighbours"
 	@echo "  fanout-queries                  regenerate the fan-out query file and pins"
+	@echo "  scenario-dataset [SCALE=small]  the scenario database: hub accounts, transfers, typed columns"
+	@echo "  scenario-queries                regenerate the scenario query file and pins"
 	@echo "                          generate and build the timestamped transfers database"
 	@echo "  temporal-capture DB=<file>"
 	@echo "                          record the reference results of the timestamped transfers queries"
@@ -197,6 +205,24 @@ types-queries:
 
 fanout-dataset:
 	$(TIMEOUT) 3600s $(PYTHON) benchmark/harness/datasets/datasets.py fanout
+
+scenario-dataset:
+	$(TIMEOUT) 3600s $(PYTHON) benchmark/harness/datasets/datasets.py scenario --scale $(or $(SCALE),small)
+
+scenario-queries:
+	$(TIMEOUT) 1800s $(PYTHON) benchmark/harness/datasets/datasets.py pin-scenario
+
+# A plan bounds every fork itself; MATRIX_TIMEOUT bounds the whole plan.
+MATRIX_TIMEOUT ?= 86400s
+
+bench-matrix: bench-jar
+	@test -n "$(PLAN)" -a -n "$(RESULTS)" || { echo "usage: make bench-matrix PLAN=<name> RESULTS=<dir>"; exit 2; }
+	JAVA_HOME="$(JDK_HOME)" $(TIMEOUT) $(MATRIX_TIMEOUT) $(PYTHON) benchmark/harness/matrix/matrix.py run \
+		--plan benchmark/harness/matrix/plans/$(PLAN).json --results '$(RESULTS)'
+
+bench-report:
+	@test -n "$(RESULTS)" || { echo "usage: make bench-report RESULTS=<dir> [OUT=<file.md>]"; exit 2; }
+	$(TIMEOUT) 600s $(PYTHON) benchmark/harness/matrix/report.py '$(RESULTS)' $(if $(OUT),--out '$(OUT)')
 
 fanout-queries:
 	$(TIMEOUT) 1800s $(PYTHON) benchmark/harness/datasets/datasets.py pin-fanout

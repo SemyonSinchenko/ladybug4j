@@ -2119,3 +2119,31 @@ Scope: AWS c7i.4xlarge (Xeon Platinum 8488C, 16 vCPU), Linux 7.0 aws, JDK 25.0.4
 | geomean without contains | | 1.0090 | 1.0052 |
 
 The rejected `int` form code (one class per overload) against HEAD on the same cells: `id-eq` INDEXED 95 1.089* / 1.097*, `and` INDEXED 95 1.020* / 1.020*, other cells within about 1.5 %. `contains` 95 % is bimodal by fork (about 17 or 35 µs) in every tree. Cold `GeneratedKernels` initialization, fresh JVM, 20 interleaved runs: HEAD 185.6 ms, shipped 94.3 ms (median). Fat jar 12,674,635 -> 10,607,839 B.
+
+### 005 — first matrix session, Ladybug4j / native (2026-12-13/14)
+Scope: AWS c7i.4xlarge hosts A, B, C (Xeon 8488C, AVX-512) and r7i.4xlarge R (SF10), C1E/C6 disabled, Temurin 25.0.4.1, tree 7e4c7998, interpreted unless stated, native v0.22.1 same host and session; 4 rounds of one fork per cell; 10 s warm-up + compile quiescence, >= 10 runs and 5 s; ratio of medians of fork medians; fixed-cost group = native below 2 ms. Every listed query returned native's checksum.
+
+| Plan | 1 worker (all / fixed / data) | 4 workers | 8 workers | Noise twin |
+|---|---|---|---|---|
+| LDBC regression SF1 | 1.35 / 1.41 / 1.14 | 0.98 (adaptive 1.00) | 0.81 / 0.71 / 1.24 | 1.01 (0.97-1.08) |
+| LDBC regression SF10 (R) | 1.31 / 1.58 / 1.06, noisy | 1.11 | 0.92 | 0.91 (0.83-1.04) |
+| LSQB SF1, nine queries | 1.36 | 1.55 (adaptive 1.62) | 1.68 | 1.00 (0.98-1.02) |
+| LDBC-shaped SF1, 15 queries | 1.48 | 1.75 (adaptive 1.82) | 1.81 | 1.01 (1.00-1.05) |
+| LDBC-shaped SF10 (R), 13 queries | 2.00 | - | 2.28 | none |
+
+Worst queries: LDBC q03 3.9-5.7, q09 2.8-3.8, q17/q19 1.8-3.3 at every scale and worker count; LSQB q4 2.5-2.7, q8 2.1-2.2, q3 1.07 -> 3.99 and q6 0.47 -> 2.54 from 1 to 8 workers; LDBC-shaped bi04 3.2 -> 19.0 (SF1) and 23.5 at SF10 / 8 workers, ic05 2.9 -> 6.8, ic04 3.4-7.7. LDBC-shaped ic06 exceeds the 26 GB execution pool (native 2.0 s). Ladybug4j wins LDBC q22 (0.05-0.26), q27/q28 (0.17-0.35 at SF1), LDBC-shaped ic01 (0.07-0.08) and bi05 (0.34-0.44).
+
+Switches on LSQB SF1 (same tree, switched / default): `join.vectorIdHash=true` 1.00 (1 worker) / 0.99 (4); vector capacity 1,024 and 4,096 both 1.00; direct join off 1.00-1.01; `scheduler.rowsPerWorker=1` at 4 workers 0.82 (q6 0.40, q3 0.53), 1.27 of native instead of 1.56. `VectorIdHashBenchmark` (full preset, 2,048 rows): 4,707 -> 1,195 ns (one table ID), 4,698 -> 1,764 ns (three).
+
+Attribution (async-profiler, 1 worker, SF1, warm): `RelTableScanState.sortByOffset` insertion sort 28.8 % of q01, 32.7 % of q13; `ChunkedNodeGroup.intersectMask` 14-29 % of q02/q04/q12; `PagePins.pin` 21 % of q05, 51 % of scenario `node-double`; `TableColumnGather.writeFlat` path 30-40 % of LDBC-shaped bi04/ic09; `MemoryMetrics.recordCopy` shared `LongAdder` 6.5-6.8 % of LSQB q2/q8 at 4 workers; q11 and bi04 at 8 workers keep about 1.1-1.35 cores busy.
+
+### 006 — scenario and temporal workloads, Ladybug4j / native (2026-12-14)
+Scope as 005's session (hosts A, B, C); scenario `medium` (2M accounts, about 20M transfers); temporal `medium`, classes A and B without controls (17 queries).
+
+| Plan | Workers | interpreted | adaptive | eager | Noise twin |
+|---|---|---|---|---|---|
+| scenario-edges (22) | 1 / 4 | 0.46 / 0.35 | 0.41 / 0.31 | 0.41 / - | 1.00 (0.93-1.04) |
+| scenario-nodes (15) | 1 / 4 | 0.54 / 0.55 | 0.48 / 0.49 | 0.48 / - | 0.98 (0.87-1.01) |
+| temporal-medium (17) | 1 / 4 | 0.63 / - | 0.48 / 0.50 | 0.48 / - | 1.00 (0.98-1.12) |
+
+Hub ladder, 1 worker, interpreted, depth 1 / 4 / 16 (native 20 / 47 / 200 ms): 10^-4 0.21 / 0.10 / 0.02, 10^-3 0.28 / 0.14 / 0.04, 10^-2 0.93 / 0.55 / 0.26, 10^-1 2.59 / 2.07 / 0.91 (in-scan predicate order, not code generation). Code generation: `edge-case-sum` 2.76 -> 0.65, `node-case` 1.26 -> 0.49, `edge-deep-int` 0.42 -> 0.30, temporal a10 0.61 -> 0.20. INT128 filter and division 0.02-0.03, DECIMAL 0.12-0.20, late materialization 0.04. Losses: `node-double` 8.6-8.9, `node-bool` 2.8, `edge-group-channel` 2.0-2.2, dense 10 % hub filter at depth 1-4 2.1-2.8, temporal b02 2.1-2.2.

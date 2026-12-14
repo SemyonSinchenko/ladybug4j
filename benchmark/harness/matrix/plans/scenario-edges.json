@@ -1,0 +1,82 @@
+{
+ "schema": "ladybug4j.matrix-plan/1",
+ "name": "scenario-edges",
+ "description": "Scenario medium, edge families (hub sparse-filter ladder, edge arithmetic, grouping, AML relay): native and Ladybug4j interpreted, adaptive and eager at 1 worker, a noise cell, native, interpreted and adaptive at 4.",
+ "rounds": 4,
+ "windows": {
+  "warmupMin": "10s",
+  "warmupMax": "60s",
+  "runs": 10,
+  "measureMin": "5s",
+  "measureMax": "60s",
+  "forkTimeout": "900s"
+ },
+ "workloads": {
+  "scenario-edges": {
+   "dataset": "scenario-medium",
+   "queries": "benchmark/harness/workload/scenario/scenario.queries.json",
+   "select": [
+    "hub-",
+    "edge-",
+    "aml-"
+   ]
+  }
+ },
+ "cells": [
+  {
+   "workload": "scenario-edges",
+   "engine": "native",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "scenario-edges",
+   "engine": "ladybug4j",
+   "threads": 1,
+   "cpus": "2,3",
+   "mode": "interpreted"
+  },
+  {
+   "workload": "scenario-edges",
+   "engine": "ladybug4j",
+   "threads": 1,
+   "cpus": "2,3",
+   "mode": "adaptive"
+  },
+  {
+   "workload": "scenario-edges",
+   "engine": "ladybug4j",
+   "threads": 1,
+   "cpus": "2,3",
+   "mode": "eager"
+  },
+  {
+   "workload": "scenario-edges",
+   "engine": "ladybug4j",
+   "threads": 1,
+   "cpus": "2,3",
+   "mode": "interpreted",
+   "label": "noise"
+  },
+  {
+   "workload": "scenario-edges",
+   "engine": "native",
+   "threads": 4,
+   "cpus": "2-6"
+  },
+  {
+   "workload": "scenario-edges",
+   "engine": "ladybug4j",
+   "threads": 4,
+   "cpus": "2-6",
+   "mode": "interpreted"
+  },
+  {
+   "workload": "scenario-edges",
+   "engine": "ladybug4j",
+   "threads": 4,
+   "cpus": "2-6",
+   "mode": "adaptive"
+  }
+ ]
+}

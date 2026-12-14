@@ -28,7 +28,7 @@ Accepted outcomes:
 - **Change 104** (2026-11-02): fused plain Java beats the tuned interpreter by 1.4-2.2x at expression depth >= 4 in steady state; per-query compilation repays only after long runs, so the build-time generated kernels are the hot path for short queries (now tiered by 200 ms of measured interpreted time, change 151.2); Vector API code only in kernels with a decision record; execution chooses kernel loops per batch from exact batch facts, not from estimates.
 
 To revisit (maintainer decision 2026-12-13):
-- **Legacy change 151** (proposed 2026-11-28, a truncated gate built from earlier sessions): the class A, class C and not-claimed results above. It is re-measured on the change 005 matrix. Whatever the verdict, its mechanisms stay available: the time-respecting rewrite stays on by default (an algorithmic win); the time-ordered adjacency (its gain is on narrow, sparse time windows; it already switches on only below a selectivity threshold) and generated temporal regions become opt-in optimizer rules (change 012) if they lose as defaults, as the generated top-k stage did.
+- **Legacy change 151** (proposed 2026-11-28, a truncated gate built from earlier sessions): the class A, class C and not-claimed results above. It is re-measured on the change 005 matrix: classes A and B in 005's first session (interpreted 0.63, adaptive 0.48 of native at 1 worker), class C and the mechanism ablation in draft 034. Whatever the verdict, its mechanisms stay available: the time-respecting rewrite stays on by default (an algorithmic win); the time-ordered adjacency (its gain is on narrow, sparse time windows; it already switches on only below a selectivity threshold) and generated temporal regions become opt-in optimizer rules (change 012) if they lose as defaults, as the generated top-k stage did.
 
 ## Document authority
 
@@ -142,7 +142,7 @@ A placeholder consists of the correctly located public contract, semantic docume
 
 ## Change order
 
-Changes run strictly one at a time, in the order of this table (ordered on 2026-12-13 around the three goals of the thesis; ids follow that order). Numbers are stable identifiers; the table is the execution order. A change may rely only on the implemented baseline (`openspec/history/changes.md`) and on changes earlier in this table. New changes receive the next free number (033 or higher) and are inserted by the maintainer. Change ids are three digits from 001, renumbered on 2026-12-12 after the archive was purged; ids without a leading zero (01-161 and their dotted forms such as 104.5) are legacy ids of the changes indexed in `openspec/history/changes.md`, and new text cites them as `legacy 104.5`. Ids follow the execution order (renumbered on 2026-12-13). The draft numbers of 2026-12-10/11 map as: 162-165 -> 001-004, 180 -> 005, 181 -> 009, 182 -> 026, 183 -> 028, 184 -> 027, 205 -> 029, 206 -> 008, 207 -> 018, 166 -> 010, 167 -> 011, 168 -> 013, 169-172 -> 019-022, 173 -> 014, 174 -> 015, 175 -> 012, 176 -> 016, 177-179 -> 023-025. Every follow-up a change hands on becomes a draft stub in the same change and is listed here.
+Changes run strictly one at a time, in the order of this table (ordered on 2026-12-13 around the three goals of the thesis; ids follow that order). Numbers are stable identifiers; the table is the execution order. A change may rely only on the implemented baseline (`openspec/history/changes.md`) and on changes earlier in this table. New changes receive the next free number (036 or higher) and are inserted by the maintainer. Change ids are three digits from 001, renumbered on 2026-12-12 after the archive was purged; ids without a leading zero (01-161 and their dotted forms such as 104.5) are legacy ids of the changes indexed in `openspec/history/changes.md`, and new text cites them as `legacy 104.5`. Ids follow the execution order (renumbered on 2026-12-13). The draft numbers of 2026-12-10/11 map as: 162-165 -> 001-004, 180 -> 005, 181 -> 009, 182 -> 026, 183 -> 028, 184 -> 027, 205 -> 029, 206 -> 008, 207 -> 018, 166 -> 010, 167 -> 011, 168 -> 013, 169-172 -> 019-022, 173 -> 014, 174 -> 015, 175 -> 012, 176 -> 016, 177-179 -> 023-025. Every follow-up a change hands on becomes a draft stub in the same change and is listed here.
 
 | # | Change | Milestone |
 |---|---|---|
@@ -150,8 +150,8 @@ Changes run strictly one at a time, in the order of this table (ordered on 2026-
 | 002 | `002-split-test-tiers-and-fix-flaky-tests` (archived 2026-12-13) | R reset |
 | 003 | `003-strip-narration-and-restructure-packages` (archived 2026-12-13) | R reset |
 | 004 | `004-generate-per-type-kernel-families` (archived 2026-12-13) | R reset |
-| 005 | `005-add-continuous-benchmark-matrix` | M measure |
-| 006 | `006-add-scenario-workloads-beyond-joins` | M measure |
+| 005 | `005-add-continuous-benchmark-matrix` (archived 2026-12-14) | M measure |
+| 006 | `006-add-scenario-workloads-beyond-joins` (archived 2026-12-14) | M measure |
 | 007 | `007-close-popular-benchmark-gaps` | G1 parity |
 | 008 | `008-retain-operator-state-across-executions` | G1 parity |
 | 009 | `009-fuse-decode-word-at-a-time` | G2 wins beyond joins |
@@ -179,7 +179,7 @@ Each draft lists the revisit candidates the 2026-12 audit found for its area: de
 
 Deferred drafts (not in the order table; only the maintainer reschedules them): `029-spike-valhalla-value-objects`.
 
-Unplaced drafts (split from changes 002 and 003 on 2026-12-13; the maintainer places them in the order table): `030-slim-native-fixtures`, `031-consolidate-query-test-harnesses`, `032-split-large-classes-and-hot-method-rules`.
+Unplaced drafts (split from changes 002 and 003 on 2026-12-13; the maintainer places them in the order table): `030-slim-native-fixtures`, `031-consolidate-query-test-harnesses`, `032-split-large-classes-and-hot-method-rules`; from changes 005 and 006 (2026-12-14): `033-fix-recursive-pk-scan-invariant`, `034-complete-benchmark-matrix-coverage`, `035-extend-scenario-workloads`.
 
 Removed on 2026-12-11: `143-add-planning-time-budget` (its measured problem, cold prepare, moved to 026), `155-measure-ldbc-parity-gate` (parity gate retired; per-query attribution moved to 005), `159-plan-relation-predicates-across-groups` (a candidate of 018), `200`-`204` (graph-algorithm framework, projected graphs, PageRank/WCC, SCC/k-core/Louvain, layout view).
 

@@ -1,0 +1,162 @@
+{
+ "schema": "ladybug4j.matrix-plan/1",
+ "name": "lsqb-switches",
+ "description": "LSQB SF1 at 1 and 4 workers, Ladybug4j interpreted with measurement-only switches against the same tree's defaults: the vector internal-ID hash forced on (the default is off on 512-bit species), execution vector capacity 1,024 and 4,096 against 2,048, and the direct-address join off. At 4 workers also one worker per source row (scheduler.rowsPerWorker=1), since q6 ran one worker over an 11,000-row source.",
+ "rounds": 4,
+ "windows": {
+  "warmupMin": "10s",
+  "warmupMax": "60s",
+  "runs": 10,
+  "measureMin": "5s",
+  "measureMax": "60s",
+  "forkTimeout": "900s"
+ },
+ "trees": {
+  "head": ".",
+  "work": "../lb005-w"
+ },
+ "workloads": {
+  "lsqb-sf1": {
+   "dataset": "hf-lsqb-sf1",
+   "queries": "benchmark/harness/workload/lsqb/lsqb.queries.json"
+  }
+ },
+ "cells": [
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "tree": "work",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "tree": "work",
+   "threads": 1,
+   "cpus": "2,3",
+   "engineOptions": {
+    "join.vectorIdHash": "true"
+   },
+   "label": "vector-hash"
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "tree": "work",
+   "threads": 1,
+   "cpus": "2,3",
+   "engineOptions": {
+    "execution.vectorCapacity": "1024"
+   },
+   "label": "capacity-1024"
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "tree": "work",
+   "threads": 1,
+   "cpus": "2,3",
+   "engineOptions": {
+    "execution.vectorCapacity": "4096"
+   },
+   "label": "capacity-4096"
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "tree": "work",
+   "threads": 1,
+   "cpus": "2,3",
+   "engineOptions": {
+    "join.directEnabled": "false"
+   },
+   "label": "no-direct-join"
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "native",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "tree": "work",
+   "threads": 4,
+   "cpus": "2-6"
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "tree": "work",
+   "threads": 4,
+   "cpus": "2-6",
+   "engineOptions": {
+    "join.vectorIdHash": "true"
+   },
+   "label": "vector-hash"
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "tree": "work",
+   "threads": 4,
+   "cpus": "2-6",
+   "engineOptions": {
+    "execution.vectorCapacity": "1024"
+   },
+   "label": "capacity-1024"
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "tree": "work",
+   "threads": 4,
+   "cpus": "2-6",
+   "engineOptions": {
+    "execution.vectorCapacity": "4096"
+   },
+   "label": "capacity-4096"
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "tree": "work",
+   "threads": 4,
+   "cpus": "2-6",
+   "engineOptions": {
+    "join.directEnabled": "false"
+   },
+   "label": "no-direct-join"
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "native",
+   "threads": 4,
+   "cpus": "2-6"
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "tree": "work",
+   "threads": 4,
+   "cpus": "2-6",
+   "engineOptions": {
+    "scheduler.rowsPerWorker": "1"
+   },
+   "label": "rows-per-worker-1"
+  }
+ ]
+}

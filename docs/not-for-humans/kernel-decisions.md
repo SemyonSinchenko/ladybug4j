@@ -92,6 +92,24 @@ Each record states:
 - **Decision**: keep (2026-11-18); the stored flavor stays for null keys, floating, string and
   nested keys.
 
+## Vector internal-ID key hash on 512-bit species (change 005)
+
+- **Kernel**: `VectorHashFunctions.computeHash` vector path for null-free internal-ID keys over
+  `ALL` or dense bitmask selections (`LongVector.SPECIES_PREFERRED`), chosen per call from the key
+  type, nulls and selection; default on only for the recorded machine facts
+  (`VECTOR_ID_HASH_MEASURED`), `join.vectorIdHash` overrides it.
+- **Baseline**: the scalar hash loop of the same class (`vector=false`).
+- **Machine**: AWS `c7i.4xlarge` (Xeon Platinum 8488C, AVX-512, 512-bit preferred species), C1E and
+  C6 disabled, Temurin JDK 25.0.4.1.
+- **JMH configuration**: `VectorIdHashBenchmark`, preset `full` (3 forks, 5 x 2 s warm-up, 10 x 2 s
+  measurement), GC profiler; 2026-12-13.
+- **Grid**: 2,048-row batches, `ALL` selection, no nulls, one or three table IDs.
+- **Result**: one table 4,707 ns scalar vs 1,195 ns vector (0.25), three tables 4,698 vs 1,764 ns
+  (0.38); per-fork means within 2 %; no allocation in either path.
+- **Decision**: keep, and on by default on 512-bit species as on 256-bit ones (2026-12-14); the
+  10 % margin of change 21 is passed by far. The end-to-end LSQB cell of the change 005 session
+  (`lsqb-switches`, cell `vector-hash`) is recorded in that change's design.
+
 ## Opt-in rules: losing mechanisms kept off by default
 
 A generated kernel or stage that loses its record is removed, unless the maintainer keeps it behind

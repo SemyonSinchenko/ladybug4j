@@ -30,12 +30,39 @@ to fuse it measured a weak implementation, not the idea:
 - AGENTS.md says code generation must not replace storage decoding; a decode kernel shared with a
   fused stage needs that rule stated precisely (a borrowed kernel behind the visible scan).
 
+## Evidence from the change 005 session (2026-12-13/14)
+
+Scope: AWS c7i.4xlarge, C1E/C6 off, tree 7e4c7998, async-profiler CPU on warm 1-worker forks (LDBC SF1, scenario
+`medium`); ratios from plans `ldbc-sf1` and `scenario-nodes`/`scenario-edges` (4 forks, native same session).
+
+- Decode-bound scans lose by large factors: scenario `node-double` (one DOUBLE expression over 2M accounts) 8.6-8.9x
+  native, `node-bool` 2.8x; the dense 10 % hub filter 2.1-2.8x at depth 1-4. In `node-double` 51 % of samples are
+  `PagePins.pin` (a page pin per decoded value), `Column$Segment.decodeValues` 11 %, `Codecs$Alp.decode` 4 %; 007
+  takes the per-value pinning (cause 4), this change the decode itself, ALP included.
+- Bit-unpack and per-value decode stay visible after that: `IntegerBitpacking.unpackTail` 7-11 % (LDBC q01, q13, hub
+  filter), `decodeValues` 6-13 % (LSQB q4, scenario relay), `BlockUnpack.unpack11x8` 3-10 % (q20).
+- Selection and validity work around kernels: `KernelLoops.appendPositions` 10-19 % (q20, dense hub filter),
+  `Validity.fillRange`/`storeWord` 7-25 % (hub filter, `edge-case-sum`), `CommittedVisibility.visiblePositions` 5-8 %
+  (q20, hub ladder), `ChunkedNodeGroup.dropIrrelevantSegments` 5 % (q20); `AbstractMemorySegmentImpl.checkBounds`
+  5-12 % across scans. The listed "generated selection output kept in its produced form" and "AND over 64-lane
+  words" items address part of it.
+- Strings: `StringKernels.contains` 21 % of LDBC q05 and of scenario `str-edge-contains` (native `Find::find`
+  1-3 %), `ScalarFunctions.compareBytes` 12-16 % (q06, `node-bool`), `lower()` over UTF-8 1.47x native.
+- Code generation pays where expressions are deep, not where decode dominates: `edge-case-sum` 2.76 interpreted
+  against 0.65 adaptive, `node-case` 1.26 against 0.49, temporal class A/B 0.63 against 0.48; decode-bound cells
+  are equal in every mode.
+
 ## What Changes
 
 - Word-at-a-time unpack of whole bit-packed runs for all widths, decoded once per column and
   shared by every stage of the extend or scan that reads it.
 - Fused stages that consume decoded runs directly where the measurement shows a win; the same
   shape for provider-local decode of Parquet pages (019).
+- Fused filter, then lazy decode: one generated stage evaluates a scan's or extend's conjuncts over the decoded
+  predicate columns, and only then are the remaining projected columns decoded at the survivors. Today the late
+  materialization of scan predicates (`storage/provider-contract` "Scan predicates with late materialization")
+  runs one stage per conjunct, interpreted for node scans and generated only for an extend's owned conjuncts,
+  and filters above the scan do not narrow what the scan decodes.
 - The step-column decode and a radix or counting level sort for the time-respecting step, if the
   matrix confirms their share.
 - Arithmetic vector flavors (nullable INT64 and DOUBLE `+` first) under the kernel-decision record
@@ -49,6 +76,19 @@ to fuse it measured a weak implementation, not the idea:
 - `Column`, `Pairing` and string dictionaries built per chunked group per scan move to reusable or
   off-heap state (130.1).
 - Dominance across levels in the time-respecting search (150.1).
+- Loop-shape rules for the emitter and the hand-written hot loops, checked by a JIT-log test or benchmark: segment
+  bounds, alignment and session checks still run per access in hot loops (`checkBounds` 5-12 % of scans,
+  `isAlignedForElement` 23 % of LDBC q08 through `SemiMask.word`, `checkValidStateRaw` 6 % of q11, itable stubs
+  4.8 % of scenario `edge-case-sum`; 005 session). Rules: local final segments, long counted loops, unaligned
+  layouts where alignment is not proven, no interface call inside a loop.
+- Revisit the string layout (decision status revisit, legacy 133: offsets and data only, no dictionary and no
+  `Utf8View`, judged on LDBC SF0.1 with no prototype). Native compares strings through a 12-byte inline prefix;
+  Arrow's `Utf8View` keeps the one Arrow-compatible layout and offers the same prefix. 005 evidence:
+  `compareBytes` 12-16 % (LDBC q06, scenario `node-bool`), `StringKernels.contains` 21 % (q05,
+  `str-edge-contains`), string payloads through joins 30-40 % of LDBC-shaped bi02 and bi04.
+- Zone maps beyond integer-form columns (decision status revisit, legacy 126 D4: float, string and 128-bit bounds
+  unused until their native format facts are verified at the tag); the scenario's DOUBLE filter (8.6-8.9x native)
+  scans every chunk.
 - Coverage required for any verdict: selectivities from 1 % to 50 %, several columns, ALP and
   dictionary codecs, AML shapes, more than one worker, scales up to SF10.
 

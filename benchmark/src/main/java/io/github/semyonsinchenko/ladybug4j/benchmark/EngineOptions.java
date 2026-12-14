@@ -28,6 +28,7 @@ final class EngineOptions {
           "join.hashPartitionBits",
           "join.directDensity",
           "join.directEnabled",
+          "join.vectorIdHash",
           "aggregate.directorySlots",
           "codegen.tieredThreshold",
           "codegen.adaptiveTimeBudgetMillis",
@@ -104,6 +105,7 @@ final class EngineOptions {
             execution = execution.withHashPartitionBits(intValue(value));
         case "join.directDensity" -> execution = withDirectJoinDensity(execution, intValue(value));
         case "join.directEnabled" -> execution = execution.withDirectJoin(booleanValue(value));
+        case "join.vectorIdHash" -> execution = withVectorIdHash(execution, booleanValue(value));
         case "aggregate.directorySlots" ->
             execution = execution.withAggregateDirectorySlots(intValue(value));
         case "codegen.tieredThreshold" -> codegen = withTieredThreshold(codegen, intValue(value));
@@ -220,6 +222,25 @@ final class EngineOptions {
         density,
         execution.directJoinEnabled(),
         execution.vectorIdHash(),
+        execution.aggregateDirectorySlots(),
+        execution.singleWorkerPipelines(),
+        execution.executionRegion(),
+        execution.regionSettings(),
+        execution.rowsPerWorker(),
+        execution.vectorCapacity(),
+        execution.timeRespecting());
+  }
+
+  private static ExecutionOptions withVectorIdHash(ExecutionOptions execution, boolean vector) {
+    return new ExecutionOptions(
+        execution.maxThreads(),
+        execution.queryTimeout(),
+        execution.joinTimeout(),
+        execution.joinChunkShift(),
+        execution.hashPartitionBits(),
+        execution.directJoinDensity(),
+        execution.directJoinEnabled(),
+        vector,
         execution.aggregateDirectorySlots(),
         execution.singleWorkerPipelines(),
         execution.executionRegion(),

@@ -1,7 +1,7 @@
 # benchmark/workloads Specification
 
 ## Purpose
-Defines the registry of benchmark workloads: the pinned LDBC SNB corpus and dataset builds, the LSQB query set, the typed experiment, the fan-out ladder, and the temporal transaction-graph workload, each with its generator or archive pins, its query files, and its native captures in the dataset manifest.
+Defines the registry of benchmark workloads: the pinned LDBC SNB corpus and dataset builds, the LSQB query set, the typed experiment, the fan-out ladder, the temporal transaction-graph workload, the LDBC-shaped query set and the scenario dataset, each with its generator or archive pins, its query files, and its native captures in the dataset manifest.
 
 ## Requirements
 
@@ -190,3 +190,42 @@ In native load mode, a threads-per-query limit SHALL cap every client connection
 #### Scenario: Threads per query
 - **WHEN** a native load run is started with 7 threads and at most 1 thread per query, and the native runner is started with the limit and no client count
 - **THEN** the load database opens with 7 native threads, every client connection is limited to 1 thread per execution, and the document records both; without a client count the runner exits with code 2 naming the option, and no worker starts
+
+### Requirement: LDBC-shaped query set
+The workload `benchmark/harness/workload/ldbc-shapes` SHALL hold query texts in the shape of LDBC SNB Interactive complex reads (names `ic<nn>-…`) and LDBC BI reads (names `bi<nn>-…`) over the pinned LDBC schema, a query file listing them, a parameter file with one value set per built LDBC dataset, and the picker that writes it. The dataset manifest SHALL pin every file of the set, and the offline check in `check` SHALL fail on a changed file.
+
+#### Scenario: Changed text
+- **WHEN** a query text of the set changes and its pin does not
+- **THEN** the offline check fails naming the set's changed files
+
+### Requirement: LDBC-shaped parameters
+Every `{{name}}` placeholder of every LDBC-shaped text SHALL have a value for every dataset of the parameter file, checked offline in `check`. The picker SHALL choose values by one rule at every scale, read natively: `person` is the person with the 100th-highest `knows` degree and `person2` the one with the 1,000th (ties by ID), `firstName` the most frequent first name (ties by name).
+
+#### Scenario: Placeholder without a value
+- **WHEN** a query text gains the placeholder `{{tag}}` and the parameter file has no `tag` for `ldbc-snb-sf1`
+- **THEN** the offline check fails naming the query and the dataset
+
+#### Scenario: Same rule at every scale
+- **WHEN** the picker runs on `ldbc-snb-sf1` and on `ldbc-snb-sf10`
+- **THEN** each dataset's `person` is its own person with the 100th-highest `knows` degree
+
+### Requirement: Scenario dataset
+A seeded, stdlib-only generator (`benchmark/harness/scenario/generate.py`) SHALL produce the scenario dataset at scales `small` (100,000 accounts, hubs of 25,000 transfers) and `medium` (2,000,000 accounts, hubs of 250,000 transfers): an `Account` node table with typed columns and a `Transfer` relationship table, where accounts 0-15 are hubs, every other account sends 1 to 15 transfers, and `Transfer.u` is uniform over [0, 1,000,000). No floating-point value SHALL reach an output byte.
+
+#### Scenario: Deterministic generation
+- **WHEN** the generator writes the `small` scale twice
+- **THEN** both runs write byte-identical CSV files whose checksums equal the manifest's
+
+### Requirement: Scenario queries
+The generator SHALL write the scenario query file and, beside it, the mechanism each query stresses: a hub sparse-filter ladder (selectivity 10^-4 to 10^-1, predicate depth 1, 4 and 16, selective conjunct last), edge and node arithmetic, boolean logic, string predicates, late materialization, top-k after an extend, groupings and a two-hop relay. The offline check in `check` SHALL fail when the query file differs from a regeneration.
+
+#### Scenario: Depth ladder keeps the selectivity
+- **WHEN** the hub queries of selectivity 10^-3 run at depths 1, 4 and 16
+- **THEN** they return the same count and sum, since every conjunct before the selective one is true for every transfer
+
+### Requirement: Scenario pins
+The dataset manifest SHALL pin the scenario generator, query file and mechanism list, the seed and scales, and the CSV checksums of the `small` scale; a built database SHALL have the native table counts the generator reported.
+
+#### Scenario: Count mismatch
+- **WHEN** a `medium` build's native `Transfer` count differs from the generator's
+- **THEN** the build fails naming both counts

@@ -2,7 +2,7 @@
 
 One flat JSON object holds every session-tunable constant of the measurement harness: the runner
 defaults and windows, the JMH preset sizes, the noise rule, the idle states a session disables and
-the checkpoint steady-state windows. The Java runner reads it from the benchmark jar's classpath,
+the matrix window floors. The Java runner reads it from the benchmark jar's classpath,
 build-logic reads the JMH preset sizes from its plugin classpath, and the Python kit reads it here.
 A missing key or a value of the wrong type fails naming the key.
 """
@@ -16,8 +16,8 @@ from pathlib import Path
 CONFIG = Path(__file__).resolve().parent / "harness-config.json"
 SCHEMA = "ladybug4j.harness-config/1"
 
-# Every key the Python kit reads (native_runner.py, remote/session.py, remote/checkpoint2.py,
-# remote/checkpoint3.py, remote/rebaseline.py, remote/campaign150.py), with the type of its value.
+# Every key the Python kit reads (native_runner.py, matrix/matrix.py, matrix/report.py), with the
+# type of its value.
 PYTHON_KEYS: dict[str, type] = {
     "runner.default.forks": int,
     "runner.default.warmupMinMillis": int,
@@ -53,10 +53,10 @@ PYTHON_KEYS: dict[str, type] = {
     "session.noise.medianDrift": float,
     "session.noise.spread": float,
     "session.idle.disabledStates": list,
-    "checkpoint.forkSpread.flagAbove": float,
-    "checkpoint.steady.warmupMinMillis": int,
-    "checkpoint.steady.runs": int,
-    "checkpoint.steady.measureMinMillis": int,
+    "matrix.forkSpread.flagAbove": float,
+    "matrix.floor.warmupMinMillis": int,
+    "matrix.floor.runs": int,
+    "matrix.floor.measureMinMillis": int,
 }
 
 _values: dict | None = None
@@ -132,11 +132,9 @@ HARD_CODED = {
                                   r"SERIES_COMPLETE = \d", r"WINDOW_NANOS = \d",
                                   r"JOIN_TIMEOUT_SECONDS = \d", r"Default: \d+m?s\.",
                                   r"Default: 0\.\d", r"Default: [1-9]\d*\."],
-    "remote/session.py": [r'JMH_\w+ = \["-f"', r"STABLE_\w+ = \d"],
-    "remote/checkpoint2.py": [r'SHALLOW_DISABLED = \("'],
-    "remote/checkpoint3.py": [r"CROSS_SESSION_NOISE = \d", r"MAX_FORK_SPREAD = \d", r"over 1\.3"],
-    "remote/rebaseline.py": [r"STEADY_\w+ = \d"],
-    "remote/campaign150.py": [r"SPREAD = \d", r"DRIFT = \d", r"FORK_SPREAD_FLAG = \d"],
+    "matrix/matrix.py": [r"MIN_WARMUP_MILLIS = \d", r"MIN_RUNS = \d", r"MIN_MEASURE_MILLIS = \d",
+                         r'"C1E", "C6"'],
+    "matrix/report.py": [r"SPREAD = \d", r"DRIFT = \d", r"FORK_SPREAD_FLAG = \d"],
 }
 
 

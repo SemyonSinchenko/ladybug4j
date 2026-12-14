@@ -16,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.util.List;
 import java.util.Locale;
 import jdk.incubator.vector.LongVector;
 import jdk.incubator.vector.VectorMask;
@@ -49,18 +50,19 @@ public final class VectorHashFunctions {
   private static final VectorSpecies<Long> LONGS = LongVector.SPECIES_PREFERRED;
 
   /**
-   * The machine of the smoke measurement: x86-64 Linux, JDK 25, 256-bit preferred species (AVX2).
-   * There the vector internal-ID path made a 2048-row batch 39 to 55 percent shorter, above the 10
-   * percent margin. No other machine has a measurement.
+   * The machines with a measurement: x86-64 Linux, JDK 25, with a 256-bit preferred species (AVX2,
+   * a laptop smoke: a 2,048-row batch 39 to 55 percent shorter) and with a 512-bit one (AVX-512,
+   * AWS c7i.4xlarge: 1,195 against 4,707 ns per batch with one table ID, 1,764 against 4,698 ns
+   * with three; the record is in kernel-decisions.md). No other machine has a measurement.
    */
-  public static final MachineFacts VECTOR_ID_HASH_MEASURED =
-      new MachineFacts("x86_64-linux", 25, 256);
+  public static final List<MachineFacts> VECTOR_ID_HASH_MEASURED =
+      List.of(new MachineFacts("x86_64-linux", 25, 256), new MachineFacts("x86_64-linux", 25, 512));
 
   /**
    * Whether hash joins take the vector internal-ID path by default on the running machine: only
-   * where the machine facts equal {@link #VECTOR_ID_HASH_MEASURED}. Every other machine, such as
-   * one with 128- or 512-bit species, defaults to the scalar path. {@code ExecutionOptions} can
-   * switch it per execution.
+   * where the machine facts equal one of {@link #VECTOR_ID_HASH_MEASURED}. Every other machine,
+   * such as one with 128-bit species or another architecture, defaults to the scalar path. {@code
+   * ExecutionOptions} can switch it per execution.
    */
   public static final boolean VECTOR_ID_HASH_DEFAULT =
       vectorIdHashMeasured(MachineFacts.current(LONGS.vectorBitSize()));
@@ -95,7 +97,7 @@ public final class VectorHashFunctions {
 
   /** Whether {@code machine} has a measurement that recorded a benefit of the vector ID path. */
   public static boolean vectorIdHashMeasured(MachineFacts machine) {
-    return VECTOR_ID_HASH_MEASURED.equals(machine);
+    return VECTOR_ID_HASH_MEASURED.contains(machine);
   }
 
   /**

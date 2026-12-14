@@ -1,0 +1,69 @@
+{
+ "schema": "ladybug4j.matrix-plan/1",
+ "name": "ldbc-sf10",
+ "description": "LDBC regression set at SF10: native and Ladybug4j at 1, 4 and 8 workers, a same-tree noise cell at 1 worker.",
+ "rounds": 4,
+ "windows": {
+  "warmupMin": "10s",
+  "warmupMax": "60s",
+  "runs": 10,
+  "measureMin": "5s",
+  "measureMax": "60s",
+  "forkTimeout": "900s"
+ },
+ "workloads": {
+  "ldbc-sf10": {
+   "dataset": "ldbc-snb-sf10",
+   "queries": "benchmark/harness/workload/ldbc-regression.queries.json"
+  }
+ },
+ "cells": [
+  {
+   "workload": "ldbc-sf10",
+   "engine": "native",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "ldbc-sf10",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "ldbc-sf10",
+   "engine": "native",
+   "threads": 4,
+   "cpus": "2-6"
+  },
+  {
+   "workload": "ldbc-sf10",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6"
+  },
+  {
+   "workload": "ldbc-sf10",
+   "engine": "native",
+   "threads": 8,
+   "cpus": "0-15"
+  },
+  {
+   "workload": "ldbc-sf10",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 8,
+   "cpus": "0-15"
+  },
+  {
+   "workload": "ldbc-sf10",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 1,
+   "cpus": "2,3",
+   "label": "noise"
+  }
+ ]
+}

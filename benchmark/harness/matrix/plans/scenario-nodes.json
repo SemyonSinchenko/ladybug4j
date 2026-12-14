@@ -1,0 +1,81 @@
+{
+ "schema": "ladybug4j.matrix-plan/1",
+ "name": "scenario-nodes",
+ "description": "Scenario medium, node families (deep arithmetic, DECIMAL, INT128, CASE, boolean, strings, late materialization): the cells of scenario-edges.",
+ "rounds": 4,
+ "windows": {
+  "warmupMin": "10s",
+  "warmupMax": "60s",
+  "runs": 10,
+  "measureMin": "5s",
+  "measureMax": "60s",
+  "forkTimeout": "900s"
+ },
+ "workloads": {
+  "scenario-nodes": {
+   "dataset": "scenario-medium",
+   "queries": "benchmark/harness/workload/scenario/scenario.queries.json",
+   "select": [
+    "node-",
+    "str-"
+   ]
+  }
+ },
+ "cells": [
+  {
+   "workload": "scenario-nodes",
+   "engine": "native",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "scenario-nodes",
+   "engine": "ladybug4j",
+   "threads": 1,
+   "cpus": "2,3",
+   "mode": "interpreted"
+  },
+  {
+   "workload": "scenario-nodes",
+   "engine": "ladybug4j",
+   "threads": 1,
+   "cpus": "2,3",
+   "mode": "adaptive"
+  },
+  {
+   "workload": "scenario-nodes",
+   "engine": "ladybug4j",
+   "threads": 1,
+   "cpus": "2,3",
+   "mode": "eager"
+  },
+  {
+   "workload": "scenario-nodes",
+   "engine": "ladybug4j",
+   "threads": 1,
+   "cpus": "2,3",
+   "mode": "interpreted",
+   "label": "noise"
+  },
+  {
+   "workload": "scenario-nodes",
+   "engine": "native",
+   "threads": 4,
+   "cpus": "2-6"
+  },
+  {
+   "workload": "scenario-nodes",
+   "engine": "ladybug4j",
+   "threads": 4,
+   "cpus": "2-6",
+   "mode": "interpreted"
+  },
+  {
+   "workload": "scenario-nodes",
+   "engine": "ladybug4j",
+   "threads": 4,
+   "cpus": "2-6",
+   "mode": "adaptive"
+  }
+ ]
+}

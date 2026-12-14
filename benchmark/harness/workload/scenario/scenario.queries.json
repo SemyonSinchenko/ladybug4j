@@ -1,0 +1,153 @@
+{
+  "schema": "ladybug4j.benchmark-queries/1",
+  "queries": [
+    {
+      "name": "hub-sparse-1e-4-d01",
+      "cypher": "MATCH (h:Account)-[t:Transfer]->(b:Account) WHERE h.hub AND t.u < 100 RETURN count(*), sum(t.cents)"
+    },
+    {
+      "name": "hub-sparse-1e-4-d04",
+      "cypher": "MATCH (h:Account)-[t:Transfer]->(b:Account) WHERE h.hub AND t.cents >= 0 AND t.flags >= 0 AND t.channel < 4 AND t.u < 100 RETURN count(*), sum(t.cents)"
+    },
+    {
+      "name": "hub-sparse-1e-4-d16",
+      "cypher": "MATCH (h:Account)-[t:Transfer]->(b:Account) WHERE h.hub AND t.cents >= 0 AND t.flags >= 0 AND t.channel < 4 AND t.fee >= 0.0 AND t.u >= 0 AND t.ts > timestamp('2000-01-01 00:00:00') AND t.amount >= 0.00 AND t.cents + t.flags >= 0 AND t.fee * 2.0 + 1.0 > 0.0 AND t.u % 1000003 >= 0 AND t.cents * 3 - t.cents * 2 >= 0 AND t.flags % 7 < 7 AND t.channel >= 0 AND t.ts < timestamp('2030-01-01 00:00:00') AND t.cents <> -1 AND t.u < 100 RETURN count(*), sum(t.cents)"
+    },
+    {
+      "name": "hub-sparse-1e-3-d01",
+      "cypher": "MATCH (h:Account)-[t:Transfer]->(b:Account) WHERE h.hub AND t.u < 1000 RETURN count(*), sum(t.cents)"
+    },
+    {
+      "name": "hub-sparse-1e-3-d04",
+      "cypher": "MATCH (h:Account)-[t:Transfer]->(b:Account) WHERE h.hub AND t.cents >= 0 AND t.flags >= 0 AND t.channel < 4 AND t.u < 1000 RETURN count(*), sum(t.cents)"
+    },
+    {
+      "name": "hub-sparse-1e-3-d16",
+      "cypher": "MATCH (h:Account)-[t:Transfer]->(b:Account) WHERE h.hub AND t.cents >= 0 AND t.flags >= 0 AND t.channel < 4 AND t.fee >= 0.0 AND t.u >= 0 AND t.ts > timestamp('2000-01-01 00:00:00') AND t.amount >= 0.00 AND t.cents + t.flags >= 0 AND t.fee * 2.0 + 1.0 > 0.0 AND t.u % 1000003 >= 0 AND t.cents * 3 - t.cents * 2 >= 0 AND t.flags % 7 < 7 AND t.channel >= 0 AND t.ts < timestamp('2030-01-01 00:00:00') AND t.cents <> -1 AND t.u < 1000 RETURN count(*), sum(t.cents)"
+    },
+    {
+      "name": "hub-sparse-1e-2-d01",
+      "cypher": "MATCH (h:Account)-[t:Transfer]->(b:Account) WHERE h.hub AND t.u < 10000 RETURN count(*), sum(t.cents)"
+    },
+    {
+      "name": "hub-sparse-1e-2-d04",
+      "cypher": "MATCH (h:Account)-[t:Transfer]->(b:Account) WHERE h.hub AND t.cents >= 0 AND t.flags >= 0 AND t.channel < 4 AND t.u < 10000 RETURN count(*), sum(t.cents)"
+    },
+    {
+      "name": "hub-sparse-1e-2-d16",
+      "cypher": "MATCH (h:Account)-[t:Transfer]->(b:Account) WHERE h.hub AND t.cents >= 0 AND t.flags >= 0 AND t.channel < 4 AND t.fee >= 0.0 AND t.u >= 0 AND t.ts > timestamp('2000-01-01 00:00:00') AND t.amount >= 0.00 AND t.cents + t.flags >= 0 AND t.fee * 2.0 + 1.0 > 0.0 AND t.u % 1000003 >= 0 AND t.cents * 3 - t.cents * 2 >= 0 AND t.flags % 7 < 7 AND t.channel >= 0 AND t.ts < timestamp('2030-01-01 00:00:00') AND t.cents <> -1 AND t.u < 10000 RETURN count(*), sum(t.cents)"
+    },
+    {
+      "name": "hub-sparse-1e-1-d01",
+      "cypher": "MATCH (h:Account)-[t:Transfer]->(b:Account) WHERE h.hub AND t.u < 100000 RETURN count(*), sum(t.cents)"
+    },
+    {
+      "name": "hub-sparse-1e-1-d04",
+      "cypher": "MATCH (h:Account)-[t:Transfer]->(b:Account) WHERE h.hub AND t.cents >= 0 AND t.flags >= 0 AND t.channel < 4 AND t.u < 100000 RETURN count(*), sum(t.cents)"
+    },
+    {
+      "name": "hub-sparse-1e-1-d16",
+      "cypher": "MATCH (h:Account)-[t:Transfer]->(b:Account) WHERE h.hub AND t.cents >= 0 AND t.flags >= 0 AND t.channel < 4 AND t.fee >= 0.0 AND t.u >= 0 AND t.ts > timestamp('2000-01-01 00:00:00') AND t.amount >= 0.00 AND t.cents + t.flags >= 0 AND t.fee * 2.0 + 1.0 > 0.0 AND t.u % 1000003 >= 0 AND t.cents * 3 - t.cents * 2 >= 0 AND t.flags % 7 < 7 AND t.channel >= 0 AND t.ts < timestamp('2030-01-01 00:00:00') AND t.cents <> -1 AND t.u < 100000 RETURN count(*), sum(t.cents)"
+    },
+    {
+      "name": "hub-project-1e-4",
+      "cypher": "MATCH (h:Account)-[t:Transfer]->(b:Account) WHERE h.hub AND t.u < 100 RETURN b.name, b.city, b.p1, b.p2, b.p3, b.p4, b.p5, b.p6, b.p7, b.p8, t.memo, t.ts"
+    },
+    {
+      "name": "hub-topk",
+      "cypher": "MATCH (h:Account)-[t:Transfer]->(b:Account) WHERE h.hub RETURN b.id, t.cents ORDER BY t.cents DESC, b.id LIMIT 10"
+    },
+    {
+      "name": "edge-aml-math",
+      "cypher": "MATCH (a:Account)-[t:Transfer]->(b:Account) WHERE t.cents >= 900000 AND t.cents < 1000000 AND t.fee * t.cents / 100.0 > 4000.0 RETURN count(*)"
+    },
+    {
+      "name": "edge-aml-decimal",
+      "cypher": "MATCH (a:Account)-[t:Transfer]->(b:Account) WHERE t.amount * CAST(1.08 AS DECIMAL(3, 2)) - t.amount * CAST(0.015 AS DECIMAL(4, 3)) > CAST(95000 AS DECIMAL(18, 2)) RETURN count(*)"
+    },
+    {
+      "name": "edge-deep-int",
+      "cypher": "MATCH (a:Account)-[t:Transfer]->(b:Account) WHERE ((t.cents * 7 + t.flags % 13) * 3 - t.u % 11) % 1000 < 5 RETURN count(*)"
+    },
+    {
+      "name": "edge-case-sum",
+      "cypher": "MATCH (a:Account)-[t:Transfer]->(b:Account) RETURN sum(CASE WHEN t.channel = 0 THEN t.cents WHEN t.channel = 1 THEN t.cents / 2 WHEN t.channel = 2 THEN t.flags % 1000 ELSE t.u END)"
+    },
+    {
+      "name": "edge-group-channel",
+      "cypher": "MATCH (a:Account)-[t:Transfer]->(b:Account) RETURN t.channel, count(*), sum(t.cents), max(t.u) ORDER BY t.channel"
+    },
+    {
+      "name": "edge-group-city",
+      "cypher": "MATCH (a:Account)-[t:Transfer]->(b:Account) WHERE t.u < 100000 RETURN a.city, count(*), max(t.cents) ORDER BY a.city"
+    },
+    {
+      "name": "aml-relay",
+      "cypher": "MATCH (a:Account)-[t1:Transfer]->(b:Account)-[t2:Transfer]->(c:Account) WHERE a.risk >= 99 AND NOT a.hub AND NOT b.hub AND t1.u < 100000 AND t2.ts > t1.ts AND t2.ts - t1.ts < INTERVAL('30 days') AND t2.cents * 100 >= t1.cents * 50 AND t2.cents < t1.cents RETURN count(*)"
+    },
+    {
+      "name": "node-deep-int",
+      "cypher": "MATCH (a:Account) WHERE ((a.risk * 3 + a.p1 % 11) * 2 - a.p2 % 5) % 97 < 10 RETURN count(*)"
+    },
+    {
+      "name": "node-double",
+      "cypher": "MATCH (a:Account) WHERE a.score * a.score + a.p6 / 3000.0 > 0.75 RETURN count(*)"
+    },
+    {
+      "name": "node-decimal",
+      "cypher": "MATCH (a:Account) WHERE a.balance * CAST(1.07 AS DECIMAL(3, 2)) - CAST(3.50 AS DECIMAL(18, 2)) > CAST(9000000 AS DECIMAL(18, 2)) RETURN count(*)"
+    },
+    {
+      "name": "node-int128-filter",
+      "cypher": "MATCH (a:Account) WHERE a.big % 1000003 < 1000 RETURN count(*)"
+    },
+    {
+      "name": "node-int128-sum",
+      "cypher": "MATCH (a:Account) RETURN sum(a.big * 3 + 7)"
+    },
+    {
+      "name": "node-int128-div",
+      "cypher": "MATCH (a:Account) WHERE a.big / 1000000007 > 0 RETURN count(*)"
+    },
+    {
+      "name": "node-case",
+      "cypher": "MATCH (a:Account) RETURN sum(CASE WHEN a.risk > 90 THEN a.p1 % 100 WHEN a.risk > 50 THEN a.p2 % 10 ELSE 1 END)"
+    },
+    {
+      "name": "node-bool",
+      "cypher": "MATCH (a:Account) WHERE (a.risk < 5 OR a.kind = 'gold') AND (a.p1 % 2 = 0 OR a.score > 0.9) AND NOT a.hub RETURN count(*)"
+    },
+    {
+      "name": "edge-bool-null",
+      "cypher": "MATCH (a:Account)-[t:Transfer]->(b:Account) WHERE (t.memo IS NULL OR t.memo STARTS WITH 'refund') AND t.channel <> 3 RETURN count(*)"
+    },
+    {
+      "name": "str-contains-unique",
+      "cypher": "MATCH (a:Account) WHERE a.name CONTAINS 'qz' RETURN count(*)"
+    },
+    {
+      "name": "str-prefix-unique",
+      "cypher": "MATCH (a:Account) WHERE a.name STARTS WITH 'ab' RETURN count(*)"
+    },
+    {
+      "name": "str-eq-utf8",
+      "cypher": "MATCH (a:Account) WHERE a.city = 'Zürich' RETURN count(*)"
+    },
+    {
+      "name": "str-lower-utf8",
+      "cypher": "MATCH (a:Account) WHERE lower(a.city) CONTAINS 'ö' RETURN count(*)"
+    },
+    {
+      "name": "str-regex",
+      "cypher": "MATCH (a:Account) WHERE a.name =~ 'ab.*7$' RETURN count(*)"
+    },
+    {
+      "name": "str-edge-contains",
+      "cypher": "MATCH (a:Account)-[t:Transfer]->(b:Account) WHERE t.memo CONTAINS 'crypto' RETURN count(*)"
+    },
+    {
+      "name": "node-project",
+      "cypher": "MATCH (a:Account) WHERE a.p8 % 100000 = 7 RETURN a.name, a.city, a.p1, a.p2, a.p3, a.p4, a.p5, a.p6, a.p7, a.balance, a.big, a.opened"
+    }
+  ]
+}

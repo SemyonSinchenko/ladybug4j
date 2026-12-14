@@ -408,6 +408,7 @@ class RunnerArgumentsTest {
           Map.entry("join.hashPartitionBits", List.of("6", "9")),
           Map.entry("join.directDensity", List.of("8", "0")),
           Map.entry("join.directEnabled", List.of("false", "no")),
+          Map.entry("join.vectorIdHash", List.of("true", "yes")),
           Map.entry("aggregate.directorySlots", List.of("1024", "1000")),
           Map.entry("codegen.tieredThreshold", List.of("10", "-1")),
           Map.entry("codegen.adaptiveTimeBudgetMillis", List.of("500", "-1")),

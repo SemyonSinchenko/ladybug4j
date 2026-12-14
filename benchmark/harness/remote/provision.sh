@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepares a fresh Ubuntu 26.04 (or 24.04) x86-64 instance for the change 104 session (design D1):
+# Prepares a fresh Ubuntu 26.04 (or 24.04) x86-64 instance for a matrix session (change 005):
 # the distribution packages the kit needs and the pinned Temurin JDK 25, verified by SHA-256.
 # Idempotent; runs as the login user with passwordless sudo. Downloads nothing else.
 set -euo pipefail

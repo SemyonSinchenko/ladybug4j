@@ -197,17 +197,18 @@ class VectorIdHashTest {
     }
   }
 
-  /** The vector path is on by default only on the measured machine. */
+  /** The vector path is on by default only on the measured machines. */
   @Test
-  void theDefaultFollowsTheMeasuredMachineOnly() {
-    VectorHashFunctions.MachineFacts measured = VectorHashFunctions.VECTOR_ID_HASH_MEASURED;
-    assertTrue(VectorHashFunctions.vectorIdHashMeasured(measured));
-    for (int bits : new int[] {128, 512}) {
-      assertFalse(
-          VectorHashFunctions.vectorIdHashMeasured(
-              new VectorHashFunctions.MachineFacts(measured.cpu(), measured.jdkFeature(), bits)),
-          bits + "-bit species have no measurement");
+  void theDefaultFollowsTheMeasuredMachinesOnly() {
+    for (VectorHashFunctions.MachineFacts measured : VectorHashFunctions.VECTOR_ID_HASH_MEASURED) {
+      assertTrue(VectorHashFunctions.vectorIdHashMeasured(measured));
     }
+    VectorHashFunctions.MachineFacts measured =
+        VectorHashFunctions.VECTOR_ID_HASH_MEASURED.getFirst();
+    assertFalse(
+        VectorHashFunctions.vectorIdHashMeasured(
+            new VectorHashFunctions.MachineFacts(measured.cpu(), measured.jdkFeature(), 128)),
+        "128-bit species have no measurement");
     assertFalse(
         VectorHashFunctions.vectorIdHashMeasured(
             new VectorHashFunctions.MachineFacts("aarch64-linux", measured.jdkFeature(), 256)));

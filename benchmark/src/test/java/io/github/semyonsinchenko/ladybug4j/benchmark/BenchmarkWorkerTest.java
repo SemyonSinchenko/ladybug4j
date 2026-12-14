@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ExecutionRegion;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPurpose;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
+import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.TemporalAdjacencyOptions;
@@ -329,8 +330,11 @@ class BenchmarkWorkerTest {
                 "scheduler.rowsPerWorker",
                 "8",
                 "execution.vectorCapacity",
-                "4096"));
+                "4096",
+                "join.vectorIdHash",
+                String.valueOf(!VectorHashFunctions.VECTOR_ID_HASH_DEFAULT)));
     assertEquals(1L << 20, options.execution().regionSettings().chunkBytes());
+    assertEquals(!VectorHashFunctions.VECTOR_ID_HASH_DEFAULT, options.execution().vectorIdHash());
     // The default size threshold and cap of the effective limit, here the 1 GiB budget.
     ExecutionRegion.Settings defaults = ExecutionRegion.Settings.defaults(1L << 30);
     assertEquals(

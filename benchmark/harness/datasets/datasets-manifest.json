@@ -9084,5 +9084,134 @@
         "relationships": 1048576
       }
     ]
+  },
+  "scenario": {
+    "seed": 620261213,
+    "scales": {
+      "small": {
+        "accounts": 100000,
+        "hubEdges": 25000
+      },
+      "medium": {
+        "accounts": 2000000,
+        "hubEdges": 250000
+      }
+    },
+    "csv": {
+      "small": [
+        {
+          "file": "Account.csv",
+          "sha256": "8ae511e1f797ac541802f7f5c0f04d7e48c4d26f69a3768cb44d16c04921dcf7",
+          "sizeBytes": 19536777
+        },
+        {
+          "file": "Transfer.csv",
+          "sha256": "9c49beb6e218968165bb984d80737fe62e7c8c09ef8913e6edce88720f3ecc8a",
+          "sizeBytes": 96090002
+        }
+      ]
+    },
+    "files": [
+      {
+        "path": "benchmark/harness/scenario/generate.py",
+        "sha256": "735c6bbee9c23f0960dfc642c2e251d23a1531111cffb2f56559c7de8da555a4"
+      },
+      {
+        "path": "benchmark/harness/workload/scenario/scenario.queries.json",
+        "sha256": "e2813d0afbbefd288cb7772dc29f043298df5e39e5e54cd7f576b2b79fb0465e"
+      },
+      {
+        "path": "benchmark/harness/workload/scenario/scenario.mechanisms.json",
+        "sha256": "193026c56d75a9f4d046b09790532f30eca5df35d6b49db849509940cde40994"
+      }
+    ]
+  },
+  "ldbcShapes": {
+    "files": [
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/bi01-comment-length-buckets.cypher",
+        "sha256": "ed79a9afb2c753bfa3600f8fd25721beac3dc940c27cd72fd67b66579d8540b7"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/bi02-tag-window.cypher",
+        "sha256": "eaeb6a40ad8988bc01c47accecb0106fd1a62ad173bcb1dd35f859d4416c7d54"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/bi03-top-commenters.cypher",
+        "sha256": "c896f710b3a415fa04617da1b5d7ebf93ec761c9a3d4b9d5932142e8fc7ffc93"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/bi04-country-tag-pairs.cypher",
+        "sha256": "b63505fccdcf0c99d5dce0d6f683ce53adc25207eb0ef06fd8dd051942803473"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/bi05-forum-post-likes.cypher",
+        "sha256": "600165b61bd3632cb3b4998ec16dc39c10b960d0f84b9b54de830d638c943576"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/bi06-reply-chains.cypher",
+        "sha256": "fa6f9f4e59b3ac29c3b1c9da24c97d1518b2350afa91aaa7be0e9fe1d86a5762"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/ic01-friends-by-name.cypher",
+        "sha256": "191099ade4db2041b2a8404850bfd5889ab8149cee633fd497c687ceda652415"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/ic02-recent-friend-posts.cypher",
+        "sha256": "71ac9b7b66a520c3c3b49e345cbd306536326e7c6b87c7d038328e3aec0e7245"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/ic03-fof-posts-in-countries.cypher",
+        "sha256": "c303d1fa9f9466ee16d619c955d35cd7e99f7a20dbcd41205b38f2f88c50cd7a"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/ic04-friend-post-tags.cypher",
+        "sha256": "adc69837acde5253a71df7e7f79ffea1ef4016ef81f7fc2f3521ff1cbd5966e7"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/ic05-fof-forums.cypher",
+        "sha256": "89b750e3759c8ce7cc88ddb4f1e4abced9cced3fe607cd92aa9dbbe2e300cb61"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/ic06-fof-tag-cooccurrence.cypher",
+        "sha256": "7f54e659b1cfdba92d0610a4bbe07faa17540a0f4f56eda451d5dffdb4c124c7"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/ic07-recent-likers.cypher",
+        "sha256": "27472205cd0649a72ec27b9c34da729ee5e1e26c68839b328f51deb7cbb8219b"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/ic08-recent-replies.cypher",
+        "sha256": "eeb80d3a7e9a3041ed4ba7045578f2c1960f008186c4d6dc12cd48e95f5f6dd4"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/ic09-fof-recent-comments.cypher",
+        "sha256": "7404ea05f98e75c81dd67d5395b703852855891fd087b2a81b4c33923e5af9c0"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/ic11-fof-job-referral.cypher",
+        "sha256": "5241339a47bc156f4341d18176a9ec05ccb50044cbfe8f74e01ff04b74469e49"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/ic12-friend-expert-replies.cypher",
+        "sha256": "c7a36f307f5055ce69a78bc937d69ea73d4064bffeb28c9999358cdedd24fb0d"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/ic13-shortest-path.cypher",
+        "sha256": "eb1838804c4b849f8245b537ee49af177607e4ed59a90032ccabecf00da47202"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/ldbc-shapes.queries.json",
+        "sha256": "920429305b27494b6a48a40c16032b4bd4ff814181fdba4690131e11aaf5df99"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/parameters.json",
+        "sha256": "53949704b46206bcb713d89aec7de040560dc2568bc79f0616f72b9edce880e2"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-shapes/pick_parameters.py",
+        "sha256": "c95a74b1ff11917e697b545e38e3f4417a1fd1bc46ca66c51630be6fd879e0ad"
+      }
+    ]
   }
 }

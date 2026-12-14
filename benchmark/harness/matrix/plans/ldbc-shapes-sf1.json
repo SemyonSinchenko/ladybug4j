@@ -1,0 +1,95 @@
+{
+ "schema": "ladybug4j.matrix-plan/1",
+ "name": "ldbc-shapes-sf1",
+ "description": "LDBC-shaped multi-hop and whole-graph queries at SF1 with SF1 parameters: native and Ladybug4j at 1, 4 and 8 workers, a noise cell, adaptive at 4. ic03 (no result in 2 minutes at SF0.1) and ic13 (fails in Ladybug4j) are left out of the timing cells.",
+ "rounds": 4,
+ "windows": {
+  "warmupMin": "10s",
+  "warmupMax": "60s",
+  "runs": 10,
+  "measureMin": "5s",
+  "measureMax": "60s",
+  "forkTimeout": "300s"
+ },
+ "workloads": {
+  "ldbc-shapes-sf1": {
+   "dataset": "ldbc-snb-sf1",
+   "queries": "benchmark/harness/workload/ldbc-shapes/ldbc-shapes.queries.json",
+   "parameters": "benchmark/harness/workload/ldbc-shapes/parameters.json",
+   "select": [
+    "ic01-friends-by-name",
+    "ic02-recent-friend-posts",
+    "ic04-friend-post-tags",
+    "ic05-fof-forums",
+    "ic06-fof-tag-cooccurrence",
+    "ic07-recent-likers",
+    "ic08-recent-replies",
+    "ic09-fof-recent-comments",
+    "ic11-fof-job-referral",
+    "ic12-friend-expert-replies",
+    "bi01-comment-length-buckets",
+    "bi02-tag-window",
+    "bi03-top-commenters",
+    "bi04-country-tag-pairs",
+    "bi05-forum-post-likes",
+    "bi06-reply-chains"
+   ]
+  }
+ },
+ "cells": [
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "native",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "threads": 1,
+   "cpus": "2,3",
+   "mode": "interpreted"
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "native",
+   "threads": 4,
+   "cpus": "2-6"
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "threads": 4,
+   "cpus": "2-6",
+   "mode": "interpreted"
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "native",
+   "threads": 8,
+   "cpus": "0-15"
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "threads": 8,
+   "cpus": "0-15",
+   "mode": "interpreted"
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "threads": 1,
+   "cpus": "2,3",
+   "mode": "interpreted",
+   "label": "noise"
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "threads": 4,
+   "cpus": "2-6",
+   "mode": "adaptive"
+  }
+ ]
+}

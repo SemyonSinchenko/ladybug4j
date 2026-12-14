@@ -1,0 +1,89 @@
+{
+ "schema": "ladybug4j.matrix-plan/1",
+ "name": "temporal-medium",
+ "description": "Temporal medium, classes A and B without their controls: native and Ladybug4j interpreted, adaptive and eager at 1 worker with a noise cell, native and adaptive at 4.",
+ "rounds": 4,
+ "windows": {
+  "warmupMin": "10s",
+  "warmupMax": "60s",
+  "runs": 10,
+  "measureMin": "5s",
+  "measureMax": "60s",
+  "forkTimeout": "900s"
+ },
+ "workloads": {
+  "temporal-medium": {
+   "dataset": "temporal-medium",
+   "queries": "benchmark/harness/workload/temporal/temporal.queries.json",
+   "select": [
+    "a01_window_sum_1pct",
+    "a02_window_count_10pct",
+    "a03_window_sum_50pct",
+    "a04_structuring_daily",
+    "a05_velocity_7d",
+    "a06_risk_score_case",
+    "a07_window_decimal_fee",
+    "a08_window_case_score_filter",
+    "a09_aml_decimal_score",
+    "a10_aml_case_score",
+    "a11_sparse_amount_1pct",
+    "a12_sparse_amount_0p1pct",
+    "a13_sparse_amount_0p01pct",
+    "a14_sparse_two_hop_0p1pct",
+    "a15_aml_fee_rate_7d",
+    "b01_relay_pair",
+    "b02_fan_in_window"
+   ]
+  }
+ },
+ "cells": [
+  {
+   "workload": "temporal-medium",
+   "engine": "native",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "temporal-medium",
+   "engine": "ladybug4j",
+   "threads": 1,
+   "cpus": "2,3",
+   "mode": "interpreted"
+  },
+  {
+   "workload": "temporal-medium",
+   "engine": "ladybug4j",
+   "threads": 1,
+   "cpus": "2,3",
+   "mode": "adaptive"
+  },
+  {
+   "workload": "temporal-medium",
+   "engine": "ladybug4j",
+   "threads": 1,
+   "cpus": "2,3",
+   "mode": "eager"
+  },
+  {
+   "workload": "temporal-medium",
+   "engine": "ladybug4j",
+   "threads": 1,
+   "cpus": "2,3",
+   "mode": "interpreted",
+   "label": "noise"
+  },
+  {
+   "workload": "temporal-medium",
+   "engine": "native",
+   "threads": 4,
+   "cpus": "2-6"
+  },
+  {
+   "workload": "temporal-medium",
+   "engine": "ladybug4j",
+   "threads": 4,
+   "cpus": "2-6",
+   "mode": "adaptive"
+  }
+ ]
+}
