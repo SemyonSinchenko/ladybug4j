@@ -1405,6 +1405,14 @@ public final class HashTable implements OperatorSharedState {
     return next == 0 ? NO_ENTRY : (entry & ~REFERENCE_MASK) | (next - 1);
   }
 
+  /**
+   * The table ID every build row's first key carries when that key is an internal ID of a single
+   * node table, else {@code -1}; an exact build fact of the merged partitions.
+   */
+  long uniformKeyTableId() {
+    return rows > 0 && keyTypes[0] == KeyType.INTERNAL_ID && !buildMixedTables ? buildTableId : -1;
+  }
+
   /** The direct-address entry of an internal-ID key, or {@link #NO_ENTRY}; direct only. */
   long directEntry(long tableId, long offset) {
     long index = offset - directMin;

@@ -13,12 +13,13 @@ History: 182 changes were implemented between 2026-10-12 and 2026-12-10, first a
 Ladybug4j tests whether a JVM engine whose execution is generated from one kernel definition can match a native graph engine where engines are already tuned, and beat it where they are not, while staying portable and small. Native Ladybug `v0.22.1` on the same machine and data is the reference. Three goals, in this order (maintainer direction 2026-12-13):
 
 1. **Parity on popular benchmarks, warm JVM:** geomean Ladybug4j/native <= 1.0 on LDBC and LSQB at the scales and worker counts of change 005 (change 007).
-2. **Wins outside them:** find and prove the areas where code generation, fusion and more aggressive optimization win: hub extends with sparse filters, deep expressions, DECIMAL and INT128 math, temporal, boolean, strings (scenario workloads of change 006, mechanisms of changes 009 and 018). Join-heavy suites are where every engine is already overfitted; little outside them has been measured, by native or by us.
-3. **A plugin shop:** storage providers, optimizer rules, functions and execution flags are all plugins behind public SPIs, and the built-ins (the native Ladybug provider, the in-memory sources, the built-in rules and functions) are the first plugins, dog-fooding those SPIs. Every rule or flag that pays on some scenarios and not on others is an opt-in catalog entry with its evidence, bundled into presets (changes 012, 013, 014, 015, 016, 017); further storage formats, types and plan alternatives arrive as shop entries.
+2. **Wins outside them:** find and prove the areas where code generation, fusion and more aggressive optimization win: hub extends with sparse filters, deep expressions, DECIMAL and INT128 math, temporal, boolean, strings (scenario workloads of change 006, mechanisms of changes 009 and 013). Join-heavy suites are where every engine is already overfitted; little outside them has been measured, by native or by us.
+3. **A plugin shop:** storage providers, optimizer rules, functions and execution flags are all plugins behind public SPIs, and the built-ins (the native Ladybug provider, the in-memory sources, the built-in rules and functions) are the first plugins, dog-fooding those SPIs. Every rule or flag that pays on some scenarios and not on others is an opt-in catalog entry with its evidence, bundled into presets (changes 016, 017, 018, 019, 020, 021); further storage formats, types and plan alternatives arrive as shop entries.
 
 Code generation never receives credit for an algorithmic or data-structure win; ablations attribute every gain.
 
 Where the evidence stands (all from AWS `c7i.4xlarge` sessions with deep CPU idle states disabled, mostly one host type; ratios are Ladybug4j time over native time, below 1 is faster; tables in `openspec/history/measurements.md`):
+- **Join-heavy after change 007 (2026-12-15, 4 rounds, data group = native >= 2 ms):** LDBC data group 0.99 / 0.60 / 0.73 at 1 / 4 / 8 workers at SF1, 0.83 / 0.70 at 4 / 8 at SF10 (all queries 1.16 / 0.81 / 0.66 and 0.86 / 0.75); LSQB 1.33 / 1.26 / 1.23. Left above 2x: LSQB q4 and q8 at every worker count (draft 012), LDBC q17 and q19 at SF10, which grow with scale with q07 and q27 (strings, 009).
 - **Join-heavy (LDBC SF1, change 150.0, before changes 136-142):** 1.55 at 1 worker, 1.00 at 4, 0.86 at 8, 0.67 at 16; SF10 1.34 at 1 worker. Queries q03 and q09 (point lookups growing with data), q17 and q19 stay 3-6x slower at every scale. LSQB q2/q4 are 1.6-2.6x slower; LSQB q5-q9 were never measured against native on AWS. Throughput under load is 0.55-0.72 of native with 2x native p99.
 - **Predicate- and time-heavy (temporal class A, change 151 ablation):** 0.32-0.48 of native warm; code generation earns 16-22 % of it, the time-ordered adjacency about 20 % on narrow windows. Time-respecting paths (class C) run at 0.02-0.11 of native, entirely from the change-150 algorithm. Fused CASE-score extends run at 0.29 of the interpreter.
 - **Neutral or behind:** code generation is neutral on LDBC, LSQB, fan-out and typed filters; cold start is 6.8x native (4.7x with a JDK AOT cache that is not shipped yet).
@@ -28,7 +29,7 @@ Accepted outcomes:
 - **Change 104** (2026-11-02): fused plain Java beats the tuned interpreter by 1.4-2.2x at expression depth >= 4 in steady state; per-query compilation repays only after long runs, so the build-time generated kernels are the hot path for short queries (now tiered by 200 ms of measured interpreted time, change 151.2); Vector API code only in kernels with a decision record; execution chooses kernel loops per batch from exact batch facts, not from estimates.
 
 To revisit (maintainer decision 2026-12-13):
-- **Legacy change 151** (proposed 2026-11-28, a truncated gate built from earlier sessions): the class A, class C and not-claimed results above. It is re-measured on the change 005 matrix: classes A and B in 005's first session (interpreted 0.63, adaptive 0.48 of native at 1 worker), class C and the mechanism ablation in draft 034. Whatever the verdict, its mechanisms stay available: the time-respecting rewrite stays on by default (an algorithmic win); the time-ordered adjacency (its gain is on narrow, sparse time windows; it already switches on only below a selectivity threshold) and generated temporal regions become opt-in optimizer rules (change 012) if they lose as defaults, as the generated top-k stage did.
+- **Legacy change 151** (proposed 2026-11-28, a truncated gate built from earlier sessions): the class A, class C and not-claimed results above. It is re-measured on the change 005 matrix: classes A and B in 005's first session (interpreted 0.63, adaptive 0.48 of native at 1 worker), class C and the mechanism ablation in draft 035. Whatever the verdict, its mechanisms stay available: the time-respecting rewrite stays on by default (an algorithmic win); the time-ordered adjacency (its gain is on narrow, sparse time windows; it already switches on only below a selectivity threshold) and generated temporal regions become opt-in optimizer rules (change 016) if they lose as defaults, as the generated top-k stage did.
 
 ## Document authority
 
@@ -104,8 +105,8 @@ Any WAL or shadow artifact causes normal database open to refuse without mutatio
 - ANTLR: 4.13.2
 - Initial platform: little-endian x86-64 Linux/POSIX
 - Python package: CPython 3.11+, JPype (in-process JVM), pyarrow, Textual; versions pinned in `python/` lockfiles
-- Valhalla (JEP 401) is not adopted; it is a JDK 28 preview feature, and its spike (change 029) is deferred
-- First storage provider and reference oracle: Ladybug tag `v0.22.1`, storage version 49 (further storage versions through format profiles, change 022)
+- Valhalla (JEP 401) is not adopted; it is a JDK 28 preview feature, and its spike is change 010, scheduled first after 009 on 2026-12-15
+- First storage provider and reference oracle: Ladybug tag `v0.22.1`, storage version 49 (further storage versions through format profiles, change 025)
 - Original Ladybug4j code license: WTFPL version 2
 - Copied/adapted third-party material retains its upstream notices and license obligations
 
@@ -128,7 +129,7 @@ Read-path parity is tracked per tranche (change ID) in `support-matrix.json`. Ea
 
 The project must never claim unqualified “binary compatible.” Pending WAL/shadow recovery, checkpoints, and writes are placeholders until separately implemented.
 
-These levels describe the native provider. Change 013 replaces them, for providers in general, with capability descriptors (scans, adjacency, native indexes, statistics, visibility, pruning).
+These levels describe the native provider. Change 017 replaces them, for providers in general, with capability descriptors (scans, adjacency, native indexes, statistics, visibility, pruning).
 
 ## Placeholder policy
 
@@ -142,7 +143,7 @@ A placeholder consists of the correctly located public contract, semantic docume
 
 ## Change order
 
-Changes run strictly one at a time, in the order of this table (ordered on 2026-12-13 around the three goals of the thesis; ids follow that order). Numbers are stable identifiers; the table is the execution order. A change may rely only on the implemented baseline (`openspec/history/changes.md`) and on changes earlier in this table. New changes receive the next free number (036 or higher) and are inserted by the maintainer. Change ids are three digits from 001, renumbered on 2026-12-12 after the archive was purged; ids without a leading zero (01-161 and their dotted forms such as 104.5) are legacy ids of the changes indexed in `openspec/history/changes.md`, and new text cites them as `legacy 104.5`. Ids follow the execution order (renumbered on 2026-12-13). The draft numbers of 2026-12-10/11 map as: 162-165 -> 001-004, 180 -> 005, 181 -> 009, 182 -> 026, 183 -> 028, 184 -> 027, 205 -> 029, 206 -> 008, 207 -> 018, 166 -> 010, 167 -> 011, 168 -> 013, 169-172 -> 019-022, 173 -> 014, 174 -> 015, 175 -> 012, 176 -> 016, 177-179 -> 023-025. Every follow-up a change hands on becomes a draft stub in the same change and is listed here.
+Changes run strictly one at a time, in the order of this table (ordered on 2026-12-13 around the three goals of the thesis; ids follow that order). Numbers are stable identifiers; the table is the execution order. A change may rely only on the implemented baseline (`openspec/history/changes.md`) and on changes earlier in this table. New changes receive the next free number (037 or higher) and are inserted by the maintainer. Change ids are three digits from 001, renumbered on 2026-12-12 after the archive was purged; ids without a leading zero (01-161 and their dotted forms such as 104.5) are legacy ids of the changes indexed in `openspec/history/changes.md`, and new text cites them as `legacy 104.5`. Ids follow the execution order (renumbered on 2026-12-13). Renumbered and reordered on 2026-12-15 (maintainer: the memory-model changes, whose outcome may redesign the memory model, run before the public API and SPIs, which would freeze the surfaces they change): 029 -> 010, 027 -> 011, 036 -> 012, 018 -> 013, 010-017 -> 014-021, 019-025 -> 022-028, 026 -> 029, 028 -> 030, unplaced drafts 030-035 -> 031-036; history and proposals cite the new ids, except "order 001-028" in the 001 history row. The draft numbers of 2026-12-10/11 map as: 162-165 -> 001-004, 180 -> 005, 181 -> 009, 182 -> 029, 183 -> 030, 184 -> 011, 205 -> 010, 206 -> 008, 207 -> 013, 166 -> 014, 167 -> 015, 168 -> 017, 169-172 -> 022-025, 173 -> 018, 174 -> 019, 175 -> 016, 176 -> 020, 177-179 -> 026-028. Every follow-up a change hands on becomes a draft stub in the same change and is listed here.
 
 | # | Change | Milestone |
 |---|---|---|
@@ -152,36 +153,36 @@ Changes run strictly one at a time, in the order of this table (ordered on 2026-
 | 004 | `004-generate-per-type-kernel-families` (archived 2026-12-13) | R reset |
 | 005 | `005-add-continuous-benchmark-matrix` (archived 2026-12-14) | M measure |
 | 006 | `006-add-scenario-workloads-beyond-joins` (archived 2026-12-14) | M measure |
-| 007 | `007-close-popular-benchmark-gaps` | G1 parity |
-| 008 | `008-retain-operator-state-across-executions` | G1 parity |
+| 007 | `007-close-popular-benchmark-gaps` (archived 2026-12-15) | G1 parity |
+| 008 | `008-retain-operator-state-across-executions` (archived 2026-12-15) | G1 parity |
 | 009 | `009-fuse-decode-word-at-a-time` | G2 wins beyond joins |
-| 010 | `010-add-public-api-and-jpms-modules` | B public boundary |
-| 011 | `011-relax-platform-and-optional-modules` | B public boundary |
-| 012 | `012-add-optimizer-rule-spi-v2` | G3 plugin shop |
-| 013 | `013-add-storage-provider-spi` | G3 plugin shop |
-| 014 | `014-add-function-spi` | G3 plugin shop |
-| 015 | `015-add-aggregate-and-table-function-spi` | G3 plugin shop |
-| 016 | `016-add-extension-types-and-arrow-breadth` | G3 plugin shop |
-| 017 | `017-add-optimization-catalog-and-presets` | G3 plugin shop |
-| 018 | `018-optimize-plans-beyond-native` | G2/G3 shop entries |
-| 019 | `019-add-parquet-reader` | G3 shop entries: storage |
-| 020 | `020-add-icebug-disk-provider` | G3 shop entries: storage |
-| 021 | `021-add-graphar-provider` | G3 shop entries: storage |
-| 022 | `022-add-native-format-profiles` | G3 shop entries: storage |
-| 023 | `023-add-numeric-function-library` | F functional gaps |
-| 024 | `024-add-value-keyed-hash-joins` | F functional gaps |
-| 025 | `025-add-spatial-types-and-functions` | G3 shop entries: types |
-| 026 | `026-cut-cold-start-and-prepare-time` | E runtime |
-| 027 | `027-spill-probes-and-recursive-state` | E runtime |
-| 028 | `028-decide-lance-and-remote-io` | G3 shop entries: storage |
+| 010 | `010-spike-valhalla-value-objects` | X memory model (may redesign it) |
+| 011 | `011-spill-probes-and-recursive-state` | X memory model (may redesign it) |
+| 012 | `012-cut-flat-tuple-overhead-and-probe-layout` | X memory model (may redesign it) |
+| 013 | `013-optimize-plans-beyond-native` | G1/G2 plans |
+| 014 | `014-add-public-api-and-jpms-modules` | B public boundary |
+| 015 | `015-relax-platform-and-optional-modules` | B public boundary |
+| 016 | `016-add-optimizer-rule-spi-v2` | G3 plugin shop |
+| 017 | `017-add-storage-provider-spi` | G3 plugin shop |
+| 018 | `018-add-function-spi` | G3 plugin shop |
+| 019 | `019-add-aggregate-and-table-function-spi` | G3 plugin shop |
+| 020 | `020-add-extension-types-and-arrow-breadth` | G3 plugin shop |
+| 021 | `021-add-optimization-catalog-and-presets` | G3 plugin shop |
+| 022 | `022-add-parquet-reader` | G3 shop entries: storage |
+| 023 | `023-add-icebug-disk-provider` | G3 shop entries: storage |
+| 024 | `024-add-graphar-provider` | G3 shop entries: storage |
+| 025 | `025-add-native-format-profiles` | G3 shop entries: storage |
+| 026 | `026-add-numeric-function-library` | F functional gaps |
+| 027 | `027-add-value-keyed-hash-joins` | F functional gaps |
+| 028 | `028-add-spatial-types-and-functions` | G3 shop entries: types |
+| 029 | `029-cut-cold-start-and-prepare-time` | E runtime |
+| 030 | `030-decide-lance-and-remote-io` | G3 shop entries: storage |
 
 Each draft lists the revisit candidates the 2026-12 audit found for its area: decisions rejected on parity grounds or on narrow measurements, and follow-ups that earlier changes left as free text.
 
-Deferred drafts (not in the order table; only the maintainer reschedules them): `029-spike-valhalla-value-objects`.
+Unplaced drafts (split from changes 002 and 003 on 2026-12-13; the maintainer places them in the order table): `031-slim-native-fixtures`, `032-consolidate-query-test-harnesses`, `033-split-large-classes-and-hot-method-rules`; from changes 005 and 006 (2026-12-14): `034-fix-recursive-pk-scan-invariant`, `035-complete-benchmark-matrix-coverage`, `036-extend-scenario-workloads`.
 
-Unplaced drafts (split from changes 002 and 003 on 2026-12-13; the maintainer places them in the order table): `030-slim-native-fixtures`, `031-consolidate-query-test-harnesses`, `032-split-large-classes-and-hot-method-rules`; from changes 005 and 006 (2026-12-14): `033-fix-recursive-pk-scan-invariant`, `034-complete-benchmark-matrix-coverage`, `035-extend-scenario-workloads`.
-
-Removed on 2026-12-11: `143-add-planning-time-budget` (its measured problem, cold prepare, moved to 026), `155-measure-ldbc-parity-gate` (parity gate retired; per-query attribution moved to 005), `159-plan-relation-predicates-across-groups` (a candidate of 018), `200`-`204` (graph-algorithm framework, projected graphs, PageRank/WCC, SCC/k-core/Louvain, layout view).
+Removed on 2026-12-11: `143-add-planning-time-budget` (its measured problem, cold prepare, moved to 029), `155-measure-ldbc-parity-gate` (parity gate retired; per-query attribution moved to 005), `159-plan-relation-predicates-across-groups` (a candidate of 013), `200`-`204` (graph-algorithm framework, projected graphs, PageRank/WCC, SCC/k-core/Louvain, layout view).
 
 Parked (no change exists; reconsider only by maintainer decision): writes; WAL replay (change 71 decided to require a checkpointed database); an Arrow Flight server; FTS and vector-index extensions; concurrent reading of a database a native process is writing; a JGraphT adapter; Android (needs a buffer layer without `java.lang.foreign` and no run-time class definition).
 

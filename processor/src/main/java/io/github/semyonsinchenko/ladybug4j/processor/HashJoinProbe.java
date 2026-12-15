@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
+import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
@@ -69,6 +70,9 @@ import java.util.List;
  * worker-local, sized once to the vector capacity and reused for every batch.
  */
 final class HashJoinProbe implements PhysicalOperator {
+
+  /** The flat payload bytes a probe state sums before adding them to the shared metrics. */
+  private static final long COPY_FLUSH_BYTES = 1L << 20;
 
   /** The native join types this probe implements. */
   enum Mode {
@@ -156,6 +160,11 @@ final class HashJoinProbe implements PhysicalOperator {
   @Override
   public int id() {
     return id;
+  }
+
+  /** The join type this probe implements. */
+  Mode mode() {
+    return mode;
   }
 
   @Override
@@ -264,6 +273,8 @@ final class HashJoinProbe implements PhysicalOperator {
     final TableColumnGather.Nested[] payloadNested;
     // A mark join's non-null BOOL mark, in the first key's chunk; null for other joins.
     final ValueVector markVector;
+    // Flat payload bytes copied and not yet added to the shared metrics.
+    private long unrecordedCopies;
 
     ProbeState(WorkerContext worker, OperatorLocalState input, HashTable table, PassFilter filter) {
       super(id, worker);
@@ -298,6 +309,7 @@ final class HashJoinProbe implements PhysicalOperator {
 
     @Override
     public void close() {
+      flushCopies();
       RuntimeException failure = null;
       for (TableColumnGather.Nested nested : payloadNested) {
         failure = Cleanup.close(nested, failure);
@@ -308,20 +320,12 @@ final class HashJoinProbe implements PhysicalOperator {
     }
 
     /**
-     * Allocates a vector in the worker scope and inserts it; the chunk, and so the worker's result
-     * set, closes it with the task.
+     * Installs a vector of {@code layout} into {@code slot} of {@code chunk}, or takes the one a
+     * statement-retained chunk already holds there; the chunk, and so the worker's result set,
+     * closes it with the task.
      */
     final ValueVector install(DataChunk chunk, int slot, VectorLayout layout) {
-      ValueVector vector =
-          ValueVector.allocate(
-              layout, chunk.capacity(), chunk.state(), worker.governor(), worker.scope());
-      try {
-        chunk.setVector(slot, vector);
-      } catch (RuntimeException | Error failure) {
-        vector.close();
-        throw failure;
-      }
-      return vector;
+      return VectorLayouts.installAt(chunk, new int[] {slot}, List.of(layout), worker)[0];
     }
 
     final long writePayload(int column, long[] rows, int[] positions, int count, int window) {
@@ -349,8 +353,25 @@ final class HashJoinProbe implements PhysicalOperator {
           position,
           payloadVectors[column],
           window,
-          payloadNested[column],
-          metrics);
+          payloadNested[column]);
+    }
+
+    /**
+     * Counts flat payload bytes copied for one emitted tuple; they reach the shared memory metrics
+     * in sums of at least {@link #COPY_FLUSH_BYTES} and when the state closes, not per tuple.
+     */
+    final void recordFlatCopy(long bytes) {
+      unrecordedCopies += bytes;
+      if (unrecordedCopies >= COPY_FLUSH_BYTES) {
+        flushCopies();
+      }
+    }
+
+    private void flushCopies() {
+      if (unrecordedCopies > 0) {
+        metrics.recordCopy(CopyReason.RESULT, unrecordedCopies);
+        unrecordedCopies = 0;
+      }
     }
   }
 
@@ -772,6 +793,9 @@ final class HashJoinProbe implements PhysicalOperator {
     private final long[] keyOffsets;
     private final long[] matches;
     private final DataChunk flatGroup;
+    // The first key's build table when every build row shares it, else -1: a probe key of another
+    // table has no match, and a single key then compares its offset alone (no hash, no table load).
+    private final long uniformKeyTable;
     private final DataChunk[] listChunks;
     private final ValueVector[][] listVectors;
     // Per list group, this worker's nested operations for the shared table's list buffers.
@@ -798,6 +822,7 @@ final class HashJoinProbe implements PhysicalOperator {
       this.keyOffsets = new long[keys.size()];
       this.matches = new long[keyChunks[0].capacity()];
       this.flatGroup = flatGroupChunk >= 0 ? worker.chunk(flatGroupChunk) : null;
+      this.uniformKeyTable = table.uniformKeyTableId();
       List<List<VectorLayout>> layouts = build.listLayouts();
       this.listChunks = new DataChunk[listOutputs.size()];
       this.listVectors = new ValueVector[listOutputs.size()][];
@@ -903,13 +928,17 @@ final class HashJoinProbe implements PhysicalOperator {
             }
           }
           case CHAINED -> {
-            probeHash = HashDefinitions.hashInternalId(keyTables[0], keyOffsets[0]);
-            for (int k = 1; k < keyTables.length; k++) {
-              probeHash =
-                  HashDefinitions.combine(
-                      probeHash, HashDefinitions.hashInternalId(keyTables[k], keyOffsets[k]));
+            if (uniformKeyTable >= 0 && keyTables[0] != uniformKeyTable) {
+              cursor = HashTable.NO_ENTRY;
+            } else {
+              probeHash = HashDefinitions.hashInternalId(keyTables[0], keyOffsets[0]);
+              for (int k = 1; k < keyTables.length; k++) {
+                probeHash =
+                    HashDefinitions.combine(
+                        probeHash, HashDefinitions.hashInternalId(keyTables[k], keyOffsets[k]));
+              }
+              cursor = table.first(probeHash);
             }
-            cursor = table.first(probeHash);
           }
           case RUNS -> throw new IllegalStateException("a join table is never finalized as runs");
         }
@@ -926,6 +955,9 @@ final class HashJoinProbe implements PhysicalOperator {
         case EMPTY -> false;
         case DIRECT -> table.directEntry(keyTables[0], keyOffsets[0]) >= 0;
         case CHAINED -> {
+          if (uniformKeyTable >= 0 && keyTables[0] != uniformKeyTable) {
+            yield false;
+          }
           long hash = HashDefinitions.hashInternalId(keyTables[0], keyOffsets[0]);
           for (int k = 1; k < keyTables.length; k++) {
             hash =
@@ -1015,17 +1047,36 @@ final class HashJoinProbe implements PhysicalOperator {
       matchCount = 0;
       matchIndex = 0;
       long row = cursor;
-      while (row >= 0 && matchCount < matches.length) {
-        if (table.hash(row) == probeHash && keysEqual(row)) {
-          matches[matchCount++] = row;
+      if (uniformKeyTable >= 0 && keyTables.length == 1) {
+        // Equal offsets of one table are equal keys, and equal keys have equal hashes.
+        long offset = keyOffsets[0];
+        while (row >= 0 && matchCount < matches.length) {
+          if (table.keyOffset(0, row) == offset) {
+            matches[matchCount++] = row;
+          }
+          row = table.next(row);
         }
-        row = table.next(row);
+      } else {
+        while (row >= 0 && matchCount < matches.length) {
+          if (table.hash(row) == probeHash && keysEqual(row)) {
+            matches[matchCount++] = row;
+          }
+          row = table.next(row);
+        }
       }
       cursor = row;
     }
 
     private boolean keysEqual(long row) {
-      for (int k = 0; k < keyTables.length; k++) {
+      int first = 0;
+      if (uniformKeyTable >= 0) {
+        // The probe's first key is of the uniform build table; only its offset can differ.
+        if (table.keyOffset(0, row) != keyOffsets[0]) {
+          return false;
+        }
+        first = 1;
+      }
+      for (int k = first; k < keyTables.length; k++) {
         if (!ComparisonDefinitions.equalsInternalId(
             table.keyTableId(k, row), table.keyOffset(k, row), keyTables[k], keyOffsets[k])) {
           return false;
@@ -1049,6 +1100,7 @@ final class HashJoinProbe implements PhysicalOperator {
           copied += writeFlatPayload(c, row, selection.lastPosition(), selection.domainCount());
         }
       }
+      recordFlatCopy(copied);
       for (int g = 0; g < listChunks.length; g++) {
         int count = table.listCount(g, row);
         listChunks[g].reset(count);

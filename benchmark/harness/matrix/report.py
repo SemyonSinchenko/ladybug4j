@@ -9,7 +9,10 @@ results directory (one session) and equal order-insensitive checksums; a disagre
 and kept out of every geomean. A noise cell (a cell that differs from another only by its label)
 gives the same-session noise band. Queries are split by native's warm median into a fixed-cost
 group (below `--fixed-below`, default 2 ms) and a data group, and every geomean is given for both:
-a fixed-cost query measures per-execution setup, not work that grows with data.
+a fixed-cost query measures per-execution setup, not work that grows with data. The fixed-cost
+group also gets an engine-window geomean: Ladybug4j's time until production ended (from the runner's
+phase split), which leaves out the client's Arrow import as native's execute-until-materialized
+window does.
 
     report.py <results dir> [<results dir> ...] [--out <file.md>] [--json <file>] [--fixed-below 2ms]
 """
@@ -60,12 +63,18 @@ def load_cell(directory: Path) -> dict:
             continue
         for entry in document.get("queries", []):
             record = queries.setdefault(entry["name"], {"forks": [], "rows": set(), "checksums": set(),
-                                                        "statuses": [], "rss": [], "alloc": [], "p95": []})
+                                                        "statuses": [], "rss": [], "alloc": [], "p95": [],
+                                                        "engine": []})
             record["statuses"].append(entry.get("status"))
             if entry.get("status") != "ok":
                 continue
             warm = entry.get("warm") or {}
             record["forks"].extend(warm.get("forkMedianNanos") or [])
+            # The engine window: per fork, the median time until production ended.
+            for split in entry.get("phaseSplit") or []:
+                produced = (split or {}).get("producedNanos")
+                if produced:
+                    record["engine"].append(statistics.median(produced))
             if warm.get("p95Nanos"):
                 record["p95"].append(warm["p95Nanos"])
             record["rows"].add(entry.get("rows"))
@@ -92,6 +101,7 @@ def summary(record: dict | None) -> dict | None:
             "checksumsDiffer": len(record["checksums"]) > 1,
             "rss": statistics.median(record["rss"]) if record["rss"] else None,
             "alloc": statistics.median(record["alloc"]) if record["alloc"] else None,
+            "engineMedian": statistics.median(record["engine"]) if record["engine"] else None,
             "statuses": sorted({s for s in record["statuses"] if s})}
 
 
@@ -145,6 +155,8 @@ def build(results: list[Path], fixed_below_ms: float) -> dict:
                                             f"checksum {own['checksum']} vs {base['checksum']}")
                     else:
                         entry["ratio"] = own["median"] / base["median"]
+                        if own.get("engineMedian"):
+                            entry["engineRatio"] = own["engineMedian"] / base["median"]
                     row["variants"][variant] = entry
                 row["group"] = (None if base is None else
                                 "fixed" if base["median"] / 1e6 < fixed_below_ms else "data")
@@ -181,14 +193,18 @@ def geomeans(rows: list[dict]) -> dict:
     result = {}
     variants = sorted({v for r in rows for v in r["variants"]})
     for variant in variants:
-        values = {"all": [], "fixed": [], "data": []}
+        values = {"all": [], "fixed": [], "data": [], "fixed, engine window": []}
         for row in rows:
-            ratio = row["variants"].get(variant, {}).get("ratio")
+            entry = row["variants"].get(variant, {})
+            ratio = entry.get("ratio")
             if ratio:
                 values["all"].append(ratio)
                 if row["group"]:
                     values[row["group"]].append(ratio)
-        result[variant] = {k: {"geomean": geomean(v), "n": len(v)} for k, v in values.items()}
+                if row["group"] == "fixed" and entry.get("engineRatio"):
+                    values["fixed, engine window"].append(entry["engineRatio"])
+        result[variant] = {k: {"geomean": geomean(v), "n": len(v)} for k, v in values.items()
+                           if v or k != "fixed, engine window"}
     # Same-session noise: a labelled variant against its unlabelled twin; a variant with engine
     # options against the same tree and mode without them.
     for variant in variants:

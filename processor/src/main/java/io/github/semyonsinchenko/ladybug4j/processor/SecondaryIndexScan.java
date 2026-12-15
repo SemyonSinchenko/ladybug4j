@@ -163,7 +163,7 @@ public final class SecondaryIndexScan implements PhysicalOperator {
                 worker.governor(),
                 worker.scope());
         List<VectorLayout> layouts = rows.vectorLayouts();
-        VectorLayouts.install(chunk, layouts, worker.governor(), worker.scope());
+        VectorLayouts.install(chunk, layouts, worker);
         readContext = table.newIndexReadContext(worker.governor());
       } catch (RuntimeException | Error failure) {
         close();

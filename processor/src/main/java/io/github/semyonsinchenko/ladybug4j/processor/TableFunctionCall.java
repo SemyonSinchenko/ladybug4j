@@ -80,8 +80,7 @@ public final class TableFunctionCall implements PhysicalOperator {
     PrimaryKeyScanNodeTable.SingleMorsel morsel =
         (PrimaryKeyScanNodeTable.SingleMorsel) worker.execution().sharedState(id);
     DataChunk chunk = worker.chunk(chunkPosition);
-    ValueVector[] vectors =
-        VectorLayouts.install(chunk, layouts, worker.governor(), worker.scope());
+    ValueVector[] vectors = VectorLayouts.install(chunk, layouts, worker);
     return new StreamingState(id, worker) {
       private boolean claimed;
       private int done;

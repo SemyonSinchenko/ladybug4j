@@ -106,11 +106,18 @@ final class BenchmarkWorker {
   private Map<String, Object> memory;
   private String nativeMemorySummary;
   private final ExecutionSeries series;
-  // The phase split of every measured execution: cumulative nanoseconds
-  // until execute returned, until the first batch arrived, and until the drain ended.
+  // The phase split of every measured execution: cumulative nanoseconds until execute returned,
+  // until the first batch arrived, and until the drain ended; and the engine window, until
+  // production ended (capped by the drain), which excludes the client's import of a result that
+  // fits the hand-off, as native's window does.
   private long[] splitStarted = new long[16];
   private long[] splitFirstBatch = new long[16];
   private long[] splitDrained = new long[16];
+  private long[] splitProduced = new long[16];
+  // The System.nanoTime() at which the current execution's production ended, written by the thread
+  // that ended it; 0 until then. One marker per worker, so an execution allocates nothing for it.
+  private volatile long productionEndedAt;
+  private final Runnable productionEndMarker = () -> productionEndedAt = System.nanoTime();
   private int splits;
   private ProcessFacts.Counters measuredStart;
   private ProcessFacts.Counters measuredEnd;
@@ -536,6 +543,7 @@ final class BenchmarkWorker {
     split.put("startedNanos", list(splitStarted, splits));
     split.put("firstBatchNanos", list(splitFirstBatch, splits));
     split.put("drainedNanos", list(splitDrained, splits));
+    split.put("producedNanos", list(splitProduced, splits));
     outcome.put("phaseSplit", split);
   }
 
@@ -548,15 +556,17 @@ final class BenchmarkWorker {
   }
 
   /** Adds one measured execution's phase split, growing the arrays geometrically. */
-  private void addSplit(long started, long firstBatch, long drained) {
+  private void addSplit(long started, long firstBatch, long drained, long produced) {
     if (splits == splitStarted.length) {
       splitStarted = Arrays.copyOf(splitStarted, splits * 2);
       splitFirstBatch = Arrays.copyOf(splitFirstBatch, splits * 2);
       splitDrained = Arrays.copyOf(splitDrained, splits * 2);
+      splitProduced = Arrays.copyOf(splitProduced, splits * 2);
     }
     splitStarted[splits] = started;
     splitFirstBatch[splits] = firstBatch;
     splitDrained[splits] = drained;
+    splitProduced[splits] = produced;
     splits++;
   }
 
@@ -668,15 +678,22 @@ final class BenchmarkWorker {
    * also records its phase split.
    */
   private long execute(PhaseFacts phase, boolean measured) {
+    productionEndedAt = 0;
     long start = System.nanoTime();
     QueryResult result = connection.execute(statement);
     long started = System.nanoTime();
+    result.whenProductionEnded(productionEndMarker);
     drain.drain(result, database);
     long end = System.nanoTime();
     long nanos = end - start;
     series.add(nanos);
     if (measured) {
-      addSplit(started - start, drain.firstBatchNanoTime() - start, nanos);
+      long produced = productionEndedAt;
+      addSplit(
+          started - start,
+          drain.firstBatchNanoTime() - start,
+          nanos,
+          produced == 0 ? nanos : Math.min(produced - start, nanos));
     }
     long rows = rowCountFilter.rows(executions, drain.rows());
     if (rows != referenceRows || drain.unordered() != referenceUnordered) {

@@ -121,6 +121,11 @@ public final class ValueVector implements AutoCloseable {
   private int base;
   private int count;
   private long utf8Cursor;
+  // UTF-8 offset entries [0, utf8Ready) hold their values in the offsets segment; every entry
+  // above reads as utf8Cursor (an empty row after the last appended one) and is written there
+  // only when something exposes it (materializeUtf8), so resets and appends cost what they write
+  // rather than the capacity. A slice reads every entry from the shared segment.
+  private long utf8Ready;
   private long utf8ReservedEnd = -1;
   private boolean closed;
   private PoolGuard poolGuard;
@@ -924,6 +929,7 @@ public final class ValueVector implements AutoCloseable {
   }
 
   private void validateAdoptedUtf8() {
+    utf8Ready = capacity + 1L;
     long terminal = 0;
     for (int i = 0; i <= capacity; i++) {
       long current = readOffset(i);
@@ -1319,6 +1325,7 @@ public final class ValueVector implements AutoCloseable {
       case BOOLEAN -> requireCovered("data", value, (end + 7) >>> 3);
       case UTF8 -> {
         requireCovered("offsets", offsets, MemorySizes.checkedMultiply(end + 1, 4L));
+        materializeUtf8(end + 1);
         long first = readOffset(viewBase);
         long terminal = readOffset(end);
         if (first > terminal || terminal > value.byteSize()) {
@@ -1519,6 +1526,25 @@ public final class ValueVector implements AutoCloseable {
   }
 
   /**
+   * The int32 offset segment of a UTF-8 vector for an appender that writes the end offsets of rows
+   * below {@code endRow} after {@link #reserveUtf8} and publishes them with {@link #commitUtf8}:
+   * entries {@code [0, endRow]} hold their values, and the entries above stay unwritten until
+   * something exposes them, so the append costs the rows it writes rather than the capacity.
+   *
+   * @throws IndexOutOfBoundsException if {@code endRow} is outside {@code [0, capacity]}
+   */
+  public MemorySegment utf8AppendOffsets(int endRow) {
+    ensureOpen();
+    requireUtf8();
+    if (endRow < 0 || endRow > capacity) {
+      throw new IndexOutOfBoundsException(
+          "UTF-8 append end row " + endRow + " outside [0, " + capacity + "]");
+    }
+    materializeUtf8(endRow + 1L);
+    return offsets;
+  }
+
+  /**
    * The int32 offset segment of UTF-8 and list layouts ({@code capacity + 1} entries) and of dense
    * unions ({@code capacity} entries).
    */
@@ -1527,6 +1553,9 @@ public final class ValueVector implements AutoCloseable {
     if (offsets == null) {
       throw new IllegalStateException(
           "offsets are only defined for UTF8, LIST, and DENSE_UNION, got " + layout.form());
+    }
+    if (layout.form() == VectorLayout.Form.UTF8) {
+      materializeUtf8(capacity + 1L);
     }
     return offsets;
   }
@@ -1686,7 +1715,10 @@ public final class ValueVector implements AutoCloseable {
   public AuxiliaryBuffer auxiliary() {
     ensureOpen();
     return switch (layout.form()) {
-      case UTF8 -> new AuxiliaryBuffer.Utf8Aux(offsets, value, utf8Cursor);
+      case UTF8 -> {
+        materializeUtf8(capacity + 1L);
+        yield new AuxiliaryBuffer.Utf8Aux(offsets, value, utf8Cursor);
+      }
       case INTERNAL_ID -> new AuxiliaryBuffer.IdAux(tableIds, idOffsets);
       case FIXED_WIDTH, BOOLEAN, LIST, FIXED_LIST, STRUCT, DENSE_UNION, UNSUPPORTED ->
           throw new IllegalStateException("no auxiliary storage for " + layout.form() + " layouts");
@@ -2111,13 +2143,12 @@ public final class ValueVector implements AutoCloseable {
     }
     ensureDataCapacity(cursorEnd);
     MemorySegment.copy(bytes, offset, value, utf8Cursor, length);
+    materializeUtf8(index + 1L);
     utf8Cursor = cursorEnd;
-    // Keep the offsets tail monotonic: every row after the appended one reads as empty until it
-    // is appended itself, so no read of the buffer ever sees a decreasing offset.
+    // Keep the offsets monotonic: every row after the appended one reads as empty until it is
+    // appended itself; entries already written past it are raised to the new cursor.
     writeOffset(index + 1, (int) utf8Cursor);
-    for (long row = index + 2; row <= capacity; row++) {
-      writeOffset(row, (int) utf8Cursor);
-    }
+    raiseUtf8Tail(index + 2L);
   }
 
   /**
@@ -2193,10 +2224,107 @@ public final class ValueVector implements AutoCloseable {
     }
     utf8Cursor = previous;
     utf8ReservedEnd = -1;
-    int cursor = (int) previous;
-    for (long row = (long) index + rows + 1; row <= capacity; row++) {
-      ends.set(NativeLayouts.LE_INT, row << 2, cursor);
+    raiseUtf8Tail((long) index + rows + 1);
+  }
+
+  /**
+   * Publishes the rows {@code [0, window)} of a sparse bulk append from row 0 after {@link
+   * #reserveUtf8}: the producer wrote the bytes and end offsets of the {@code count} rows at the
+   * ascending, unique {@code positions} only; every other row of the window becomes an empty value
+   * here. Checks each written end offset against the one before and the reservation, then advances
+   * the cursor as {@link #commitUtf8} does. One pass writes the gaps and reads only the written
+   * entries, so a window with few written rows costs its row count in plain stores.
+   *
+   * @throws IllegalStateException if no reservation is open, a position is out of order, or an
+   *     offset leaves the reservation
+   */
+  public void commitUtf8Sparse(int window, int[] positions, int count) {
+    ensureOpen();
+    requireUtf8();
+    requireAppendableRow(0);
+    if (utf8ReservedEnd < 0) {
+      throw new IllegalStateException("commitUtf8Sparse without an open reserveUtf8");
     }
+    if (window < 0 || window > capacity || count < 0 || count > window) {
+      throw new IndexOutOfBoundsException(
+          "UTF-8 sparse commit of "
+              + count
+              + " rows in a window of "
+              + window
+              + " outside "
+              + capacity);
+    }
+    MemorySegment ends = offsets;
+    long reservedEnd = utf8ReservedEnd;
+    long previous = utf8Cursor;
+    int row = 0;
+    for (int i = 0; i < count; i++) {
+      int position = positions[i];
+      if (position < row || position >= window) {
+        throw new IllegalStateException(
+            "UTF-8 sparse position "
+                + position
+                + " is not ascending inside ["
+                + row
+                + ", "
+                + window
+                + ")");
+      }
+      int empty = (int) previous;
+      for (; row < position; row++) {
+        ends.set(NativeLayouts.LE_INT, ((long) row + 1) << 2, empty);
+      }
+      long end = ends.get(NativeLayouts.LE_INT, ((long) position + 1) << 2) & 0xFFFFFFFFL;
+      if (end < previous || end > reservedEnd) {
+        throw new IllegalStateException(
+            "UTF-8 end offset "
+                + end
+                + " of row "
+                + position
+                + " is outside ["
+                + previous
+                + ", "
+                + reservedEnd
+                + "]");
+      }
+      previous = end;
+      row = position + 1;
+    }
+    int last = (int) previous;
+    for (; row < window; row++) {
+      ends.set(NativeLayouts.LE_INT, ((long) row + 1) << 2, last);
+    }
+    utf8Cursor = previous;
+    utf8ReservedEnd = -1;
+    raiseUtf8Tail(window + 1L);
+  }
+
+  /**
+   * After the entries below {@code from} were written up to the cursor: raises the written entries
+   * from {@code from} on to the cursor and marks everything below {@code from} written.
+   */
+  private void raiseUtf8Tail(long from) {
+    MemorySegment ends = offsets;
+    int cursor = (int) utf8Cursor;
+    long ready = Math.min(utf8Ready, capacity + 1L);
+    for (long entry = from; entry < ready; entry++) {
+      ends.set(NativeLayouts.LE_INT, entry << 2, cursor);
+    }
+    utf8Ready = Math.max(utf8Ready, from);
+  }
+
+  /** Writes the cursor into every unwritten UTF-8 offset entry below {@code entries}. */
+  private void materializeUtf8(long entries) {
+    long end = Math.min(entries, capacity + 1L);
+    if (end <= utf8Ready) {
+      return;
+    }
+    MemorySegment ends = offsets;
+    int cursor = (int) utf8Cursor;
+    for (long entry = utf8Ready; entry < end; entry++) {
+      ends.set(NativeLayouts.LE_INT, entry << 2, cursor);
+    }
+    utf8Ready = end;
   }
 
   /** Byte-array variant of {@link #appendUtf8(int, MemorySegment, long, long)}. */
@@ -2468,6 +2596,9 @@ public final class ValueVector implements AutoCloseable {
   }
 
   private long readOffset(long index) {
+    if (index >= utf8Ready) {
+      return utf8Cursor;
+    }
     return offsets.get(NativeLayouts.LE_INT, MemorySizes.checkedMultiply(index, 4L)) & 0xFFFFFFFFL;
   }
 
@@ -2490,6 +2621,10 @@ public final class ValueVector implements AutoCloseable {
         || MemorySizes.checkedAdd((long) fromRow, (long) rowCount) > capacity) {
       throw new IndexOutOfBoundsException(
           "slice [" + fromRow + ", " + (fromRow + rowCount) + ") outside the capacity " + capacity);
+    }
+    if (layout.form() == VectorLayout.Form.UTF8) {
+      // The slice reads the shared segment directly, so every entry is written first.
+      materializeUtf8(capacity + 1L);
     }
     ValueVector sliced =
         new ValueVector(
@@ -2536,6 +2671,7 @@ public final class ValueVector implements AutoCloseable {
     // The auxiliary view is a view: a sliced UTF-8 vector reports the live cursor of the shared
     // offsets it was sliced from, not a synthetic zero.
     sliced.utf8Cursor = this.utf8Cursor;
+    sliced.utf8Ready = Long.MAX_VALUE;
     return sliced;
   }
 
@@ -2624,10 +2760,9 @@ public final class ValueVector implements AutoCloseable {
     nulls.allValidEnd = validRows;
     switch (layout.form()) {
       case UTF8 -> {
-        // The whole offsets buffer covers capacity + 1 entries; zeroing all of it allocates
-        // nothing.
-        offsets.fill((byte) 0);
+        // Every entry now reads as the zero cursor; materializeUtf8 writes them when exposed.
         utf8Cursor = 0;
+        utf8Ready = 0;
         utf8ReservedEnd = -1;
       }
       case LIST -> offsets.fill((byte) 0);
@@ -2964,6 +3099,7 @@ public final class ValueVector implements AutoCloseable {
     this.idOffsets = source.idOffsets;
     this.nulls = source.nulls;
     this.utf8Cursor = source.utf8Cursor;
+    this.utf8Ready = source.utf8Ready;
     this.unionScratch = source.unionScratch;
     // Shared: the source shell is stale once this borrow shell exists.
     this.viewChildren = source.viewChildren;

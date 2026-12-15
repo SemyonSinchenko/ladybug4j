@@ -104,6 +104,7 @@ public final class RelTableScanState implements RelTableScan {
   // window is decoded, at most to the batch capacity.
   private int[] boundPositions = HeapScratch.emptyInts();
   private long[] boundOffsets = HeapScratch.emptyLongs();
+  private final BoundOffsetOrder boundOrder = new BoundOffsetOrder();
   private int boundCount;
   private int parentCursor;
   private long resumeRow = -1;
@@ -441,7 +442,7 @@ public final class RelTableScanState implements RelTableScan {
         boundOffsets[captured] = offset;
         captured++;
       }
-      sortByOffset(boundOffsets, boundPositions, captured);
+      boundOrder.sort(boundOffsets, boundPositions, captured);
       boundCount = captured;
       parentCursor = 0;
       resumeRow = -1;
@@ -468,26 +469,6 @@ public final class RelTableScanState implements RelTableScan {
     frames.endWindow();
     windowNodeGroup = -1;
     windowBatches = 0;
-  }
-
-  /**
-   * The serving order of a captured bound batch: a stable insertion sort of {@code [0, count)} by
-   * node offset, moving each position with its offset, so duplicates keep their selection order.
-   * Every extend scan of the storage read contract serves parents in this order.
-   */
-  static void sortByOffset(long[] offsets, int[] positions, int count) {
-    for (int i = 1; i < count; i++) {
-      long offset = offsets[i];
-      int position = positions[i];
-      int j = i - 1;
-      while (j >= 0 && offsets[j] > offset) {
-        offsets[j + 1] = offsets[j];
-        positions[j + 1] = positions[j];
-        j--;
-      }
-      offsets[j + 1] = offset;
-      positions[j + 1] = position;
-    }
   }
 
   /**

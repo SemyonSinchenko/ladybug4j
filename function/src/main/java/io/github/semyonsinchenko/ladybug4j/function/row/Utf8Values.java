@@ -132,7 +132,7 @@ public final class Utf8Values {
     long cursor = target.reserveUtf8(targetRow, total);
     // The target appends at base zero; its grown data region and offsets are written directly.
     MemorySegment bytes = target.dataSnapshot();
-    MemorySegment ends = target.offsetData();
+    MemorySegment ends = target.utf8AppendOffsets(targetRow + count);
     MemorySegment source = view.data();
     for (int i = 0; i < count; i++) {
       int row = positions[i];

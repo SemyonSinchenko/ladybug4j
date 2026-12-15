@@ -103,8 +103,9 @@ final class TableColumnGather {
    * Writes column {@code column} of table row {@code ref} at output row {@code position} of a flat
    * group, declares the window {@code [0, window)}, and returns the bytes copied. Only the exposed
    * position is written: other rows keep what an earlier match or the batch reset left there, which
-   * the flat selection never reaches. Fixed-width forms touch one row; a string column is reset
-   * first, because the UTF-8 append protocol keeps every offset of the window monotonic.
+   * the flat selection never reaches. Fixed-width forms touch one row; a string column's window is
+   * reset first, because the UTF-8 append protocol keeps every offset of the window monotonic. The
+   * caller records the copied bytes, once per emitted tuple rather than per column.
    */
   static long writeFlat(
       HashTable table,
@@ -115,8 +116,7 @@ final class TableColumnGather {
       int position,
       ValueVector out,
       int window,
-      Nested nested,
-      MemoryMetrics metrics) {
+      Nested nested) {
     RowBuffer chunk = chunk(table, part, ref);
     long local = table.localRow(ref);
     if (form.nested()) {
@@ -128,14 +128,13 @@ final class TableColumnGather {
       long copied =
           nested.values.append(chunk.nestedView(column), nested.rows, 0, 1, out, position);
       nested.values.appendPlaceholders(out, position + 1, window - position - 1);
-      metrics.recordCopy(CopyReason.RESULT, copied);
       return copied;
     }
     boolean nullable = out.layout().nullable();
     boolean isNull = nullable && !Validity.isValid(chunk.validity(column), local);
     long copied;
     if (form == ValueForm.UTF8) {
-      out.resetForReuse();
+      out.resetForBatch(window);
       out.setBaseAndCount(0, window);
       MemorySegment ends = chunk.offsets(column);
       long start = Utf8Values.start(ends, local);
@@ -158,7 +157,6 @@ final class TableColumnGather {
       }
       copied = form == ValueForm.INTERNAL_ID ? 16 : form.byteWidth();
     }
-    metrics.recordCopy(CopyReason.RESULT, copied);
     return copied;
   }
 
@@ -318,8 +316,8 @@ final class TableColumnGather {
   }
 
   /**
-   * Writes the window's UTF-8 rows sequentially, as the vector's append protocol requires: matched
-   * positions carry their stored value, every other row an empty value.
+   * Writes the window's UTF-8 rows: matched positions carry their stored value, every other row an
+   * empty value, written by the vector's sparse commit.
    */
   private static long writeStrings(
       HashTable table,
@@ -367,15 +365,8 @@ final class TableColumnGather {
     MemorySegment ends = null;
     MemorySegment bytes = null;
     MemorySegment validity = null;
-    int row = 0;
     for (int next = 0; next < count; next++) {
       int position = positions[next];
-      // The rows before the match hold empty values; a loop without calls lets the JIT check the
-      // offsets segment once instead of per row.
-      int empty = (int) cursor;
-      for (; row < position; row++) {
-        endOffsets.set(NativeLayouts.LE_INT, (base + row + 1) << 2, empty);
-      }
       RowBuffer chunk = chunk(table, part, refs[next]);
       if (chunk != last) {
         last = chunk;
@@ -392,13 +383,9 @@ final class TableColumnGather {
         view.setNull(position);
       }
       endOffsets.set(NativeLayouts.LE_INT, (base + position + 1) << 2, (int) cursor);
-      row = position + 1;
     }
-    int end = (int) cursor;
-    for (; row < window; row++) {
-      endOffsets.set(NativeLayouts.LE_INT, (base + row + 1) << 2, end);
-    }
-    out.commitUtf8(0, window);
+    // The vector writes the rows between the matches as empty values and checks the matches.
+    out.commitUtf8Sparse(window, positions, count);
   }
 
   private static RowBuffer chunk(HashTable table, Part part, long ref) {

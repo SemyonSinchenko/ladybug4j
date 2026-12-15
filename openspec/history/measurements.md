@@ -2147,3 +2147,30 @@ Scope as 005's session (hosts A, B, C); scenario `medium` (2M accounts, about 20
 | temporal-medium (17) | 1 / 4 | 0.63 / - | 0.48 / 0.50 | 0.48 / - | 1.00 (0.98-1.12) |
 
 Hub ladder, 1 worker, interpreted, depth 1 / 4 / 16 (native 20 / 47 / 200 ms): 10^-4 0.21 / 0.10 / 0.02, 10^-3 0.28 / 0.14 / 0.04, 10^-2 0.93 / 0.55 / 0.26, 10^-1 2.59 / 2.07 / 0.91 (in-scan predicate order, not code generation). Code generation: `edge-case-sum` 2.76 -> 0.65, `node-case` 1.26 -> 0.49, `edge-deep-int` 0.42 -> 0.30, temporal a10 0.61 -> 0.20. INT128 filter and division 0.02-0.03, DECIMAL 0.12-0.20, late materialization 0.04. Losses: `node-double` 8.6-8.9, `node-bool` 2.8, `edge-group-channel` 2.0-2.2, dense 10 % hub filter at depth 1-4 2.1-2.8, temporal b02 2.1-2.2.
+
+### 007 — popular-benchmark gaps, this tree / base tree / native (2026-12-15)
+Scope: AWS c7i.4xlarge (LDBC SF1 split by worker count over two hosts, LSQB SF1) and r7i.4xlarge (LDBC SF10), C1E/C6 disabled, Temurin 25.0.4.1, interpreted, warm, 4 rounds of one fork per cell; base tree 43ca7400 and native v0.22.1 in the same session per host; data group = native at or above 2 ms. Every query returned native's checksum.
+
+| Plan | Workers | This tree (all / data) | Base tree (all / data) | Noise twin |
+|---|---|---|---|---|
+| LDBC SF1 | 1 | 1.16 / 0.99 | 1.36 / 1.17 | - |
+| LDBC SF1 | 4 | 0.81 / 0.60 | 1.05 / 1.11 | 1.02 (0.98-1.06) |
+| LDBC SF1 | 8 | 0.66 / 0.73 | 0.81 / 1.22 | - |
+| LDBC SF10 | 4 | 0.86 / 0.83 | 1.07 / 1.04 | 1.00 (0.97-1.02) |
+| LDBC SF10 | 8 | 0.75 / 0.70 | 0.92 / 0.88 | - |
+| LSQB SF1 | 1 / 4 / 8 | 1.33 / 1.26 / 1.23 | 1.35 / 1.56 / 1.69 | 1.03 (1.01-1.07) at 4, unstable |
+
+Per query (this tree, base at 4 / 8 workers): LSQB q3 1.50 / 1.70 (2.84 / 3.97), q6 0.50 / 0.59 (1.29 / 2.49); LDBC SF1 q30 0.51 / 0.54 (1.46 / 2.29), q11 0.93 / 1.07 (2.33 / 2.03), q12 0.48 / 0.48 (0.71 / 0.62), q13 0.93 / 0.87 (1.46 / 1.31). Unchanged: LSQB q4 2.60 / 2.56, q8 2.10 / 2.08, q5 1.64 / 1.50, q7 1.59 / 1.67. Growing with scale (SF1 -> SF10, 4 workers): q07 1.23 -> 1.98, q17 1.44 -> 2.06, q19 1.61 -> 2.44, q27 0.51 -> 1.48. Profiles (1 worker, SF1): bound-batch sort 28.8-32.7 % -> 2.5-4.6 % of q01/q13; q08 alignment checks 23 % -> 0; q17 fills 18.7 % -> 1.2 %; shared copy counter 6.7-8.4 % -> 0.3-1.1 % of LSQB at 4 workers.
+
+### 008 — retained vectors and engine window, 008 tree / 007 tree / native (2026-12-15)
+Scope as 007's gate (AWS c7i.4xlarge SF1 split over two hosts, r7i.4xlarge SF10, C1E/C6 off, 4 rounds, interpreted, warm). Fixed-cost group (native < 2 ms); engine window = execute until production ended.
+
+| Scale | Workers | Fixed (008 / 007) | Fixed, engine window | Data (008 / 007) | Noise twin |
+|---|---|---|---|---|---|
+| SF1 | 1 | 1.19 / 1.19 | 1.03 | 0.98 / 0.98 | - |
+| SF1 | 4 | 0.86 / 0.87 | 0.77 | 0.61 / 0.61 | 0.99 (0.97-1.02) |
+| SF1 | 8 | 0.64 / 0.64 | 0.56 | 0.74 / 0.75 | - |
+| SF10 | 4 | 0.89 / 0.91 | 0.81 | 0.84 / 0.84 | 0.99 (0.92-1.04) |
+| SF10 | 8 | 0.79 / 0.79 | 0.71 | 0.70 / 0.69 | - |
+
+Fixed-cost attribution (007 tree, SF1, 1 worker, share of samples): VM-thread handshakes 4.1-25.5 % plus `closeScope0` 0.7-8.8 %, operator setup 5.6-14.6 % (of it vectors 0.7-8.3 %, storage scan state 0.7-2.3 %, objects 2.6-6.9 %), client Arrow import 2.9-33.1 %.

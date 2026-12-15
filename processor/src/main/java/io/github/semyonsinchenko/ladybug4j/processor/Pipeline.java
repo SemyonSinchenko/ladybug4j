@@ -23,6 +23,7 @@ public final class Pipeline {
   private final ResultSetDescriptor descriptor;
   private final List<ExpressionStageRegion> expressionStages;
   private final boolean boundNodeBatches;
+  private final boolean expands;
 
   /**
    * The vector capacity of a pipeline that serves bound nodes from an extend or a point lookup:
@@ -30,6 +31,13 @@ public final class Pipeline {
    * faster at it.
    */
   public static final int BOUND_NODE_CAPACITY = 1024;
+
+  /**
+   * The divisor of {@code rowsPerWorker} for a pipeline that may expand: the default 16,384 rows
+   * become 2,048, one aligned node-scan morsel, so a small source that fans out still feeds a
+   * worker per morsel.
+   */
+  static final int EXPANDING_WORK_DIVISOR = 8;
 
   Pipeline(
       int id,
@@ -49,10 +57,15 @@ public final class Pipeline {
     this.expressionStages = List.copyOf(expressionStages);
     boolean bound = false;
     boolean filtering = false;
+    boolean expanding = false;
+    for (PhysicalOperator operator : operators.subList(1, operators.size())) {
+      expanding |= expands(operator);
+    }
     for (PhysicalOperator operator : operators) {
       bound |= servesBoundNodes(operator.type());
       filtering |= operator instanceof ScanRelTable extend && extend.ownsPredicates();
     }
+    this.expands = expanding;
     // An extend that owns predicates decodes and filters long edge lists per bound batch and does
     // not gain from smaller batches (gate: temporal class A 1.06 at 1,024).
     this.boundNodeBatches = bound && !filtering;
@@ -63,6 +76,19 @@ public final class Pipeline {
     return type == PhysicalOperatorType.SCAN_REL_TABLE
         || type == PhysicalOperatorType.QUERY_PRIMARY_KEY_LOOKUP
         || type == PhysicalOperatorType.INDEX_LOOKUP;
+  }
+
+  /**
+   * Whether {@code operator} may emit more rows than it reads: an extend, an intersect, an unwind,
+   * or an inner or left hash-join probe. Mark and count probes emit one row per probe tuple.
+   */
+  private static boolean expands(PhysicalOperator operator) {
+    if (operator instanceof HashJoinProbe probe) {
+      return probe.mode() == HashJoinProbe.Mode.INNER || probe.mode() == HashJoinProbe.Mode.LEFT;
+    }
+    return operator instanceof ScanRelTable
+        || operator instanceof Intersect
+        || operator instanceof Unwind;
   }
 
   /**
@@ -141,16 +167,27 @@ public final class Pipeline {
 
   /**
    * The number of workers a task of this pipeline starts once its source's shared state exists:
-   * with {@code work}, the rows the source's morsels cover, {@code ceil(work / rowsPerWorker)}
-   * capped by {@link #workerCount(ExecutionOptions)}, at least one; a negative {@code work}, a
-   * source that cannot tell, keeps the bound.
+   * with {@code work}, the rows the source's morsels cover, {@code ceil(work / W)} capped by {@link
+   * #workerCount(ExecutionOptions)}, at least one; a negative {@code work}, a source that cannot
+   * tell, keeps the bound. {@code W} is {@code rowsPerWorker}, and an eighth of it for a pipeline
+   * with an operator that may emit more rows than it reads, whose work grows with the fan-out
+   * rather than the source rows (LSQB q6: 11,000 source persons, 1.67 billion rows).
    */
   int workerCount(ExecutionOptions options, long work) {
     int bound = workerCount(options);
     if (work < 0) {
       return bound;
     }
-    long needed = work / options.rowsPerWorker() + (work % options.rowsPerWorker() == 0 ? 0 : 1);
+    long rowsPerWorker =
+        expands
+            ? Math.max(1, options.rowsPerWorker() / EXPANDING_WORK_DIVISOR)
+            : options.rowsPerWorker();
+    long needed = work / rowsPerWorker + (work % rowsPerWorker == 0 ? 0 : 1);
     return (int) Math.max(1, Math.min(bound, needed));
+  }
+
+  /** Whether an operator after the source may emit more rows than it reads. */
+  public boolean expands() {
+    return expands;
   }
 }

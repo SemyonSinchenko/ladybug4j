@@ -48,23 +48,44 @@ public final class Validity {
 
   /**
    * Fills {@code [fromBit, toBitExclusive)} with valid or null bits. An empty range is a no-op;
-   * every bit outside the range is preserved. Whole 64-bit words inside the range are written at
-   * once; only the unaligned edges are written bit by bit.
+   * every bit outside the range is preserved, and no byte outside the range's bytes is touched. A
+   * partial first or last byte is one masked write, whole bytes up to a word boundary are written
+   * one by one, and whole 64-bit words at once.
    */
   public static void fillRange(
       MemorySegment validity, long fromBit, long toBitExclusive, boolean valid) {
     checkRange(fromBit, toBitExclusive);
-    long bit = fromBit;
-    for (; bit < toBitExclusive && (bit & 63) != 0; bit++) {
-      setBit(validity, bit, valid);
+    if (fromBit == toBitExclusive) {
+      return;
     }
+    long firstByte = fromBit >>> 3;
+    long lastByte = (toBitExclusive - 1) >>> 3;
+    int headMask = 0xFF << (int) (fromBit & 7);
+    int tailMask = 0xFF >>> (7 - (int) ((toBitExclusive - 1) & 7));
+    if (firstByte == lastByte) {
+      fillByte(validity, firstByte, headMask & tailMask, valid);
+      return;
+    }
+    fillByte(validity, firstByte, headMask, valid);
+    byte fill = valid ? (byte) -1 : 0;
     long word = valid ? -1L : 0L;
-    for (; bit + 64 <= toBitExclusive; bit += 64) {
-      validity.set(WORD, bit >>> 3, word);
+    long at = firstByte + 1;
+    for (; at < lastByte && (at & 7) != 0; at++) {
+      validity.set(ValueLayout.JAVA_BYTE, at, fill);
     }
-    for (; bit < toBitExclusive; bit++) {
-      setBit(validity, bit, valid);
+    for (; at + 8 <= lastByte; at += 8) {
+      validity.set(WORD, at, word);
     }
+    for (; at < lastByte; at++) {
+      validity.set(ValueLayout.JAVA_BYTE, at, fill);
+    }
+    fillByte(validity, lastByte, tailMask, valid);
+  }
+
+  /** Sets ({@code valid}) or clears the bits of {@code mask} in byte {@code at}. */
+  private static void fillByte(MemorySegment validity, long at, int mask, boolean valid) {
+    byte bits = validity.get(ValueLayout.JAVA_BYTE, at);
+    validity.set(ValueLayout.JAVA_BYTE, at, (byte) (valid ? bits | mask : bits & ~mask));
   }
 
   /**

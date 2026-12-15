@@ -73,6 +73,42 @@ class RetainedChunksTest {
     return keys;
   }
 
+  /**
+   * One query per operator that installs its outputs into the worker's result chunks: a node scan
+   * with a hash join, a simple and a hash aggregate scan, an order-by scan and an accumulated-table
+   * scan.
+   */
+  private static final List<String> SOURCE_SHAPES =
+      List.of(
+          "MATCH (p:Person)-[:knows]->(f:Person), (f)-[:personIsLocatedIn]->(pl:Place)"
+              + " WHERE p.ID < $id RETURN f.firstName, pl.name",
+          "MATCH (p:Person) WHERE p.ID < $id RETURN count(*), min(p.firstName)",
+          "MATCH (p:Person) WHERE p.ID < $id RETURN p.gender, count(*)",
+          "MATCH (p:Person) WHERE p.ID < $id RETURN p.firstName, p.ID ORDER BY p.ID DESC LIMIT 5",
+          "OPTIONAL MATCH (p:Person) WHERE p.ID < $id RETURN p.lastName");
+
+  @Test
+  @Timeout(300)
+  void sourceOperatorsKeepEveryWorkerSetAndTheirResults() {
+    try (Database db = Database.open(database());
+        Connection connection = db.connect()) {
+      List<Long> people = keys(connection, "MATCH (p:Person) RETURN p.ID ORDER BY p.ID");
+      for (String query : SOURCE_SHAPES) {
+        PreparedStatement reused = connection.prepare(query);
+        for (int run = 0; run < 6; run++) {
+          long bound = people.get((run * 37 + 5) % people.size());
+          QueryParameters parameters = QueryParameters.empty().withInt64("id", bound);
+          assertEquals(
+              rows(connection.execute(connection.prepare(query), parameters)),
+              rows(connection.execute(reused, parameters)),
+              query + " with id " + bound);
+        }
+        assertEquals(List.of(), reused.retainedCache().refusedWorkers(), query);
+        assertTrue(reused.retainedCache().retainedBytes() > 0, query);
+      }
+    }
+  }
+
   @Test
   @Timeout(300)
   void reusedExecutionsReturnWhatFreshStatementsReturn() {

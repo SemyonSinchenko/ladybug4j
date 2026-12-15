@@ -100,7 +100,7 @@ A hash join's build pipeline SHALL be a dependency of the pipeline holding its p
 - **THEN** the pipeline ending in the probe side's accumulate finishes first, the build pipeline starting at the expressions scan depends on it, and the probe pipeline starting at the accumulate's scan depends on both
 
 ### Requirement: Source-owned morsels and worker count
-Sources SHALL hand out coarse morsels (node-group or aligned sub-group ranges for node scans, at most one for a primary-key scan, row ranges for accumulated-table scans); a worker finishes every batch of a morsel before acquiring another, and each source row is in exactly one morsel. A pipeline whose source reports its exact work SHALL run `min(threads, ceil(work / W))` workers, at least one (`W` the documented rows per worker); otherwise `min(threads, source parallelism)`.
+Sources SHALL hand out coarse morsels (node-group or aligned sub-group ranges for node scans, one per primary-key scan, row ranges for accumulated-table scans), each source row in exactly one morsel; a worker ends a morsel before taking another. A source reporting exact work SHALL run `min(threads, ceil(work / W))` workers, at least one, `W` being the rows per worker, an eighth of it when an operator after the source may emit more rows than it reads; else `min(threads, source parallelism)`.
 
 #### Scenario: Exact-once coverage
 - **WHEN** a node scan over several node groups and a partial final group, over a table with fewer node groups than workers, and over several node tables runs with one, two, and many workers
@@ -112,7 +112,11 @@ Sources SHALL hand out coarse morsels (node-group or aligned sub-group ranges fo
 
 #### Scenario: Counted sources
 - **WHEN** a hash-aggregate scan or a one-chunk accumulated-table scan starts
-- **THEN** its work is the rows of its partitions or of its accumulated table, and the worker count follows that work
+- **THEN** its work is the rows of its partitions, with the rows of its `DISTINCT` tables' partitions, or of its accumulated table, and the worker count follows that work
+
+#### Scenario: Expanding pipeline
+- **WHEN** a node scan of 250 rows feeds an extend and another node scan of 250 rows feeds no expanding operator, with four threads and `W` of 800 rows
+- **THEN** the pipeline with the extend runs three workers and the other one worker
 
 ### Requirement: CSR expansion continuation
 Extend SHALL emit neighbours of a bound-node batch across as many output batches as needed, SHALL resume inside an adjacency list longer than one output batch without dropping or duplicating an edge, and SHALL skip bound batches with no neighbours without emitting an empty batch. Steady-state extend SHALL allocate no heap object per bound node and at most a documented constant per output batch, equal for full and one-row batches.
@@ -662,3 +666,10 @@ With a spill directory, every spillable operator (grouped and `DISTINCT` aggrega
 #### Scenario: Steady-state batches with a consumer
 - **WHEN** a warmed spillable consumer below its grant checks its grant and any seal request at many same-shape batch boundaries
 - **THEN** the checks use a constant number of field reads, allocate no heap bytes, and make no memory-manager call or planner recomputation
+
+### Requirement: Retained result-chunk vectors
+Every operator that installs output vectors into a worker's result chunks SHALL take them from the prepared statement's retained chunk when one holds vectors of the same layouts in those slots, and SHALL otherwise reserve new ones under the retained chunk's governor, so that a warm prepared statement keeps its workers' sets across executions instead of allocating them per execution.
+
+#### Scenario: Source operators keep their sets
+- **WHEN** prepared queries whose result pipelines start at a node scan with a hash-join probe, a simple aggregate scan, a hash aggregate scan, an order-by scan and an accumulated-table scan each run six times with changing parameters
+- **THEN** every execution returns what a fresh statement returns, and no worker set of any of them is refused for holding execution memory

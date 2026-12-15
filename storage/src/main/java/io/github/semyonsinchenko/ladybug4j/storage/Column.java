@@ -1257,7 +1257,7 @@ final class Column {
       }
       case STRING -> {
         long cursor = output.reserveUtf8(outRow, 0);
-        MemorySegment ends = output.offsetData();
+        MemorySegment ends = output.utf8AppendOffsets(outRow + count);
         for (int i = 0; i < count; i++) {
           ends.set(NativeLayouts.LE_INT, ((long) outRow + i + 1) << 2, (int) cursor);
         }
@@ -1943,13 +1943,13 @@ final class Column {
     private final int decodeWidth;
 
     /**
-     * Whether this ALP segment's exception positions were validated; once per segment. Segments are
-     * shared by every scan of the chunk. The flag is a plain field on purpose: the check reads
-     * immutable file pages and is deterministic, a failing check throws without setting it, and a
-     * scan that misses another scan's write only validates again, so the race publishes nothing and
-     * decoding takes no volatile access.
+     * This ALP segment's validated exception index, {@code null} until the first patch; once per
+     * segment. Segments are shared by every scan of the chunk. The field is plain on purpose: the
+     * index is built from immutable file pages deterministically, a failing check throws without
+     * setting it, a scan that misses another scan's write only builds it again, and its final
+     * fields publish the array safely, so decoding takes no volatile access.
      */
-    private boolean exceptionsValidated;
+    private AlpExceptionIndex exceptionIndex;
 
     private Segment(
         StorageMetadata.ColumnChunkData data,
@@ -2149,34 +2149,59 @@ final class Column {
     /**
      * Replaces the values of segment positions {@code [first, first + count)} that are ALP
      * exceptions, decoded at {@code dst} from {@code dstByteOffset}, with the exception records'
-     * values. The first record at or past {@code first} is found by binary search; the records in
-     * range then follow in a merge walk with one page pin per record page.
+     * values. The first record at or past {@code first} is found by a binary search over the record
+     * pages' first positions and then inside one pinned page; the records in range then follow in a
+     * merge walk with one page pin per record page.
      */
     private void patchAlpExceptions(
         PagePins frames, long first, int count, MemorySegment dst, long dstByteOffset) {
       if (!(codec instanceof Codecs.Alp alp) || alp.exceptionCount() == 0 || count == 0) {
         return;
       }
-      if (!exceptionsValidated) {
-        validateAlpExceptions(frames, alp);
-        exceptionsValidated = true;
+      AlpExceptionIndex index = exceptionIndex;
+      if (index == null) {
+        index = validateAlpExceptions(frames, alp);
+        exceptionIndex = index;
+      }
+      long end = first + count;
+      long[] pageFirsts = index.pageFirstPositions();
+      if (end <= pageFirsts[0] || first > index.lastPosition()) {
+        return;
       }
       int width = alp.valueWidth();
       int perPage = alp.recordsPerPage();
       int recordBytes = Codecs.Alp.recordBytes(width);
-      int low = 0;
-      int high = alp.exceptionCount();
-      while (low < high) {
-        int middle = (low + high) >>> 1;
-        if (exceptionPosition(frames, alp, middle) < first) {
-          low = middle + 1;
+      // The last record page starting below first holds the first record at or past it, or that
+      // record starts the next page; one pin finds it.
+      int pagesBelow = 0;
+      int pagesAbove = pageFirsts.length;
+      while (pagesBelow < pagesAbove) {
+        int middle = (pagesBelow + pagesAbove) >>> 1;
+        if (pageFirsts[middle] < first) {
+          pagesBelow = middle + 1;
         } else {
-          high = middle;
+          pagesAbove = middle;
         }
       }
-      long end = first + count;
+      int record = Math.max(0, pagesBelow - 1) * perPage;
+      int recordsEnd = Math.min(alp.exceptionCount(), record + perPage);
       PageRange range = data.metadata().pageRange();
-      int record = low;
+      int searchFrame = frames.pin(exceptionPage(alp, record), range);
+      try {
+        MemorySegment searchPage = frames.page(searchFrame);
+        int high = recordsEnd;
+        while (record < high) {
+          int middle = (record + high) >>> 1;
+          long at = (long) (middle % perPage) * recordBytes + width;
+          if ((searchPage.get(NativeLayouts.LE_INT, at) & 0xFFFFFFFFL) < first) {
+            record = middle + 1;
+          } else {
+            high = middle;
+          }
+        }
+      } finally {
+        frames.unpin(searchFrame);
+      }
       while (record < alp.exceptionCount()) {
         int frame = frames.pin(exceptionPage(alp, record), range);
         try {
@@ -2188,7 +2213,16 @@ final class Column {
             if (position >= end) {
               return;
             }
-            MemorySegment.copy(page, at, dst, dstByteOffset + (position - first) * width, width);
+            long target = dstByteOffset + (position - first) * width;
+            // One typed access per exception: a bulk copy of 4 or 8 bytes spends most of its time
+            // in its overlap check (20 % of scenario node-double).
+            if (width == Long.BYTES) {
+              dst.set(NativeLayouts.LE_LONG, target, page.get(NativeLayouts.LE_LONG, at));
+            } else if (width == Integer.BYTES) {
+              dst.set(NativeLayouts.LE_INT, target, page.get(NativeLayouts.LE_INT, at));
+            } else {
+              MemorySegment.copy(page, at, dst, target, width);
+            }
           }
         } finally {
           frames.unpin(frame);
@@ -2205,26 +2239,22 @@ final class Column {
           + record / alp.recordsPerPage();
     }
 
-    /** The segment position of exception record {@code record}. */
-    private long exceptionPosition(PagePins frames, Codecs.Alp alp, int record) {
-      int frame = frames.pin(exceptionPage(alp, record), data.metadata().pageRange());
-      try {
-        long at = (long) (record % alp.recordsPerPage()) * Codecs.Alp.recordBytes(alp.valueWidth());
-        return frames.page(frame).get(NativeLayouts.LE_INT, at + alp.valueWidth()) & 0xFFFFFFFFL;
-      } finally {
-        frames.unpin(frame);
-      }
-    }
+    /**
+     * The first exception position of every exception record page and the last position, built
+     * while the records are validated.
+     */
+    private record AlpExceptionIndex(long[] pageFirstPositions, long lastPosition) {}
 
     /**
      * Native keeps exception records sorted by position (InMemoryExceptionChunk::finalize) and
      * rejects a position past the chunk; the merge walk relies on both, so they are checked over
-     * every record before the first patch.
+     * every record before the first patch, which also indexes the record pages.
      */
-    private void validateAlpExceptions(PagePins frames, Codecs.Alp alp) {
+    private AlpExceptionIndex validateAlpExceptions(PagePins frames, Codecs.Alp alp) {
       PageRange range = data.metadata().pageRange();
       int perPage = alp.recordsPerPage();
       int recordBytes = Codecs.Alp.recordBytes(alp.valueWidth());
+      long[] pageFirsts = new long[Math.ceilDiv(alp.exceptionCount(), perPage)];
       long previous = -1;
       int record = 0;
       while (record < alp.exceptionCount()) {
@@ -2246,12 +2276,16 @@ final class Column {
                           ? " lies past the segment's " + data.numValues() + " values"
                           : " does not follow position " + previous));
             }
+            if (record % perPage == 0) {
+              pageFirsts[record / perPage] = position;
+            }
             previous = position;
           }
         } finally {
           frames.unpin(frame);
         }
       }
+      return new AlpExceptionIndex(pageFirsts, previous);
     }
 
     /** Decodes {@code count} boolean values starting {@code first} into the bitmap at a bit. */

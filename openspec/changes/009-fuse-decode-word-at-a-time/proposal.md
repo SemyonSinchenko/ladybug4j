@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 005-add-continuous-benchmark-matrix, 006-add-scenario-workloads-beyond-joins (the Parquet-local decode part follows 019-add-parquet-reader).
+Depends on: 005-add-continuous-benchmark-matrix, 006-add-scenario-workloads-beyond-joins (the Parquet-local decode part follows 022-add-parquet-reader).
 
 Status: draft stub from the 2026-12-11 reset; scope to be designed.
 
@@ -52,12 +52,24 @@ Scope: AWS c7i.4xlarge, C1E/C6 off, tree 7e4c7998, async-profiler CPU on warm 1-
   against 0.65 adaptive, `node-case` 1.26 against 0.49, temporal class A/B 0.63 against 0.48; decode-bound cells
   are equal in every mode.
 
+## Handed over by 007 (2026-12-15): string payloads that grow with scale
+
+007's gate (AWS, 4 rounds, LDBC regression set, Ladybug4j / native at 4 / 8 workers) left four queries whose ratio
+grows from SF1 to SF10, all carrying strings through joins or grouping by a string carried through a hash join:
+q07 1.23 -> 1.98 (4 workers), q17 1.44 -> 2.06, q19 1.61 -> 2.44 (2.36 at 8 workers), q27 0.51 -> 1.48. q17 and q19
+are the only LDBC data queries above 2.0 after 007. Profile at SF1 (1 worker): q19 `TableColumnGather.writeStringWindow`
+13.8 % and `ValueVector.commitUtf8` 13.8 %, both O(output window) per batch, plus `StringKernels.contains` 3.5 %;
+q17's per-row fills were removed by 007 (18.7 -> 1.2 %). 007's design D9 had promised the narrowest fix of a query
+left above 2.0 in 007 itself; it moved here because the cause is string layout and payload decode. The FD-based
+rewrite that drops the string group key from join payloads is 013 C28. Gate addition: q17 and q19 below 2.0 at SF10,
+and the four queries' SF1 -> SF10 drift within the noise band.
+
 ## What Changes
 
 - Word-at-a-time unpack of whole bit-packed runs for all widths, decoded once per column and
   shared by every stage of the extend or scan that reads it.
 - Fused stages that consume decoded runs directly where the measurement shows a win; the same
-  shape for provider-local decode of Parquet pages (019).
+  shape for provider-local decode of Parquet pages (022).
 - Fused filter, then lazy decode: one generated stage evaluates a scan's or extend's conjuncts over the decoded
   predicate columns, and only then are the remaining projected columns decoded at the survivors. Today the late
   materialization of scan predicates (`storage/provider-contract` "Scan predicates with late materialization")
@@ -94,7 +106,7 @@ Scope: AWS c7i.4xlarge, C1E/C6 off, tree 7e4c7998, async-profiler CPU on warm 1-
 
 ## Non-goals
 
-- Encoded-domain predicate evaluation beyond what the matrix asks for; plan changes (018).
+- Encoded-domain predicate evaluation beyond what the matrix asks for; plan changes (013).
 
 ## Capabilities
 

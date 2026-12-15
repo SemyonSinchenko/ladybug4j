@@ -30,8 +30,10 @@ repo="$(cd "$(dirname "$0")/../../.." && pwd)"
 known_hosts="${TMPDIR:-/tmp}/known_hosts_matrix"
 ssh_options=(-i "$key" -o UserKnownHostsFile="$known_hosts" -o StrictHostKeyChecking=accept-new
   -o ConnectTimeout=20 -o ServerAliveInterval=30 -o BatchMode=yes)
-remote() { timeout 120 ssh "${ssh_options[@]}" "$host" "$@"; }
-need() { [ $# -ge "$1" ] || { echo "$command needs: $2" >&2; exit 2; }; }
+# Commands bound their own long steps; the default bounds a quick remote command.
+remote() { timeout "${remote_timeout:-120}" ssh "${ssh_options[@]}" "$host" "$@"; }
+argc=$#
+need() { [ "$argc" -ge "$1" ] || { echo "$command needs: $2" >&2; exit 2; }; }
 
 case "$command" in
   sync)
@@ -47,11 +49,11 @@ case "$command" in
     remote "ln -sfn ~/ladybug4j/.build-cache ~/$4/.build-cache"
     ;;
   provision)
-    remote "bash -s" < "$repo/benchmark/harness/remote/provision.sh"
+    remote_timeout=1800 remote "bash -s" < "$repo/benchmark/harness/remote/provision.sh"
     ;;
   build)
     need 4 "<tree>"
-    remote "cd ~/$4 && JAVA_HOME=~/jdk-25.0.4.1+1 timeout 1500 ./gradlew :benchmark:fatJarWithBenchmark \
+    remote_timeout=1600 remote "cd ~/$4 && JAVA_HOME=~/jdk-25.0.4.1+1 timeout 1500 ./gradlew :benchmark:fatJarWithBenchmark \
       --no-daemon -q < /dev/null"
     ;;
   start)

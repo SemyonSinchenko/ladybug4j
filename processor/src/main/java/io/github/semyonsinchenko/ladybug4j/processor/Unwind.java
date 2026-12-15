@@ -69,8 +69,7 @@ public final class Unwind implements PhysicalOperator {
   public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
     DataChunk listChunk = worker.chunk(list.chunkPosition());
     DataChunk output = worker.chunk(outputChunk);
-    ValueVector elements =
-        VectorLayouts.install(output, List.of(elementLayout), worker.governor(), worker.scope())[0];
+    ValueVector elements = VectorLayouts.install(output, List.of(elementLayout), worker)[0];
     DataChunk[] chunks = worker.chunks().toArray(DataChunk[]::new);
     ValueWriter writer = new ValueWriter(elementLayout, output.capacity(), worker.governor());
     SelectionCursor cursor = new SelectionCursor();

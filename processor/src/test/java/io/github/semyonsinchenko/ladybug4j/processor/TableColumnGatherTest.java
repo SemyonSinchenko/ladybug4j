@@ -131,16 +131,7 @@ class TableColumnGatherTest {
                 payloads.get(c), TestPlans.capacity(), chunk.state(), governor, scope)) {
           ValueForm form = ValueForm.of(payloads.get(c));
           TableColumnGather.writeFlat(
-              table,
-              TableColumnGather.Part.PAYLOAD,
-              form,
-              c,
-              refs[0],
-              1,
-              out,
-              ROWS,
-              null,
-              governor.metrics());
+              table, TableColumnGather.Part.PAYLOAD, form, c, refs[0], 1, out, ROWS, null);
           assertGathered(form, values[c].view(), out.view(), 1);
         }
       }
@@ -433,8 +424,7 @@ class TableColumnGatherTest {
               5,
               out,
               window,
-              nested,
-              governor.metrics());
+              nested);
           assertEquals(
               NestedKeyTypes.normalized(columns.get(c).get(sourceRows.get(3))),
               NestedKeyTypes.normalized(NestedTestValues.read(out.view(), 5)),

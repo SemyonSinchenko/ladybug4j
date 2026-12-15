@@ -73,6 +73,11 @@ public final class PreparedStatement {
    * execution, so a statement run once retains nothing; opened from {@code registry} at the second,
    * and again if the registry released it.
    */
+  /** The cache this statement's executions retain chunks in, or null before its second one. */
+  RetainedChunks retainedCache() {
+    return retained;
+  }
+
   RetainedChunks retainedChunks(RetainedChunkRegistry registry) {
     if (executions.incrementAndGet() < 2) {
       return null;

@@ -17,8 +17,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * A pipeline whose source reports its exact work runs {@code ceil(work / rowsPerWorker)} workers,
- * capped by the threads. The counted sources other than the node scan: the hash-aggregate scan (the
- * rows of its partitions) and the one-chunk accumulated-table scan (its rows).
+ * capped by the threads, and a pipeline that may expand counts an eighth of {@code rowsPerWorker}
+ * per worker. The counted sources other than the node scan: the hash-aggregate scan (the rows of
+ * its partitions) and the one-chunk accumulated-table scan (its rows).
  */
 class WorkersFromSourceWorkTest {
 
@@ -45,6 +46,19 @@ class WorkersFromSourceWorkTest {
   }
 
   @Test
+  void anExpandingPipelineCountsAnEighthOfTheRowsPerWorker() {
+    int persons = BenchmarkData.NODE_COUNTS.get("Person");
+    // A worker per 100 source rows of an expanding pipeline, per 800 of any other.
+    int rowsPerWorker = 800;
+    assertTrue(persons > 200 && persons <= 300, persons + " persons");
+    Run scan = run("MATCH (a:Person) RETURN a.ID", "ScanNodeTable", rowsPerWorker);
+    assertEquals(List.of(1), scan.workers(), "a scan alone counts the rows per worker");
+    Run extend =
+        run("MATCH (a:Person)-[:knows]->(b:Person) RETURN b.ID", "ScanNodeTable", rowsPerWorker);
+    assertEquals(List.of(3), extend.workers(), "an extend counts an eighth of them");
+  }
+
+  @Test
   void aHashAggregateScanRunsTheWorkersOfItsGroups() {
     String query = "MATCH (a:Person)-[:knows]->(b:Person) RETURN a.gender, count(*)";
     Run perRow = run(query, "HashAggregateScan", 1);
@@ -53,6 +67,18 @@ class WorkersFromSourceWorkTest {
     assertEquals(List.of((int) perRow.rows()), perRow.workers(), "one worker per group row");
     Run defaults = run(query, "HashAggregateScan", ExecutionOptions.DEFAULT_ROWS_PER_WORKER);
     assertEquals(List.of(1), defaults.workers(), "fewer groups than one worker's rows");
+  }
+
+  @Test
+  void aDistinctAggregateScanCountsItsDistinctRows() {
+    String plain = "MATCH (a:Person)-[:knows]->(b:Person) RETURN a.gender, count(b.ID)";
+    String distinct = "MATCH (a:Person)-[:knows]->(b:Person) RETURN a.gender, count(DISTINCT b.ID)";
+    Run groups = run(plain, "HashAggregateScan", 8);
+    assertTrue(groups.rows() < 8, groups.rows() + " groups");
+    assertEquals(List.of(1), groups.workers(), "fewer groups than one worker's rows");
+    Run distinctRows = run(distinct, "HashAggregateScan", 8);
+    assertEquals(groups.rows(), distinctRows.rows(), "the same groups");
+    assertEquals(List.of(THREADS), distinctRows.workers(), "the distinct rows are the scan's work");
   }
 
   @Test

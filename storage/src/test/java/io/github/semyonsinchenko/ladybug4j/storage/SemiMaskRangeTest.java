@@ -47,6 +47,68 @@ class SemiMaskRangeTest {
   }
 
   @Test
+  void retainMaskedMatchesThePointTestInOrder() {
+    Random random = new Random(20_261_214L);
+    int maxOffset = 999;
+    for (int round = 0; round < 50; round++) {
+      SemiMask mask = TestSemiMasks.create(maxOffset);
+      int density = round % 5 == 0 ? 0 : 1 + random.nextInt(maxOffset);
+      for (int i = 0; i < density; i++) {
+        mask.mask(random.nextInt(maxOffset + 1));
+      }
+      mask.enable();
+      long base = random.nextInt(300);
+      int count = random.nextInt(900);
+      int[] positions = new int[count + 3];
+      int position = random.nextInt(4);
+      for (int i = 0; i < count; i++) {
+        // Ascending runs crossing words, with occasional jumps back, and offsets above the domain.
+        positions[i] = round % 2 == 0 ? position : random.nextInt(maxOffset + 400);
+        position += 1 + random.nextInt(round % 3 == 0 ? 2 : 90);
+      }
+      List<Integer> expected = new ArrayList<>();
+      for (int i = 0; i < count; i++) {
+        if (mask.isMasked(base + positions[i])) {
+          expected.add(positions[i]);
+        }
+      }
+      int kept = mask.retainMasked(positions, count, base);
+      assertEquals(expected.size(), kept);
+      for (int i = 0; i < kept; i++) {
+        assertEquals(expected.get(i), positions[i], "kept position " + i);
+      }
+    }
+  }
+
+  @Test
+  void retainMaskedRunMatchesThePositionTest() {
+    Random random = new Random(12_14L);
+    int maxOffset = 1_000;
+    for (int round = 0; round < 200; round++) {
+      SemiMask mask = TestSemiMasks.create(maxOffset);
+      int density = round % 7 == 0 ? 0 : 1 + random.nextInt(maxOffset);
+      for (int i = 0; i < density; i++) {
+        mask.mask(random.nextInt(maxOffset + 1));
+      }
+      mask.enable();
+      long base = random.nextInt(200);
+      int first = random.nextInt(300);
+      int count = random.nextInt(1_200);
+      int[] expected = new int[count];
+      for (int i = 0; i < count; i++) {
+        expected[i] = first + i;
+      }
+      int expectedKept = mask.retainMasked(expected, count, base);
+      int[] run = new int[count];
+      int kept = mask.retainMaskedRun(run, first, count, base);
+      assertEquals(expectedKept, kept, "round " + round);
+      for (int i = 0; i < kept; i++) {
+        assertEquals(expected[i], run[i], "kept position " + i);
+      }
+    }
+  }
+
+  @Test
   void offsetsAboveTheDomainAreUnmaskedAndCannotBeMarked() {
     SemiMask mask = TestSemiMasks.create(99);
     mask.mask(99);

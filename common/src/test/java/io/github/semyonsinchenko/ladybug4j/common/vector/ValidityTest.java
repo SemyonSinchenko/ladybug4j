@@ -84,6 +84,31 @@ class ValidityTest {
   }
 
   @Test
+  void fillRangeMatchesABitByBitReferenceAndTouchesNoOtherByte() {
+    Random random = new Random(1215);
+    try (Arena arena = Arena.ofConfined()) {
+      for (int round = 0; round < 2_000; round++) {
+        int bytes = 1 + random.nextInt(40);
+        // An exact-size segment: a fill must not read or write past the range's bytes.
+        MemorySegment validity = arena.allocate(bytes);
+        byte[] before = new byte[bytes];
+        random.nextBytes(before);
+        MemorySegment.copy(before, 0, validity, ValueLayout.JAVA_BYTE, 0, bytes);
+        long from = random.nextInt(bytes * 8 + 1);
+        long to = from + random.nextInt((int) (bytes * 8 - from) + 1);
+        boolean valid = random.nextBoolean();
+        Validity.fillRange(validity, from, to, valid);
+        for (long bit = 0; bit < bytes * 8L; bit++) {
+          boolean original = ((before[(int) (bit >>> 3)] >>> (bit & 7)) & 1) != 0;
+          boolean expected = bit >= from && bit < to ? valid : original;
+          assertEquals(
+              expected, Validity.isValid(validity, bit), "[" + from + ", " + to + ") bit " + bit);
+        }
+      }
+    }
+  }
+
+  @Test
   void fillRangeCoversEmptyAllValidAllNullAndMixedMasks() {
     try (Arena arena = Arena.ofConfined()) {
       MemorySegment validity = bits(arena, 2);

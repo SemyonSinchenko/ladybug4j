@@ -33,7 +33,7 @@ class IdListSortTest {
       chunk.setVector(0, ids);
       Random random = new Random(141);
       for (int count : new int[] {0, 1, 2, 15, 16, 17, 100, 2048}) {
-        for (int shape = 0; shape < 5; shape++) {
+        for (int shape = 0; shape < 6; shape++) {
           long[] tables = new long[count];
           long[] offsets = new long[count];
           for (int i = 0; i < count; i++) {
@@ -44,6 +44,11 @@ class IdListSortTest {
               case 3 -> {
                 tables[i] = random.nextInt(3);
                 offsets[i] = random.nextInt(50);
+              }
+              case 4 -> {
+                // One table, shuffled offsets: the packed-key sort.
+                tables[i] = 7;
+                offsets[i] = random.nextInt(1 << 20);
               }
               default -> offsets[i] = random.nextLong() >>> 1;
             }

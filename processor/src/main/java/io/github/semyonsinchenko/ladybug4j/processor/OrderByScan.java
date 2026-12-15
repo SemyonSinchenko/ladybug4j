@@ -118,15 +118,12 @@ final class OrderByScan implements PhysicalOperator {
   public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
     OrderBySink.Columns columns = child.columns();
     DataChunk flat = worker.chunk(flatChunk);
-    ValueVector[] flatVectors =
-        VectorLayouts.install(flat, columns.payloadLayouts(), worker.governor(), worker.scope());
+    ValueVector[] flatVectors = VectorLayouts.install(flat, columns.payloadLayouts(), worker);
     DataChunk[] lists = new DataChunk[listChunks.length];
     ValueVector[][] listVectors = new ValueVector[listChunks.length][];
     for (int g = 0; g < lists.length; g++) {
       lists[g] = worker.chunk(listChunks[g]);
-      listVectors[g] =
-          VectorLayouts.install(
-              lists[g], columns.listLayouts().get(g), worker.governor(), worker.scope());
+      listVectors[g] = VectorLayouts.install(lists[g], columns.listLayouts().get(g), worker);
     }
     OrderBySink.Runs runs = (OrderBySink.Runs) worker.execution().sharedState(child.id());
     return new LocalState(worker, runs, flat, flatVectors, lists, listVectors);

@@ -187,7 +187,7 @@ public final class ScanNodeTable implements PhysicalOperator {
       this.morsels = (NodeScanMorsels) worker.execution().sharedState(id);
       this.scans = new NodeTableScan[tables.size()];
       this.layouts = ScanNodeTable.this.layouts;
-      VectorLayouts.install(chunk, layouts, worker.governor(), worker.scope());
+      VectorLayouts.install(chunk, layouts, worker);
       this.predicateFilter = scanPredicates.newFilter(owned, -1);
       if (predicateFilter != null) {
         predicateFilter.open(worker, id, java.util.Map.of());

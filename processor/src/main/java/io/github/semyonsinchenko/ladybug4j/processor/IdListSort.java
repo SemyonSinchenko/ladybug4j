@@ -1,12 +1,14 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import java.util.Arrays;
 
 /**
  * Sorts a batch's selected positions by the internal IDs at those positions, in native {@code
  * internalID_t::operator<} order (table ID, then offset): the intersect build's per-tuple list sort
  * (native {@code sortSelectedPos}). The keys are read once into the caller's scratch, then sorted
- * in place together with the positions, so a sort allocates nothing.
+ * in place together with the positions, so a sort allocates nothing; IDs of one table sort as
+ * packed primitive keys.
  */
 final class IdListSort {
 
@@ -21,16 +23,48 @@ final class IdListSort {
    */
   static void sort(int[] positions, int count, VectorView ids, long[] tableIds, long[] offsets) {
     boolean sorted = true;
+    boolean oneTable = true;
+    long minOffset = 0;
+    long maxOffset = 0;
     for (int i = 0; i < count; i++) {
       int position = positions[i];
       tableIds[i] = ids.tableIdAt(position);
       offsets[i] = ids.offsetAt(position);
-      if (sorted && i > 0 && less(tableIds[i], offsets[i], tableIds[i - 1], offsets[i - 1])) {
-        sorted = false;
+      minOffset = Math.min(minOffset, offsets[i]);
+      maxOffset = Math.max(maxOffset, offsets[i]);
+      if (i > 0) {
+        oneTable &= tableIds[i] == tableIds[0];
+        if (sorted && less(tableIds[i], offsets[i], tableIds[i - 1], offsets[i - 1])) {
+          sorted = false;
+        }
       }
     }
-    if (!sorted) {
+    if (sorted) {
+      return;
+    }
+    int indexBits = Integer.SIZE - Integer.numberOfLeadingZeros(count - 1);
+    if (oneTable && minOffset >= 0 && maxOffset <= Long.MAX_VALUE >>> indexBits) {
+      sortPacked(positions, count, tableIds, offsets, indexBits);
+    } else {
       quicksort(positions, tableIds, offsets, 0, count - 1);
+    }
+  }
+
+  /**
+   * The common case of one node table: each entry packed as {@code offset << indexBits | index}
+   * into {@code keys}, sorted as primitives, and the positions restored through the index kept in
+   * {@code originals}; both arrays are scratch afterwards.
+   */
+  private static void sortPacked(
+      int[] positions, int count, long[] keys, long[] originals, int indexBits) {
+    for (int i = 0; i < count; i++) {
+      keys[i] = originals[i] << indexBits | i;
+      originals[i] = positions[i];
+    }
+    Arrays.sort(keys, 0, count);
+    long indexMask = (1L << indexBits) - 1;
+    for (int i = 0; i < count; i++) {
+      positions[i] = (int) originals[(int) (keys[i] & indexMask)];
     }
   }
 

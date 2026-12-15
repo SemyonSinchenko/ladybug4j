@@ -92,25 +92,51 @@ public final class StringKernels {
     if (needleLength == 0) return true;
     if (needleLength > haystackLength) return false;
     byte first = needle.get(ValueLayout.JAVA_BYTE, needleOffset);
+    int candidates = haystackLength - needleLength + 1;
     long examined = 0;
     boolean found = false;
-    for (int candidate = 0; candidate <= haystackLength - needleLength; candidate++) {
-      examined++;
-      if (haystack.get(ValueLayout.JAVA_BYTE, haystackOffset + candidate) != first) continue;
-      int i = 1;
-      while (i < needleLength) {
-        examined += 2;
-        if (haystack.get(ValueLayout.JAVA_BYTE, haystackOffset + candidate + i)
-            != needle.get(ValueLayout.JAVA_BYTE, needleOffset + i)) break;
-        i++;
+    int candidate = 0;
+    // Eight candidate starts per step: bytes equal to the needle's first byte become zero bytes of
+    // word ^ broadcast, and the zero-byte test flags every one of them (and possibly a byte just
+    // above one, which the full compare rejects). The word lies inside the haystack, since the
+    // last candidate start plus the needle's remaining bytes ends inside it.
+    long broadcast = 0x0101010101010101L * (first & 0xFF);
+    for (; !found && candidate + Long.BYTES <= candidates; candidate += Long.BYTES) {
+      examined += Long.BYTES;
+      long x = haystack.get(NativeLayouts.LE_LONG, haystackOffset + candidate) ^ broadcast;
+      long flagged = (x - 0x0101010101010101L) & ~x & 0x8080808080808080L;
+      while (flagged != 0) {
+        int at = candidate + (Long.numberOfTrailingZeros(flagged) >>> 3);
+        flagged &= flagged - 1;
+        examined += needleLength;
+        if (matchesAt(haystack, haystackOffset + at, needle, needleOffset, needleLength)) {
+          found = true;
+          break;
+        }
       }
-      if (i == needleLength) {
+    }
+    for (; !found && candidate < candidates; candidate++) {
+      examined++;
+      if (haystack.get(ValueLayout.JAVA_BYTE, haystackOffset + candidate) == first
+          && matchesAt(haystack, haystackOffset + candidate, needle, needleOffset, needleLength)) {
+        examined += needleLength;
         found = true;
-        break;
       }
     }
     recordBytesExamined(metrics, examined);
     return found;
+  }
+
+  /** Whether the {@code length} bytes at {@code at} of {@code haystack} equal the needle's. */
+  private static boolean matchesAt(
+      MemorySegment haystack, long at, MemorySegment needle, long needleOffset, int length) {
+    for (int i = 0; i < length; i++) {
+      if (haystack.get(ValueLayout.JAVA_BYTE, at + i)
+          != needle.get(ValueLayout.JAVA_BYTE, needleOffset + i)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   public static long hash(ByteStringView value) {

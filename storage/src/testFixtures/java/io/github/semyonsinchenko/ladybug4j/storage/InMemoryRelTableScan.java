@@ -14,15 +14,15 @@ import java.util.List;
 
 /**
  * The extend scan of an {@link InMemoryRelTable} in one direction, batching exactly as {@link
- * RelTableScanState} does: bound parents in {@link RelTableScanState#sortByOffset} order, at most
- * the output chunk's capacity of visible, neighbor-masked children per batch, no batch mixing bound
- * nodes of two non-empty node groups, a list longer than the remaining batch room resumed in the
- * next batch, and the packed-child-slice descriptor installed on every published batch. The serving
- * loop mirrors {@code RelTableScanState.expand}; the storage conformance test compares the two
- * batch by batch. A row filter (scan predicates) is applied as the native scan applies it: stage by
- * stage over the batch, dropping failing rows with their neighbor IDs and parents left without
- * rows, expanding again while a batch empties and parents remain. A temporal adjacency window
- * narrows each bound node to its in-range CSR rows in ascending order, as the native scan does.
+ * RelTableScanState} does: bound parents in {@link BoundOffsetOrder} order, at most the output
+ * chunk's capacity of visible, neighbor-masked children per batch, no batch mixing bound nodes of
+ * two non-empty node groups, a list longer than the remaining batch room resumed in the next batch,
+ * and the packed-child-slice descriptor installed on every published batch. The serving loop
+ * mirrors {@code RelTableScanState.expand}; the storage conformance test compares the two batch by
+ * batch. A row filter (scan predicates) is applied as the native scan applies it: stage by stage
+ * over the batch, dropping failing rows with their neighbor IDs and parents left without rows,
+ * expanding again while a batch empties and parents remain. A temporal adjacency window narrows
+ * each bound node to its in-range CSR rows in ascending order, as the native scan does.
  *
  * <p>Lifetime: one worker; scratch arrays are sized for the default vector capacity at construction
  * and grow once to a larger bound vector's or output chunk's capacity, so steady-state batches
@@ -47,6 +47,7 @@ final class InMemoryRelTableScan implements RelTableScan {
   private final SelectionCursor boundCursor = new SelectionCursor();
   private int[] boundPositions = new int[Limits.DEFAULT_VECTOR_CAPACITY];
   private long[] boundOffsets = new long[Limits.DEFAULT_VECTOR_CAPACITY];
+  private final BoundOffsetOrder boundOrder = new BoundOffsetOrder();
   private int boundCount;
   private int parentDomain;
   private int parentCursor;
@@ -218,7 +219,7 @@ final class InMemoryRelTableScan implements RelTableScan {
       boundOffsets[captured] = offset;
       captured++;
     }
-    RelTableScanState.sortByOffset(boundOffsets, boundPositions, captured);
+    boundOrder.sort(boundOffsets, boundPositions, captured);
     boundCount = captured;
     parentCursor = 0;
     resumeRow = -1;

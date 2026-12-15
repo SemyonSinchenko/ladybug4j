@@ -417,7 +417,7 @@ public final class ValueWriter implements AutoCloseable {
     int rows = target.count();
     long cursor = target.reserveUtf8(0, pendingBytes);
     MemorySegment bytes = target.dataSnapshot();
-    MemorySegment ends = target.offsetData();
+    MemorySegment ends = target.utf8AppendOffsets(rows);
     ends.set(NativeLayouts.LE_INT, 0, (int) cursor);
     for (int position = 0; position < rows; position++) {
       long length = position < next ? lengths[position] : 0;

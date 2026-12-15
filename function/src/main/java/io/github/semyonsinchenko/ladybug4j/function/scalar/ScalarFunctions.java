@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function.scalar;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ArithmeticDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.BooleanDefinitions;
@@ -1299,7 +1300,19 @@ public final class ScalarFunctions {
       long rightOffset,
       int rightLength) {
     int shared = Math.min(leftLength, rightLength);
-    for (int i = 0; i < shared; i++) {
+    int i = 0;
+    // Eight bytes at a time: the first differing byte decides, and on little-endian words the
+    // byte-reversed words order as their bytes do.
+    for (; i + Long.BYTES <= shared; i += Long.BYTES) {
+      long leftWord = left.get(NativeLayouts.LE_LONG, leftOffset + i);
+      long rightWord = right.get(NativeLayouts.LE_LONG, rightOffset + i);
+      if (leftWord != rightWord) {
+        return Long.compareUnsigned(Long.reverseBytes(leftWord), Long.reverseBytes(rightWord)) < 0
+            ? -1
+            : 1;
+      }
+    }
+    for (; i < shared; i++) {
       int order =
           Integer.compare(
               Byte.toUnsignedInt(left.get(ValueLayout.JAVA_BYTE, leftOffset + i)),

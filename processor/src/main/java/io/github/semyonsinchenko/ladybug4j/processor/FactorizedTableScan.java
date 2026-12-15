@@ -404,8 +404,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
       return perTuple(worker, layouts, ranges, operatorId, source);
     }
     DataChunk chunk = worker.chunk(chunks[0]);
-    ValueVector[] outputs =
-        VectorLayouts.install(chunk, layouts, worker.governor(), worker.scope());
+    ValueVector[] outputs = VectorLayouts.install(chunk, layouts, worker);
     ValueVector[] vectors = tableVectors(outputs);
     DataChunk[] chunks = worker.chunks().toArray(DataChunk[]::new);
     NestedValues[] readers = RowBuffer.readers(child.tableLayouts(), worker.governor());
@@ -500,8 +499,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
           chunkLayouts.add(layouts.get(c));
         }
       }
-      ValueVector[] installed =
-          VectorLayouts.install(outputs[i], chunkLayouts, worker.governor(), worker.scope());
+      ValueVector[] installed = VectorLayouts.install(outputs[i], chunkLayouts, worker);
       int slot = 0;
       for (int c = 0; c < columnChunks.length; c++) {
         if (columnChunks[c] == chunks[i]) {

@@ -554,14 +554,12 @@ public final class ChunkedNodeGroup {
   /** Keeps, in place, only positions whose absolute node offset is masked. */
   private static int intersectMask(
       int[] positions, int count, long startNodeOffset, SemiMask mask) {
-    int kept = 0;
-    for (int i = 0; i < count; i++) {
-      // Offsets past the mask's domain are unmasked, as in the native range intersection.
-      if (mask.isMasked(startNodeOffset + positions[i])) {
-        positions[kept++] = positions[i];
-      }
+    // Offsets past the mask's domain are unmasked, as in the native range intersection. Positions
+    // are ascending and unique, so a first-to-last span of count - 1 is a run.
+    if (count > 0 && positions[count - 1] - positions[0] == count - 1) {
+      return mask.retainMaskedRun(positions, positions[0], count, startNodeOffset);
     }
-    return kept;
+    return mask.retainMasked(positions, count, startNodeOffset);
   }
 
   /**

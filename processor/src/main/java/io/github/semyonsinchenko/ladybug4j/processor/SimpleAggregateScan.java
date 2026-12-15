@@ -81,8 +81,7 @@ final class SimpleAggregateScan implements PhysicalOperator {
     SimpleAggregate.State state =
         (SimpleAggregate.State) worker.execution().sharedState(child.id());
     DataChunk chunk = worker.chunk(chunkPosition);
-    ValueVector[] vectors =
-        VectorLayouts.install(chunk, layouts, worker.governor(), worker.scope());
+    ValueVector[] vectors = VectorLayouts.install(chunk, layouts, worker);
     AggregateSpec[] aggregates = child.aggregates();
     DataChunk[] chunks = worker.chunks().toArray(DataChunk[]::new);
     X87 x87 = new X87();

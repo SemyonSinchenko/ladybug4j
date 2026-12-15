@@ -1,7 +1,7 @@
 {
  "schema": "ladybug4j.matrix-plan/1",
  "name": "ldbc-shapes-sf10",
- "description": "LDBC-shaped multi-hop and whole-graph queries at SF10 with SF10 parameters: native and Ladybug4j interpreted at 1 and 8 workers. Left out: ic03 (no result in 2 minutes at SF0.1), ic13 (fails in Ladybug4j, draft 033), and ic05, ic06, ic09 (20-63 s per native execution at SF10; measured at SF1).",
+ "description": "LDBC-shaped multi-hop and whole-graph queries at SF10 with SF10 parameters: native and Ladybug4j interpreted at 1 and 8 workers. Left out: ic03 (no result in 2 minutes at SF0.1), ic13 (fails in Ladybug4j, draft 034), and ic05, ic06, ic09 (20-63 s per native execution at SF10; measured at SF1).",
  "rounds": 4,
  "windows": {
   "warmupMin": "10s",

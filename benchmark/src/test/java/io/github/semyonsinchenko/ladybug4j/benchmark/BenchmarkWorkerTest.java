@@ -417,12 +417,16 @@ class BenchmarkWorkerTest {
     List<?> started = (List<?>) split.get("startedNanos");
     List<?> firstBatch = (List<?>) split.get("firstBatchNanos");
     List<?> drained = (List<?>) split.get("drainedNanos");
+    List<?> produced = (List<?>) split.get("producedNanos");
     assertEquals(measured.size(), started.size());
+    assertEquals(measured.size(), produced.size());
     for (int i = 0; i < measured.size(); i++) {
       long start = number(started.get(i));
       long first = number(firstBatch.get(i));
       long end = number(drained.get(i));
+      long engine = number(produced.get(i));
       assertTrue(0 <= start && start <= first && first <= end, split.toString());
+      assertTrue(0 < engine && engine <= end, "production ends inside the window: " + split);
       assertEquals(number(measured.get(i)), end, "the last equals the execution's time");
     }
   }

@@ -539,3 +539,10 @@ A workload MAY name a committed parameter file mapping dataset names to values. 
 #### Scenario: Scale-specific person
 - **WHEN** the LDBC-shaped workload runs on `ldbc-snb-sf10`
 - **THEN** both engines run texts with the SF10 person of the parameter file, and the results directory holds those texts
+
+### Requirement: Engine timing window
+The Java runner SHALL record for every measured execution, beside its phase split, the time from the execute call until the result's production ended, capped by the end of the drain, and the matrix report SHALL give the fixed-cost group's geomean also from that engine window, leaving the timed window of record, the drain and its checksum check unchanged.
+
+#### Scenario: Production ends inside the window
+- **WHEN** a fork measures a query returning a few rows
+- **THEN** its phase split lists one engine time per measured execution, each positive and at most that execution's drained time, and the report gives a fixed-cost engine-window geomean for its cell

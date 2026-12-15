@@ -57,12 +57,14 @@ public final class SemiMask implements AutoCloseable {
     this.maxOffset = maxOffset;
   }
 
+  // Byte-offset access: getAtIndex adds an element-alignment check C2 did not hoist (23 % of LDBC
+  // q08's samples at SF1).
   private long word(int index) {
-    return words.getAtIndex(NativeLayouts.LE_LONG, index);
+    return words.get(NativeLayouts.LE_LONG, (long) index << 3);
   }
 
   private void setWord(int index, long value) {
-    words.setAtIndex(NativeLayouts.LE_LONG, index, value);
+    words.set(NativeLayouts.LE_LONG, (long) index << 3, value);
   }
 
   /** The highest maskable offset. */
@@ -136,6 +138,75 @@ public final class SemiMask implements AutoCloseable {
       throw new IndexOutOfBoundsException("negative offset " + offset);
     }
     return offset <= maxOffset && (word((int) (offset >>> 6)) & (1L << (offset & 63))) != 0;
+  }
+
+  /**
+   * Keeps, in place and in order, the first {@code count} positions whose offset {@code base +
+   * position} is masked, and returns how many it kept; offsets above the maximum are not masked.
+   * Loads each mask word once per run of positions inside it, so ascending positions cost one load
+   * per 64 offsets.
+   */
+  public int retainMasked(int[] positions, int count, long base) {
+    if (base < 0) {
+      throw new IndexOutOfBoundsException("negative base offset " + base);
+    }
+    MemorySegment bitmap = words;
+    long max = maxOffset;
+    long loadedWord = -1;
+    long bits = 0;
+    int kept = 0;
+    for (int i = 0; i < count; i++) {
+      int position = positions[i];
+      long offset = base + position;
+      if (position < 0 || offset > max) {
+        continue;
+      }
+      long wordIndex = offset >>> 6;
+      if (wordIndex != loadedWord) {
+        bits = bitmap.get(NativeLayouts.LE_LONG, wordIndex << 3);
+        loadedWord = wordIndex;
+      }
+      positions[kept] = position;
+      kept += (int) ((bits >>> offset) & 1L);
+    }
+    return kept;
+  }
+
+  /**
+   * Writes into {@code positions}, ascending, every position of the run {@code [first, first +
+   * count)} whose offset {@code base + position} is masked, and returns how many; offsets above the
+   * maximum are not masked. Walks the set bits of the run's words, so the cost follows the words
+   * and the kept positions, not the run's length.
+   */
+  public int retainMaskedRun(int[] positions, int first, int count, long base) {
+    if (base < 0 || first < 0 || count < 0) {
+      throw new IndexOutOfBoundsException(
+          "invalid run [" + first + ", +" + count + ") at base " + base);
+    }
+    long from = base + first;
+    long to = Math.min(from + count, maxOffset + 1);
+    if (from >= to) {
+      return 0;
+    }
+    MemorySegment bitmap = words;
+    long firstWord = from >>> 6;
+    long lastWord = (to - 1) >>> 6;
+    int kept = 0;
+    for (long word = firstWord; word <= lastWord; word++) {
+      long bits = bitmap.get(NativeLayouts.LE_LONG, word << 3);
+      if (word == firstWord) {
+        bits &= -1L << from;
+      }
+      if (word == lastWord) {
+        bits &= -1L >>> (63 - ((to - 1) & 63));
+      }
+      long wordBase = (word << 6) - base;
+      while (bits != 0) {
+        positions[kept++] = (int) (wordBase + Long.numberOfTrailingZeros(bits));
+        bits &= bits - 1;
+      }
+    }
+    return kept;
   }
 
   /**

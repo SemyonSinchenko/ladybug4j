@@ -184,6 +184,23 @@ public final class RetainedChunks {
     }
   }
 
+  /**
+   * The workers of the current plan whose set held execution memory when an execution ended, as
+   * {@code pipelineId:worker}; they allocate per execution until the plan changes.
+   */
+  public List<String> refusedWorkers() {
+    lock.lock();
+    try {
+      List<String> workers = new ArrayList<>();
+      for (long key : refused) {
+        workers.add((key >>> 32) + ":" + (int) key);
+      }
+      return workers;
+    } finally {
+      lock.unlock();
+    }
+  }
+
   /** The bytes this cache holds reserved, idle and taken sets together. */
   public long retainedBytes() {
     return governor.outstandingBytes();

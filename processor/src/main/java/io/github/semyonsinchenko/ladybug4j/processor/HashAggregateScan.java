@@ -152,11 +152,20 @@ final class HashAggregateScan implements PhysicalOperator {
       this.tables = tables;
     }
 
-    /** The rows of every partition, the empty ones holding none. */
+    /**
+     * The rows of every partition, the empty ones holding none, and of every {@code DISTINCT}
+     * table's partitions: a group's distinct arguments are merged when its partition is scanned, so
+     * {@code COUNT(DISTINCT)} over few groups is still as much work as its distinct rows.
+     */
     long rows() {
       long rows = 0;
       for (int p = 0; p < tables.main.partitionCount(); p++) {
         rows += tables.main.partitionRows(p);
+        for (HashTable table : tables.distinct) {
+          if (table != null) {
+            rows += table.partitionRows(p);
+          }
+        }
       }
       return rows;
     }
@@ -185,8 +194,7 @@ final class HashAggregateScan implements PhysicalOperator {
   public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
     Partitions partitions = (Partitions) worker.execution().sharedState(id);
     DataChunk chunk = worker.chunk(chunkPosition);
-    ValueVector[] vectors =
-        VectorLayouts.install(chunk, layouts, worker.governor(), worker.scope());
+    ValueVector[] vectors = VectorLayouts.install(chunk, layouts, worker);
     return new LocalState(worker, partitions, chunk, vectors);
   }
 
