@@ -16,9 +16,9 @@ import java.util.Map;
  * @param byFirstOperatorId the stage of each bound region
  * @param reports the code generation status of every region, bound or not, by its first operator
  * @param live the live status sources of adaptive regions, empty outside adaptive mode
- * @param predicateKernels the generated kernels of extends' owned predicate stages: by the extend's
- *     operator ID, then by predicate stage; a stage without a kernel runs its interpreted
- *     evaluator. Fixed for the execution in every mode.
+ * @param predicateKernels the generated kernels of scans' predicate stages ({@link PredicateScan}):
+ *     by the scan's operator ID, then by predicate stage; a stage without a kernel runs its
+ *     interpreted evaluator. Fixed for the execution in every mode.
  * @param operatorStages the generated stages of hash, aggregate and top-k operators by operator ID;
  *     an operator without one runs interpreted. Their reports and live sources share {@code
  *     reports} and {@code live}, keyed by the operator's ID.
@@ -76,7 +76,7 @@ public record StageBindings(
     this(byFirstOperatorId, Map.of(), Map.of(), Map.of(), Map.of());
   }
 
-  /** The predicate kernels of the extend {@code operatorId} by stage; empty when none is bound. */
+  /** The predicate kernels of the scan {@code operatorId} by stage; empty when none is bound. */
   public Map<Integer, ScanPredicateStage.Factory> predicateKernelsAt(int operatorId) {
     return predicateKernels.getOrDefault(operatorId, Map.of());
   }

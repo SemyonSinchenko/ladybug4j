@@ -36,8 +36,8 @@ public final class ExecutionRegion {
   /**
    * The region's sizes: {@code chunkBytes} per region chunk (a power of two in [64 KiB, 1 MiB]),
    * first allocations of at least {@code sizeThresholdBytes} use an owner arena, and so does every
-   * allocation once the execution's closed-but-unreleased bytes reach {@code capBytes} (a grown
-   * replacement once they would pass it).
+   * allocation once the member bytes the region handed out, open or closed, reach {@code capBytes}
+   * (a grown replacement once it would pass it).
    */
   public record Settings(long chunkBytes, long sizeThresholdBytes, long capBytes) {
 
@@ -84,7 +84,6 @@ public final class ExecutionRegion {
   private static final class Cursor {
     MemorySegment chunk;
     long next;
-    long memberBytes;
   }
 
   private final MemoryGovernor governor;
@@ -93,14 +92,17 @@ public final class ExecutionRegion {
 
   // Each allocating thread's cursor. The region never outlives its execution, so entries of pooled
   // threads become stale with the region and are expunged by later executions' lookups.
-  private final ThreadLocal<Cursor> cursors = ThreadLocal.withInitial(this::newCursor);
+  private final ThreadLocal<Cursor> cursors = ThreadLocal.withInitial(Cursor::new);
 
-  // The authority for the cap and the leak check; the metrics gauge mirrors it for reporting.
+  // Every member byte handed out, open or closed. Slices are never handed out twice, so this bounds
+  // what the region can retain until the execution ends; it is the authority for the cap.
+  private final AtomicLong handedOutBytes = new AtomicLong();
+
+  // The authority for the leak check; the metrics gauge mirrors it for reporting.
   private final AtomicLong closedUnreleasedBytes = new AtomicLong();
 
-  // Guarded by this: the chunks drawn, every thread's cursor, and the lazily created arena.
+  // Guarded by this: the chunks drawn and the lazily created arena.
   private final List<ArrowBuf> chunks = new ArrayList<>();
-  private final List<Cursor> allCursors = new ArrayList<>();
   private Arena arena;
   private long chunkBytesReserved;
   private boolean leaked;
@@ -120,23 +122,24 @@ public final class ExecutionRegion {
 
   /**
    * Why an allocation of {@code target} bytes must use an owner arena, or {@code null} when it
-   * becomes a region slice. {@code grown} marks an allocation that replaces a buffer that grew: it
-   * stays a region member at any size while the closed-but-unreleased bytes plus {@code target}
-   * stay within the cap, because the replaced buffer, at most {@code target} bytes, joins the
-   * closed bytes when it closes. Geometric growth then pins at most its final size again until the
-   * execution ends, while an owner arena per growth step costs a handshake with every JVM thread
-   * when it closes (LDBC q30 closed 20 per execution at SF0.1, growing with scale). Past the cap a
-   * grown buffer takes an owner arena ({@link RegionFallback#CAP}).
+   * becomes a region slice. The cap counts the member bytes handed out, open ones too: members
+   * still open when only closed bytes reached the cap closed into the region afterwards, and LSQB
+   * q7 at SF1 kept twice its 1 GiB cap reserved that way. {@code grown} marks an allocation that
+   * replaces a buffer that grew: it stays a region member at any size while the bytes handed out
+   * plus {@code target} stay within the cap. Geometric growth then pins at most its final size
+   * again until the execution ends, while an owner arena per growth step costs a handshake with
+   * every JVM thread when it closes (LDBC q30 closed 20 per execution at SF0.1, growing with
+   * scale). Past the cap a grown buffer takes an owner arena ({@link RegionFallback#CAP}).
    */
   RegionFallback fallbackFor(long target, boolean grown) {
-    long closed = closedUnreleasedBytes.get();
+    long handedOut = handedOutBytes.get();
     if (grown) {
-      return closed > settings.capBytes() - target ? RegionFallback.CAP : null;
+      return handedOut > settings.capBytes() - target ? RegionFallback.CAP : null;
     }
     if (target >= settings.sizeThresholdBytes()) {
       return RegionFallback.SIZE;
     }
-    if (closed >= settings.capBytes()) {
+    if (handedOut >= settings.capBytes()) {
       return RegionFallback.CAP;
     }
     return null;
@@ -168,7 +171,7 @@ public final class ExecutionRegion {
       slice = cursor.chunk.asSlice(offset, target);
       cursor.next = MemorySizes.checkedAdd(offset, target + SLICE_ALIGNMENT - 1) & -SLICE_ALIGNMENT;
     }
-    cursor.memberBytes += target;
+    handedOutBytes.addAndGet(target);
     // Each member is zeroed when handed out, not the whole chunk when drawn: an execution uses a
     // fraction of its 256 KiB chunks, and zero-filling them was 7-10 % of a short query's CPU.
     // Slices never overlap, so every member is still zeroed exactly once.
@@ -185,13 +188,9 @@ public final class ExecutionRegion {
     metrics.addClosedUnreleased(bytes);
   }
 
-  /** The bytes of members not yet released; exact once every allocating thread was joined. */
-  synchronized long openMemberBytes() {
-    long allocated = 0;
-    for (Cursor cursor : allCursors) {
-      allocated += cursor.memberBytes;
-    }
-    return allocated - closedUnreleasedBytes.get();
+  /** The bytes of members not yet released. */
+  long openMemberBytes() {
+    return handedOutBytes.get() - closedUnreleasedBytes.get();
   }
 
   /**
@@ -229,18 +228,12 @@ public final class ExecutionRegion {
     chunkBytesReserved = 0;
     RuntimeException failure = RegionChunks.closeAll(chunks);
     chunks.clear();
-    allCursors.clear();
+    handedOutBytes.set(0);
     metrics.addClosedUnreleased(-closedUnreleasedBytes.getAndSet(0));
     governor.releaseAllocation(released);
     if (failure != null) {
       throw failure;
     }
-  }
-
-  private synchronized Cursor newCursor() {
-    Cursor cursor = new Cursor();
-    allCursors.add(cursor);
-    return cursor;
   }
 
   /** Reserves, allocates, and records one chunk of {@code bytes}; returns its segment. */

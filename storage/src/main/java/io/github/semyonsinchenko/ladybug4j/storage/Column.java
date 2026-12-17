@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 import io.github.semyonsinchenko.ladybug4j.common.types.TypeAdmission;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
@@ -1562,6 +1563,261 @@ final class Column {
     copyStrings(intPositions, longPositions, rangeFirst, count, out, ranges, output, outRow);
   }
 
+  /** Whether this column holds strings, every segment with its own dictionary. */
+  boolean dictionaryStrings() {
+    return form == ValueForm.STRING;
+  }
+
+  /**
+   * Keeps the rows at ascending chunk positions {@code positions[0, count)} whose value passes
+   * stage {@code stage} of {@code rowFilter}, a {@link ScanRowFilter#dictionarySlot dictionary
+   * stage} over output slot {@code slot}: writes their indices ascending into {@code kept} and
+   * returns their count. Every index is validated first. Each referenced dictionary entry not yet
+   * evaluated for its segment is then decoded into the slot's vector and evaluated once ({@link
+   * ScanRowFilter#filterValues}), and a null row takes the stage's outcome for a null value.
+   * Returns -1, having evaluated nothing, when a segment's dictionary has more than half as many
+   * entries as rows, or a segment run's referenced entries are sparse or mostly unevaluated
+   * relative to its rows, where decoding the rows costs less. Afterwards the slot's vector holds
+   * dictionary entries, not rows.
+   */
+  int filterByDictionary(
+      int[] positions,
+      int count,
+      int[] kept,
+      DictionaryVerdicts verdicts,
+      ScanRowFilter rowFilter,
+      int stage,
+      DataChunk output,
+      int slot) {
+    MemorySegment validity =
+        scratch.segment(DecodeScratch.STRING_VALIDITY, ((long) count + 63) / 64 * 8);
+    MemorySegment indexes = scratch.segment(DecodeScratch.DICTIONARY_INDEXES, (long) count * 8);
+    int from = 0;
+    while (from < count) {
+      int segmentIndex = requireSegmentIndex(positions[from]);
+      int to = segmentRunEnd(positions, from, count, segmentIndex);
+      if (!dictionaryShared(segmentIndex)) {
+        return -1;
+      }
+      decodeIndexRuns(segmentIndex, positions, null, 0, from, to, validity, 0, indexes);
+      if (!dictionaryPays(segmentIndex, from, to, validity, indexes, verdicts)) {
+        return -1;
+      }
+      from = to;
+    }
+    verdicts.bind(rowFilter, stage, output, slot);
+    int passing = 0;
+    from = 0;
+    while (from < count) {
+      int segmentIndex = requireSegmentIndex(positions[from]);
+      int to = segmentRunEnd(positions, from, count, segmentIndex);
+      passing =
+          keepByDictionary(segmentIndex, from, to, validity, indexes, kept, passing, verdicts);
+      from = to;
+    }
+    return passing;
+  }
+
+  /**
+   * Whether segment {@code segmentIndex}'s rows share dictionary entries: at most half as many
+   * entries as rows. Nearly unique values gain nothing from evaluating entries, and the check needs
+   * no page read.
+   */
+  private boolean dictionaryShared(int segmentIndex) {
+    Segment segment = segmentArray[segmentIndex];
+    long rows = segment.endValue - segment.startValue;
+    return dictionaries[segmentIndex].offsets().numRows() * 2 <= rows;
+  }
+
+  /** The end of the run of {@code positions} from {@code from} inside segment {@code segment}. */
+  private int segmentRunEnd(int[] positions, int from, int count, int segmentIndex) {
+    long end = segmentArray[segmentIndex].endValue;
+    int to = from + 1;
+    while (to < count && positions[to] < end) {
+      to++;
+    }
+    return to;
+  }
+
+  /**
+   * Validates the non-null rows' indexes of one segment run and decides whether the dictionary path
+   * pays: the referenced entries span at most {@value #STRING_DENSE_SPAN_FACTOR} times the run's
+   * non-null rows, and the entries still to evaluate are at most half of them.
+   */
+  private boolean dictionaryPays(
+      int segmentIndex,
+      int from,
+      int to,
+      MemorySegment validity,
+      MemorySegment indexes,
+      DictionaryVerdicts verdicts) {
+    Dictionary dictionary = dictionaries[segmentIndex];
+    long offsetRows = dictionary.offsets().numRows();
+    long minIndex = Long.MAX_VALUE;
+    long maxIndex = -1;
+    int validRows = 0;
+    for (int row = from; row < to; row++) {
+      if (Validity.isValid(validity, row)) {
+        long index = checkedIndex(dictionary, indexes, row, offsetRows);
+        minIndex = Math.min(minIndex, index);
+        maxIndex = Math.max(maxIndex, index);
+        validRows++;
+      }
+    }
+    if (maxIndex < 0) {
+      return true;
+    }
+    long span = maxIndex - minIndex + 1;
+    if (span > (long) STRING_DENSE_SPAN_FACTOR * validRows) {
+      return false;
+    }
+    long unevaluated =
+        verdicts.covers(this, segmentIndex) ? verdicts.unevaluated(minIndex, maxIndex) : span;
+    return unevaluated * 2 <= validRows;
+  }
+
+  /**
+   * Evaluates the run's missing outcomes, then appends the indices of the run's passing rows to
+   * {@code kept} from {@code passing}; returns the new count. The indexes are validated.
+   */
+  private int keepByDictionary(
+      int segmentIndex,
+      int from,
+      int to,
+      MemorySegment validity,
+      MemorySegment indexes,
+      int[] kept,
+      int passing,
+      DictionaryVerdicts verdicts) {
+    Dictionary dictionary = dictionaries[segmentIndex];
+    verdicts.select(this, segmentIndex, dictionary.offsets().numRows());
+    long minIndex = Long.MAX_VALUE;
+    long maxIndex = -1;
+    boolean anyNull = false;
+    for (int row = from; row < to; row++) {
+      if (Validity.isValid(validity, row)) {
+        long index = indexes.get(NativeLayouts.LE_LONG, (long) row * 8);
+        minIndex = Math.min(minIndex, index);
+        maxIndex = Math.max(maxIndex, index);
+      } else {
+        anyNull = true;
+      }
+    }
+    if (anyNull && !verdicts.nullKnown()) {
+      evaluateNull(dictionary, verdicts);
+    }
+    if (maxIndex >= 0) {
+      evaluateEntries(dictionary, minIndex, maxIndex, verdicts);
+    }
+    for (int row = from; row < to; row++) {
+      boolean passes =
+          Validity.isValid(validity, row)
+              ? verdicts.passes(indexes.get(NativeLayouts.LE_LONG, (long) row * 8))
+              : verdicts.nullPasses();
+      if (passes) {
+        kept[passing++] = row;
+      }
+    }
+    return passing;
+  }
+
+  /**
+   * Evaluates every entry of {@code [minIndex, maxIndex]} not yet evaluated, in runs of at most the
+   * output's capacity, each decoded into the stage's slot.
+   */
+  private void evaluateEntries(
+      Dictionary dictionary, long minIndex, long maxIndex, DictionaryVerdicts verdicts) {
+    DataChunk output = verdicts.output();
+    int capacity = output.capacity();
+    long entry = minIndex;
+    while (entry <= maxIndex) {
+      if (verdicts.evaluated(entry)) {
+        entry++;
+        continue;
+      }
+      long end = entry + 1;
+      while (end <= maxIndex && !verdicts.evaluated(end) && end - entry < capacity) {
+        end++;
+      }
+      int values = (int) (end - entry);
+      decodeEntries(dictionary, entry, values, output.vector(verdicts.slot()));
+      int[] passed = verdicts.entryKept(values, capacity);
+      int passing = evaluateValues(verdicts, values, passed);
+      verdicts.markEvaluated(entry, values);
+      for (int i = 0; i < passing; i++) {
+        verdicts.markPassed(entry + passed[i]);
+      }
+      metrics.recordDictionaryValuesEvaluated(values);
+      entry = end;
+    }
+  }
+
+  /** Evaluates the stage over values {@code [0, values)} of its slot; returns the passing count. */
+  private static int evaluateValues(DictionaryVerdicts verdicts, int values, int[] passed) {
+    DataChunk output = verdicts.output();
+    output.selectAll(values);
+    output.vector(verdicts.slot()).setBaseAndCount(0, values);
+    int passing = verdicts.rowFilter().filterValues(verdicts.stage(), output, values, passed);
+    if (passing < 0 || passing > values) {
+      throw new IllegalStateException(
+          "dictionary stage kept " + passing + " of " + values + " values");
+    }
+    return passing;
+  }
+
+  /**
+   * Decodes dictionary entries {@code [first, first + count)} into rows {@code [0, count)} of
+   * {@code vector} as non-null strings, after validating their offset window.
+   */
+  private void decodeEntries(Dictionary dictionary, long first, int count, ValueVector vector) {
+    vector.resetForBatch(0);
+    MemorySegment offsets = denseOffsets(dictionary, first, first + count - 1);
+    MemorySegment ranges = scratch.segment(DecodeScratch.DICTIONARY_RANGES, (long) count * 16);
+    for (int k = 0; k < count; k++) {
+      long slot = (long) k * 8;
+      ranges.set(NativeLayouts.LE_LONG, slot * 2, offsets.get(NativeLayouts.LE_LONG, slot));
+      ranges.set(NativeLayouts.LE_LONG, slot * 2 + 8, offsets.get(NativeLayouts.LE_LONG, slot + 8));
+    }
+    long bytes =
+        offsets.get(NativeLayouts.LE_LONG, (long) count * 8)
+            - offsets.get(NativeLayouts.LE_LONG, 0);
+    copyEntryRanges(dictionary, count, bytes, ranges, vector, false);
+  }
+
+  /** The stage's outcome for a null value, from one null row decoded into its slot. */
+  private void evaluateNull(Dictionary dictionary, DictionaryVerdicts verdicts) {
+    ValueVector vector = verdicts.output().vector(verdicts.slot());
+    vector.resetForBatch(0);
+    MemorySegment ranges = scratch.segment(DecodeScratch.DICTIONARY_RANGES, 16);
+    ranges.set(NativeLayouts.LE_LONG, 0, 0L);
+    ranges.set(NativeLayouts.LE_LONG, 8, 0L);
+    copyEntryRanges(dictionary, 1, 0, ranges, vector, true);
+    int[] passed = verdicts.entryKept(1, verdicts.output().capacity());
+    verdicts.nullVerdict(evaluateValues(verdicts, 1, passed) == 1);
+  }
+
+  /**
+   * Writes rows {@code [0, count)} of {@code vector} from their byte ranges in the dictionary's
+   * data, {@code bytes} in total; {@code nulls} makes every row null instead.
+   */
+  private static void copyEntryRanges(
+      Dictionary dictionary,
+      int count,
+      long bytes,
+      MemorySegment ranges,
+      ValueVector vector,
+      boolean nulls) {
+    VectorView out = openOutput(vector, 0, count);
+    if (nulls) {
+      Validity.fillRange(out.validity(), out.base(), out.base() + count, false);
+      out.declareMayHaveNulls();
+    }
+    long cursor = vector.reserveUtf8(0, bytes);
+    VectorView write = vector.openWriteView(0, count);
+    dictionary.data().copyRanges(ranges, out.validity(), out.base(), 0, count, write, cursor);
+    vector.commitUtf8(0, count);
+  }
+
   /**
    * Resolves and validates rows {@code [0, count)} segment run by segment run, writing their
    * validity from bit {@code validityBase} and their byte ranges; returns whether any row is null.
@@ -1656,6 +1912,60 @@ final class Column {
       long validityBase,
       MemorySegment indexes,
       MemorySegment ranges) {
+    Dictionary dictionary = dictionaries[segmentIndex];
+    boolean anyNull =
+        decodeIndexRuns(
+            segmentIndex,
+            intPositions,
+            longPositions,
+            rangeFirst,
+            from,
+            to,
+            validity,
+            validityBase,
+            indexes);
+    long offsetRows = dictionary.offsets().numRows();
+    long minIndex = Long.MAX_VALUE;
+    long maxIndex = -1;
+    int validRows = 0;
+    for (int row = from; row < to; row++) {
+      if (!Validity.isValid(validity, validityBase + row)) {
+        continue;
+      }
+      long index = checkedIndex(dictionary, indexes, row, offsetRows);
+      minIndex = Math.min(minIndex, index);
+      maxIndex = Math.max(maxIndex, index);
+      validRows++;
+    }
+    if (maxIndex < 0) {
+      return anyNull;
+    }
+    long span = maxIndex - minIndex + 2;
+    if (span <= (long) STRING_DENSE_SPAN_FACTOR * validRows) {
+      resolveDenseRanges(
+          dictionary, indexes, validity, validityBase, from, to, minIndex, maxIndex, ranges);
+    } else {
+      resolveSparseRanges(dictionary, indexes, validity, validityBase, from, to, ranges);
+    }
+    return anyNull;
+  }
+
+  /**
+   * Writes the validity of output rows {@code [from, to)}, whose positions all lie in segment
+   * {@code segmentIndex}, from bit {@code validityBase}, and decodes their dictionary indexes (8
+   * bytes per row at row {@code i}'s slot) at segment-relative positions, one call per run of
+   * consecutive positions. Returns whether any row is null. The indexes are not validated yet.
+   */
+  private boolean decodeIndexRuns(
+      int segmentIndex,
+      int[] intPositions,
+      long[] longPositions,
+      long rangeFirst,
+      int from,
+      int to,
+      MemorySegment validity,
+      long validityBase,
+      MemorySegment indexes) {
     Segment segment = segmentArray[segmentIndex];
     Dictionary dictionary = dictionaries[segmentIndex];
     boolean anyNull = false;
@@ -1673,39 +1983,23 @@ final class Column {
       dictionary.index().decodeTo(inSegment, run, indexes, (long) i * 8, 8);
       i = runEnd;
     }
-    long offsetRows = dictionary.offsets().numRows();
-    long minIndex = Long.MAX_VALUE;
-    long maxIndex = -1;
-    int validRows = 0;
-    for (int row = from; row < to; row++) {
-      if (!Validity.isValid(validity, validityBase + row)) {
-        continue;
-      }
-      long index = indexes.get(NativeLayouts.LE_LONG, (long) row * 8);
-      if (index < 0 || index >= offsetRows) {
-        throw new FormatException(
-            dictionary.location()
-                + ": dictionary index "
-                + index
-                + " is outside the offset table of "
-                + offsetRows
-                + " entries");
-      }
-      minIndex = Math.min(minIndex, index);
-      maxIndex = Math.max(maxIndex, index);
-      validRows++;
-    }
-    if (maxIndex < 0) {
-      return anyNull;
-    }
-    long span = maxIndex - minIndex + 2;
-    if (span <= (long) STRING_DENSE_SPAN_FACTOR * validRows) {
-      resolveDenseRanges(
-          dictionary, indexes, validity, validityBase, from, to, minIndex, maxIndex, ranges);
-    } else {
-      resolveSparseRanges(dictionary, indexes, validity, validityBase, from, to, ranges);
-    }
     return anyNull;
+  }
+
+  /** Row {@code row}'s decoded dictionary index, checked inside the offset table. */
+  private static long checkedIndex(
+      Dictionary dictionary, MemorySegment indexes, int row, long offsetRows) {
+    long index = indexes.get(NativeLayouts.LE_LONG, (long) row * 8);
+    if (index < 0 || index >= offsetRows) {
+      throw new FormatException(
+          dictionary.location()
+              + ": dictionary index "
+              + index
+              + " is outside the offset table of "
+              + offsetRows
+              + " entries");
+    }
+    return index;
   }
 
   /**
@@ -1770,6 +2064,18 @@ final class Column {
       long minIndex,
       long maxIndex,
       MemorySegment ranges) {
+    MemorySegment offsets = denseOffsets(dictionary, minIndex, maxIndex);
+    // The per-row loop is its own small method, so C2 never compiles this method,
+    // with the offset decode inlined, on stack replacement (62-88 KB of code in a slow fork).
+    writeDenseRanges(indexes, validity, validityBase, from, to, minIndex, offsets, ranges);
+  }
+
+  /**
+   * Decodes the offsets of indexes {@code [minIndex, maxIndex + 1]} of one segment's dictionary
+   * into decode scratch as one window and validates it monotonic and inside the dictionary's data
+   * buffer: entry {@code minIndex + k} spans bytes {@code [offsets[k], offsets[k + 1])}.
+   */
+  private MemorySegment denseOffsets(Dictionary dictionary, long minIndex, long maxIndex) {
     Column offsetColumn = dictionary.offsets();
     long offsetRows = offsetColumn.numRows();
     long dataBytes = dictionary.data().numRows();
@@ -1784,9 +2090,7 @@ final class Column {
       offsetColumn.decodeTo(maxIndex + 1, 1, offsets, (long) (span - 1) * 8, 8);
     }
     validateOffsets(dictionary, offsets, span, dataBytes);
-    // The per-row loop is its own small method, so C2 never compiles this method,
-    // with the offset decode inlined, on stack replacement (62-88 KB of code in a slow fork).
-    writeDenseRanges(indexes, validity, validityBase, from, to, minIndex, offsets, ranges);
+    return offsets;
   }
 
   /**

@@ -118,6 +118,10 @@ Sources SHALL hand out coarse morsels (node-group or aligned sub-group ranges fo
 - **WHEN** a node scan of 250 rows feeds an extend and another node scan of 250 rows feeds no expanding operator, with four threads and `W` of 800 rows
 - **THEN** the pipeline with the extend runs three workers and the other one worker
 
+#### Scenario: Every node table split on request
+- **WHEN** a node scan of eight full node groups is planned for four threads with the measurement setting that splits every node table, and a node scan of fewer node groups than threads is planned with and without it
+- **THEN** the first gets 32 aligned morsels, eight per thread, within node groups and covering the same rows, and the second gets the same morsels either way
+
 ### Requirement: CSR expansion continuation
 Extend SHALL emit neighbours of a bound-node batch across as many output batches as needed, SHALL resume inside an adjacency list longer than one output batch without dropping or duplicating an edge, and SHALL skip bound batches with no neighbours without emitting an empty batch. Steady-state extend SHALL allocate no heap object per bound node and at most a documented constant per output batch, equal for full and one-row batches.
 
@@ -649,7 +653,7 @@ Stored key, hash, payload, and state columns of hash tables, aggregates, and sor
 - **THEN** the vectors hold the stored keys, payloads, and partial states exactly
 
 ### Requirement: Operator spill contract
-With a spill directory, every spillable operator (grouped and `DISTINCT` aggregates, distinct, hash-join build, full sort) SHALL spill its sealed state under its grant instead of failing, writing runs as `common/spill` specifies, and SHALL fail with `LBJ-processor-memory-limit` only when the memory its merge cannot do without does not fit. Each run SHALL be dropped exactly once on every path; grant and seal checks SHALL stay off the per-batch path.
+With a spill directory, every spillable operator (aggregates, distinct, hash-join build, full sort, and an accumulate other than the root collector or a union arm) SHALL spill its sealed state under its grant instead of failing, writing runs as `common/spill` specifies, and SHALL fail with `LBJ-processor-memory-limit` only when the memory its merge or its readers need does not fit. Each run SHALL be dropped exactly once on every path; grant and seal checks SHALL stay off the per-batch path.
 
 #### Scenario: Failure while spilling
 - **WHEN** the spill directory fills during a run write
@@ -680,3 +684,35 @@ An operator that copies one tuple per call, the flat-key hash-join probe and the
 #### Scenario: Flat probe copies recorded at close
 - **WHEN** a flat-key probe emits 2,510 duplicate matches with payloads, with one and four workers and both table variants
 - **THEN** the result-copy bytes the execution records are at least the probe's copied bytes and are equal in every run
+
+### Requirement: Adaptive conjunct order filter
+An adaptive filter SHALL return the rows of its filters applied in any order. Each worker SHALL run flat-result conjuncts first, then order up to six unflat conjuncts refining one chunk from sampled batches: each conjunct timed alone on the full input, the rows of every pass pattern counted, and the order of least expected time taken by an exact program over conjunct subsets, so correlated conjuncts follow joint pass rates. Once ordered, sampling SHALL be sparse, with no allocation per batch.
+
+#### Scenario: A selective conjunct applied last runs first
+- **WHEN** four stacked cross-group comparisons, the most selective applied last by the default plan, run at one worker with the rule enabled
+- **THEN** the filter evaluates fewer than eight tenths of the conjunct rows of the default plan's filters, and returns the same rows
+
+#### Scenario: No allocation per batch
+- **WHEN** the adaptive filter runs warmed over two graphs of the same shape that differ only in size
+- **THEN** the worker heap allocated per extra input batch of the filter stays within a few objects
+
+### Requirement: Accumulated tables seal whole tuples
+When the execution spills, each accumulate worker SHALL append to an open factorized table of bit-packed buffers in a spillable scope of its own, registered as a spillable consumer. A seal SHALL turn the open table into a run of whole stored tuples with their lists and start a new table; a seal between two blocks of one tuple's repeated rows SHALL append that tuple's lists again to the new table. A spilled run SHALL be one Arrow IPC stream of its tuple buffer and one per non-empty list buffer.
+
+#### Scenario: Spilled accumulates return the same rows
+- **WHEN** queries whose accumulated tables exceed a small query limit (an optional match's outer table read one tuple per batch or flat, and a cross product's build) run with a spill directory, with one and with three workers
+- **THEN** an accumulate spills runs, runs are read back, the rows equal those of the same queries without spilling, and no spill file is left
+
+### Requirement: Accumulated runs stay spillable until the accumulate closes
+The finalized table SHALL be every worker's runs in worker order and, within a worker, in append order. When the accumulate's pipeline or one of its join passes ends, its runs SHALL move to one archive consumer, so they stay spillable while later pipelines run, and SHALL be dropped, with any read-back copy, when the accumulate's shared state closes.
+
+#### Scenario: Cancellation while accumulates spill
+- **WHEN** a query whose accumulate spills is cancelled at several delays
+- **THEN** it completes or fails with the cancellation diagnostic, and no spill file is left
+
+### Requirement: Readers share accumulated runs
+A reader SHALL share one in-memory table per run with every other reader of that run: the first reader pins the run, or reads a spilled run back into a spillable scope of its own; the last reader unpins it or closes the copy. An accumulated-table scan worker SHALL hold only the run it reads; a cross product's build reader SHALL hold every run of its build while it lives.
+
+#### Scenario: Cross product over accumulated runs
+- **WHEN** a cross product reads an accumulated build that holds runs, under a small query limit with a spill directory, with one and with three workers
+- **THEN** its rows equal those of the same query without spilling, and no spill file is left

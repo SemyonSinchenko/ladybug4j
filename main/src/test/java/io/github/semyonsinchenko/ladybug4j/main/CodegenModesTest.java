@@ -512,11 +512,16 @@ class CodegenModesTest {
     String containsQuery =
         "MATCH (p:Person) WHERE CASE WHEN p.firstName CONTAINS \"a\" THEN true"
             + " ELSE p.ID + 1 < 0 END RETURN p.ID";
+    // Nor does the first query's CASE: a scan predicate's kernel compiles at prepare and would
+    // serve the identical filter region from the cache, so the region would never queue.
+    String firstQuery =
+        "MATCH (a:Person)-[:knows]->(b:Person) WHERE CASE WHEN a.firstName < \"M\" THEN true"
+            + " ELSE a.ID < 0 END RETURN a.ID, b.ID";
     CodegenOptions options = adaptive().withCompileThreads(1).withCompileQueueCapacity(2);
     try (Database database = openMidScale(NativeFixtures.midScaleDatabase(), options, 1);
         Connection first = database.connect();
         Connection second = database.connect()) {
-      PreparedStatement firstStatement = first.prepare(MID_SCALE_FILTER);
+      PreparedStatement firstStatement = first.prepare(firstQuery);
       PreparedStatement secondStatement = second.prepare(containsQuery);
       int leasesBefore = database.file().outstandingLeases();
       long executionBefore = database.memoryStatus().pool(MemoryPool.EXECUTION).currentBytes();

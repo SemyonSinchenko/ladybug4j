@@ -49,6 +49,80 @@ class FloatsScanFixtureTest {
     }
   }
 
+  /**
+   * Native keeps each floating segment's real minimum and maximum as doubles in its statistics,
+   * whatever the codec: nulls and NaN are skipped, a segment of only NaN stores NaN, and the upper
+   * eight bytes of the 16-byte slot stay zero ({@code StorageValue}, {@code getMinMaxStorageValue}
+   * at the pinned tag). A {@code FLOAT} bound is the float value widened.
+   */
+  @Test
+  void everyFloatingSegmentsStatisticsAreItsNonNaNBounds() {
+    for (String table : List.of("F", "S")) {
+      Expected expected = expected(table);
+      try (NodeScanFixtures.Opened opened = NodeScanFixtures.open(DB, table)) {
+        int checked = 0;
+        for (int c = 1; c < expected.types().size(); c++) {
+          LogicalTypeId type = expected.types().get(c);
+          long row = 0;
+          for (StorageMetadata.NodeGroupMetadata group : opened.storage().nodeGroups()) {
+            StorageMetadata.ColumnChunk chunk = group.checkpointed().body().chunks().get(c);
+            for (StorageMetadata.ColumnChunkData segment : chunk.segments()) {
+              String where = table + "." + c + " segment at row " + row;
+              assertSegmentBounds(expected, c, type, row, segment, where);
+              row += segment.numValues();
+              checked++;
+            }
+          }
+          assertEquals(expected.rows().size(), row, table + "." + c);
+        }
+        assertTrue(checked >= expected.types().size() - 1, table + " checked " + checked);
+      }
+    }
+  }
+
+  private static void assertSegmentBounds(
+      Expected expected,
+      int column,
+      LogicalTypeId type,
+      long first,
+      StorageMetadata.ColumnChunkData segment,
+      String where) {
+    double min = Double.NaN;
+    double max = Double.NaN;
+    boolean anyValue = false;
+    for (long row = first; row < first + segment.numValues(); row++) {
+      String bits = expected.rows().get(Math.toIntExact(row)).get(column);
+      if (bits == null) {
+        continue;
+      }
+      anyValue = true;
+      double value =
+          type == LogicalTypeId.DOUBLE
+              ? Double.longBitsToDouble(Long.parseUnsignedLong(bits, 16))
+              : Float.intBitsToFloat(Integer.parseUnsignedInt(bits, 16));
+      if (Double.isNaN(value)) {
+        continue;
+      }
+      min = Double.isNaN(min) ? value : Math.min(min, value);
+      max = Double.isNaN(max) ? value : Math.max(max, value);
+    }
+    StorageMetadata.CompressionMetadata compression = segment.metadata().compression();
+    assertEquals(0, compression.min().high(), where + " min upper bytes");
+    assertEquals(0, compression.max().high(), where + " max upper bytes");
+    double storedMin = Double.longBitsToDouble(compression.min().low());
+    double storedMax = Double.longBitsToDouble(compression.max().low());
+    if (!anyValue) {
+      assertEquals(0, compression.min().low(), where + " empty segment min");
+      assertEquals(0, compression.max().low(), where + " empty segment max");
+    } else if (Double.isNaN(min)) {
+      assertTrue(Double.isNaN(storedMin) && Double.isNaN(storedMax), where + " only NaN");
+    } else {
+      // Compared as values: native keeps whichever of -0.0 and 0.0 came first.
+      assertTrue(min == storedMin, where + " min " + min + " stored " + storedMin);
+      assertTrue(max == storedMax, where + " max " + max + " stored " + storedMax);
+    }
+  }
+
   @Test
   @SuppressWarnings("unchecked")
   void theManifestRecordsEveryFloatingForm() {

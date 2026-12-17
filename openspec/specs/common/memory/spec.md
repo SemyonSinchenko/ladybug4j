@@ -330,18 +330,22 @@ In the execution-region mode, workers SHALL allocate bounded, 64-byte-aligned sl
 - **THEN** after the siblings join, the execution's scope closes, every chunk is released, and the governor's balance returns to zero
 
 ### Requirement: Execution region exclusions and cap
-Buffers outliving the execution, first allocations at or above a size threshold, spillable state, allocations whose new chunk passes the query limit, and first allocations once closed-but-unreleased bytes reach a cap SHALL use an owner arena, counted by reason. A grown buffer's replacement SHALL stay a member at any size while closed bytes plus it fit the cap; a first write into an empty buffer is not growth. Members SHALL NOT be exported or transferred to a result.
+Buffers outliving the execution, first allocations at or above a size threshold, spillable state, allocations whose new chunk passes the query limit, and first allocations once the region's member bytes handed out, open or closed, reach a cap SHALL use an owner arena, counted by reason. A grown buffer's replacement SHALL stay a member at any size while those bytes plus it fit the cap; a first write into an empty buffer is not growth. Members SHALL NOT be exported or transferred to a result.
 
 #### Scenario: Cap bounds pinned memory
-- **WHEN** an execution repeatedly allocates and closes transient buffers until its closed-but-unreleased bytes reach the cap, or grows a buffer whose replacement would pass the cap
+- **WHEN** an execution repeatedly allocates and closes transient buffers until the bytes its region handed out reach the cap, or grows a buffer whose replacement would pass the cap
 - **THEN** later allocations and that replacement use owner arenas released at once when closed, counted with the cap reason, and the closed-but-unreleased high-water stays at most the cap plus one chunk
+
+#### Scenario: Members open at the cap
+- **WHEN** an execution holds region members open while the bytes its region handed out reach the cap, allocates more, and then closes them all
+- **THEN** the allocations after the cap use owner arenas counted with the cap reason, and the closed-but-unreleased high-water stays at most the cap plus one chunk
 
 #### Scenario: Size, limit and spill fallbacks
 - **WHEN** an execution allocates a first buffer above the size threshold, a small allocation that the remaining query limit admits but not a new chunk, and spillable consumer state that it then spills
 - **THEN** each uses an owner arena counted with the size, limit, or spillable reason, and their bytes return at once when closed or spilled, before the execution ends
 
 #### Scenario: Growth stays in the region
-- **WHEN** an execution grows a buffer to above the size threshold, or writes the first bytes into an empty UTF-8 data region, while its closed-but-unreleased bytes are far below the cap
+- **WHEN** an execution grows a buffer to above the size threshold, or writes the first bytes into an empty UTF-8 data region, while the bytes its region handed out are far below the cap
 - **THEN** the new buffer is a region member, no fallback is counted, and the replaced bytes stay reserved until the execution ends
 
 #### Scenario: Region member cannot be exported

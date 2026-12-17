@@ -160,6 +160,16 @@ final class ScanPredicates {
     return ordered.isEmpty();
   }
 
+  /** Whether the predicates read every slot from {@code first} on of a scan with {@code slots}. */
+  boolean readsEverySlotFrom(int first, int slots) {
+    for (int slot = first; slot < slots; slot++) {
+      if (slot >= readSlots.length || !readSlots[slot]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /** The predicates in evaluation order, for tests. */
   List<Candidate> ordered() {
     return ordered;

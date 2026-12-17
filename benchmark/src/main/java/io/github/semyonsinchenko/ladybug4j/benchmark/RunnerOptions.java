@@ -206,6 +206,7 @@ record RunnerOptions(
                                  codegen.adaptiveTimeBudgetMillis,
                                  codegen.vectorFlavors,
                                  scheduler.rowsPerWorker,
+                                 scheduler.splitEveryNodeTable,
                                  execution.vectorCapacity,
                                  database.exclusiveReads,
                                  adjacency.temporal (off, auto or

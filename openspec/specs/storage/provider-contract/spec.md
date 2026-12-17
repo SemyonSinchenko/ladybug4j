@@ -97,7 +97,7 @@ A node scan, and an extend's relationship scan, SHALL evaluate their scan predic
 - **THEN** the batch's packed slices do not list that node, and the emitted rows equal an unfiltered extend followed by the same filter
 
 ### Requirement: Sampled and owned scan predicates
-A node scan's predicates SHALL be sampled, with the filters above still applying each conjunct, or owned like an extend's error-free predicates: their filters are removed, `EXPLAIN` lists them on the scan, and they apply to every batch. Every other filter above a scan SHALL remain. Current default sampling: a worker stops applying sampled predicates once its sampled batches kept more than half their input, decodes the whole projection, and still samples every sixteenth batch.
+A node scan's predicates SHALL be sampled, the filters above still applying each, or owned: their filters are removed, `EXPLAIN` lists them on the scan, and they apply to every batch. A node scan SHALL own them exactly when they read every property it decodes and every scanned source applies the row filter. Every other filter above a scan SHALL remain. Default sampling: a worker stops applying sampled predicates once sampled batches kept over half their input, then samples one batch in sixteen.
 
 #### Scenario: Unselective sampled predicate
 - **WHEN** a node scan predicate that the filters above apply again keeps nine of every ten rows, under the default sampling policy
@@ -110,6 +110,14 @@ A node scan's predicates SHALL be sampled, with the filters above still applying
 #### Scenario: Filter over an extend disappears
 - **WHEN** `MATCH (a:F)-[e:E]->(b:G) WHERE e.weight < 100 RETURN count(*)` is mapped
 - **THEN** the physical plan has no filter between the extend and the aggregate, the extend lists `predicates=[...]` with the comparison, and the count equals the count with the filter applied above the extend
+
+#### Scenario: A scan decoding only its predicate columns owns them
+- **WHEN** `MATCH (n:N) WHERE n.x > 5 AND n.k < 900 RETURN count(*)` is mapped over sources that apply the row filter
+- **THEN** no filter stays above the scan, `EXPLAIN` lists `predicates=[...]` on the scan, and the count equals the unfused plan's in every code generation mode
+
+#### Scenario: A scan decoding other columns samples them
+- **WHEN** the same conjuncts are mapped with `RETURN n.id, n.p`
+- **THEN** both filters stay above the scan, `EXPLAIN` lists `scanPredicates=[...]` on the scan, and the rows equal the unfused plan's
 
 ### Requirement: Scan predicate pass estimates
 Scan predicate order SHALL come from one deterministic pass estimate, current default `1/NDV` or `0.01` for equalities, the `[min, max]` fraction for an ordered comparison with a folded literal (one column's comparisons estimated together over their intersection), `0.1` otherwise, from node-table statistics or a relationship table's unioned chunk statistics. Relationship column statistics SHALL feed only this order, never logical estimates or join or filter order; order never changes results.
@@ -390,3 +398,41 @@ When a stage of a node scan's predicates drops rows, the scan SHALL move the val
 #### Scenario: Steady-state filtered node batches
 - **WHEN** a node scan whose predicate reads a bit-packed INT64 slot keeps every third row of each steady-state batch, with a nullable DATE and a dictionary string projected beside it
 - **THEN** the batches allocate no native memory and no heap array per batch, within the node-scan batch budget
+
+### Requirement: Generated evaluation of node-scan predicates
+In the eager, tiered, and adaptive code generation modes each predicate stage of a node scan SHALL be lowered by the kernel emitter to one fused stage bound once per worker, as an extend's owned stages are; interpreted mode uses the build-time kernels. Owned and sampled predicates are bound alike. A stage the emitter cannot generate falls back to its interpreted evaluator. Both paths SHALL keep the same rows and errors.
+
+#### Scenario: Generated and interpreted node-scan predicates agree
+- **WHEN** a node scan over several decoded windows with null properties takes selective and unselective error-free conjuncts, and a division behind a guard that holds or does not
+- **THEN** the interpreted, eager and adaptive modes return the reference rows and, where the division fails, the same error at the same row
+
+#### Scenario: Eager mode binds one kernel per node-scan stage
+- **WHEN** a query whose node scan takes predicate stages is prepared in eager mode
+- **THEN** the code generation report lists the stages under the scan as generated and interpreted mode binds none
+
+#### Scenario: No allocation per window
+- **WHEN** a warm eager or interpreted execution evaluates a node scan's predicates over two tables of the same shape that differ only in size
+- **THEN** its worker allocates at most the batch shell budget per operator per extra decoded window
+
+### Requirement: Dictionary evaluation of string scan predicates
+A node scan SHALL evaluate a predicate stage that reads only one `STRING` property and never raises once per referenced dictionary entry of a segment, keeping each row by its entry's outcome, a null row by the stage's outcome for null. It SHALL do so only where the segment has at most half as many entries as rows, and a window's referenced entries span at most four times its non-null rows with at most half unevaluated. Rows, errors and sampling counts SHALL equal the row path's.
+
+#### Scenario: Low-cardinality names
+- **WHEN** `MATCH (n:Person) WHERE n.firstName = '<v>' RETURN n.ID`, and the same with `<>`, `STARTS WITH`, `CONTAINS`, `<` and `IS NOT NULL`, run over the mid-scale fixture in interpreted and eager mode at one and four workers, projecting the id or counting
+- **THEN** the rows equal the values the predicate keeps when applied to the column's values, and the scan's profile counts dictionary values evaluated
+
+#### Scenario: Null rows
+- **WHEN** `n.s IS NULL`, `n.s IS NOT NULL` and `n.s < 'm'` run over a string column with null rows
+- **THEN** a null row is kept exactly when the predicate keeps a null value
+
+#### Scenario: Nearly unique values decode the rows
+- **WHEN** a string predicate runs over a column of nearly unique values split into three segments
+- **THEN** no dictionary value is evaluated and the rows equal the values the predicate keeps
+
+#### Scenario: A predicate that may raise decodes the rows
+- **WHEN** a stage applies a function whose kernel may raise, such as `lower`, to a string property
+- **THEN** it evaluates rows, not dictionary entries, and its rows equal the values it keeps
+
+#### Scenario: No allocation per window
+- **WHEN** a warm execution runs a dictionary stage over 10 and over 30 windows of rows of one table
+- **THEN** the worker allocates at most the batch shell budget per operator per extra window

@@ -334,6 +334,8 @@ class BenchmarkWorkerTest {
                 "50",
                 "scheduler.rowsPerWorker",
                 "8",
+                "scheduler.splitEveryNodeTable",
+                "true",
                 "execution.vectorCapacity",
                 "4096",
                 "join.vectorIdHash",
@@ -347,6 +349,7 @@ class BenchmarkWorkerTest {
     assertEquals(defaults.capBytes(), options.execution().regionSettings().capBytes());
     assertEquals(java.time.Duration.ofMillis(50), options.codegen().adaptiveTimeBudget());
     assertEquals(8, options.execution().rowsPerWorker());
+    assertTrue(options.execution().splitEveryNodeTable());
     assertEquals(4096, options.execution().vectorCapacity());
     assertEquals(2, options.execution().maxThreads(), "applied after the thread count");
     Map<String, Object> outcome =
@@ -791,7 +794,9 @@ class BenchmarkWorkerTest {
     Map<String, Object> cold = map(map(eager.get("codegen")).get("cold"));
     assertFalse(((List<?>) cold.get("generatedRegions")).isEmpty(), cold.toString());
     assertTrue(number(cold.get("compileNanos")) > 0, cold.toString());
-    assertEquals(1L, number(cold.get("cacheMisses")), cold.toString());
+    // The scan reads only the three predicate columns, so it owns the conjuncts: one kernel per
+    // predicate stage.
+    assertEquals(3L, number(cold.get("cacheMisses")), cold.toString());
     assertEquals(interpreted.get("unorderedChecksum"), eager.get("unorderedChecksum"));
   }
 

@@ -203,6 +203,12 @@ final class InMemoryNodeTable implements NodeTableSource {
     }
     // Pushed predicates are pruning hints; a filter above the scan re-applies them, so nothing is
     // pruned here.
-    return new InMemoryNodeTableScan(this, ids, semiMask);
+    return new InMemoryNodeTableScan(this, ids, semiMask, rowFilter);
+  }
+
+  /** The scan applies an active row filter in stages, as the native chunked node groups do. */
+  @Override
+  public boolean appliesRowFilter() {
+    return true;
   }
 }

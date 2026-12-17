@@ -414,6 +414,7 @@ class RunnerArgumentsTest {
           Map.entry("codegen.adaptiveTimeBudgetMillis", List.of("500", "-1")),
           Map.entry("codegen.vectorFlavors", List.of("false", "maybe")),
           Map.entry("scheduler.rowsPerWorker", List.of("8", "0")),
+          Map.entry("scheduler.splitEveryNodeTable", List.of("true", "maybe")),
           Map.entry("execution.vectorCapacity", List.of("16384", "3000")),
           Map.entry("database.exclusiveReads", List.of("true", "yes")),
           Map.entry("spill.directory", List.of("/tmp/ladybug4j-spill", "relative/spill")),

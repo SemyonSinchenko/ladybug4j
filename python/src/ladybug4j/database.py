@@ -35,7 +35,10 @@ class Database:
     node; it pays when many rows share a node. ``["CountExtendTrees"]`` answers ``count(*)``
     over a pattern where three or more relationships meet at one node, such as a message with
     its tags, likes and replies, by counting relationships per node instead of listing every
-    combination.
+    combination. ``["AdaptiveConjunctOrder"]`` checks the conditions of a ``WHERE`` clause that
+    compare values of two different relationships or nodes in the order that drops rows
+    fastest, as observed while the query runs; it pays when a narrow condition, such as a short
+    time window, would otherwise be checked last.
     ``spill_dir`` is a directory for temporary files that queries may write when they need
     more memory than allowed; it is created if missing, and without it such a query fails.
     ``max_spill`` limits the disk space of those files, as bytes or a size such as ``"4G"``,

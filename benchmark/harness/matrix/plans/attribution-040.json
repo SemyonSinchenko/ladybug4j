@@ -1,0 +1,218 @@
+{
+ "schema": "ladybug4j.matrix-plan/1",
+ "name": "attribution-040",
+ "description": "Changes 040-042 baseline: the queries change 011's small-budget gate saw fail or pay for spilling (LSQB SF1 q7, q8; LDBC-shaped SF1 ic01, ic05, ic06, ic07, ic09) at 4 workers under the default budget and under 4 GiB and 1 GiB budgets, spilling on (the execution region on and off) and off. 1 round: completion, spill and memory facts are the result, times are indicative.",
+ "rounds": 1,
+ "windows": {
+  "warmupMin": "10s",
+  "warmupMax": "30s",
+  "runs": 10,
+  "measureMin": "3s",
+  "measureMax": "30s",
+  "forkTimeout": "300s"
+ },
+ "jvmArgs": [
+  "-Xms2g",
+  "-Xmx2g"
+ ],
+ "workloads": {
+  "lsqb-sf1": {
+   "dataset": "hf-lsqb-sf1",
+   "queries": "benchmark/harness/workload/lsqb/lsqb.queries.json",
+   "select": [
+    "lsqb-q7",
+    "lsqb-q8"
+   ]
+  },
+  "ldbc-shapes-sf1": {
+   "dataset": "ldbc-snb-sf1",
+   "queries": "benchmark/harness/workload/ldbc-shapes/ldbc-shapes.queries.json",
+   "parameters": "benchmark/harness/workload/ldbc-shapes/parameters.json",
+   "select": [
+    "ic01-friends-by-name",
+    "ic05-fof-forums",
+    "ic06-fof-tag-cooccurrence",
+    "ic07-recent-likers",
+    "ic09-fof-recent-comments"
+   ]
+  }
+ },
+ "cells": [
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "default"
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "4g-spill",
+   "runnerArgs": [
+    "--memory-budget=4g"
+   ],
+   "engineOptions": {
+    "spill.directory": "/tmp/l4j-spill-011"
+   }
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "4g-spill-noregion",
+   "runnerArgs": [
+    "--memory-budget=4g",
+    "--no-execution-region"
+   ],
+   "engineOptions": {
+    "spill.directory": "/tmp/l4j-spill-011"
+   }
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "4g-nospill",
+   "runnerArgs": [
+    "--memory-budget=4g"
+   ]
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "1g-spill",
+   "runnerArgs": [
+    "--memory-budget=1g"
+   ],
+   "engineOptions": {
+    "spill.directory": "/tmp/l4j-spill-011"
+   }
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "1g-spill-noregion",
+   "runnerArgs": [
+    "--memory-budget=1g",
+    "--no-execution-region"
+   ],
+   "engineOptions": {
+    "spill.directory": "/tmp/l4j-spill-011"
+   }
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "1g-nospill",
+   "runnerArgs": [
+    "--memory-budget=1g"
+   ]
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "default"
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "4g-spill",
+   "runnerArgs": [
+    "--memory-budget=4g"
+   ],
+   "engineOptions": {
+    "spill.directory": "/tmp/l4j-spill-011"
+   }
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "4g-spill-noregion",
+   "runnerArgs": [
+    "--memory-budget=4g",
+    "--no-execution-region"
+   ],
+   "engineOptions": {
+    "spill.directory": "/tmp/l4j-spill-011"
+   }
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "4g-nospill",
+   "runnerArgs": [
+    "--memory-budget=4g"
+   ]
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "1g-spill",
+   "runnerArgs": [
+    "--memory-budget=1g"
+   ],
+   "engineOptions": {
+    "spill.directory": "/tmp/l4j-spill-011"
+   }
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "1g-spill-noregion",
+   "runnerArgs": [
+    "--memory-budget=1g",
+    "--no-execution-region"
+   ],
+   "engineOptions": {
+    "spill.directory": "/tmp/l4j-spill-011"
+   }
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "1g-nospill",
+   "runnerArgs": [
+    "--memory-budget=1g"
+   ]
+  }
+ ]
+}

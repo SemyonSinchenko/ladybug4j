@@ -182,8 +182,20 @@ public final class ProcessorContracts {
           "ScanPredicateStage",
           "LBJ-processor-scan-predicate-kernel",
           Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.WORKER_LOCAL),
-          "evaluates one stage of an extend's owned predicates through a generated stage over the"
-              + " extend's scan chunk, agreeing with the interpreted evaluator on rows and errors");
+          "evaluates one predicate stage of a node or relationship scan through a generated stage"
+              + " over the scan's chunk, agreeing with the interpreted evaluator on rows and"
+              + " errors");
+
+  /** PredicateScan. */
+  public static final SupportEntry PREDICATE_SCAN =
+      implemented(
+          "processor",
+          "PredicateScan",
+          "LBJ-processor-predicate-scan",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "node and relationship scans list one single-filter region per scan predicate stage for"
+              + " code generation, and evaluate a stage through its bound kernel when one is"
+              + " bound");
 
   /** OperatorStage. */
   public static final SupportEntry OPERATOR_STAGE =
@@ -962,6 +974,7 @@ public final class ProcessorContracts {
         EXPRESSION_STAGE_REGION,
         REGION_STAGE,
         SCAN_PREDICATE_KERNEL,
+        PREDICATE_SCAN,
         OPERATOR_STAGE,
         KEY_HASH_STAGE,
         KEY_HASH_SCHEMA,

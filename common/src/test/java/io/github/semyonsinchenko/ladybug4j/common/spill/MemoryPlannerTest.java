@@ -537,4 +537,25 @@ class MemoryPlannerTest {
         failure.getMessage().contains("minimum run size of " + 8 * MIB), failure.getMessage());
     assertTrue(query.plan().pipelineStartWaitNanos() >= TimeUnit.MILLISECONDS.toNanos(300));
   }
+
+  /**
+   * The query's consumers that still append keep their share at a pipeline start; finished ones,
+   * which hold only sealed runs that the new consumers could spill, do not dilute the minimum.
+   */
+  @Test
+  void finishedConsumersDoNotDiluteAPipelineStart() {
+    long budget = 64 * MIB;
+    MemoryManager manager = manager(budget, Duration.ofMillis(300));
+    MemoryPlanner planner = planner(manager, 8 * MIB);
+    Query query = query(manager, planner, budget, 1);
+    List<TestConsumer> earlier = new ArrayList<>();
+    for (int c = 0; c < 4; c++) {
+      earlier.add(consumer(query, "earlier " + c));
+    }
+    assertThrows(MemoryLimitExceededException.class, () -> query.plan().pipelineStarting(4));
+    for (TestConsumer consumer : earlier) {
+      consumer.ownedBy(null);
+    }
+    query.plan().pipelineStarting(4);
+  }
 }

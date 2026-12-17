@@ -128,7 +128,7 @@ Every operator SHALL publish a schema of factorization groups, each with its exp
 - **THEN** construction fails with a planner invariant error
 
 ### Requirement: Physical alternatives are annotations
-The plan SHALL record, without choosing, the legal access forms: node scan or primary-key lookup (single-table primary-key equality with a literal or parameter); extension or packed CSR extension; hash join or intersection for cycle closure; semi-mask eligibility; direct count or existence for eligible aggregates. AST and bound nodes MUST NOT carry them. When a rewrite chooses a form, the chosen operator replaces its candidate, which MUST NOT remain.
+The plan SHALL record, without choosing, the legal access forms: node scan or primary-key lookup (single-table primary-key equality with a literal or parameter); extension or packed CSR extension; hash join or intersection for cycle closure; semi-mask eligibility; direct count or existence for eligible aggregates. AST and bound nodes MUST NOT carry them. An operator SHALL list each candidate once. When a rewrite chooses a form, the chosen operator replaces its candidate, which MUST NOT remain.
 
 #### Scenario: Primary-key lookup candidate
 - **WHEN** a query filtering `post.ID = 962077547172` is planned
@@ -149,6 +149,10 @@ The plan SHALL record, without choosing, the legal access forms: node scan or pr
 #### Scenario: Parameter lookup candidate
 - **WHEN** `MATCH (p:Post) WHERE p.ID = $id RETURN p.ID` is planned with `id` as an `INT64`, and executed with `id` as an untyped null
 - **THEN** the scan is annotated with a lookup candidate keyed on the parameter, the plan is the same for every value, and the null returns no rows
+
+#### Scenario: A rebound node's repeated key equality is one candidate
+- **WHEN** `MATCH (a:Person {ID: 10}), (b:Person {ID: 13}) MATCH p = (a)-[:knows* SHORTEST 1..10]-(b) RETURN length(p)` and its spellings with the map on the second `MATCH`'s endpoint or in a `WHERE` are planned and run at 1 and 4 workers
+- **THEN** both scans are primary-key scans, every checkpoint accepts the plan, and each returns the shortest length
 
 ### Requirement: Join-order alternatives
 The planner SHALL enumerate legal plans per query graph from start scans, extensions, multi-key hash joins, intersections and primary-key lookup joins, under optimizer/cost-model "Join-order transitions" and "Enumeration limits and retention", each meeting the reference plan's schema and coverage rules; statistics-free enumeration seeds the reference plan; truncation is reported. By default a recursive relationship SHALL be placed only through relationship scans and index-nested-loop extends.
@@ -687,4 +691,3 @@ An unwind clause SHALL plan over a dummy scan when it opens the query, otherwise
 #### Scenario: Unwind over a match
 - **WHEN** `MATCH (a:N) UNWIND [a.id, a.id * 10] AS x RETURN a.name, x` is planned
 - **THEN** the unwind's child flattens the group of `a`, and the alias `x` is the only expression of a new unflat group
-

@@ -2339,6 +2339,14 @@
     },
     {
       "area": "optimizer",
+      "contract": "AdaptiveConjunctOrder",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-optimizer-rule-adaptive-conjunct-order",
+      "ownership": [],
+      "supportedScope": "opt-in rule, off by default, after TimeRespectingResultForm: every run of adjacent error-free filters that no scan or extend takes is evaluated as one filter whose conjunct order follows the pass rates and costs observed per worker; preserves results"
+    },
+    {
+      "area": "optimizer",
       "contract": "AggregateKeysByNodeId",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-optimizer-rule-aggregate-keys-by-node-id",
@@ -3443,6 +3451,14 @@
     },
     {
       "area": "processor",
+      "contract": "PredicateScan",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-predicate-scan",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "node and relationship scans list one single-filter region per scan predicate stage for code generation, and evaluate a stage through its bound kernel when one is bound"
+    },
+    {
+      "area": "processor",
       "contract": "PrimaryKeyScanNodeTable",
       "status": "PARTIAL",
       "diagnosticId": "LBJ-processor-primary-key-scan-node-table",
@@ -3591,7 +3607,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-scan-predicate-kernel",
       "ownership": ["IMMUTABLE_PLAN", "WORKER_LOCAL"],
-      "supportedScope": "evaluates one stage of an extend's owned predicates through a generated stage over the extend's scan chunk, agreeing with the interpreted evaluator on rows and errors"
+      "supportedScope": "evaluates one predicate stage of a node or relationship scan through a generated stage over the scan's chunk, agreeing with the interpreted evaluator on rows and errors"
     },
     {
       "area": "processor",

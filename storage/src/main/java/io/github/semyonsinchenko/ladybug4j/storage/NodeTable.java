@@ -364,6 +364,12 @@ public final class NodeTable implements NodeTableSource {
     return scan(snapshot, columnIds, predicates, semiMask, rowFilter, governor, scope, 0);
   }
 
+  /** The chunked node groups evaluate an active row filter in stages before the rest decodes. */
+  @Override
+  public boolean appliesRowFilter() {
+    return true;
+  }
+
   /**
    * {@link #scan(ReadSnapshot, List, Map, SemiMask, ScanRowFilter, MemoryGovernor, MemoryScope)}
    * with an explicit page pin capacity; {@code 0} selects the default sizing from the projection.

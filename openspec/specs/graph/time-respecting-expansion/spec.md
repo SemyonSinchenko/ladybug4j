@@ -94,3 +94,14 @@ Ordered steps SHALL be off unless the opt-in rule `TimeRespectingOrderedSteps` m
 #### Scenario: Build-time step in every mode
 - **WHEN** a rewritten query runs in interpreted, eager and adaptive modes
 - **THEN** the code-generation explain output reports the time-respecting step on build-time kernels in each mode, and the results and rejected-step counts are equal
+
+### Requirement: Level order
+Before equal states merge, a time-respecting level SHALL be ordered by table, node offset, source, and state values. A level of at least 256 entries whose packed (table, offset, source) key fits 63 bits SHALL be ordered by a stable radix sort of that key and a comparison sort within runs of equal keys; smaller levels SHALL use an in-place comparison sort. Both SHALL give the same order, and the radix sort SHALL allocate no heap per entry or level.
+
+#### Scenario: Both level sorts agree
+- **WHEN** a seeded graph with hubs of parallel edges is searched under a window condition, with and without dominance, once with every level radix-sorted and once with every level comparison-sorted
+- **THEN** the emissions are identical, in the same order
+
+#### Scenario: Radix-sorted levels allocate nothing per entry
+- **WHEN** a warm search repeats a source whose levels pass 256 entries, and one whose levels stay below
+- **THEN** the per-thread heap allocation per run stays within the allocation tolerance of each other

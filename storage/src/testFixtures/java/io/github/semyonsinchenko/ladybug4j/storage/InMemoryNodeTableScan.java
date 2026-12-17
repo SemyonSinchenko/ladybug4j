@@ -28,6 +28,8 @@ final class InMemoryNodeTableScan implements NodeTableScan {
   private final InMemoryNodeTable table;
   private final int[] columnIds;
   private final SemiMask mask;
+  private final ScanRowFilter rowFilter;
+  private int[] kept = new int[WINDOW];
   private final ScanMetrics metrics = new ScanMetrics();
   private int[] positions = new int[WINDOW];
   private final NestedValues[] nestedCopies;
@@ -36,10 +38,12 @@ final class InMemoryNodeTableScan implements NodeTableScan {
   private long end;
   private boolean closed;
 
-  InMemoryNodeTableScan(InMemoryNodeTable table, int[] columnIds, SemiMask mask) {
+  InMemoryNodeTableScan(
+      InMemoryNodeTable table, int[] columnIds, SemiMask mask, ScanRowFilter rowFilter) {
     this.table = table;
     this.columnIds = columnIds;
     this.mask = mask;
+    this.rowFilter = rowFilter;
     this.end = table.cardinality();
     this.nestedCopies = new NestedValues[columnIds.length];
     this.nestedViews = new VectorView[columnIds.length];
@@ -122,6 +126,7 @@ final class InMemoryNodeTableScan implements NodeTableScan {
     int batch = output.capacity();
     if (positions.length < batch) {
       positions = new int[batch];
+      kept = new int[batch];
     }
     output.reset(0);
     SemiMask enabled = mask != null && mask.isEnabled() ? mask : null;
@@ -158,6 +163,12 @@ final class InMemoryNodeTableScan implements NodeTableScan {
           continue;
         }
       }
+      if (rowFilter != null && rowFilter.active()) {
+        visible = applyRowFilter(output, visible);
+        if (visible == 0) {
+          continue;
+        }
+      }
       decode(output, visible);
       metrics.recordMorselEmitted();
       return true;
@@ -190,27 +201,66 @@ final class InMemoryNodeTableScan implements NodeTableScan {
     return true;
   }
 
+  /**
+   * The row filter's stages over the window's visible positions, as {@code
+   * ChunkedNodeGroup.decodeFiltered} runs them: each stage writes the slots it reads at the current
+   * positions, evaluates, and keeps the passing positions; {@link #decode} then writes every slot
+   * at the survivors. Returns the surviving count.
+   */
+  private int applyRowFilter(DataChunk output, int visible) {
+    int count = visible;
+    for (int stage = 0; stage < rowFilter.stages() && count > 0; stage++) {
+      for (int slot = 0; slot < columnIds.length; slot++) {
+        if (rowFilter.reads(stage, slot)) {
+          output.vector(slot).resetForBatch(0);
+          writeSlot(output, slot, count);
+          output.vector(slot).setBaseAndCount(0, count);
+        }
+      }
+      output.selectAll(count);
+      int passing = rowFilter.filter(stage, output, count, kept);
+      if (passing < 0 || passing > count) {
+        throw new IllegalStateException(
+            "scan predicates kept " + passing + " of " + count + " rows");
+      }
+      for (int i = 0; i < passing; i++) {
+        positions[i] = positions[kept[i]];
+      }
+      count = passing;
+    }
+    metrics.recordRowsDroppedByPredicates(visible - count);
+    return count;
+  }
+
   private void decode(DataChunk output, int count) {
     for (int slot = 0; slot < columnIds.length; slot++) {
-      if (columnIds[slot] == NodeTableSource.INTERNAL_ID_COLUMN_ID) {
-        VectorView ids = output.vector(slot).openWriteView(0, count);
-        long tableId = table.tableId();
-        for (int i = 0; i < count; i++) {
-          ids.setId(i, tableId, positions[i]);
-        }
-      } else if (columnIds[slot] == NodeTableSource.ABSENT_COLUMN_ID) {
-        StructColumn.nullRows(output.vector(slot), 0, count);
-      } else if (nestedCopies[slot] != null) {
-        nestedCopies[slot].append(nestedViews[slot], positions, 0, count, output.vector(slot), 0);
-      } else {
-        table.column(columnIds[slot]).write(output.vector(slot), positions, count);
+      if (rowFilter != null && rowFilter.reads(slot)) {
+        // A UTF-8 vector appends only from its cursor, so a slot a stage wrote restarts empty.
+        output.vector(slot).resetForBatch(0);
       }
+      writeSlot(output, slot, count);
     }
     output.selectAll(count);
     for (int slot = 0; slot < output.vectorSlots(); slot++) {
       output.vector(slot).setBaseAndCount(0, count);
     }
     output.validateForPublication();
+  }
+
+  private void writeSlot(DataChunk output, int slot, int count) {
+    if (columnIds[slot] == NodeTableSource.INTERNAL_ID_COLUMN_ID) {
+      VectorView ids = output.vector(slot).openWriteView(0, count);
+      long tableId = table.tableId();
+      for (int i = 0; i < count; i++) {
+        ids.setId(i, tableId, positions[i]);
+      }
+    } else if (columnIds[slot] == NodeTableSource.ABSENT_COLUMN_ID) {
+      StructColumn.nullRows(output.vector(slot), 0, count);
+    } else if (nestedCopies[slot] != null) {
+      nestedCopies[slot].append(nestedViews[slot], positions, 0, count, output.vector(slot), 0);
+    } else {
+      table.column(columnIds[slot]).write(output.vector(slot), positions, count);
+    }
   }
 
   @Override

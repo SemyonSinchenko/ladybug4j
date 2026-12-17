@@ -5,8 +5,8 @@ import io.github.semyonsinchenko.ladybug4j.processor.KeyHashSchema;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
+import io.github.semyonsinchenko.ladybug4j.processor.PredicateScan;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionStage;
-import io.github.semyonsinchenko.ladybug4j.processor.ScanRelTable;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,8 +44,8 @@ public final class CodegenBackend {
   }
 
   /**
-   * Lowers every region of {@code plan}, and every owned predicate stage of its extends, and, in
-   * eager mode, compiles or fetches each eligible stage. Never fails for a region that cannot be
+   * Lowers every region of {@code plan}, and every predicate stage of its scans, and, in eager
+   * mode, compiles or fetches each eligible stage. Never fails for a region that cannot be
    * generated.
    */
   public StatementStages prepare(PhysicalPlan plan) {
@@ -80,12 +80,12 @@ public final class CodegenBackend {
         if (operatorStage != null && seen.add(operator.id())) {
           operators.add(operatorStage);
         }
-        if (operator instanceof ScanRelTable extend) {
-          List<ExpressionStageRegion> stages = extend.predicateStages();
+        if (operator instanceof PredicateScan scan) {
+          List<ExpressionStageRegion> stages = scan.predicateStages();
           for (int stage = 0; stage < stages.size(); stage++) {
             predicates.add(
                 new StatementStages.PredicateStage(
-                    extend.id(), stage, RegionCompilation.analyze(pipeline, stages.get(stage))));
+                    scan.id(), stage, RegionCompilation.analyze(pipeline, stages.get(stage))));
           }
         }
       }

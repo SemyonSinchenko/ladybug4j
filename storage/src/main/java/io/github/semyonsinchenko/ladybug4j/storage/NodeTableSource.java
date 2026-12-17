@@ -131,9 +131,11 @@ public interface NodeTableSource {
    * ColumnPredicateSet} to an output slot (keyed by slot, not column id) as a pruning hint that a
    * source may ignore: a filter above the scan always re-applies it. {@code semiMask} may be {@code
    * null}. {@code rowFilter} holds scan predicates the source may evaluate before decoding the rest
-   * of the projection ({@link ScanRowFilter}); it may be {@code null} or ignored, as the filters
-   * above re-apply it. Scratch is allocated through {@code governor} and registered in {@code
-   * scope}; the caller closes the returned scan.
+   * of the projection ({@link ScanRowFilter}); it may be {@code null}. A source that reports {@link
+   * #appliesRowFilter} applies an active row filter to every batch, so a scan may own its
+   * predicates and no filter above re-applies them; any other source may ignore it. Scratch is
+   * allocated through {@code governor} and registered in {@code scope}; the caller closes the
+   * returned scan.
    */
   NodeTableScan scan(
       ReadSnapshot snapshot,
@@ -143,4 +145,12 @@ public interface NodeTableSource {
       ScanRowFilter rowFilter,
       MemoryGovernor governor,
       MemoryScope scope);
+
+  /**
+   * Whether every scan of this source applies an active {@link ScanRowFilter} before it emits a
+   * batch, dropping the rows the filter rejects. Only then may a node scan own its predicates.
+   */
+  default boolean appliesRowFilter() {
+    return false;
+  }
 }

@@ -271,3 +271,9 @@ through `liblbug`.
 - `UINT128` segments are always `UNCOMPRESSED`, even for a repeated value.
 - An `INT128` primary key filter returns the row (`key-filter-K`).
 
+- **Statistics.** Each `INT128` segment's statistics hold the real minimum and maximum of its
+  non-null values in all 16 bytes, for every codec; a segment of only nulls stores zeros
+  (`StorageValue`, `src/include/storage/compression/compression.h:31-36`; `getMetadataToFlush`,
+  `src/storage/table/column_chunk_data.cpp:357-372`). `UINT128` statistics are placeholders
+  (minimum 0, maximum `UINT64_MAX`, `compression.cpp:1274-1284`). Verified on `exact-db` tables
+  `N` and `X` by `ExactScanFixtureTest.everyInt128SegmentsStatisticsAreItsBounds`.

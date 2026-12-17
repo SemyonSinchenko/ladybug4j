@@ -207,6 +207,25 @@ final class RowBuffer implements AutoCloseable {
   }
 
   /**
+   * A spillable accumulate buffer: bit-packed Booleans, so {@link #describe} can write it, and a
+   * first allocation of {@code initialRows} rows, as {@link #RowBuffer(List, MemoryGovernor,
+   * MemoryScope, long)}.
+   */
+  static RowBuffer forSpillableAccumulate(
+      List<VectorLayout> layouts, MemoryGovernor governor, MemoryScope scope, long initialRows) {
+    return new RowBuffer(
+        layouts,
+        governor,
+        scope,
+        governor.metrics(),
+        initialRows,
+        INITIAL_STRING_BYTES,
+        true,
+        false,
+        null);
+  }
+
+  /**
    * The fixed-size buffer sizes of a hash-table chunk buffer of {@code rows} rows over {@code
    * layouts}, in the member order {@link #forHashTableChunk} consumes: per column its validity,
    * then its values unless it is a string column, then its offsets for an internal-ID or string
@@ -794,13 +813,13 @@ final class RowBuffer implements AutoCloseable {
   }
 
   /**
-   * Appends the field nodes and buffers of every row of this hash-table buffer in the form of
-   * {@link #spillFields}; the buffers are slices of this buffer's own segments. Clears validity
-   * bits past the last row in place.
+   * Appends the field nodes and buffers of every row of this bit-packed buffer (a hash table's or a
+   * spillable accumulate's) in the form of {@link #spillFields}; the buffers are slices of this
+   * buffer's own segments. Clears validity bits past the last row in place.
    */
   void describe(List<SpillBatch.FieldNode> nodes, List<MemorySegment> buffers) {
     if (!packedBooleans) {
-      throw new IllegalStateException("only a hash-table buffer is spilled");
+      throw new IllegalStateException("only a buffer of bit-packed Booleans is spilled");
     }
     long bitmap = (rows + 7) >>> 3;
     for (Column column : columns) {

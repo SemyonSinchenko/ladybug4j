@@ -165,6 +165,11 @@ final class OperatorSpill {
       try {
         if (run instanceof HashTableRun tableRun) {
           tableRun.releaseRestored();
+        } else if (run instanceof AccumulateRun accumulateRun) {
+          RuntimeException copyFailure = accumulateRun.releaseCopy(null);
+          if (copyFailure != null) {
+            failure = Cleanup.attach(failure, copyFailure);
+          }
         }
         run.drop();
         consumer.removeRun(run);

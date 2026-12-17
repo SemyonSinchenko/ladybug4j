@@ -43,6 +43,10 @@ import java.time.Duration;
  *     ExecutionRegion.Settings.defaults} of the query's effective memory limit
  * @param rowsPerWorker a pipeline whose source reports its exact work, the rows its morsels cover,
  *     runs {@code min(maxThreads, ceil(work / rowsPerWorker))} workers, at least one
+ * @param splitEveryNodeTable whether a node-table scan splits every table into row ranges aiming at
+ *     {@code NodeScanMorsels.MORSELS_PER_THREAD_TARGET} morsels per thread, not only a table with
+ *     fewer node groups than {@code maxThreads} (native's rule, the default {@code false}); a
+ *     measurement seam, not a user setting
  * @param vectorCapacity the row capacity of every execution vector and data chunk, a power of two
  *     in [{@value #MIN_VECTOR_CAPACITY}, {@value #MAX_VECTOR_CAPACITY}]; every operator, storage
  *     scan, and recursive runtime of the execution sizes its batches and per-batch scratch from it.
@@ -64,6 +68,7 @@ public record ExecutionOptions(
     boolean executionRegion,
     ExecutionRegion.Settings regionSettings,
     int rowsPerWorker,
+    boolean splitEveryNodeTable,
     int vectorCapacity,
     TimeRespectingSettings timeRespecting) {
 
@@ -227,6 +232,7 @@ public record ExecutionOptions(
         true,
         null,
         DEFAULT_ROWS_PER_WORKER,
+        false,
         DEFAULT_VECTOR_CAPACITY,
         TimeRespectingSettings.DEFAULTS);
   }
@@ -257,6 +263,7 @@ public record ExecutionOptions(
         executionRegion,
         regionSettings,
         rowsPerWorker,
+        splitEveryNodeTable,
         vectorCapacity,
         timeRespecting);
   }
@@ -277,6 +284,7 @@ public record ExecutionOptions(
         executionRegion,
         regionSettings,
         rowsPerWorker,
+        splitEveryNodeTable,
         vectorCapacity,
         timeRespecting);
   }
@@ -297,6 +305,7 @@ public record ExecutionOptions(
         executionRegion,
         regionSettings,
         rowsPerWorker,
+        splitEveryNodeTable,
         vectorCapacity,
         timeRespecting);
   }
@@ -317,6 +326,7 @@ public record ExecutionOptions(
         executionRegion,
         regionSettings,
         rowsPerWorker,
+        splitEveryNodeTable,
         vectorCapacity,
         timeRespecting);
   }
@@ -337,6 +347,7 @@ public record ExecutionOptions(
         executionRegion,
         regionSettings,
         rowsPerWorker,
+        splitEveryNodeTable,
         vectorCapacity,
         timeRespecting);
   }
@@ -357,6 +368,7 @@ public record ExecutionOptions(
         executionRegion,
         regionSettings,
         rowsPerWorker,
+        splitEveryNodeTable,
         vectorCapacity,
         timeRespecting);
   }
@@ -377,6 +389,7 @@ public record ExecutionOptions(
         enabled,
         regionSettings,
         rowsPerWorker,
+        splitEveryNodeTable,
         vectorCapacity,
         timeRespecting);
   }
@@ -400,6 +413,7 @@ public record ExecutionOptions(
         executionRegion,
         settings,
         rowsPerWorker,
+        splitEveryNodeTable,
         vectorCapacity,
         timeRespecting);
   }
@@ -420,6 +434,28 @@ public record ExecutionOptions(
         executionRegion,
         regionSettings,
         rows,
+        splitEveryNodeTable,
+        vectorCapacity,
+        timeRespecting);
+  }
+
+  /** These options with every node table split into morsels per thread, or native's rule. */
+  public ExecutionOptions withSplitEveryNodeTable(boolean enabled) {
+    return new ExecutionOptions(
+        maxThreads,
+        queryTimeout,
+        joinTimeout,
+        joinChunkShift,
+        hashPartitionBits,
+        directJoinDensity,
+        directJoinEnabled,
+        vectorIdHash,
+        aggregateDirectorySlots,
+        singleWorkerPipelines,
+        executionRegion,
+        regionSettings,
+        rowsPerWorker,
+        enabled,
         vectorCapacity,
         timeRespecting);
   }
@@ -440,6 +476,7 @@ public record ExecutionOptions(
         executionRegion,
         regionSettings,
         rowsPerWorker,
+        splitEveryNodeTable,
         capacity,
         timeRespecting);
   }
@@ -460,6 +497,7 @@ public record ExecutionOptions(
         executionRegion,
         regionSettings,
         rowsPerWorker,
+        splitEveryNodeTable,
         vectorCapacity,
         settings);
   }

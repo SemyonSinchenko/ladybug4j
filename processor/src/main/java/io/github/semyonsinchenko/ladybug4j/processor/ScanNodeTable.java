@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicateSet;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
@@ -33,7 +34,7 @@ import java.util.Map;
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); each worker opens one storage scan
  * state per table lazily and reuses it for every later morsel of that table.
  */
-public final class ScanNodeTable implements PhysicalOperator {
+public final class ScanNodeTable implements PredicateScan {
 
   /** One scanned table: its storage handle, projected column IDs, and pushed predicates. */
   record TableScan(
@@ -116,7 +117,9 @@ public final class ScanNodeTable implements PhysicalOperator {
       handles.add(tables.get(t).table());
       tableIds[t] = tables.get(t).table().tableId();
     }
-    NodeScanMorsels morsels = NodeScanMorsels.plan(handles, context.options().maxThreads());
+    NodeScanMorsels morsels =
+        NodeScanMorsels.plan(
+            handles, context.options().maxThreads(), context.options().splitEveryNodeTable());
     morsels.bindMasks(MaskBindings.resolve(context, context.maskersOf(id), tableIds));
     return morsels;
   }
@@ -152,9 +155,55 @@ public final class ScanNodeTable implements PhysicalOperator {
         + chunkPosition;
   }
 
+  /**
+   * One single-filter region per scan predicate stage, in evaluation order, over this scan's chunk:
+   * the stage evaluates over rows {@code [0, count)} of the decoded window, whose read slots hold
+   * the rows' values.
+   */
+  @Override
+  public List<ExpressionStageRegion> predicateStages() {
+    List<ExpressionStageRegion> regions = new ArrayList<>();
+    for (ScanPredicates.Candidate candidate : scanPredicates.ordered()) {
+      List<DataPos> inputs = new ArrayList<>(candidate.slots().size());
+      for (int slot : candidate.slots()) {
+        inputs.add(new DataPos(chunkPosition, slot));
+      }
+      regions.add(
+          new ExpressionStageRegion(
+              List.of(id),
+              inputs,
+              List.of(),
+              List.of(
+                  new ExpressionStageRegion.FilterStep(
+                      id, candidate.expression(), chunkPosition, List.of(chunkPosition))),
+              java.util.Set.of()));
+    }
+    return regions;
+  }
+
   /** The scan predicates in evaluation order, for tests. */
   ScanPredicates scanPredicates() {
     return scanPredicates;
+  }
+
+  /**
+   * Whether the scan may own its predicates: every scanned table's source applies the row filter
+   * ({@code NodeTableSource.appliesRowFilter}), and the predicates read every property slot the
+   * scan decodes. Owning them then gives up no lazily decoded column: the scan evaluates each
+   * conjunct once and the filters above are not mapped. When the scan decodes other columns, an
+   * unselective owned predicate would gather them at most rows instead of decoding them
+   * contiguously, so the predicates stay sampled.
+   */
+  boolean mayOwnPredicates() {
+    if (scanPredicates.isEmpty() || !scanPredicates.readsEverySlotFrom(1, layouts.size())) {
+      return false;
+    }
+    for (TableScan table : tables) {
+      if (!table.table().appliesRowFilter()) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /** Whether the scan owns its predicates, whose filters are then not mapped. */
@@ -190,7 +239,7 @@ public final class ScanNodeTable implements PhysicalOperator {
       VectorLayouts.install(chunk, layouts, worker);
       this.predicateFilter = scanPredicates.newFilter(owned, -1);
       if (predicateFilter != null) {
-        predicateFilter.open(worker, id, java.util.Map.of());
+        predicateFilter.open(worker, id, worker.execution().stageBindings().predicateKernelsAt(id));
       }
     }
 
@@ -343,6 +392,10 @@ public final class ScanNodeTable implements PhysicalOperator {
         QueryProfile.Metric.MASK_EDGES_FILTERED, operatorId, metrics.rowsDroppedByNeighborMask());
     profile.add(
         QueryProfile.Metric.PREDICATE_ROWS_DROPPED, operatorId, metrics.rowsDroppedByPredicates());
+    profile.add(
+        QueryProfile.Metric.PREDICATE_DICTIONARY_VALUES,
+        operatorId,
+        metrics.dictionaryValuesEvaluated());
     profile.add(
         QueryProfile.Metric.ADJACENCY_EDGES_SKIPPED, operatorId, metrics.adjacencyEdgesSkipped());
     profile.add(

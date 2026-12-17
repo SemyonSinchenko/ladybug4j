@@ -1345,9 +1345,13 @@ public final class PhysicalMapper {
       case LogicalOperator.PathPropertyProbe probe -> pathPropertyProbe(probe, layout);
       case LogicalOperator.Filter filter -> {
         collectScanPredicates(filter, layout);
+        PhysicalOperator adaptive = filter.adaptiveOrder() ? adaptiveFilter(filter, layout) : null;
+        if (adaptive != null) {
+          yield adaptive;
+        }
         PhysicalOperator child = build(filter.child(), layout);
         if (ownedFilters.contains(filter)) {
-          // The extend below applies this conjunct to every batch.
+          // The extend or node scan below applies this conjunct to every batch.
           yield child;
         }
         ExpressionDescription predicate =
@@ -1441,15 +1445,20 @@ public final class PhysicalMapper {
       }
       tables.add(new ScanNodeTable.TableScan(table, columns, tablePredicates));
     }
+    int id = nextId();
+    List<ScanPredicates.Candidate> candidates = scanPredicates.getOrDefault(scan, List.of());
+    ScanNodeTable sampled =
+        new ScanNodeTable(id, scan.node().variableName(), tables, chunk, candidates, false);
     ScanNodeTable physical =
         register(
-            new ScanNodeTable(
-                nextId(),
-                scan.node().variableName(),
-                tables,
-                chunk,
-                scanPredicates.getOrDefault(scan, List.of()),
-                false));
+            sampled.mayOwnPredicates()
+                ? new ScanNodeTable(id, scan.node().variableName(), tables, chunk, candidates, true)
+                : sampled);
+    if (physical.ownsPredicates()) {
+      for (ScanPredicates.Candidate owned : physical.scanPredicates().ordered()) {
+        ownedFilters.add(candidateFilters.get(owned));
+      }
+    }
     mappedTargets.put(scan, physical);
     return physical;
   }
@@ -3620,6 +3629,36 @@ public final class PhysicalMapper {
   }
 
   /**
+   * The adaptive filter of the run of marked filters starting at {@code top}, or null when the run
+   * has fewer than two. The run stops at the first filter that is not marked or that a scan or
+   * extend below may take as its own predicate (a candidate of {@link #collectScanPredicates}), so
+   * owned and hinted conjuncts keep their operators; conjuncts are listed in application order.
+   */
+  private PhysicalOperator adaptiveFilter(LogicalOperator.Filter top, PipelineLayout layout) {
+    List<LogicalOperator.Filter> run = new ArrayList<>();
+    LogicalOperator current = top;
+    while (current instanceof LogicalOperator.Filter filter
+        && filter.adaptiveOrder()
+        && !candidateFilters.containsValue(filter)) {
+      run.add(filter);
+      current = filter.child();
+    }
+    if (run.size() < 2) {
+      return null;
+    }
+    PhysicalOperator child = build(current, layout);
+    List<ExpressionDescription> predicates = new ArrayList<>(run.size());
+    for (int i = run.size() - 1; i >= 0; i--) {
+      LogicalOperator.Filter filter = run.get(i);
+      predicates.add(
+          ExpressionMapper.map(filter.predicate(), layout.inputs(filter.child().schema())));
+    }
+    return register(
+        new AdaptiveFilter(
+            nextId(), child, predicates, PipelineLayout.groupsInScope(top.schema())));
+  }
+
+  /**
    * Native has no counterpart: when {@code top} heads a chain of filters over a sequential node
    * scan or an extend, conjuncts that read only the scan's projection become the scan's predicates,
    * in application order (nearest the scan first). Every error-free such conjunct is taken, and a
@@ -3628,8 +3667,9 @@ public final class PhysicalMapper {
    * it sees and guard nothing here. An extend also takes {@code CASE} conjuncts over its
    * relationship properties and, with them, bound-side values: properties of groups flat at the
    * extend other than its own. An extend owns the conjuncts its scan takes, and their filters are
-   * not mapped. A node scan does not: its filters stay, so they remain fusable into generated
-   * stages, and the scan samples (that default is kept; {@link ScanNodeTable} can own them).
+   * not mapped. A node scan owns them only when they read every property it decodes and its sources
+   * apply row filters ({@link ScanNodeTable#mayOwnPredicates}); otherwise it samples them and their
+   * filters stay.
    */
   private void collectScanPredicates(LogicalOperator.Filter top, PipelineLayout layout) {
     List<LogicalOperator.Filter> chain = new ArrayList<>();

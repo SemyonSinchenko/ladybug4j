@@ -169,6 +169,12 @@ class CodecDifferentialTest {
             narrow(expected[(int) position], body.width()),
             codec.decodeOne(page, offsetInPage),
             body.where() + " decodeOne");
+        // The page's last value is where a bit-packed word load would leave the page.
+        int last = offsetInPage + inPage - 1;
+        assertEquals(
+            narrow(expected[(int) position + inPage - 1], body.width()),
+            codec.decodeOne(page, last),
+            body.where() + " decodeOne at " + last);
         position += inPage;
       }
     }

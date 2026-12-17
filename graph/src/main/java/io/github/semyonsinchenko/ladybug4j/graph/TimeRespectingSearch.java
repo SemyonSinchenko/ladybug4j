@@ -191,6 +191,22 @@ public final class TimeRespectingSearch implements AutoCloseable {
   private static final int EMITTED_LEVEL = 4;
   private static final int EMISSION_COLUMNS = 5;
 
+  // Columns of the radix sort scratch: keys and entry indexes, read from one pair, written to the
+  // other.
+  private static final int SORT_KEY = 0;
+  private static final int SORT_INDEX = 1;
+  private static final int SORT_KEY_OUT = 2;
+  private static final int SORT_INDEX_OUT = 3;
+  private static final int SORT_COLUMNS = 4;
+
+  private static final int RADIX_BITS = 11;
+
+  /** Levels below this size keep the in-place heapsort; the radix passes cost more there. */
+  static final int RADIX_MIN_ENTRIES = 256;
+
+  /** Groups of one (table, offset, source) key up to this size are insertion-sorted. */
+  private static final int INSERTION_MAX = 16;
+
   /** The last value is null; the entry never extends under a pairwise condition. */
   private static final long LAST_NULL = 1;
 
@@ -300,6 +316,16 @@ public final class TimeRespectingSearch implements AutoCloseable {
   private final Level[] levelBuffers = {new Level(COLUMNS), new Level(COLUMNS)};
   private final Level emissions = new Level(EMISSION_COLUMNS);
   private final Level ordered = new Level(EMISSION_COLUMNS);
+  private final Level sortScratch = new Level(SORT_COLUMNS);
+  private final Level sorted = new Level(COLUMNS);
+  private final int[] radixCounts = new int[1 << RADIX_BITS];
+
+  /** Widths of the packed (table, offset, source) sort key; radix sorting needs them to fit. */
+  private final int offsetBits;
+
+  private final int sourceBits;
+  private final boolean radixKeys;
+  private final int radixMinEntries;
   private final int[] batchTables;
   private final long[] batchOffsets;
   private final boolean[] done;
@@ -337,6 +363,7 @@ public final class TimeRespectingSearch implements AutoCloseable {
         mode,
         ordered,
         ENTRY_CAP,
+        RADIX_MIN_ENTRIES,
         snapshot,
         governor,
         scope,
@@ -344,7 +371,10 @@ public final class TimeRespectingSearch implements AutoCloseable {
         stepFactory);
   }
 
-  /** {@code entryCap} replaces {@link #ENTRY_CAP}, so tests can split small batches. */
+  /**
+   * {@code entryCap} replaces {@link #ENTRY_CAP}, so tests can split small batches, and {@code
+   * radixMinEntries} replaces {@link #RADIX_MIN_ENTRIES}, so tests can compare both level sorts.
+   */
   TimeRespectingSearch(
       RecursiveGraph graph,
       Condition condition,
@@ -353,6 +383,7 @@ public final class TimeRespectingSearch implements AutoCloseable {
       Mode mode,
       OrderedSteps ordered,
       int entryCap,
+      int radixMinEntries,
       ReadSnapshot snapshot,
       MemoryGovernor governor,
       MemoryScope scope,
@@ -380,6 +411,7 @@ public final class TimeRespectingSearch implements AutoCloseable {
     this.lastPreference = lastPreference(condition);
     this.lastBeforeFirst = dominance && lastPreference == Preference.EQUAL;
     this.entryCap = entryCap;
+    this.radixMinEntries = radixMinEntries;
     this.orderedSteps = ordered != null && condition.pairwise();
     this.boundNodes = orderedSteps ? new long[vectorCapacity] : null;
     this.rangeLows = orderedSteps ? new long[vectorCapacity] : null;
@@ -394,7 +426,15 @@ public final class TimeRespectingSearch implements AutoCloseable {
     this.groupStart = new int[vectorCapacity];
     this.groupEnd = new int[vectorCapacity];
     this.tableIds = new long[graph.nodes().size()];
-    for (int t = 0; t < tableIds.length; t++) tableIds[t] = graph.nodes().get(t).tableId();
+    long largestOffset = 0;
+    for (int t = 0; t < tableIds.length; t++) {
+      tableIds[t] = graph.nodes().get(t).tableId();
+      largestOffset = Math.max(largestOffset, graph.nodes().get(t).maxOffset());
+    }
+    this.offsetBits = 64 - Long.numberOfLeadingZeros(largestOffset);
+    this.sourceBits = 32 - Integer.numberOfLeadingZeros(Math.max(0, mode.maxBatch() - 1));
+    int tableBits = 32 - Integer.numberOfLeadingZeros(Math.max(0, tableIds.length - 1));
+    this.radixKeys = tableBits + offsetBits + sourceBits <= 63;
     this.scope = scope.createChild("time-respecting-search", ScopeRole.WORKER);
     List<Scan> opened = new ArrayList<>();
     DataChunk boundChunk = null;
@@ -939,7 +979,11 @@ public final class TimeRespectingSearch implements AutoCloseable {
   private void merge(Level entries) {
     int n = entries.size;
     if (n < 2) return;
-    entries.sort();
+    if (n < radixMinEntries || !radixKeys) {
+      entries.sort();
+    } else {
+      radixSort(entries);
+    }
     int out = 0;
     for (int i = 1; i < n; i++) {
       if (entries.sameState(out, i)) {
@@ -953,6 +997,137 @@ public final class TimeRespectingSearch implements AutoCloseable {
       }
     }
     entries.size = out + 1;
+  }
+
+  /**
+   * Sorts {@code entries} in {@link Level#compare} order: a stable LSD radix sort of the packed
+   * (table, offset, source) keys with their entry indexes, then each run of equal keys ordered by
+   * the state values, then every column gathered into {@link #sorted}, which takes the place of the
+   * level's buffer. The packed key is injective because offsets are validated against their table's
+   * largest offset and sources are batch indexes.
+   */
+  private void radixSort(Level entries) {
+    int n = entries.size;
+    sortScratch.ensure(n);
+    long min = Long.MAX_VALUE;
+    long max = Long.MIN_VALUE;
+    for (int i = 0; i < n; i++) {
+      long key = sortKey(entries, i);
+      sortScratch.put(SORT_KEY, i, key);
+      sortScratch.put(SORT_INDEX, i, i);
+      min = Math.min(min, key);
+      max = Math.max(max, key);
+    }
+    int keyBits = 64 - Long.numberOfLeadingZeros(max - min);
+    boolean swapped = false;
+    for (int shift = 0; shift < keyBits; shift += RADIX_BITS) {
+      if (swapped) {
+        radixPass(n, min, shift, SORT_KEY_OUT, SORT_INDEX_OUT, SORT_KEY, SORT_INDEX);
+      } else {
+        radixPass(n, min, shift, SORT_KEY, SORT_INDEX, SORT_KEY_OUT, SORT_INDEX_OUT);
+      }
+      swapped = !swapped;
+    }
+    int keys = swapped ? SORT_KEY_OUT : SORT_KEY;
+    int indexes = swapped ? SORT_INDEX_OUT : SORT_INDEX;
+    sortEqualKeyRuns(entries, n, keys, indexes);
+    gatherSorted(entries, n, indexes);
+  }
+
+  private long sortKey(Level entries, int i) {
+    long node = (entries.get(TABLE, i) << offsetBits) | entries.get(OFFSET, i);
+    return (node << sourceBits) | entries.get(SOURCE, i);
+  }
+
+  /** One stable counting pass over the digit of {@code key - min} at {@code shift}. */
+  private void radixPass(
+      int n, long min, int shift, int keysIn, int indexesIn, int keysOut, int indexesOut) {
+    int[] counts = radixCounts;
+    int mask = counts.length - 1;
+    java.util.Arrays.fill(counts, 0);
+    for (int i = 0; i < n; i++)
+      counts[(int) ((sortScratch.get(keysIn, i) - min) >>> shift) & mask]++;
+    int sum = 0;
+    for (int d = 0; d < counts.length; d++) {
+      int count = counts[d];
+      counts[d] = sum;
+      sum += count;
+    }
+    for (int i = 0; i < n; i++) {
+      long key = sortScratch.get(keysIn, i);
+      int at = counts[(int) ((key - min) >>> shift) & mask]++;
+      sortScratch.put(keysOut, at, key);
+      sortScratch.put(indexesOut, at, sortScratch.get(indexesIn, i));
+    }
+  }
+
+  /** Orders every run of equal packed keys by the state values, as {@link Level#compare} does. */
+  private void sortEqualKeyRuns(Level entries, int n, int keys, int indexes) {
+    int from = 0;
+    while (from < n) {
+      long key = sortScratch.get(keys, from);
+      int end = from + 1;
+      while (end < n && sortScratch.get(keys, end) == key) end++;
+      if (end - from > INSERTION_MAX) {
+        heapSortIndexes(entries, indexes, from, end);
+      } else if (end - from > 1) {
+        insertionSortIndexes(entries, indexes, from, end);
+      }
+      from = end;
+    }
+  }
+
+  private void insertionSortIndexes(Level entries, int indexes, int from, int end) {
+    for (int i = from + 1; i < end; i++) {
+      long moving = sortScratch.get(indexes, i);
+      int j = i - 1;
+      while (j >= from && entries.compare((int) sortScratch.get(indexes, j), (int) moving) > 0) {
+        sortScratch.put(indexes, j + 1, sortScratch.get(indexes, j));
+        j--;
+      }
+      sortScratch.put(indexes, j + 1, moving);
+    }
+  }
+
+  private void heapSortIndexes(Level entries, int indexes, int from, int end) {
+    int count = end - from;
+    for (int root = count / 2 - 1; root >= 0; root--)
+      siftIndexes(entries, indexes, from, root, count);
+    for (int last = count - 1; last > 0; last--) {
+      long top = sortScratch.get(indexes, from);
+      sortScratch.put(indexes, from, sortScratch.get(indexes, from + last));
+      sortScratch.put(indexes, from + last, top);
+      siftIndexes(entries, indexes, from, 0, last);
+    }
+  }
+
+  private void siftIndexes(Level entries, int indexes, int from, int root, int count) {
+    while (true) {
+      int child = 2 * root + 1;
+      if (child >= count) return;
+      if (child + 1 < count
+          && entries.compare(
+                  (int) sortScratch.get(indexes, from + child),
+                  (int) sortScratch.get(indexes, from + child + 1))
+              < 0) child++;
+      long rootIndex = sortScratch.get(indexes, from + root);
+      long childIndex = sortScratch.get(indexes, from + child);
+      if (entries.compare((int) rootIndex, (int) childIndex) >= 0) return;
+      sortScratch.put(indexes, from + root, childIndex);
+      sortScratch.put(indexes, from + child, rootIndex);
+      root = child;
+    }
+  }
+
+  /** Writes the entries in sorted order into {@link #sorted} and exchanges the two buffers. */
+  private void gatherSorted(Level entries, int n, int indexes) {
+    sorted.ensure(n);
+    for (int c = 0; c < COLUMNS; c++) {
+      for (int i = 0; i < n; i++)
+        sorted.put(c, i, entries.get(c, (int) sortScratch.get(indexes, i)));
+    }
+    sorted.size = n;
+    entries.exchange(sorted);
   }
 
   /**
@@ -1120,6 +1295,8 @@ public final class TimeRespectingSearch implements AutoCloseable {
       for (Level buffer : levelBuffers) buffer.close();
       emissions.close();
       ordered.close();
+      sortScratch.close();
+      sorted.close();
       bound.close();
       release(parents);
     } finally {
@@ -1214,6 +1391,22 @@ public final class TimeRespectingSearch implements AutoCloseable {
       put(EMITTED_OFFSET, i, offset);
       put(EMITTED_MULTIPLICITY, i, multiplicity);
       put(EMITTED_LEVEL, i, length);
+    }
+
+    /** Exchanges buffers and sizes with {@code other}, a level of the same columns. */
+    void exchange(Level other) {
+      ScratchBuffers.Allocation allocation = this.allocation;
+      MemorySegment data = this.data;
+      int size = this.size;
+      int capacity = this.capacity;
+      this.allocation = other.allocation;
+      this.data = other.data;
+      this.size = other.size;
+      this.capacity = other.capacity;
+      other.allocation = allocation;
+      other.data = data;
+      other.size = size;
+      other.capacity = capacity;
     }
 
     void copy(int from, int to) {

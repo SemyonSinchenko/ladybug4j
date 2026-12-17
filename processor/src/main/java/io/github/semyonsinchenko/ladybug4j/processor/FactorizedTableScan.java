@@ -218,24 +218,24 @@ public final class FactorizedTableScan implements PhysicalOperator {
   @Override
   public OperatorSharedState createSharedState(ExecutionContext context) {
     if (sources.size() > 1) {
-      List<RowBuffer> tables = new java.util.ArrayList<>();
+      List<AccumulatedTables> arms = new java.util.ArrayList<>();
       for (RowBufferSource source : sources) {
-        tables.addAll(((RowBufferSource) context.sharedState(source.producer().id())).finalized());
+        arms.add(((RowBufferSource) context.sharedState(source.producer().id())).accumulated());
       }
-      return new RowRanges(tables, null, false, context.vectorCapacity());
+      return new RowRanges(AccumulatedTables.concat(arms), false, context.vectorCapacity());
     }
     return ranges((RowBufferSource) context.sharedState(child.producer().id()), context);
   }
 
   /** The ranges of the finalized tables {@code collected} holds, morseled as this scan reads. */
   RowRanges ranges(RowBufferSource collected, ExecutionContext context) {
-    return shape == null
-        ? new RowRanges(collected.finalized(), null, nullRowWhenEmpty, context.vectorCapacity())
-        : new RowRanges(
-            collected.finalized(),
-            collected.factorized(),
-            nullRowWhenEmpty,
-            tuplesPerMorsel(collected.factorized(), context.vectorCapacity()));
+    AccumulatedTables tables = collected.accumulated();
+    return new RowRanges(
+        tables,
+        nullRowWhenEmpty,
+        shape == null
+            ? context.vectorCapacity()
+            : tuplesPerMorsel(tables, context.vectorCapacity()));
   }
 
   /**
@@ -244,13 +244,13 @@ public final class FactorizedTableScan implements PhysicalOperator {
    * hands out one tuple per morsel; a morsel of about a vector's rows keeps the dispenser off the
    * per-batch path, as the dense scan's ranges do.
    */
-  private static int tuplesPerMorsel(List<FactorizedTable> tables, int capacity) {
+  private int tuplesPerMorsel(AccumulatedTables tables, int capacity) {
     long tuples = 0;
-    long[] listRows = new long[tables.isEmpty() ? 0 : tables.getFirst().shape().listGroups()];
-    for (FactorizedTable table : tables) {
-      tuples += table.tuples().rows();
+    long[] listRows = new long[shape.listGroups()];
+    for (int t = 0; t < tables.size(); t++) {
+      tuples += tables.rows(t);
       for (int g = 0; g < listRows.length; g++) {
-        listRows[g] += table.list(g).rows();
+        listRows[g] += tables.listRows(t, g);
       }
     }
     if (tuples == 0) {
@@ -296,11 +296,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
    */
   static final class RowRanges implements OperatorSharedState {
 
-    private final List<RowBuffer> tables;
-
-    /** The factorized tables whose tuple buffers {@link #tables} are, or {@code null}. */
-    private final List<FactorizedTable> factorized;
-
+    private final AccumulatedTables tables;
     private final int morselRows;
     private final long[] rangeEnds;
     private final AtomicLong cursor = new AtomicLong();
@@ -310,19 +306,13 @@ public final class FactorizedTableScan implements PhysicalOperator {
      */
     private final java.util.concurrent.atomic.AtomicBoolean nullRow;
 
-    RowRanges(
-        List<RowBuffer> tables,
-        List<FactorizedTable> factorized,
-        boolean nullRowWhenEmpty,
-        int morselRows) {
+    RowRanges(AccumulatedTables tables, boolean nullRowWhenEmpty, int morselRows) {
       this.tables = tables;
-      this.factorized = factorized;
       this.morselRows = morselRows;
       this.rangeEnds = new long[tables.size()];
       long rangeCount = 0;
       for (int t = 0; t < tables.size(); t++) {
-        rangeCount =
-            Math.addExact(rangeCount, (tables.get(t).rows() + morselRows - 1) / morselRows);
+        rangeCount = Math.addExact(rangeCount, (tables.rows(t) + morselRows - 1) / morselRows);
         rangeEnds[t] = rangeCount;
       }
       this.emptyNullRow = nullRowWhenEmpty && rangeCount == 0;
@@ -373,14 +363,14 @@ public final class FactorizedTableScan implements PhysicalOperator {
 
     /** The rows of {@code range}, which starts at {@code start} of {@code table}. */
     int count(int table, long start) {
-      return (int) Math.min(morselRows, tables.get(table).rows() - start);
+      return (int) Math.min(morselRows, tables.rows(table) - start);
     }
 
     /** The rows of every table, plus the row of nulls of an empty optional accumulate. */
     long rows() {
       long rows = nullRow.get() ? 1 : 0;
-      for (RowBuffer table : tables) {
-        rows += table.rows();
+      for (int t = 0; t < tables.size(); t++) {
+        rows += tables.rows(t);
       }
       return rows;
     }
@@ -400,12 +390,36 @@ public final class FactorizedTableScan implements PhysicalOperator {
   /**
    * The worker state that reads {@code ranges} into this scan's output chunks, profiled as operator
    * {@code operatorId}. A source claims morsels and reports exhaustion; a reader inside another
-   * operator, such as a cross product's build scan, does neither.
+   * operator, such as a cross product's build scan, does neither, and holds every spilled run of
+   * the table in memory while it lives, as it reads the whole table once per probe batch.
    */
   StreamingState reader(WorkerContext worker, RowRanges ranges, int operatorId, boolean source) {
+    AccumulatedTables.Reader access =
+        ranges.tables.reader(worker.governor(), worker.execution().queryScope());
+    try {
+      if (!source) {
+        access.holdAll();
+      }
+      return reader(worker, ranges, access, operatorId, source);
+    } catch (RuntimeException | Error failure) {
+      try {
+        access.close();
+      } catch (RuntimeException e) {
+        failure.addSuppressed(e);
+      }
+      throw failure;
+    }
+  }
+
+  private StreamingState reader(
+      WorkerContext worker,
+      RowRanges ranges,
+      AccumulatedTables.Reader access,
+      int operatorId,
+      boolean source) {
     List<VectorLayout> layouts = outputLayouts();
     if (shape != null) {
-      return perTuple(worker, layouts, ranges, operatorId, source);
+      return perTuple(worker, layouts, ranges, access, operatorId, source);
     }
     DataChunk chunk = worker.chunk(chunks[0]);
     ValueVector[] outputs = VectorLayouts.install(chunk, layouts, worker);
@@ -457,7 +471,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
           pendingOffset = 0;
         }
         chunk.reset(rows);
-        long copied = ranges.tables.get(table).copyRows(start + offset, rows, vectors, readers);
+        long copied = access.tuples(table).copyRows(start + offset, rows, vectors, readers);
         profile.add(QueryProfile.Metric.BYTES_COPIED, operatorId, copied);
         profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, rows);
         profile.add(
@@ -470,6 +484,11 @@ public final class FactorizedTableScan implements PhysicalOperator {
       @Override
       public void close() {
         RuntimeException failure = RowBuffer.closeReaders(readers, null);
+        try {
+          access.close();
+        } catch (RuntimeException e) {
+          failure = Cleanup.attach(failure, e);
+        }
         if (failure != null) {
           throw failure;
         }
@@ -491,6 +510,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
       WorkerContext worker,
       List<VectorLayout> layouts,
       RowRanges ranges,
+      AccumulatedTables.Reader access,
       int operatorId,
       boolean source) {
     DataChunk[] outputs = new DataChunk[chunks.length];
@@ -523,7 +543,8 @@ public final class FactorizedTableScan implements PhysicalOperator {
         singleStateVectors[next++] = columns[c];
       }
     }
-    return new TupleState(worker, ranges, outputs, columns, singleStateVectors, operatorId, source);
+    return new TupleState(
+        worker, ranges, access, outputs, columns, singleStateVectors, operatorId, source);
   }
 
   /**
@@ -533,6 +554,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
   private final class TupleState extends StreamingState {
 
     private final RowRanges ranges;
+    private final AccumulatedTables.Reader access;
     private final boolean source;
     private final DataChunk[] outputs;
     private final ValueVector[] columns;
@@ -557,6 +579,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
     TupleState(
         WorkerContext worker,
         RowRanges ranges,
+        AccumulatedTables.Reader access,
         DataChunk[] outputs,
         ValueVector[] columns,
         ValueVector[] singleStateVectors,
@@ -565,6 +588,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
       super(operatorId, worker);
       this.source = source;
       this.ranges = ranges;
+      this.access = access;
       this.metrics = worker.governor().metrics();
       this.outputs = outputs;
       this.columns = columns;
@@ -611,7 +635,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
             return nullRow();
           }
           int index = ranges.table(range);
-          table = ranges.factorized.get(index);
+          table = access.table(index);
           tuple = ranges.start(range, index);
           morselEnd = tuple + ranges.count(index, tuple);
           if (source) {
@@ -725,6 +749,11 @@ public final class FactorizedTableScan implements PhysicalOperator {
         if (readers != null) {
           failure = RowBuffer.closeReaders(readers, failure);
         }
+      }
+      try {
+        access.close();
+      } catch (RuntimeException e) {
+        failure = Cleanup.attach(failure, e);
       }
       if (failure != null) {
         throw failure;

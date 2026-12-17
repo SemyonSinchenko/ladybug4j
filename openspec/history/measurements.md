@@ -2268,3 +2268,111 @@ Intersection candidates (D4), LSQB, 2 rounds, last runs in ms (native q2 1.75 s,
 | q3 | two intersections (cost 1.60M) | 2,704 / 2,702 | 2,032 / 1,984 |
 
 Lookup join over a filtered inner (D5, not kept), LDBC, 2 rounds of 25 runs, medians of runs 6-25, prototype/base: q01 1.84 / 2.37, q02 1.10 / 1.19, q04 0.53 / 0.89, q06 1.00 / 0.70, q12 1.12 / 1.51, q29 0.84 / 0.59, s-ic03 0.87 / 1.20 at 1 / 8 workers; nine other changed plans within 0.8-1.25.
+
+### 013-3 — aggregate keys by node ID, count extend trees (2026-12-17)
+Scope: AWS host C (c7i.4xlarge, C1E/C6 off), Temurin 25.0.4.1, SF1, warm JVM in jshell over the bench jar (not the matrix runner), two interleaved JVM rounds, medians of the last 8 of 12 runs, one session, no native cell; indicative only.
+
+`AggregateKeysByNodeId` (LDBC; bi03 and ic12 do not fire and are the noise check):
+
+| Query | 1 worker off / on ms | ratio | 8 workers off / on ms | ratio |
+|---|---|---|---|---|
+| q19 | 34.5 / 26.4 | 0.76 | 8.2 / 4.0 | 0.49 |
+| bi02 | 164.9 / 94.4 | 0.57 | 35.3 / 35.5 | 1.00 |
+| bi04 | 3238 / 2187 | 0.68 | 769 / 523 | 0.68 |
+| ic04 | 79.1 / 30.8 | 0.39 | 32.2 / 18.8 | 0.58 |
+| bi03 | 15.4 / 15.6 | 1.02 | 6.7 / 5.8 | 0.86 |
+| ic12 | 178.4 / 175.4 | 0.98 | 162.2 / 159.9 | 0.99 |
+
+Hand-written ID-only upper bound (host A, rows differ), original to ID-only ms at 1 / 8 workers: bi02 196 to 92 / 44 to 29, bi04 3430 to 1400 / 736 to 200, ic04 88 to 33 / 39 to 17, bi03 21 to 18 / 20 to 13.
+
+`CountExtendTrees` (LSQB; native from the 005 matrix, another session: q4 102 / 15 ms, q7 6558 / 1030 ms):
+
+| Query | 1 worker off / on ms | ratio | 8 workers off / on ms | ratio |
+|---|---|---|---|---|
+| q4 (4-hop star) | 251 / 82 | 0.33 | 37.3 / 14.8 | 0.40 |
+| 3-hop star | 154 / 59 | 0.38 | 22.5 / 11.6 | 0.52 |
+| q7 (two optional leaves) | 9172 / 79 | 0.009 | 1631 / 14.1 | 0.009 |
+| q1 (not fired) | 220 / 223 | 1.01 | 36.3 / 53.8 | warm-up order effect; alone 52-55 / 52-54 |
+
+### 013-4 — adaptive conjunct order (2026-12-17)
+Scope: AWS host C (c7i.4xlarge, C1E/C6 off), Temurin 25.0.4.1, temporal-medium, plain JVM over the bench jar, default (interpreted) codegen mode, warm, 6 runs per query and JVM, median of the last three, medians over three interleaved JVM rounds unless stated, one session, no native cell; indicative only. Result digests equal off and on.
+
+| Query | 1 worker off / on ms | ratio | 8 workers off / on ms | ratio |
+|---|---|---|---|---|
+| b01 | 6043 / 4000 | 0.66 | 804 / 545 | 0.68 |
+| b01 control | 5304 / 4496 | 0.85 | 713 / 622 | 0.87 |
+| b01 hand-ordered (window first) | 4130 / 3981 | 0.96 | 563 / 550 | 0.98 |
+| b02 (two rounds) | 40092 / 38870 | 0.97 | 5947 / 5805 | 0.98 |
+| b02 control (two rounds) | 63016 / 62414 | 0.99 | 8665 / 8537 | 0.99 |
+| a05, not fired (two rounds) | 430 / 429 | 1.00 | 62 / 70 | 1.12 (one 79 ms round; same plan) |
+
+Earlier orderings, b01 on/off at 1 / 8 workers: per-conjunct cost over rejection 0.84 / 0.85; pass-fraction seed plus swap trials 0.84 / 0.86, hand-ordered b01 1.21 / 1.24.
+
+### 013-5 — every node table split into morsels per thread (2026-12-17)
+Scope: AWS host A (c7i.4xlarge, C1E/C6 off), Temurin 25.0.4.1, LSQB SF1, LDBC SF1 and the scenario set (medium), plain JVM over the bench jar, default codegen mode, warm, 6 runs per query and JVM, median of the last three, medians over two (8 workers LDBC/scenario: three) interleaved JVM rounds, one session, no native cell; indicative only. Row counts equal off and on.
+
+| Cell | queries | geomean on/off | notes |
+|---|---|---|---|
+| 1 worker, all suites | 75 | 0.993 | outside 0.92-1.08 only queries of 1-24 ms |
+| 8 workers, LSQB | 9 | 1.00 | 0.95-1.05 |
+| 8 workers, LDBC SF1 and scenario | 84 | 0.946 | `str-regex` 0.67, `node-decimal` 0.69, `hub-project-1e-4` 0.70, `edge-group-city` 0.72, q13 0.74, `node-bool` 0.76, bi05 0.78, bi01 0.78; q27 1.40, q26 1.30, q29 1.22, ic08 1.21 (1-3 ms) |
+
+Forced morsel sizes (scratch tree, 8 workers, ratio to default): 2,048 rows q4 0.90, `node-bool` 0.73, q12 1.40; 16,384 rows q05 0.59, LSQB q6 4.22, bi04 4.58.
+
+### 037 — generated and owned node-scan predicates (2026-12-17)
+Scope: AWS host C (c7i.4xlarge, C1E/C6 off), Temurin 25.0.4.1, `scenario-medium`, bench jar, warm, three interleaved rounds of ten runs per jar (013-5 jar first), medians of the round medians, 15 queries (scenario node and string queries, controls `edge-aml-math`, `hub-sparse-1e-1-d01`, `node-case`, probes `u1`, `u3`, `u4`), one session, no noise cell, no native cell; indicative only. Ratio 037/013-5.
+
+| mode, workers | geomean | notable |
+|---|---|---|
+| eager, 1 | 0.86 | node-decimal 0.58, node-double 0.68, node-deep-int 0.72, str-prefix-unique 0.80, node-bool 0.83, u4 0.85; node-case 1.09 |
+| eager, 8 | 0.86 | str-prefix-unique 0.55, str-eq-utf8 0.60, str-contains-unique 0.75, node-int128-filter 0.76; node-bool 1.09 |
+| interpreted, 1 | 1.01 | node-bool 0.90, node-deep-int 0.91; u1 1.17, u4 1.43 (sequence-dependent) |
+| interpreted, 8 | 1.04 | node-deep-int 0.86; u1 1.49, u4 1.39 (sequence-dependent) |
+
+Own-all prototype vs kernels-only tree, eager: 0.96 / 0.88 at 1 / 8 workers, u1 1.21-1.25, u4 1.02-1.07.
+
+### 038 — dictionary evaluation of string scan predicates (2026-12-17)
+Scope: as 037 (host C, `scenario-medium`, three interleaved rounds of ten runs, one session); ratio 038/037.
+
+| mode, workers | `str-eq-utf8` | `str-prefix-unique` | `str-contains-unique` | others |
+|---|---|---|---|---|
+| eager, 1 | 0.38 | 0.99 | 0.99 | 1.00-1.08 |
+| eager, 8 | 0.49 | 1.06 | 1.02 | 0.98-1.09 |
+| interpreted, 1 | 0.39 | 1.00 | 0.99 | 0.98-1.00 |
+| interpreted, 8 | 0.40 | 0.97 | 0.90 | 0.90-1.02 |
+
+Without the segment-metadata decline the nearly unique columns took 1.04-1.50.
+
+### 039 — radix level sort in time-respecting steps (2026-12-17)
+Scope: AWS host C (c7i.4xlarge, C1E/C6 off), Temurin 25.0.4.1, temporal medium, 1 worker, interpreted, two rounds; ratio 039/038.
+
+| queries | ratio |
+|---|---|
+| c01, c02, c04, c05, c07, c08 (path queries, about 3.8 s) | 0.79-0.80 |
+| c03, c06, c09 (endpoint queries, about 46 ms) | 0.88-1.05 (noise) |
+
+Profile of the 038 path queries: decode 37 %, decode headers 14 %, level heapsort 19 %, edge predicate 5 %.
+
+### 040 — accumulated tables spill (2026-12-17)
+Scope: AWS host C, `attribution-040` (LSQB SF1, LDBC-shaped SF1), 4 workers, interpreted, `-Xmx2g`, one round per tree; exec = execution high water, closed = closed-but-unreleased region bytes.
+
+| cell | q7 039 | q7 040 | q8 039 | q8 040 |
+|---|---|---|---|---|
+| 4 GiB spill | 2.95 s, exec 2034 MB, closed 1714 MB | 3.25 s, exec 1329 MB, closed 4 MB | 2.91 s, closed 1268 MB | 3.09 s, closed 8 MB |
+| 1 GiB spill | fails | 3.46 s, 369 MB spilled | fails | 3.15 s, 187 MB spilled |
+| 1 GiB spill, no region | fails | 3.50 s | 2.94 s | 3.13 s |
+| default / 4 GiB no spill | 2.57 s | 2.54-2.56 s | 2.64 s | 2.59-2.60 s |
+
+LDBC-shaped ic01, ic05, ic06, ic07, ic09: same outcomes on both trees (ic09 fails only at 1 GiB without spilling), ic06 at most 295 MB in every cell.
+
+### 041 — execution region cap counts handed-out bytes (2026-12-17)
+Scope: AWS host C (c7i.4xlarge, C1E and C6 disabled), `attribution-040` (LSQB SF1, LDBC-shaped SF1), 4 workers, interpreted, `-Xmx2g`, one round per tree, 040 tree then 041 tree the same day; closed = closed-but-unreleased region bytes.
+
+| cell | query | closed | execution high water | peak RSS | arena closes / execution | median |
+|---|---|---|---|---|---|---|
+| 4 GiB, spilling off | LSQB q7 | 1,991 -> 1,024 MB | 2,453 -> 1,876 MB | 3,020 -> 2,535 MB | 1,279 -> 1,636 | 2,560 -> 2,731 ms |
+| 4 GiB, spilling off | LSQB q8 | 1,620 -> 1,024 MB | 1,741 -> 1,757 MB | 2,134 -> 2,140 MB | 33 -> 615 | 2,604 -> 2,668 ms |
+| 1 GiB, spilling off | LDBC ic05 | 270 -> 256 MB | 860 -> 861 MB | | 487 -> 592 | 2,195 -> 2,144 ms |
+| default | LSQB q7 | 2,464 -> 2,464 MB | 2,566 -> 2,566 MB | | 99 -> 99 | 2,536 -> 2,694 ms |
+
+Spilling on: closed bytes 4-52 MB on both trees, arena closes equal within one per execution (q7 4 GiB 8,304 -> 8,287). Every checksum equal.

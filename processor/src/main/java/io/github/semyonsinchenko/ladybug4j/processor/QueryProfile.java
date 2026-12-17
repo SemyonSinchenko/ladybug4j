@@ -111,6 +111,11 @@ public final class QueryProfile {
      */
     PREDICATE_ROWS_DROPPED,
     /**
+     * Dictionary entries a node scan evaluated a string predicate on in place of its rows, each
+     * once per segment.
+     */
+    PREDICATE_DICTIONARY_VALUES,
+    /**
      * Committed edges of served bound nodes an extend never read because a temporal adjacency
      * proved them outside its owned window.
      */

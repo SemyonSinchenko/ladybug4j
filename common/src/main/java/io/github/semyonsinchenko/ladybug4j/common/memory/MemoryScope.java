@@ -33,13 +33,17 @@ public final class MemoryScope implements AutoCloseable {
   private final String name;
   private final ScopeRole role;
   private final MemoryScope parent;
-  private final List<MemoryScope> children = new ArrayList<>();
+  // Open children only: a closing child unregisters itself, so scopes created per run or per block
+  // do not accumulate in a long-lived parent.
+  private final ResidentSlots<MemoryScope> children = new ResidentSlots<>();
   private final ResidentSlots<MemoryOwner> owners = new ResidentSlots<>();
   private final ResidentSlots<BufferLease> leases = new ResidentSlots<>();
   private final List<WorkerMemoryCredit> credits = new ArrayList<>();
   // Written under this scope's lock; volatile so that isClosed, called per scan batch, reads it
   // without taking the lock.
   private volatile boolean closed;
+  // This scope's slot in its parent's children; guarded by the parent's monitor.
+  private int parentSlot = -1;
   // Every owner allocated in this scope or a child created after marking is
   // spillable state, so it never joins an execution region.
   private volatile boolean spillable;
@@ -60,7 +64,7 @@ public final class MemoryScope implements AutoCloseable {
     ensureOpen();
     MemoryScope child = new MemoryScope(name, role, this);
     child.spillable = spillable;
-    children.add(child);
+    child.parentSlot = children.add(child);
     return child;
   }
 
@@ -93,9 +97,9 @@ public final class MemoryScope implements AutoCloseable {
     return closed;
   }
 
-  /** The child scopes in registration order; diagnostic only. */
+  /** The open child scopes in registration order; diagnostic only. */
   public synchronized List<MemoryScope> children() {
-    return List.copyOf(children);
+    return List.copyOf(children.inRegistrationOrder());
   }
 
   /** The number of leases currently registered; diagnostic only. */
@@ -230,12 +234,15 @@ public final class MemoryScope implements AutoCloseable {
         return;
       }
       closed = true;
-      childrenToClose = List.copyOf(children);
+      childrenToClose = children.inRegistrationOrder();
       children.clear();
       ownersToClose = owners.inRegistrationOrder();
       owners.clear();
       creditsToClose = List.copyOf(credits);
       credits.clear();
+    }
+    if (parent != null) {
+      parent.childClosing(this);
     }
     // Close children first (reverse registration order), then owners (reverse registration order),
     // keeping the first failure as the root and attaching the rest as suppressed diagnostics.
@@ -267,6 +274,10 @@ public final class MemoryScope implements AutoCloseable {
     if (!leakedAllocations.isEmpty() && role != ScopeRole.RESULT) {
       throw new MemoryLeakException(name, leakedAllocations);
     }
+  }
+
+  private synchronized void childClosing(MemoryScope child) {
+    children.remove(child.parentSlot, child);
   }
 
   /**

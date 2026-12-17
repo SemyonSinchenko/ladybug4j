@@ -1,7 +1,7 @@
 {
  "schema": "ladybug4j.matrix-plan/1",
  "name": "ldbc-shapes-sf1",
- "description": "LDBC-shaped multi-hop and whole-graph queries at SF1 with SF1 parameters: native and Ladybug4j at 1, 4 and 8 workers, a noise cell, adaptive at 4. ic03 (no result in 2 minutes at SF0.1) and ic13 (fails in Ladybug4j) are left out of the timing cells.",
+ "description": "LDBC-shaped multi-hop and whole-graph queries at SF1 with SF1 parameters: native and Ladybug4j at 1, 4 and 8 workers, a noise cell, adaptive at 4. ic03 (no result in 2 minutes at SF0.1) is left out of the timing cells.",
  "rounds": 4,
  "windows": {
   "warmupMin": "10s",
@@ -27,6 +27,7 @@
     "ic09-fof-recent-comments",
     "ic11-fof-job-referral",
     "ic12-friend-expert-replies",
+    "ic13-shortest-path",
     "bi01-comment-length-buckets",
     "bi02-tag-window",
     "bi03-top-commenters",

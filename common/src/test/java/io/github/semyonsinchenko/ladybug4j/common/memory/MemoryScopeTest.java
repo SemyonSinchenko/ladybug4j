@@ -172,6 +172,31 @@ class MemoryScopeTest {
   }
 
   @Test
+  void closedChildrenLeaveTheirParentAndTheRestStillCloseWithIt() {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryScope parent = MemoryScope.create("operator", ScopeRole.QUERY);
+      MemoryScope kept = null;
+      MemoryOwner keptOwner = null;
+      for (int i = 0; i < 10_000; i++) {
+        MemoryScope run = parent.createChild("run-" + i, ScopeRole.SINK);
+        if (i == 5_000) {
+          kept = run;
+          keptOwner = MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, run);
+        } else {
+          run.close();
+        }
+      }
+      assertEquals(List.of(kept), parent.children(), "only the open child stays registered");
+      parent.close();
+      assertTrue(kept.isClosed());
+      assertTrue(keptOwner.isClosed());
+      assertEquals(0, allocator.getAllocatedMemory());
+      governor.close();
+    }
+  }
+
+  @Test
   void transferRequiresAResultScope() {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);

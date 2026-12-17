@@ -154,13 +154,27 @@ final class FactorizedTable implements AutoCloseable {
       MemoryGovernor governor,
       MemoryScope scope,
       long initialRows) {
+    return create(shape, payloadLayouts, governor, scope, initialRows, false);
+  }
+
+  /**
+   * As {@link #create(Shape, List, MemoryGovernor, MemoryScope, long)}; with {@code spillable},
+   * every buffer packs Booleans into bits, so the table can be written to a spill file.
+   */
+  static FactorizedTable create(
+      Shape shape,
+      List<VectorLayout> payloadLayouts,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      long initialRows,
+      boolean spillable) {
     RowBuffer[] lists = new RowBuffer[shape.listGroups()];
     RowBuffer tuples = null;
     try {
-      tuples = new RowBuffer(shape.tupleLayouts(payloadLayouts), governor, scope, initialRows);
+      tuples = buffer(shape.tupleLayouts(payloadLayouts), governor, scope, initialRows, spillable);
       for (int g = 0; g < lists.length; g++) {
         lists[g] =
-            new RowBuffer(shape.listLayouts(payloadLayouts, g), governor, scope, initialRows);
+            buffer(shape.listLayouts(payloadLayouts, g), governor, scope, initialRows, spillable);
       }
       return new FactorizedTable(shape, tuples, lists);
     } catch (RuntimeException | Error failure) {
@@ -177,8 +191,36 @@ final class FactorizedTable implements AutoCloseable {
     }
   }
 
+  private static RowBuffer buffer(
+      List<VectorLayout> layouts,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      long initialRows,
+      boolean spillable) {
+    return spillable
+        ? RowBuffer.forSpillableAccumulate(layouts, governor, scope, initialRows)
+        : new RowBuffer(layouts, governor, scope, initialRows);
+  }
+
+  /** A table over buffers read back from a spill file; it takes them over. */
+  static FactorizedTable restored(Shape shape, RowBuffer tuples, RowBuffer[] lists) {
+    if (lists.length != shape.listGroups()) {
+      throw new IllegalArgumentException("one list buffer per list group");
+    }
+    return new FactorizedTable(shape, tuples, lists.clone());
+  }
+
   Shape shape() {
     return shape;
+  }
+
+  /** The governed bytes of every buffer of the table. */
+  long allocatedBytes() {
+    long total = tuples.allocatedBytes();
+    for (RowBuffer list : lists) {
+      total += list.allocatedBytes();
+    }
+    return total;
   }
 
   /** The tuple buffer: one row per stored tuple. */

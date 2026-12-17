@@ -48,7 +48,7 @@ import java.util.Set;
  * state per (table, direction) and reuses it for every bound batch, and holds at most one
  * temporal-adjacency pin per scan, released at the next morsel and at close.
  */
-public final class ScanRelTable implements PhysicalOperator {
+public final class ScanRelTable implements PredicateScan {
 
   /**
    * The temporal adjacency one scan reads through: the structure's slot key and the owned window in
@@ -369,6 +369,7 @@ public final class ScanRelTable implements PhysicalOperator {
    * domain: the scan evaluates a stage over rows {@code [0, count)} of its decoded window, or, for
    * a stage over bound-side values, over each served parent's rows with that parent selected.
    */
+  @Override
   public List<ExpressionStageRegion> predicateStages() {
     List<ExpressionStageRegion> regions = new ArrayList<>();
     List<Integer> scope = new ArrayList<>(outputScope.length);

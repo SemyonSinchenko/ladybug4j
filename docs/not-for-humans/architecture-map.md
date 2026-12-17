@@ -415,6 +415,7 @@ native counterpart to claim.
 | `LBJ-optimizer-rule-generated-top-k` | `optimizer.GeneratedTopK` | JVM-specific (change 136) | opt-in rule marking top-k order-bys for the generated top-k stage |
 | `LBJ-optimizer-rule-aggregate-keys-by-node-id` | `optimizer.AggregateKeysByNodeId` | JVM-specific (change 013-3) | opt-in rule grouping an aggregate keyed by `STRING` node properties by the node's internal ID, joining the keys once per group |
 | `LBJ-optimizer-rule-count-extend-trees` | `optimizer.CountExtendTrees` | JVM-specific (change 013-3; native counts linear chains only) | opt-in rule counting a keyless `COUNT(*)` over a tree of extensions as a `COUNT_EXTEND_CHAIN` of tree hops |
+| `LBJ-optimizer-rule-adaptive-conjunct-order` | `optimizer.AdaptiveConjunctOrder` | JVM-specific (change 013-4; native evaluates filters in plan order) | opt-in rule marking runs of adjacent error-free filters, evaluated by `processor.AdaptiveFilter` in an observed order |
 | `LBJ-optimizer-optimized-plan` | `optimizer.OptimizedPlan` | JVM-specific (native optimizes the plan in place) | plan with estimates and trace |
 | `LBJ-optimizer-planner-statistics` | `optimizer.PlannerStatistics` | `PlannerTableStats` in `src/include/storage/stats/planner_stats.h` | immutable snapshot-tagged statistics |
 | `LBJ-optimizer-cardinality-estimator` | `optimizer.CardinalityEstimator` | `src/planner/join_order/cardinality_estimator.cpp`, `src/optimizer/cardinality_updater.cpp` | planner and final estimates |
@@ -541,7 +542,8 @@ native counterpart to claim.
 | `LBJ-processor-physical-plan` | `processor.PhysicalPlan` | `src/include/processor/physical_plan.h` | mapped physical plan |
 | `LBJ-processor-pipeline` | `processor.Pipeline` | pipeline decomposition in `src/processor` | execution structure |
 | `LBJ-processor-region-stage` | `processor.RegionStage` | JVM-specific (no native counterpart) | replaces the operator instances of one bound expression-stage region |
-| `LBJ-processor-scan-predicate-kernel` | `processor.ScanPredicateStage` | JVM-specific (no native counterpart) | the generated kernel of one owned predicate stage of an extend |
+| `LBJ-processor-scan-predicate-kernel` | `processor.ScanPredicateStage` | JVM-specific (no native counterpart) | the generated kernel of one predicate stage of a node scan or an extend |
+| `LBJ-processor-predicate-scan` | `processor.PredicateScan` | JVM-specific (no native counterpart) | a node or relationship scan that lists its predicate stages for code generation |
 | `LBJ-processor-stage-bindings` | `processor.StageBindings` | JVM-specific (no native counterpart) | the region stages one execution uses |
 | `LBJ-processor-region-status-source` | `processor.RegionStatusSource` | JVM-specific (no native counterpart) | the live status, compile time, and queue wait of one adaptive region |
 | `LBJ-processor-operator-stage` | `processor.OperatorStage` | JVM-specific (no native counterpart) | the generated per-type row work of a hash, aggregate or top-k operator |

@@ -5,18 +5,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.spill.MemoryPlanner;
+import io.github.semyonsinchenko.ladybug4j.common.spill.QueryMemoryPlan;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillManager;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillOptions;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * An accumulate whose payloads lie in several groups stores one factorized tuple per input batch,
@@ -29,6 +37,8 @@ import org.junit.jupiter.api.Timeout;
 class FactorizedAccumulateTest {
 
   private final MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+
+  @TempDir Path spillRoot;
 
   private static final FactorizedTable.Shape TWO_LISTS =
       new FactorizedTable.Shape(new int[0], new int[][] {{0}, {1}});
@@ -100,8 +110,20 @@ class FactorizedAccumulateTest {
   }
 
   private Outcome run(PhysicalPlan plan, ExecutionOptions options, TaskScheduler scheduler) {
+    return run(plan, options, scheduler, null);
+  }
+
+  /** Runs {@code plan}; with {@code memoryPlan}, the accumulate is a spillable consumer. */
+  private Outcome run(
+      PhysicalPlan plan,
+      ExecutionOptions options,
+      TaskScheduler scheduler,
+      QueryMemoryPlan memoryPlan) {
     try (MemoryScope scope = MemoryScope.create("factorized", ScopeRole.QUERY)) {
       ExecutionContext context = TestPlans.context(governor, scope, options);
+      if (memoryPlan != null) {
+        context.useMemoryPlan(memoryPlan);
+      }
       context.start(plan);
       try {
         for (Pipeline pipeline : plan.pipelines()) {
@@ -236,6 +258,60 @@ class FactorizedAccumulateTest {
             before = scheduler.workerAllocatedBytes();
             long manyBatches =
                 run(many, options, scheduler).profile().get(QueryProfile.Metric.BATCHES, 1);
+            long large = scheduler.workerAllocatedBytes() - before;
+            long batches = manyBatches - fewBatches;
+            assertTrue(batches >= 200, "batches " + batches);
+            return Math.max(0, (large - small) / batches);
+          });
+    }
+  }
+
+  /**
+   * With spilling on and room to spare, the accumulate appends through its spillable consumer,
+   * whose grant check runs at every block: the append and the scan of its runs stay within the same
+   * batch shell budget per extra input batch.
+   */
+  @Test
+  @Tag(AllocationBudget.TAG)
+  void theSpillableAppendAndScanStayWithinTheBatchShellBudget() {
+    PhysicalPlan few =
+        plan(
+            new TestPlans.NumberSource(0, 50, 300, SelectionForm.ALL, 3, 1, 0, null),
+            TWO_LISTS,
+            false);
+    PhysicalPlan many =
+        plan(
+            new TestPlans.NumberSource(0, 450, 300, SelectionForm.ALL, 3, 1, 0, null),
+            TWO_LISTS,
+            false);
+    ExecutionOptions options = ExecutionOptions.withThreads(1);
+    MemoryManager manager = new MemoryManager(1L << 32, 1L << 32, Duration.ofSeconds(5));
+    try (SpillManager spill = SpillManager.open(new SpillOptions(spillRoot, 0));
+        TaskScheduler scheduler = TaskScheduler.create(1)) {
+      MemoryPlanner planner = new MemoryPlanner(manager, spill, MemoryPlanner.Settings.defaults());
+      long[] executions = {0};
+      AllocationBudget.assertSteadyState(
+          "spillable factorized accumulate and tuple scan",
+          4 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES,
+          5,
+          () -> {
+            long before = scheduler.workerAllocatedBytes();
+            long fewBatches;
+            try (QueryMemoryPlan memoryPlan = planner.openQuery(governor, ++executions[0])) {
+              fewBatches =
+                  run(few, options, scheduler, memoryPlan)
+                      .profile()
+                      .get(QueryProfile.Metric.BATCHES, 1);
+            }
+            long small = scheduler.workerAllocatedBytes() - before;
+            before = scheduler.workerAllocatedBytes();
+            long manyBatches;
+            try (QueryMemoryPlan memoryPlan = planner.openQuery(governor, ++executions[0])) {
+              manyBatches =
+                  run(many, options, scheduler, memoryPlan)
+                      .profile()
+                      .get(QueryProfile.Metric.BATCHES, 1);
+            }
             long large = scheduler.workerAllocatedBytes() - before;
             long batches = manyBatches - fewBatches;
             assertTrue(batches >= 200, "batches " + batches);

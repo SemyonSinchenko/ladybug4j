@@ -246,8 +246,10 @@ class ListDifferentialTest {
         throw new AssertionError(query + " failed without an evaluation error", failure);
       }
       assertEquals(oracle.failure().nativeMessage(), evaluation.nativeMessage(), query);
-      // The in-memory scan keeps table order in one chunk, so a row's position is its id.
-      assertEquals(ids.get(oracle.failedRow()).intValue(), evaluation.row(), query + ": row");
+      // The table fits one decoded window in id order, and the scan takes every conjunct of
+      // these WHERE clauses: its source keeps only the rows they pass, so a row's position is
+      // its index among the kept rows, the oracle's row.
+      assertEquals(oracle.failedRow(), evaluation.row(), query + ": row");
       assertEquals(
           oracle.failedNode().span().startOffset(),
           evaluation.source().startOffset(),

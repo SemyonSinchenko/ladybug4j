@@ -181,7 +181,11 @@ class ClientSessionOpenOptionsTest {
   void optInOptimizerRulesAreSwitchedOnByName() {
     assertArrayEquals(
         new String[] {
-          "TimeRespectingOrderedSteps", "GeneratedTopK", "AggregateKeysByNodeId", "CountExtendTrees"
+          "TimeRespectingOrderedSteps",
+          "GeneratedTopK",
+          "AggregateKeysByNodeId",
+          "CountExtendTrees",
+          "AdaptiveConjunctOrder"
         },
         ClientSession.optInOptimizerRules());
     try (ClientSession session =

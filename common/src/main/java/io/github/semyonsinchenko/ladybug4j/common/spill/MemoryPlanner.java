@@ -193,8 +193,14 @@ public final class MemoryPlanner {
       return 0;
     }
     long share = waterFill(room(), caps)[self];
-    // The query's consumers of earlier pipelines keep their state; the new ones share the rest.
-    int existing = plan.consumers().size();
+    // The query's consumers still appending keep their state; the new ones share the rest. A
+    // consumer without an owner holds only sealed runs, which the new ones can spill.
+    int existing = 0;
+    for (SpillableConsumer consumer : plan.consumers()) {
+      if (consumer.owned()) {
+        existing++;
+      }
+    }
     return existing == 0 ? share : share * newConsumers / (existing + newConsumers);
   }
 

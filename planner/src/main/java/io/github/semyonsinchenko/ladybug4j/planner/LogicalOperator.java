@@ -786,7 +786,13 @@ public sealed interface LogicalOperator {
   }
 
   /** Native {@code LogicalFilter}: one {@code BOOL} conjunct. */
-  record Filter(BoundExpression predicate, LogicalOperator child, Schema schema)
+  /**
+   * {@code adaptiveOrder}: the opt-in rule {@code AdaptiveConjunctOrder} marked this error-free
+   * filter, so the physical mapper may evaluate it together with the marked filters next to it in
+   * an order observed at run time; it chooses the order, never the rows.
+   */
+  record Filter(
+      BoundExpression predicate, LogicalOperator child, Schema schema, boolean adaptiveOrder)
       implements LogicalOperator {
 
     public Filter {
@@ -795,8 +801,17 @@ public sealed interface LogicalOperator {
       schema = checked(schema, OperatorSchemas.filter(child.schema()), LogicalOperatorType.FILTER);
     }
 
+    public Filter(BoundExpression predicate, LogicalOperator child, Schema schema) {
+      this(predicate, child, schema, false);
+    }
+
     public Filter(BoundExpression predicate, LogicalOperator child) {
-      this(predicate, child, null);
+      this(predicate, child, null, false);
+    }
+
+    /** This filter marked for an adaptive conjunct order. */
+    public Filter withAdaptiveOrder() {
+      return new Filter(predicate, child, schema, true);
     }
 
     @Override
@@ -814,12 +829,12 @@ public sealed interface LogicalOperator {
       if (sameChildren(children(), children)) {
         return this;
       }
-      return new Filter(predicate, children.getFirst());
+      return new Filter(predicate, children.getFirst(), null, adaptiveOrder);
     }
 
     @Override
     public String printExpressions() {
-      return predicate.render();
+      return adaptiveOrder ? predicate.render() + " adaptiveOrder" : predicate.render();
     }
   }
 

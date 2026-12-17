@@ -36,6 +36,7 @@ final class EngineOptions {
           "codegen.adaptiveTimeBudgetMillis",
           "codegen.vectorFlavors",
           "scheduler.rowsPerWorker",
+          "scheduler.splitEveryNodeTable",
           "execution.vectorCapacity",
           "database.exclusiveReads",
           "spill.directory",
@@ -122,6 +123,8 @@ final class EngineOptions {
         case "codegen.adaptiveTimeBudgetMillis" ->
             codegen = codegen.withAdaptiveTimeBudget(java.time.Duration.ofMillis(longValue(value)));
         case "scheduler.rowsPerWorker" -> execution = execution.withRowsPerWorker(intValue(value));
+        case "scheduler.splitEveryNodeTable" ->
+            execution = execution.withSplitEveryNodeTable(booleanValue(value));
         case "execution.vectorCapacity" ->
             execution = execution.withVectorCapacity(intValue(value));
         // Applied after the loop: database options, not execution options.
@@ -247,6 +250,7 @@ final class EngineOptions {
         execution.executionRegion(),
         execution.regionSettings(),
         execution.rowsPerWorker(),
+        execution.splitEveryNodeTable(),
         execution.vectorCapacity(),
         execution.timeRespecting());
   }
@@ -266,6 +270,7 @@ final class EngineOptions {
         execution.executionRegion(),
         execution.regionSettings(),
         execution.rowsPerWorker(),
+        execution.splitEveryNodeTable(),
         execution.vectorCapacity(),
         execution.timeRespecting());
   }

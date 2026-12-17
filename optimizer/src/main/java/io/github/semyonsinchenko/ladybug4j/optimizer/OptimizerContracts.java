@@ -295,7 +295,16 @@ public final class OptimizerContracts {
                 + " over a tree of single-table extensions with a node of three or more"
                 + " extensions, and one-relationship OPTIONAL MATCHes on its nodes, is counted per"
                 + " node offset from the most connected node, hops into leaves reading CSR list"
-                + " lengths only; preserves results"));
+                + " lengths only; preserves results"),
+        implemented(
+            "optimizer",
+            "AdaptiveConjunctOrder",
+            "LBJ-optimizer-rule-adaptive-conjunct-order",
+            Set.of(),
+            "opt-in rule, off by default, after TimeRespectingResultForm: every run of adjacent"
+                + " error-free filters that no scan or extend takes is evaluated as one filter"
+                + " whose conjunct order follows the pass rates and costs observed per worker;"
+                + " preserves results"));
   }
 
   /** Every {@code optimizer} support entry in catalog order. */

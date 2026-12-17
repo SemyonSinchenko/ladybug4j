@@ -349,7 +349,16 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
 
   @Override
   public OperatorSharedState createSharedState(ExecutionContext context) {
-    return root ? new RootShared(context) : new Shared(context.workerSlots());
+    return root ? new RootShared(context) : new Shared(context);
+  }
+
+  /**
+   * An accumulate's table spills when the execution spills; a union arm's tables are read by a
+   * union scan, which reads resident tables only.
+   */
+  @Override
+  public boolean spillable() {
+    return !root && !unionArm;
   }
 
   @Override
@@ -391,16 +400,27 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
     }
   }
 
-  /** An accumulate's worker tables of one execution, by worker index, and their finalized order. */
+  /**
+   * An accumulate's worker tables of one execution, by worker index, and their finalized order.
+   * When the execution spills, each worker's table is the runs of its consumer instead, published
+   * at combine; the finished consumers' runs move to one archive consumer when a pass or the
+   * pipeline ends, so they stay spillable while later pipelines run, until this state closes.
+   */
   final class Shared implements OperatorSharedState, RowBufferSource {
 
+    private final ExecutionContext context;
+    // The accumulate's spill state; null when the execution spills nothing or for a union arm.
+    final OperatorSpill spill;
     private final AtomicReferenceArray<FactorizedTable> tables;
-    private List<FactorizedTable> finalized = List.of();
-    private List<RowBuffer> tuples = List.of();
+    private final AtomicReferenceArray<List<AccumulateRun>> runs;
+    private AccumulatedTables accumulated = AccumulatedTables.resident(List.of(), List.of());
     private boolean closed;
 
-    Shared(int workers) {
-      this.tables = new AtomicReferenceArray<>(workers);
+    Shared(ExecutionContext context) {
+      this.context = context;
+      this.spill = spillable() ? OperatorSpill.of(context, id, "accumulate") : null;
+      this.tables = new AtomicReferenceArray<>(context.workerSlots());
+      this.runs = new AtomicReferenceArray<>(context.workerSlots());
     }
 
     void publish(int worker, FactorizedTable table) {
@@ -410,8 +430,34 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       }
     }
 
+    void publishRuns(int worker, List<AccumulateRun> workerRuns) {
+      if (!runs.compareAndSet(worker, null, workerRuns)) {
+        throw new IllegalStateException(
+            "worker " + worker + " combined twice into collector " + id);
+      }
+    }
+
+    @Override
+    public void passEnded() {
+      if (spill != null) {
+        spill.archiveFinished();
+      }
+    }
+
     @Override
     public void finalizeState() {
+      if (spill != null) {
+        List<AccumulateRun> ordered = new ArrayList<>();
+        for (int i = 0; i < runs.length(); i++) {
+          List<AccumulateRun> workerRuns = runs.get(i);
+          if (workerRuns != null) {
+            ordered.addAll(workerRuns);
+          }
+        }
+        accumulated = AccumulatedTables.spillable(ordered);
+        spill.archiveFinished();
+        return;
+      }
       List<FactorizedTable> ordered = new ArrayList<>();
       List<RowBuffer> tupleBuffers = new ArrayList<>();
       for (int i = 0; i < tables.length(); i++) {
@@ -421,20 +467,13 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
           tupleBuffers.add(table.tuples());
         }
       }
-      finalized = List.copyOf(ordered);
-      tuples = List.copyOf(tupleBuffers);
+      accumulated = AccumulatedTables.resident(tupleBuffers, ordered);
     }
 
-    /** The tuple buffers of the finalized worker tables, in worker order. */
+    /** The worker tables in worker order: resident factorized tables, or spillable runs. */
     @Override
-    public List<RowBuffer> finalized() {
-      return tuples;
-    }
-
-    /** The finalized worker tables in worker order. */
-    @Override
-    public List<FactorizedTable> factorized() {
-      return finalized;
+    public AccumulatedTables accumulated() {
+      return accumulated;
     }
 
     @Override
@@ -458,7 +497,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
         return;
       }
       closed = true;
-      RuntimeException failure = null;
+      RuntimeException failure = spill == null ? null : spill.dropAll(context.profile(), null);
       for (int i = 0; i < tables.length(); i++) {
         FactorizedTable table = tables.get(i);
         if (table != null) {
@@ -642,6 +681,8 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
     private final MemoryScope sinkScope;
     private final TupleAppend tupleAppend;
     private FactorizedTable table;
+    // The worker's spillable table when the execution spills, else null and table holds it.
+    private AccumulateConsumer consumer;
 
     LocalState(WorkerContext worker, OperatorLocalState input) {
       this.worker = worker;
@@ -649,6 +690,12 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       this.profile = worker.profile();
       this.shared = (Shared) worker.execution().sharedState(id);
       this.expansion = new Expansion(worker);
+      if (shared.spill != null) {
+        this.sinkScope = null;
+        this.consumer = spillingConsumer();
+        this.tupleAppend = shape.listGroups() > 0 ? appender(consumer) : null;
+        return;
+      }
       this.sinkScope =
           worker
               .execution()
@@ -673,6 +720,58 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       this.tupleAppend = appender;
     }
 
+    private AccumulateConsumer spillingConsumer() {
+      OperatorSpill spill = shared.spill;
+      int index = worker.workerIndex();
+      AccumulateConsumer created =
+          new AccumulateConsumer(
+              new AccumulateRun.Home(spill, spill.label(index, 0), shape, layouts),
+              id,
+              index,
+              worker.governor(),
+              worker.execution().queryScope(),
+              worker.vectorCapacity());
+      try {
+        spill.register(created);
+      } catch (RuntimeException | Error failure) {
+        RuntimeException cleanup = Cleanup.close(created, null);
+        if (cleanup != null) {
+          failure.addSuppressed(cleanup);
+        }
+        throw failure;
+      }
+      return created;
+    }
+
+    private TupleAppend appender(AccumulateConsumer created) {
+      try {
+        return new TupleAppend(worker, expansion);
+      } catch (RuntimeException | Error failure) {
+        RuntimeException cleanup = Cleanup.close(created, null);
+        if (cleanup != null) {
+          failure.addSuppressed(cleanup);
+        }
+        throw failure;
+      }
+    }
+
+    /**
+     * The table the next block of rows goes to: with spilling, after the consumer's grant check,
+     * which may seal the open table into a run and start a new one.
+     */
+    FactorizedTable checkedTable() {
+      if (consumer == null) {
+        return table;
+      }
+      consumer.checkGrant(worker.vectorCapacity());
+      return consumer.table();
+    }
+
+    /** Whether {@link #checkedTable()} may move to a new table between two blocks. */
+    boolean spilling() {
+      return consumer != null;
+    }
+
     @Override
     public void execute() {
       long start = System.nanoTime();
@@ -680,11 +779,11 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
         while (input.getNextTuple()) {
           worker.checkCancelled(id);
           if (tupleAppend != null) {
-            tupleAppend.append(table);
+            tupleAppend.append(this);
           } else {
             expansion.start(unionArm);
             while (expansion.pending()) {
-              expansion.appendBlock(table.tuples(), expansion.blockRows);
+              expansion.appendBlock(checkedTable().tuples(), expansion.blockRows);
             }
           }
           profile.add(QueryProfile.Metric.BATCHES, id, 1);
@@ -700,6 +799,11 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
 
     @Override
     public void combine() {
+      if (consumer != null) {
+        shared.publishRuns(worker.workerIndex(), consumer.finishSink());
+        consumer = null;
+        return;
+      }
       shared.publish(worker.workerIndex(), table);
       table = null;
     }
@@ -707,6 +811,11 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
     @Override
     public void close() {
       RuntimeException failure = tupleAppend == null ? null : Cleanup.close(tupleAppend, null);
+      if (consumer != null) {
+        // The sealed runs are the spill state's; they are dropped when the shared state closes.
+        failure = Cleanup.close(consumer, failure);
+        consumer = null;
+      }
       if (table != null) {
         failure = Cleanup.close(table, failure);
         table = null;
@@ -825,8 +934,12 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       }
     }
 
-    /** Appends the worker's current batch as one stored tuple, repeated, or nothing if empty. */
-    void append(FactorizedTable table) {
+    /**
+     * Appends the worker's current batch as one stored tuple, repeated, or nothing if empty, to the
+     * tables {@code state} hands out; a seal between two blocks of repeated tuple rows appends the
+     * lists again to the new table, so every table holds whole tuples with their lists.
+     */
+    void append(LocalState state) {
       long count = selection.select();
       if (count == 0) {
         return;
@@ -849,9 +962,29 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       }
       profile.add(
           QueryProfile.Metric.OUTPUT_ROWS, id, MemorySizes.checkedMultiply(count, multiplicity));
+      FactorizedTable table = state.checkedTable();
       long before = table.copiedBytes();
       appendLists(table);
-      appendTupleRows(table, repeats);
+      int flats = shape.flatColumns();
+      for (int c = 0; c < flats; c++) {
+        int payload = shape.flatPayload(c);
+        tupleViews[c] =
+            selection.payloadChunks[payload].vector(selection.payloadVector[payload]).view();
+      }
+      while (repeats > 0) {
+        int block = (int) Math.min(repeats, blockRows);
+        appendTupleRows(table, block);
+        repeats -= block;
+        if (repeats > 0 && state.spilling()) {
+          FactorizedTable next = state.checkedTable();
+          if (next != table) {
+            profile.add(QueryProfile.Metric.BYTES_COPIED, id, table.copiedBytes() - before);
+            table = next;
+            before = table.copiedBytes();
+            appendLists(table);
+          }
+        }
+      }
       profile.add(QueryProfile.Metric.BYTES_COPIED, id, table.copiedBytes() - before);
     }
 
@@ -874,26 +1007,18 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       }
     }
 
-    private void appendTupleRows(FactorizedTable table, long repeats) {
+    /** Appends {@code block} tuple rows referencing the lists {@link #appendLists} just wrote. */
+    private void appendTupleRows(FactorizedTable table, int block) {
       int flats = shape.flatColumns();
-      for (int c = 0; c < flats; c++) {
-        int payload = shape.flatPayload(c);
-        tupleViews[c] =
-            selection.payloadChunks[payload].vector(selection.payloadVector[payload]).view();
-      }
       for (int k = flats; k < tupleViews.length; k++) {
         tupleViews[k] = references.vector(k - flats).view();
       }
-      while (repeats > 0) {
-        int block = (int) Math.min(repeats, blockRows);
-        for (int group = 0; group < flatGroup.length; group++) {
-          if (flatGroup[group]) {
-            java.util.Arrays.fill(tuplePositions[group], 0, block, selection.selected[group][0]);
-          }
+      for (int group = 0; group < flatGroup.length; group++) {
+        if (flatGroup[group]) {
+          java.util.Arrays.fill(tuplePositions[group], 0, block, selection.selected[group][0]);
         }
-        table.tuples().append(tupleViews, tupleChunkOf, tuplePositions, block);
-        repeats -= block;
       }
+      table.tuples().append(tupleViews, tupleChunkOf, tuplePositions, block);
     }
 
     @Override

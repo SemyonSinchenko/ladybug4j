@@ -579,7 +579,9 @@ final class PlanBuilder {
       if (candidate == null) {
         candidate = candidate(node, right, left);
       }
-      if (candidate != null) {
+      // A node rebound by a later MATCH of the same part repeats its inline-map equality (native
+      // rewriteMatchPattern), so one lookup is listed once.
+      if (candidate != null && !result.contains(candidate)) {
         result.add(candidate);
       }
     }

@@ -170,6 +170,11 @@ generator's ALP reference decoder (`decode_floating_segment`) reproduces every v
   `value = product * FRAC_ARR<T>[exp]` in `T` arithmetic (an `int64` → `T` conversion, then one
   multiplication). The tables are in `third_party/alp/include/alp/constants.hpp`.
 - **Statistics.** Float zone-map min/max skip NaN (`src/storage/compression/compression.cpp:33-63`).
+  Every segment, `UNCOMPRESSED`, `CONSTANT` or `ALP`, stores the real minimum and maximum of its
+  non-null, non-NaN values as doubles (a `FLOAT` bound widened) in the low eight bytes, the upper
+  eight zero; a segment of only NaN stores a NaN; one of only nulls stores zeros
+  (`GetFloatCompressionMetadata`, `src/storage/table/column_chunk_metadata.cpp:241-274`). Verified
+  on every `F` and `S` column by `FloatsScanFixtureTest.everyFloatingSegmentsStatisticsAreItsNonNaNBounds`.
 - **ORDER BY** (`src/processor/operator/order_by/order_by_key_encoder.cpp:355-424`): the key is
   the big-endian bits, all inverted when `value < 0`, else with the top bit flipped. So -0.0
   sorts first, a NaN with the sign bit clear sorts after +inf, and a NaN with the sign bit set

@@ -16,12 +16,11 @@ import java.lang.foreign.MemorySegment;
 import java.util.List;
 
 /**
- * One worker's generated kernel of one owned predicate stage of an extend (an experiment): the
- * compiled single-filter region of {@code ScanRelTable.predicateStages}, run over the extend's scan
- * chunk while the storage scan filters a decoded window. The frame binding follows {@link
- * GeneratedRegionState}: the stage's one domain is the scan chunk with rows {@code [0, count)}
- * selected, and the kept rows are read back from the domain's mask; no selection is published, as
- * the scan compacts the kept rows itself.
+ * One worker's generated kernel of one predicate stage of a scan: the compiled single-filter region
+ * of {@code PredicateScan.predicateStages}, run over the scan's chunk while the storage scan
+ * filters a decoded window. The frame binding follows {@link GeneratedRegionState}: the stage's one
+ * domain is the scan chunk with rows {@code [0, count)} selected, and the kept rows are read back
+ * from the domain's mask; no selection is published, as the scan compacts the kept rows itself.
  *
  * <p>Errors follow the deferred first-error protocol of the region: a stage whose conjunct may
  * raise reports the row reference's failing node and row, which this kernel throws as the {@link

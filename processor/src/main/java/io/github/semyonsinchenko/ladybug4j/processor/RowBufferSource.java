@@ -52,10 +52,11 @@ interface RowBufferSource {
   }
 
   /**
-   * The finalized factorized tables of an accumulate, in the order of {@link #finalized()}, whose
-   * tuple buffers they are.
+   * The finalized tables in scan order: by default the resident row buffers of {@link
+   * #finalized()}; an accumulate's shared state also gives its factorized tables, or its spillable
+   * runs when it spills.
    */
-  default List<FactorizedTable> factorized() {
-    throw new IllegalStateException("operator " + producer().id() + " stores no factorized tables");
+  default AccumulatedTables accumulated() {
+    return AccumulatedTables.resident(finalized(), null);
   }
 }

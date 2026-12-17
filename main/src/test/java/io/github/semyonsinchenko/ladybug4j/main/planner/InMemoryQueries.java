@@ -554,6 +554,7 @@ public final class InMemoryQueries {
             limit + spilling.headroomBytes(), limit, java.time.Duration.ofSeconds(10));
     SpillManager spill =
         SpillManager.open(new SpillOptions(spilling.directory(), spilling.quotaBytes()));
+    Throwable primary = null;
     try {
       MemoryPlanner planner = new MemoryPlanner(manager, spill, MemoryPlanner.Settings.defaults());
       MemoryGovernor governor =
@@ -597,11 +598,19 @@ public final class InMemoryQueries {
         memoryPlan.close();
         governor.close();
       }
+    } catch (RuntimeException | Error failure) {
+      primary = failure;
+      throw failure;
     } finally {
       long left = spill.usedBytes();
       spill.close();
       if (left != 0) {
-        throw new AssertionError("spill bytes left after the query: " + left);
+        // Never hide the query's own failure behind the files it left.
+        AssertionError leftover = new AssertionError("spill bytes left after the query: " + left);
+        if (primary == null) {
+          throw leftover;
+        }
+        primary.addSuppressed(leftover);
       }
     }
   }

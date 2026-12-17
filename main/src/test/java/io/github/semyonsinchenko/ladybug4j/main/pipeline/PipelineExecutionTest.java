@@ -701,7 +701,9 @@ class PipelineExecutionTest {
       String shape = "MATCH (n:%s) WHERE n.id < 0 AND n.id > 0 RETURN n.id";
       PhysicalPlan small = fixture.map(shape.formatted("person"));
       PhysicalPlan large = fixture.map(shape.formatted("bulk"));
-      assertTrue(large.explain().contains("scanPredicates="), "the predicates run in the scan");
+      assertTrue(
+          large.explain().matches("(?s).* (scanPredicates|predicates)=\\[.*"),
+          "the predicates run in the scan");
       long smallBatches = scannedBatches(fixture, "person");
       long largeBatches = scannedBatches(fixture, "bulk");
       PipelineFixture.Measured few = fixture.measure(small, 5);

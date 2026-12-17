@@ -1,6 +1,16 @@
 CODEGEN mode=eager verify=false
 PIPELINE 0
-  REGION #1 FILTER #2 PROJECTION
-    barriers #0 SCAN_NODE_TABLE before, #3 RESULT_COLLECTOR after
-    status INELIGIBLE: projection #2 writes a constant or input column
+  REGION #1 PROJECTION
+    barriers #0 SCAN_NODE_TABLE before, #2 RESULT_COLLECTOR after
+    status INELIGIBLE: projection #1 writes a constant or input column
+    domains flat only
+  SCAN PREDICATE #0 stage 0
+  REGION #0 SCAN_NODE_TABLE
+    barriers none before, #1 PROJECTION after
+    status GENERATED
     domains d0=chunk 0
+    run 0 rows d0 nodes 1
+      n2 GREATER_THAN[INT64, INT64] inputs [0, 1] SCALAR_LANE (inlined GREATER_THAN per selected row) span 23..32
+      refine n2 step 0 #0
+    materialized none
+    class Stage_HASH cache HIT class 2631 bytes

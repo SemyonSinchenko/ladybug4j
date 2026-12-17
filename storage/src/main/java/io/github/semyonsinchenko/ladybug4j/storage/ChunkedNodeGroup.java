@@ -468,21 +468,11 @@ public final class ChunkedNodeGroup {
     java.util.Arrays.fill(current, false);
     int count = visible;
     for (int stage = 0; stage < rowFilter.stages(); stage++) {
-      for (int slot = 0; slot < state.columns.length; slot++) {
-        if (rowFilter.reads(stage, slot) && !current[slot]) {
-          // A UTF-8 vector appends only from its cursor, so a re-decoded slot restarts empty.
-          output.vector(slot).resetForBatch(0);
-          decodeSlot(state, slot, positions, count, startNodeOffset, output);
-          current[slot] = true;
-        }
+      int passing = filterByDictionary(state, rowFilter, stage, positions, count, kept, output);
+      if (passing < 0) {
+        passing =
+            filterStage(state, rowFilter, stage, positions, count, kept, startNodeOffset, output);
       }
-      output.selectAll(count);
-      for (int slot = 0; slot < state.columns.length; slot++) {
-        if (current[slot]) {
-          output.vector(slot).setBaseAndCount(0, count);
-        }
-      }
-      int passing = rowFilter.filter(stage, output, count, kept);
       if (passing < 0 || passing > count) {
         throw new IllegalStateException(
             "scan predicates kept " + passing + " of " + count + " rows");
@@ -511,6 +501,74 @@ public final class ChunkedNodeGroup {
       }
     }
     return count;
+  }
+
+  /**
+   * Stage {@code stage} through its slots: decodes each slot it reads that does not hold the
+   * current rows, then evaluates it over rows {@code [0, count)}.
+   */
+  private int filterStage(
+      NodeGroupScanState state,
+      ScanRowFilter rowFilter,
+      int stage,
+      int[] positions,
+      int count,
+      int[] kept,
+      long startNodeOffset,
+      DataChunk output) {
+    boolean[] current = state.currentSlots();
+    for (int slot = 0; slot < state.columns.length; slot++) {
+      if (rowFilter.reads(stage, slot) && !current[slot]) {
+        // A UTF-8 vector appends only from its cursor, so a re-decoded slot restarts empty.
+        output.vector(slot).resetForBatch(0);
+        decodeSlot(state, slot, positions, count, startNodeOffset, output);
+        current[slot] = true;
+      }
+    }
+    output.selectAll(count);
+    for (int slot = 0; slot < state.columns.length; slot++) {
+      if (current[slot]) {
+        output.vector(slot).setBaseAndCount(0, count);
+      }
+    }
+    return rowFilter.filter(stage, output, count, kept);
+  }
+
+  /**
+   * Stage {@code stage} once per distinct dictionary value when it is a dictionary stage over a
+   * string column whose slot does not hold the current rows: the slot then stays stale and decodes
+   * again at the survivors. Returns -1 when the stage takes the row path.
+   */
+  private static int filterByDictionary(
+      NodeGroupScanState state,
+      ScanRowFilter rowFilter,
+      int stage,
+      int[] positions,
+      int count,
+      int[] kept,
+      DataChunk output) {
+    int slot = rowFilter.dictionarySlot(stage);
+    if (slot < 0 || state.currentSlots()[slot]) {
+      return -1;
+    }
+    Column column = state.columns[slot];
+    if (column == null || !column.dictionaryStrings()) {
+      return -1;
+    }
+    int passing =
+        column.filterByDictionary(
+            positions,
+            count,
+            kept,
+            state.dictionaryVerdicts(stage, rowFilter.stages()),
+            rowFilter,
+            stage,
+            output,
+            slot);
+    if (passing >= 0) {
+      rowFilter.countRows(stage, count, passing);
+    }
+    return passing;
   }
 
   /**

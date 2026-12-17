@@ -414,17 +414,37 @@ class SchedulerHandOffsTest {
     ExecutionOptions options = ExecutionOptions.withThreads(4);
     int perWorker = options.rowsPerWorker();
     Pipeline pipeline = pipelineOf(source(1, 0, -1));
-    NodeScanMorsels small = NodeScanMorsels.plan(List.of(new SizedTable(perWorker - 1)), 4);
+    NodeScanMorsels small = NodeScanMorsels.plan(List.of(new SizedTable(perWorker - 1)), 4, false);
     assertEquals(perWorker - 1, small.rows());
     assertEquals(1, pipeline.workerCount(options, small.rows()), "fewer rows than one worker's");
-    NodeScanMorsels two = NodeScanMorsels.plan(List.of(new SizedTable(2L * perWorker)), 4);
+    NodeScanMorsels two = NodeScanMorsels.plan(List.of(new SizedTable(2L * perWorker)), 4, false);
     assertTrue(two.morselCount() > 2, two.morselCount() + " morsels");
     assertEquals(2, pipeline.workerCount(options, two.rows()));
     NodeScanMorsels large =
-        NodeScanMorsels.plan(List.of(new SizedTable(8L * NativeFormat.NODE_GROUP_SIZE)), 4);
+        NodeScanMorsels.plan(List.of(new SizedTable(8L * NativeFormat.NODE_GROUP_SIZE)), 4, false);
     assertEquals(8, large.morselCount(), "one morsel per node group");
     assertEquals(8L * NativeFormat.NODE_GROUP_SIZE, large.rows());
     assertEquals(4, pipeline.workerCount(options, large.rows()), "every thread");
+  }
+
+  /**
+   * With every table split, a table of eight node groups at four threads gets the 32 morsels of
+   * eight per thread, each a quarter of a node group, covering the same rows; a small table is
+   * split as without the setting.
+   */
+  @Test
+  void splittingEveryNodeTableAimsAtEightMorselsPerThread() {
+    long groupRows = NativeFormat.NODE_GROUP_SIZE;
+    NodeScanMorsels large = NodeScanMorsels.plan(List.of(new SizedTable(8L * groupRows)), 4, true);
+    assertEquals(32, large.morselCount());
+    assertEquals(8L * groupRows, large.rows());
+    NodeScanMorsels odd =
+        NodeScanMorsels.plan(List.of(new SizedTable(8L * groupRows + 5000)), 4, true);
+    assertEquals(8L * groupRows + 5000, odd.rows());
+    int smallRows = 100_000;
+    assertEquals(
+        NodeScanMorsels.plan(List.of(new SizedTable(smallRows)), 4, false).morselCount(),
+        NodeScanMorsels.plan(List.of(new SizedTable(smallRows)), 4, true).morselCount());
   }
 
   @Test

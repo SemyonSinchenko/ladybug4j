@@ -133,11 +133,15 @@ With spilling on, a reservation denied by limit or budget SHALL, before failing 
 - **THEN** each query either completes or fails with the managed memory error within its wait timeout, and none hangs
 
 ### Requirement: Pipeline start reserves each consumer's minimum
-With spilling on, a pipeline with spillable consumers SHALL start only when each of its consumers can obtain the minimum run size within the room. Otherwise the start SHALL wait, under the memory wait timeout and observing cancellation, and then fail with the managed memory error naming the minimum, before any worker of the pipeline runs.
+With spilling on, a pipeline with spillable consumers SHALL start only when each of its consumers can obtain the minimum run size from the query's part of the room, shared with the query's consumers that still have an owner (one without an owner holds only spillable sealed runs and SHALL NOT count). Otherwise the start SHALL wait, under the memory wait timeout and observing cancellation, then fail with the managed memory error naming the minimum, before any worker runs.
 
 #### Scenario: Room too small at start
 - **WHEN** a pipeline with 16 test consumers starts while the room is below 16 minimum runs, and no other query releases memory
 - **THEN** it fails after the wait timeout with the managed memory error naming the minimum run size, and none of its workers ran
+
+#### Scenario: Finished consumers do not dilute a start
+- **WHEN** a query holds four earlier consumers and a pipeline with four new consumers starts in a room that gives each of eight consumers less than the minimum but each of four more than it
+- **THEN** the start fails while the earlier consumers have owners, and succeeds at once after they finished
 
 ### Requirement: Amortized grant checks
 A consumer whose growth bound also covers any batches adding a declared number of rows MAY skip its check while the rows added since a check that found it within its fair share and grant stay within that number; it SHALL check again once they would pass it, its grant or fair share changed, or a seal was requested.

@@ -6,9 +6,10 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
  * Row predicates a node or relationship scan evaluates inside the scan before it decodes the rest
  * of its projection (late materialization). The predicates run in stages, cheapest first: the scan
  * decodes the slots of one stage at the rows that passed the stages before it, evaluates the stage,
- * and keeps the passing rows. Over a node scan the predicates are an optimization, not semantics:
- * the filters above re-apply every one, so a node source may ignore them. An extend owns its
- * predicates: a relationship source must apply them whenever {@link #active()}.
+ * and keeps the passing rows. A sampled node scan's predicates are an optimization, not semantics:
+ * the filters above re-apply every one, so a node source may ignore them unless it reports {@code
+ * appliesRowFilter}. An owned node scan's and an extend's predicates have no filter above: their
+ * source must apply them whenever {@link #active()}.
  *
  * <p>Lifetime: worker-local, one per scan; it borrows the scan's output chunk only during {@link
  * #filter}.
@@ -41,6 +42,32 @@ public interface ScanRowFilter {
    * it.
    */
   int filter(int stage, DataChunk output, int count, int[] kept);
+
+  /**
+   * The one output slot stage {@code stage} reads when its predicate is a function of that slot's
+   * {@code STRING} value alone and never raises, or -1. A node scan may then evaluate the stage
+   * once per distinct dictionary value through {@link #filterValues} and keep each row by its
+   * value's outcome, which gives the same rows as {@link #filter}.
+   */
+  default int dictionarySlot(int stage) {
+    return -1;
+  }
+
+  /**
+   * Evaluates stage {@code stage}, whose {@link #dictionarySlot} is set, over values {@code [0,
+   * count)} of that slot of {@code output} (base 0, {@code ALL} selection) and writes the ascending
+   * indices of the values that pass into {@code kept[0, result)}. Unlike {@link #filter} the values
+   * are not rows, so they are not counted.
+   */
+  default int filterValues(int stage, DataChunk output, int count, int[] kept) {
+    throw new UnsupportedOperationException("stage " + stage + " has no dictionary slot");
+  }
+
+  /**
+   * Counts {@code count} rows of stage {@code stage} of which {@code passing} passed, for a stage
+   * the scan evaluated through {@link #filterValues}: the counts {@link #filter} would have taken.
+   */
+  default void countRows(int stage, int count, int passing) {}
 
   /**
    * Whether stage {@code stage} reads values of the extend's bound side that differ per served

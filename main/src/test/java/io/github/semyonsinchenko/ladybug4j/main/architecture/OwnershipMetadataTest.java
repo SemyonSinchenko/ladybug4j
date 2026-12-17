@@ -197,6 +197,7 @@ class OwnershipMetadataTest {
           owns("LBJ-processor-expression-stage-region", IMMUTABLE_PLAN),
           owns("LBJ-processor-region-stage", IMMUTABLE_PLAN, WORKER_LOCAL),
           owns("LBJ-processor-scan-predicate-kernel", IMMUTABLE_PLAN, WORKER_LOCAL),
+          owns("LBJ-processor-predicate-scan", IMMUTABLE_PLAN),
           owns("LBJ-processor-operator-stage", IMMUTABLE_PLAN, WORKER_LOCAL),
           owns("LBJ-processor-key-hash-stage", IMMUTABLE_PLAN, WORKER_LOCAL),
           owns("LBJ-processor-key-hash-schema", IMMUTABLE_PLAN),

@@ -25,7 +25,8 @@ public final class OptimizerRules {
           new TimeRespectingOrderedSteps(),
           new GeneratedTopK(),
           new AggregateKeysByNodeId(),
-          new CountExtendTrees());
+          new CountExtendTrees(),
+          new AdaptiveConjunctOrder());
 
   private final List<String> optIn;
   private final List<OptimizerRule> user;

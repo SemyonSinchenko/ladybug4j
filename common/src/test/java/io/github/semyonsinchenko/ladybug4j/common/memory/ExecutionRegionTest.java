@@ -344,6 +344,40 @@ class ExecutionRegionTest {
   }
 
   @Test
+  void membersOpenWhenTheCapIsReachedCannotCarryRetentionPastIt() {
+    long cap = 8L << 10;
+    ExecutionRegion.Settings capped = new ExecutionRegion.Settings(CHUNK, 256L << 10, cap);
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+      MemoryMetrics metrics = new MemoryMetrics();
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, capped);
+      MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
+      MemoryOwner[] open = new MemoryOwner[100];
+      int regionMembers = 0;
+      for (int i = 0; i < open.length; i++) {
+        open[i] = MemoryOwner.allocate(allocator, 1024, MemoryPurpose.DATA, governor, scope);
+        if (open[i].isRegionMember()) {
+          regionMembers++;
+        }
+      }
+      MemoryOwner grown =
+          MemoryOwner.allocateGrown(allocator, 1024, MemoryPurpose.DATA, governor, scope);
+      assertFalse(grown.isRegionMember(), "open members count against the cap");
+      grown.close();
+      for (MemoryOwner owner : open) {
+        owner.close();
+      }
+      MemoryMetrics.RegionSnapshot region = metrics.regionSnapshot();
+      assertEquals(cap / 1024, regionMembers);
+      assertEquals(open.length - regionMembers + 1, region.fallbacks(RegionFallback.CAP));
+      assertEquals(cap, region.closedUnreleasedHighWaterBytes());
+      assertEquals(CHUNK, allocator.getAllocatedMemory(), "fallback bytes are released at once");
+      scope.close();
+      governor.close();
+      assertEquals(0, allocator.getAllocatedMemory());
+    }
+  }
+
+  @Test
   void aChunkOverTheLimitFallsBackToAnOwnerThatFits() {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();

@@ -50,6 +50,68 @@ class ExactScanFixtureTest {
     }
   }
 
+  /**
+   * Native keeps each {@code INT128} segment's real minimum and maximum over its non-null values,
+   * all 16 bytes, whatever the codec; a segment of only nulls stores zeros ({@code StorageValue} at
+   * the pinned tag).
+   */
+  @Test
+  void everyInt128SegmentsStatisticsAreItsBounds() {
+    int checked = 0;
+    for (String table : List.of("N", "X")) {
+      List<List<String>> expected = expectedRows(table);
+      try (NodeScanFixtures.Opened opened = NodeScanFixtures.open(DB, table)) {
+        NodeTable nodeTable = opened.table();
+        for (int c = 0; c < nodeTable.columnCount(); c++) {
+          if (nodeTable.columnType(c).type().id()
+              != io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId.INT128) {
+            continue;
+          }
+          long row = 0;
+          for (StorageMetadata.NodeGroupMetadata group : opened.storage().nodeGroups()) {
+            StorageMetadata.ColumnChunk chunk = group.checkpointed().body().chunks().get(c);
+            for (StorageMetadata.ColumnChunkData segment : chunk.segments()) {
+              assertInt128Bounds(expected, c, row, segment, table + "." + c + " at row " + row);
+              row += segment.numValues();
+              checked++;
+            }
+          }
+          assertEquals(expected.size(), row, table + "." + c);
+        }
+      }
+    }
+    assertTrue(checked >= 7, "checked " + checked + " INT128 segments");
+  }
+
+  private static void assertInt128Bounds(
+      List<List<String>> expected,
+      int column,
+      long first,
+      StorageMetadata.ColumnChunkData segment,
+      String where) {
+    java.math.BigInteger min = null;
+    java.math.BigInteger max = null;
+    for (long row = first; row < first + segment.numValues(); row++) {
+      String text = expected.get(Math.toIntExact(row)).get(column);
+      if (text != null) {
+        java.math.BigInteger value = new java.math.BigInteger(text);
+        min = min == null ? value : min.min(value);
+        max = max == null ? value : max.max(value);
+      }
+    }
+    StorageMetadata.CompressionMetadata compression = segment.metadata().compression();
+    java.math.BigInteger zero = java.math.BigInteger.ZERO;
+    assertEquals(min == null ? zero : min, signed(compression.min()), where + " min");
+    assertEquals(max == null ? zero : max, signed(compression.max()), where + " max");
+  }
+
+  private static java.math.BigInteger signed(
+      io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128 value) {
+    return java.math.BigInteger.valueOf(value.high())
+        .shiftLeft(64)
+        .add(new java.math.BigInteger(Long.toUnsignedString(value.low())));
+  }
+
   @Test
   void decimalColumnsKeepTheirPrecisionAndPhysicalType() {
     try (NodeScanFixtures.Opened opened = NodeScanFixtures.open(DB, "N")) {

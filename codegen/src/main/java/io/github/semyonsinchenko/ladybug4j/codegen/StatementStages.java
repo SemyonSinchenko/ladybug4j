@@ -51,11 +51,11 @@ public final class StatementStages {
   private volatile StageBindings bindings;
 
   /**
-   * One owned predicate stage of an extend: compiled with the statement's regions in eager and
-   * tiered mode, and at prepare in adaptive mode, whose background tiering covers expression-stage
-   * regions only. Interpreted mode lowers none.
+   * One predicate stage of a scan ({@code PredicateScan}): compiled with the statement's regions in
+   * eager and tiered mode, and at prepare in adaptive mode, whose background tiering covers
+   * expression-stage regions only. Interpreted mode lowers none.
    */
-  record PredicateStage(int extendId, int stage, RegionCompilation compilation) {}
+  record PredicateStage(int operatorId, int stage, RegionCompilation compilation) {}
 
   StatementStages(
       CodegenBackend backend,
@@ -218,13 +218,13 @@ public final class StatementStages {
     return stages;
   }
 
-  /** The generated predicate stages by extend and stage; a stage that fell back is absent. */
+  /** The generated predicate stages by scan and stage; a stage that fell back is absent. */
   private Map<Integer, Map<Integer, ScanPredicateStage.Factory>> predicateKernels() {
     Map<Integer, Map<Integer, ScanPredicateStage.Factory>> kernels = new LinkedHashMap<>();
     for (PredicateStage predicate : predicates) {
       if (predicate.compilation().generated()) {
         kernels
-            .computeIfAbsent(predicate.extendId(), extend -> new LinkedHashMap<>())
+            .computeIfAbsent(predicate.operatorId(), scan -> new LinkedHashMap<>())
             .put(predicate.stage(), GeneratedScanPredicate.factory(predicate.compilation().stage));
       }
     }
@@ -244,17 +244,17 @@ public final class StatementStages {
           operator.operatorId,
           new StageBindings.RegionReport(operator.status(), operator.compileNanos()));
     }
-    // An extend reports its predicate stages as one region: generated when every stage is,
+    // A scan reports its predicate stages as one region: generated when every stage is,
     // otherwise the first other status.
     for (PredicateStage predicate : predicates) {
-      StageBindings.RegionReport previous = reports.get(predicate.extendId());
+      StageBindings.RegionReport previous = reports.get(predicate.operatorId());
       String status = status(predicate.compilation());
       long nanos = predicate.compilation().compileNanos;
       if (previous == null) {
-        reports.put(predicate.extendId(), new StageBindings.RegionReport(status, nanos));
+        reports.put(predicate.operatorId(), new StageBindings.RegionReport(status, nanos));
       } else {
         reports.put(
-            predicate.extendId(),
+            predicate.operatorId(),
             new StageBindings.RegionReport(
                 previous.status().equals("GENERATED") ? status : previous.status(),
                 previous.compileNanos() + nanos));
@@ -404,8 +404,8 @@ public final class StatementStages {
       }
       for (PredicateStage predicate : predicates) {
         if (predicate.compilation().pipeline == pipeline) {
-          out.append("  EXTEND PREDICATE #")
-              .append(predicate.extendId())
+          out.append("  SCAN PREDICATE #")
+              .append(predicate.operatorId())
               .append(" stage ")
               .append(predicate.stage())
               .append('\n');

@@ -75,11 +75,12 @@ class ScanPredicatesTest {
         String scan = scanLine(statement.plan());
         int length = scan.indexOf("c.length");
         int contains = scan.indexOf("CONTAINS");
-        assertTrue(scan.contains("scanPredicates=["), scan);
+        // The scan decodes only the predicate columns and its source applies the row filter, so
+        // it owns both conjuncts and their filters leave the plan.
+        assertTrue(scan.contains(" predicates=["), scan);
         assertTrue(length >= 0 && contains > length, "length before CONTAINS: " + scan);
-        // Every filter stays in the plan.
         String explain = statement.plan().explain();
-        assertEquals(2, explain.split("FILTER", -1).length - 1, explain);
+        assertEquals(0, explain.split("FILTER", -1).length - 1, explain);
         long expected = handCount();
         assertTrue(expected > 0, "the data has matching comments");
         assertEquals(expected, count(statement), SHAPE + " in " + mode);
@@ -93,7 +94,7 @@ class ScanPredicatesTest {
     PhysicalPlan plan =
         InMemoryQueries.map(
             STORAGE, STATISTICS, "MATCH (c:Comment) WHERE c.ID = 1 AND c.length > 0 RETURN c.ID");
-    assertFalse(scanLine(plan).contains("scanPredicates"), plan.explain());
+    assertFalse(scanLine(plan).contains("redicates=["), plan.explain());
   }
 
   @Test
@@ -108,7 +109,7 @@ class ScanPredicatesTest {
     for (CodegenOptions.Mode mode : CodegenOptions.Mode.values()) {
       try (InMemoryQueries.Prepared statement = prepare(query, mode)) {
         String scan = scanLine(statement.plan());
-        assertTrue(scan.contains("scanPredicates=["), scan);
+        assertTrue(scan.contains(" predicates=["), scan);
         assertEquals(0, count(statement), query + " in " + mode);
       }
     }

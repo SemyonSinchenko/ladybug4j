@@ -3,8 +3,8 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 
 /**
- * A generated kernel for one stage of an extend's owned predicates: it evaluates the stage's
- * conjunct over a range of rows of the extend's scan chunk, whose read slots hold the rows' values
+ * A generated kernel for one predicate stage of a scan ({@link PredicateScan}): it evaluates the
+ * stage's conjunct over a range of rows of the scan's chunk, whose read slots hold the rows' values
  * (base 0), and writes the ascending indices of the rows whose predicate is a valid {@code true}
  * into {@code kept}. It agrees with the stage's interpreted evaluator on every row, including the
  * error: a conjunct that may raise fails with the {@code ExpressionEvaluationException} the

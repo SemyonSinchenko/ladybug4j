@@ -54,6 +54,9 @@ public final class NodeGroupScanState {
   /** Per output slot, whether it holds the current survivors of a staged scan-predicate pass. */
   private final boolean[] currentSlots;
 
+  /** Per scan-predicate stage, its dictionary outcomes, created on the stage's first use. */
+  private DictionaryVerdicts[] dictionaryVerdicts;
+
   private final String tableName;
   private final String[] columnNames;
   private final LogicalTypeFrame[] columnTypes;
@@ -99,6 +102,19 @@ public final class NodeGroupScanState {
   /** The per-slot flags of a staged scan-predicate pass, reused across batches. */
   boolean[] currentSlots() {
     return currentSlots;
+  }
+
+  /** The dictionary outcomes of scan-predicate stage {@code stage} of {@code stages}. */
+  DictionaryVerdicts dictionaryVerdicts(int stage, int stages) {
+    if (dictionaryVerdicts == null) {
+      dictionaryVerdicts = new DictionaryVerdicts[stages];
+    }
+    DictionaryVerdicts verdicts = dictionaryVerdicts[stage];
+    if (verdicts == null) {
+      verdicts = new DictionaryVerdicts();
+      dictionaryVerdicts[stage] = verdicts;
+    }
+    return verdicts;
   }
 
   /** The current position scratch length, for tests. */

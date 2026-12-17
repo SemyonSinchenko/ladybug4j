@@ -652,7 +652,7 @@ class ExtendPredicateKernelTest {
       assertEquals(
           "GENERATED", bindings.reports().get(extend).status(), c.where() + eager.explain());
       assertEquals(stages, bindings.predicateKernelsAt(extend).size(), c.where());
-      assertTrue(eager.explain().contains("EXTEND PREDICATE #" + extend), eager.explain());
+      assertTrue(eager.explain().contains("SCAN PREDICATE #" + extend), eager.explain());
       StageBindings interpreted = INTERPRETED.prepare(plan).bindingsForExecution();
       assertTrue(interpreted.predicateKernelsAt(extend).isEmpty());
       assertNull(interpreted.reports().get(extend));

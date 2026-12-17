@@ -251,6 +251,14 @@ public abstract class SpillableConsumer {
     this.owner = owner;
   }
 
+  /**
+   * Whether a worker still owns the consumer's open state; a finished or archive consumer holds
+   * only sealed runs, which any denied reservation of its query may spill.
+   */
+  public final boolean owned() {
+    return owner != null;
+  }
+
   /** The thread that calls {@link #checkGrant()}; set when a published state changes hands. */
   public final void ownedBy(Thread thread) {
     this.owner = thread;

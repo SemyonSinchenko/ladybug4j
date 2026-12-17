@@ -76,6 +76,28 @@ class TimeRespectingSearchTest {
       TimeRespectingSearch.Mode mode,
       int entryCap,
       RelDirection direction) {
+    return search(
+        env,
+        tables,
+        nodes,
+        condition,
+        maxLevel,
+        mode,
+        entryCap,
+        TimeRespectingSearch.RADIX_MIN_ENTRIES,
+        direction);
+  }
+
+  private static TimeRespectingSearch search(
+      RecursiveTestSupport.Env env,
+      InMemoryTables tables,
+      int nodes,
+      Condition condition,
+      int maxLevel,
+      TimeRespectingSearch.Mode mode,
+      int entryCap,
+      int radixMinEntries,
+      RelDirection direction) {
     return new TimeRespectingSearch(
         topology(tables, nodes, direction),
         condition,
@@ -84,6 +106,7 @@ class TimeRespectingSearchTest {
         mode,
         null,
         entryCap,
+        radixMinEntries,
         env.snapshot,
         env.governor,
         env.scope,
@@ -334,6 +357,72 @@ class TimeRespectingSearchTest {
       }
       assertTrue(expected.size() > 24, "emissions " + expected.size());
     }
+  }
+
+  /**
+   * The radix level sort and the heapsort give the same emissions, in the same order, with and
+   * without dominance. Hubs of parallel edges put dozens of states on one (node, source) key, so
+   * runs of equal keys take both the insertion sort and the heapsort.
+   */
+  @Test
+  void theRadixLevelSortOrdersLikeTheHeapsort() throws Exception {
+    java.util.Random random = new java.util.Random(39);
+    int nodes = 60;
+    var builder = graph(nodes);
+    for (int edge = 0; edge < 400; edge++)
+      builder.edge("E", random.nextInt(nodes), random.nextInt(nodes), random.nextInt(48) * HOUR);
+    for (int hop = 0; hop < 3; hop++)
+      for (int edge = 0; edge < 24; edge++)
+        builder.edge("E", hop, hop + 1, (long) (hop * 30 + random.nextInt(30)) * HOUR);
+    int[] sources = new int[nodes];
+    for (int i = 0; i < sources.length; i++) sources[i] = i;
+    Condition window =
+        new Condition(
+            Values.TIMESTAMP, false, Comparison.GREATER, null, hours(Comparison.LESS, 40));
+    long radixLevels = 0;
+    try (InMemoryTables tables = builder.build();
+        RecursiveTestSupport.Env env = new RecursiveTestSupport.Env(directory)) {
+      for (boolean dominance : new boolean[] {false, true}) {
+        TimeRespectingSearch.Mode mode =
+            new TimeRespectingSearch.Mode(
+                1,
+                dominance
+                    ? TimeRespectingSearch.ResultForm.DISTINCT_ENDPOINTS
+                    : TimeRespectingSearch.ResultForm.WALKS,
+                dominance,
+                16);
+        List<String> heap;
+        try (TimeRespectingSearch search =
+            search(
+                env,
+                tables,
+                nodes,
+                window,
+                4,
+                mode,
+                TimeRespectingSearch.ENTRY_CAP,
+                Integer.MAX_VALUE,
+                RelDirection.FWD)) {
+          heap = emissions(search, 16, sources);
+        }
+        try (TimeRespectingSearch search =
+            search(
+                env,
+                tables,
+                nodes,
+                window,
+                4,
+                mode,
+                TimeRespectingSearch.ENTRY_CAP,
+                2,
+                RelDirection.FWD)) {
+          assertEquals(heap, emissions(search, 16, sources), "dominance " + dominance);
+          radixLevels += search.levels();
+        }
+        assertTrue(heap.size() > 1_000, "emissions " + heap.size());
+      }
+    }
+    assertTrue(radixLevels > 0, "levels");
   }
 
   @Test

@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
@@ -27,9 +28,9 @@ import java.util.Map;
  * declined batch to follow a change of selectivity. The counts are worker-local primitives. An
  * extend owns its predicates: no filter above re-applies them, so an owned filter never declines.
  *
- * <p>A stage the statement's code generation bound a {@link ScanPredicateStage} for (an extend's
- * owned stage) evaluates through that kernel; every other stage through its interpreted evaluator.
- * Both give the same kept rows and the same error.
+ * <p>A stage the statement's code generation bound a {@link ScanPredicateStage} for ({@link
+ * PredicateScan}) evaluates through that kernel; every other stage through its interpreted
+ * evaluator. Both give the same kept rows and the same error.
  *
  * <p>A stage that reads the bound group an extend flattens in place evaluates once per served
  * parent of the window, with that parent as the group's flat position; stages over the scan's own
@@ -52,6 +53,7 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   private final SelectionCursor cursor = new SelectionCursor();
   private final boolean owned;
   private final boolean[] readsParents;
+  private final int[] dictionarySlots;
   private final int parentChunkPosition;
   // The chunk the extend flattens in place, while open, when a stage reads it.
   private DataChunk parentChunk;
@@ -95,6 +97,56 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
     this.expressions = List.copyOf(expressions);
     this.evaluators = new ExpressionEvaluator[expressions.size()];
     this.kernels = new ScanPredicateStage[expressions.size()];
+    this.dictionarySlots = new int[expressions.size()];
+    for (int stage = 0; stage < dictionarySlots.length; stage++) {
+      dictionarySlots[stage] =
+          readsParents[stage] ? -1 : dictionarySlot(expressions.get(stage), stageReads[stage]);
+    }
+  }
+
+  /**
+   * The one slot {@code expression} reads when it reads exactly one, every reference in it is a
+   * {@code STRING}, and it never raises; otherwise -1. Every scalar function is deterministic, so
+   * the predicate is then a function of that one value.
+   */
+  private static int dictionarySlot(ExpressionDescription expression, boolean[] reads) {
+    int slot = -1;
+    for (int candidate = 0; candidate < reads.length; candidate++) {
+      if (reads[candidate]) {
+        if (slot >= 0) {
+          return -1;
+        }
+        slot = candidate;
+      }
+    }
+    if (slot < 0 || ExpressionDescription.mayRaise(expression) || !readsOnlyStrings(expression)) {
+      return -1;
+    }
+    return slot;
+  }
+
+  private static boolean readsOnlyStrings(ExpressionDescription expression) {
+    return switch (expression) {
+      case ExpressionDescription.Reference reference -> reference.type() == LogicalTypeId.STRING;
+      case ExpressionDescription.Literal _,
+          ExpressionDescription.Parameter _,
+          ExpressionDescription.LambdaVariable _ ->
+          true;
+      case ExpressionDescription.Function function -> allReadOnlyStrings(function.children());
+      case ExpressionDescription.Case caseExpression ->
+          allReadOnlyStrings(caseExpression.children());
+      case ExpressionDescription.ListLambda lambda ->
+          readsOnlyStrings(lambda.list()) && readsOnlyStrings(lambda.body());
+    };
+  }
+
+  private static boolean allReadOnlyStrings(List<ExpressionDescription> expressions) {
+    for (ExpressionDescription expression : expressions) {
+      if (!readsOnlyStrings(expression)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**
@@ -174,15 +226,36 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   @Override
   public int filter(int stage, DataChunk output, int count, int[] kept) {
     countRowsIn(stage, count);
-    int passing = 0;
-    ScanPredicateStage kernel = kernels[stage];
-    if (kernel != null) {
-      passing = kernel.filter(output, 0, count, kept, 0);
-    } else if (evaluators[stage].select(output)) {
-      passing = keptRows(output.state().selection(), kept, 0);
-    }
+    int passing = evaluate(stage, output, count, kept);
     countRowsKept(stage, count, passing);
     return passing;
+  }
+
+  @Override
+  public int dictionarySlot(int stage) {
+    return dictionarySlots[stage];
+  }
+
+  @Override
+  public int filterValues(int stage, DataChunk output, int count, int[] kept) {
+    if (dictionarySlots[stage] < 0) {
+      throw new IllegalStateException("stage " + stage + " has no dictionary slot");
+    }
+    return evaluate(stage, output, count, kept);
+  }
+
+  @Override
+  public void countRows(int stage, int count, int passing) {
+    countRowsIn(stage, count);
+    countRowsKept(stage, count, passing);
+  }
+
+  private int evaluate(int stage, DataChunk output, int count, int[] kept) {
+    ScanPredicateStage kernel = kernels[stage];
+    if (kernel != null) {
+      return kernel.filter(output, 0, count, kept, 0);
+    }
+    return evaluators[stage].select(output) ? keptRows(output.state().selection(), kept, 0) : 0;
   }
 
   /**

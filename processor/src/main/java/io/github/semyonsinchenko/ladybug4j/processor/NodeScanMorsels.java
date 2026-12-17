@@ -9,9 +9,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * The morsel dispenser of one node-table scan: native {@code ScanNodeTableSharedState}. One
  * committed node group is one morsel; a table with fewer node groups than {@code maxThreads} is
  * split into row ranges aligned to the chunked-node-group capacity, aiming at {@value
- * #MORSELS_PER_THREAD_TARGET} morsels per thread. Tables are visited in plan order. The morsel
- * array is precomputed at creation, bounded by group count times split factor per table, and handed
- * out through one atomic cursor, so every visible offset belongs to exactly one morsel.
+ * #MORSELS_PER_THREAD_TARGET} morsels per thread; with {@code splitEveryTable} every table is, a
+ * morsel never spanning a node group. Tables are visited in plan order. The morsel array is
+ * precomputed at creation, bounded by group count times split factor per table, and handed out
+ * through one atomic cursor, so every visible offset belongs to exactly one morsel.
  */
 final class NodeScanMorsels implements OperatorSharedState {
 
@@ -35,13 +36,14 @@ final class NodeScanMorsels implements OperatorSharedState {
     this.ends = ends;
   }
 
-  static NodeScanMorsels plan(List<NodeTableSource> tables, int maxThreads) {
+  static NodeScanMorsels plan(
+      List<NodeTableSource> tables, int maxThreads, boolean splitEveryTable) {
     int count = 0;
     long[] morselSizes = new long[tables.size()];
     for (int t = 0; t < tables.size(); t++) {
       NodeTableSource table = tables.get(t);
       int groups = table.numNodeGroups();
-      if (groups > 0 && groups < maxThreads) {
+      if (groups > 0 && (groups < maxThreads || splitEveryTable)) {
         long totalRows = 0;
         for (int g = 0; g < groups; g++) {
           totalRows += table.numRowsInNodeGroup(g);
@@ -49,7 +51,7 @@ final class NodeScanMorsels implements OperatorSharedState {
         long target = (long) maxThreads * MORSELS_PER_THREAD_TARGET;
         long size = (totalRows + target - 1) / target;
         size = (size + ALIGNMENT - 1) / ALIGNMENT * ALIGNMENT;
-        morselSizes[t] = Math.max(size, ALIGNMENT);
+        morselSizes[t] = Math.min(Math.max(size, ALIGNMENT), NativeFormat.NODE_GROUP_SIZE);
       } else {
         morselSizes[t] = NativeFormat.NODE_GROUP_SIZE;
       }
