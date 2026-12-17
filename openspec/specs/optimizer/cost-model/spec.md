@@ -84,6 +84,10 @@ The cardinality of a recursive extension SHALL be the one-hop rate times the upp
 - **WHEN** a recursive pattern over `knows` with bounds 1..3 is estimated against the fixture database
 - **THEN** its estimate equals the formula computed from the fixture statistics
 
+#### Scenario: Primary-key source of a recursive extend
+- **WHEN** `MATCH (p:Person)-[:knows*1..2]->(f:Person)<-[:commentHasCreator]-(m:Comment) WHERE p.ID = <key> RETURN COUNT(*)` is optimized with statistics collected from the fixture database
+- **THEN** the recursive extend's bound node is `p`
+
 ### Requirement: Cost-based join order
 For each query graph the optimizer SHALL enumerate join orders with cost-aware retention, choose the cheapest complete plan (ties keep the first enumerated), and assemble the statement through public plan assembly, reporting truncation in the trace. A single-node join SHALL also offer a primary-key lookup-join candidate when its conditions below hold, costing the outer cost plus the number of probes and competing under the same retention.
 
@@ -173,3 +177,21 @@ When statistics were usable, the final plan SHALL carry a cardinality and cost e
 #### Scenario: Estimate lines
 - **WHEN** an optimized plan is explained
 - **THEN** every operator has one estimate line, and each operator's cost, the root's included, equals the cost formulas evaluated by hand over the final cardinalities of its subtree
+
+### Requirement: Statistics coverage of a statement
+The statistics snapshot collected for a statement SHALL cover every node table and relationship table its query graphs bind, including the inner relationship tables of a recursive relationship, whose outer internal ID names no table.
+
+#### Scenario: Recursive relationship statistics
+- **WHEN** statistics are collected for a statement whose only relationship is the recursive pattern `knows*1..2`
+- **THEN** the snapshot contains the `knows` relationship statistics, read once per stored direction
+
+### Requirement: Intersection candidates
+Cost-based enumeration SHALL plan each exact level's intersections before its inner joins. An intersection whose build rooted at its bound node is not retained for the one-relationship subgraph SHALL plan that build, when the relationship's scan directions allow it.
+
+#### Scenario: A directed triangle closes through an intersection
+- **WHEN** the directed triangle `(a)-[:knows]->(b)-[:knows]->(c)-[:knows]->(a)` is enumerated with a cost model and fixture statistics, where each one-relationship subgraph retains one scan direction
+- **THEN** at least one complete plan closes the triangle through an intersection, whose builds start at the intersection's bound nodes
+
+#### Scenario: A wide cycle keeps its intersections when its levels fill
+- **WHEN** the recorded LSQB q3 shape is enumerated with a cost model and fixture statistics, and its exact levels reach the subgraph limit
+- **THEN** at least one complete plan holds an intersection

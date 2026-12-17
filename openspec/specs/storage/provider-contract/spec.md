@@ -379,3 +379,14 @@ A storage source SHALL report each node table's cardinality and per column an op
 #### Scenario: Header-only reads
 - **WHEN** native direction statistics are computed for a direction whose visibility tracks no hidden row
 - **THEN** the counters show only CSR header pages read
+
+### Requirement: Node scan predicate compaction
+When a stage of a node scan's predicates drops rows, the scan SHALL move the values and validity of every fixed-width slot it already decoded to the surviving rows in place and SHALL NOT decode those slots again for the batch; variable-width slots decode again at the survivors. Moved bytes SHALL count as `COMPACT` copies, and freed validity bits SHALL be zero.
+
+#### Scenario: Fixed-width predicate slot
+- **WHEN** a node scan's one-stage predicate over a bit-packed INT64 column keeps every third row, beside an INT64 column and a nullable dictionary string column
+- **THEN** the emitted rows equal an unfiltered scan followed by the same predicate, the scan reports `COMPACT` bytes of eight per survivor, and it decodes fewer values than the unfiltered scan
+
+#### Scenario: Steady-state filtered node batches
+- **WHEN** a node scan whose predicate reads a bit-packed INT64 slot keeps every third row of each steady-state batch, with a nullable DATE and a dictionary string projected beside it
+- **THEN** the batches allocate no native memory and no heap array per batch, within the node-scan batch budget

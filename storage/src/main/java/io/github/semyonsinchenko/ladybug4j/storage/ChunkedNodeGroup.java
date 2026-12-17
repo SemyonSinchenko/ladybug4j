@@ -451,8 +451,9 @@ public final class ChunkedNodeGroup {
   /**
    * Late materialization in stages (ScanRowFilter): each stage decodes the slots it reads at the
    * rows that passed the earlier stages, evaluates, and keeps the passing positions in place; the
-   * remaining slots then decode only at the survivors. When some rows failed, the read slots are
-   * decoded again at the survivors, so every vector stays dense and aligned. Returns the surviving
+   * remaining slots then decode only at the survivors. When some rows failed, the fixed-width slots
+   * decoded so far are compacted to the survivors ({@link DecodedSlotCompaction}) and the other
+   * read slots decode again at them, so every vector stays dense and aligned. Returns the surviving
    * row count; zero reads no page of the remaining slots.
    */
   private int decodeFiltered(
@@ -495,8 +496,9 @@ public final class ChunkedNodeGroup {
         for (int i = 0; i < passing; i++) {
           positions[i] = positions[kept[i]];
         }
+        DecodedSlotCompaction.compact(
+            output, current, state.columns.length, kept, count, passing, state.metrics);
         count = passing;
-        java.util.Arrays.fill(current, false);
       }
     }
     state.metrics.recordRowsDroppedByPredicates(visible - count);

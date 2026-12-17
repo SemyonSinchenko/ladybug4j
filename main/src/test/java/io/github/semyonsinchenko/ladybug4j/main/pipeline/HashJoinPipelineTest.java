@@ -179,8 +179,8 @@ class HashJoinPipelineTest {
         assertTrue(buildText.startsWith(keys), buildText);
       }
     }
-    // Or, as native v0.22.1 plans it, an intersection on b over builds keyed by a and
-    // o, each finished in its own pipeline before the intersection's.
+    // Or an intersection on one of a and b over builds keyed by the other and o (native v0.22.1
+    // intersects on b), each finished in its own pipeline before the intersection's.
     for (PhysicalOperator intersect : operators(multiKey, PhysicalOperatorType.INTERSECT)) {
       twoKeys = true;
       Pipeline probePipeline = pipelineOf(multiKey, intersect);

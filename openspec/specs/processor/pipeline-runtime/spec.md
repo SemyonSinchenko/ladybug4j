@@ -673,3 +673,10 @@ Every operator that installs output vectors into a worker's result chunks SHALL 
 #### Scenario: Source operators keep their sets
 - **WHEN** prepared queries whose result pipelines start at a node scan with a hash-join probe, a simple aggregate scan, a hash aggregate scan, an order-by scan and an accumulated-table scan each run six times with changing parameters
 - **THEN** every execution returns what a fresh statement returns, and no worker set of any of them is refused for holding execution memory
+
+### Requirement: Worker-local copy counts for tuple readers
+An operator that copies one tuple per call, the flat-key hash-join probe and the factorized table scan's tuple reader, SHALL count its copied bytes in worker-local primitives and record them to the shared copy counters in sums of at least 1 MiB and when its state closes, so an execution's copied bytes by reason cover every byte its operators copied.
+
+#### Scenario: Flat probe copies recorded at close
+- **WHEN** a flat-key probe emits 2,510 duplicate matches with payloads, with one and four workers and both table variants
+- **THEN** the result-copy bytes the execution records are at least the probe's copied bytes and are equal in every run

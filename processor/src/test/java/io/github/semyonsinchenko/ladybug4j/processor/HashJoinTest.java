@@ -213,11 +213,22 @@ class HashJoinTest {
     PhysicalPlan plan = singleKey(build, probe, SelectionForm.ALL, true, true);
     List<String> expected = expected(build, probe, SelectionForm.ALL, true);
     assertEquals(2510, expected.size());
+    long recordedCopies = -1;
     for (int threads : new int[] {1, 4}) {
       for (boolean direct : new boolean[] {true, false}) {
+        long before = governor.metrics().snapshot().resultCopyBytes();
         JoinTestPlans.Outcome outcome = run(plan, options(threads, direct));
+        long recorded = governor.metrics().snapshot().resultCopyBytes() - before;
         assertEquals(expected, outcome.rows());
         assertEquals("CHAINED", outcome.profile().joinVariant(1), "duplicates force chaining");
+        // The probe counts its per-tuple copies locally; closing its states records them all.
+        long probeCopied = outcome.profile().get(QueryProfile.Metric.BYTES_COPIED, 4);
+        assertTrue(probeCopied > 0);
+        assertTrue(recorded >= probeCopied, recorded + " recorded, " + probeCopied + " copied");
+        if (recordedCopies < 0) {
+          recordedCopies = recorded;
+        }
+        assertEquals(recordedCopies, recorded, "threads=" + threads + " direct=" + direct);
         assertEquals(2510, outcome.profile().get(QueryProfile.Metric.MATCHES, 4));
         assertEquals(2510, outcome.profile().get(QueryProfile.Metric.FLATTENED_ROWS, 4));
         assertEquals(2510, outcome.profile().get(QueryProfile.Metric.BATCHES, 4));

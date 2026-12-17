@@ -284,6 +284,49 @@ class PackedChildSlicesTest {
   }
 
   @Test
+  void singleParentPublicationMatchesTheGeneralWriteAndChecksItsDomain() {
+    try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      DataChunk chunk = DataChunk.create(8, governor, scope);
+      chunk.reset(5);
+      PackedSliceWriter writer = chunk.packedSliceWriter();
+      // A stale multi-parent descriptor is replaced whole.
+      write(writer, new int[] {0, 2, 4}, new long[] {0, 1, 2, 5}, 8);
+      chunk.reset(5);
+      writer.publishSingle(6, 8, 5);
+      PackedChildSlices slices = chunk.state().packedSlices();
+      assertEquals(1, slices.parentCount());
+      assertEquals(6, slices.parentPosition(0));
+      assertEquals(0L, slices.parentChildStart(0));
+      assertEquals(5L, slices.parentChildCount(0));
+      assertEquals(5L, slices.childCount());
+      chunk.validateForPublication();
+
+      // Zero children is a valid one-parent descriptor.
+      chunk.reset(0);
+      writer.publishSingle(0, 8, 0);
+      assertEquals(0L, chunk.state().packedSlices().childCount());
+      chunk.validateForPublication();
+
+      // Out-of-domain positions, a negative count, and an oversized domain install nothing.
+      chunk.reset(1);
+      assertThrows(IllegalArgumentException.class, () -> writer.publishSingle(8, 8, 1));
+      assertEquals(null, chunk.state().packedSlices());
+      assertThrows(IllegalArgumentException.class, () -> writer.publishSingle(-1, 8, 1));
+      assertThrows(IllegalArgumentException.class, () -> writer.publishSingle(0, 8, -1));
+      assertThrows(
+          IllegalArgumentException.class, () -> writer.publishSingle(0, Integer.MAX_VALUE, 1));
+      assertEquals(null, chunk.state().packedSlices());
+      // A begun general write is abandoned by a single publication.
+      writer.begin(2, 8);
+      writer.publishSingle(3, 8, 1);
+      assertThrows(IllegalStateException.class, () -> writer.publish(1));
+      assertEquals(3, chunk.state().packedSlices().parentPosition(0));
+      chunk.close();
+    }
+  }
+
+  @Test
   void parentDomainsBeyondTheLargestVectorCapacityAreRejected() {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());

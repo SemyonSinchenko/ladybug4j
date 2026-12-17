@@ -403,6 +403,11 @@ class AbsentPropertyScanTest {
     }
 
     @Override
+    public void degrees(long start, int count, java.lang.foreign.MemorySegment out) {
+      scan.degrees(start, count, out);
+    }
+
+    @Override
     public int servedParentCount() {
       return scan.servedParentCount();
     }

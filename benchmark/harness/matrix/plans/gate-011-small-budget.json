@@ -1,0 +1,237 @@
+{
+ "schema": "ladybug4j.matrix-plan/1",
+ "name": "gate-011-small-budget",
+ "description": "Change 011 gate: LSQB SF1 and the LDBC-shaped SF1 set at 4 workers under the default budget and under 4 GiB and 1 GiB budgets, spilling on (the execution region on and off) and off; records which queries complete, fail with the memory error, spill (bytes, probe passes) and their pool high water and closed-but-unreleased region bytes, against native. 1 round: completion and memory facts are the gate, times are indicative (spill-on time comparisons come from attribution-011b).",
+ "rounds": 1,
+ "windows": {
+  "warmupMin": "10s",
+  "warmupMax": "30s",
+  "runs": 10,
+  "measureMin": "3s",
+  "measureMax": "30s",
+  "forkTimeout": "300s"
+ },
+ "jvmArgs": [
+  "-Xms2g",
+  "-Xmx2g"
+ ],
+ "workloads": {
+  "lsqb-sf1": {
+   "dataset": "hf-lsqb-sf1",
+   "queries": "benchmark/harness/workload/lsqb/lsqb.queries.json"
+  },
+  "ldbc-shapes-sf1": {
+   "dataset": "ldbc-snb-sf1",
+   "queries": "benchmark/harness/workload/ldbc-shapes/ldbc-shapes.queries.json",
+   "parameters": "benchmark/harness/workload/ldbc-shapes/parameters.json",
+   "select": [
+    "ic01-friends-by-name",
+    "ic02-recent-friend-posts",
+    "ic04-friend-post-tags",
+    "ic05-fof-forums",
+    "ic06-fof-tag-cooccurrence",
+    "ic07-recent-likers",
+    "ic08-recent-replies",
+    "ic09-fof-recent-comments",
+    "ic11-fof-job-referral",
+    "ic12-friend-expert-replies",
+    "bi01-comment-length-buckets",
+    "bi02-tag-window",
+    "bi03-top-commenters",
+    "bi04-country-tag-pairs",
+    "bi05-forum-post-likes",
+    "bi06-reply-chains"
+   ]
+  }
+ },
+ "cells": [
+  {
+   "workload": "lsqb-sf1",
+   "engine": "native",
+   "threads": 4,
+   "cpus": "2-6"
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "default"
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "4g-spill",
+   "runnerArgs": [
+    "--memory-budget=4g"
+   ],
+   "engineOptions": {
+    "spill.directory": "/tmp/l4j-spill-011"
+   }
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "4g-spill-noregion",
+   "runnerArgs": [
+    "--memory-budget=4g",
+    "--no-execution-region"
+   ],
+   "engineOptions": {
+    "spill.directory": "/tmp/l4j-spill-011"
+   }
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "4g-nospill",
+   "runnerArgs": [
+    "--memory-budget=4g"
+   ]
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "1g-spill",
+   "runnerArgs": [
+    "--memory-budget=1g"
+   ],
+   "engineOptions": {
+    "spill.directory": "/tmp/l4j-spill-011"
+   }
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "1g-spill-noregion",
+   "runnerArgs": [
+    "--memory-budget=1g",
+    "--no-execution-region"
+   ],
+   "engineOptions": {
+    "spill.directory": "/tmp/l4j-spill-011"
+   }
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "1g-nospill",
+   "runnerArgs": [
+    "--memory-budget=1g"
+   ]
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "native",
+   "threads": 4,
+   "cpus": "2-6"
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "default"
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "4g-spill",
+   "runnerArgs": [
+    "--memory-budget=4g"
+   ],
+   "engineOptions": {
+    "spill.directory": "/tmp/l4j-spill-011"
+   }
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "4g-spill-noregion",
+   "runnerArgs": [
+    "--memory-budget=4g",
+    "--no-execution-region"
+   ],
+   "engineOptions": {
+    "spill.directory": "/tmp/l4j-spill-011"
+   }
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "4g-nospill",
+   "runnerArgs": [
+    "--memory-budget=4g"
+   ]
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "1g-spill",
+   "runnerArgs": [
+    "--memory-budget=1g"
+   ],
+   "engineOptions": {
+    "spill.directory": "/tmp/l4j-spill-011"
+   }
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "1g-spill-noregion",
+   "runnerArgs": [
+    "--memory-budget=1g",
+    "--no-execution-region"
+   ],
+   "engineOptions": {
+    "spill.directory": "/tmp/l4j-spill-011"
+   }
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 4,
+   "cpus": "2-6",
+   "label": "1g-nospill",
+   "runnerArgs": [
+    "--memory-budget=1g"
+   ]
+  }
+ ]
+}

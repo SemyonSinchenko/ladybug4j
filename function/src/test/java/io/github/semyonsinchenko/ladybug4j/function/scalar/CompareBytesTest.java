@@ -7,8 +7,8 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
- * The word-at-a-time string order agrees with a byte-by-byte unsigned reference on strings that
- * share prefixes of every length, differ in high bytes, and sit at unaligned offsets.
+ * The word-at-a-time string order and equality agree with a byte-by-byte unsigned reference on
+ * strings that share prefixes of every length, differ in high bytes, and sit at unaligned offsets.
  */
 class CompareBytesTest {
 
@@ -41,6 +41,11 @@ class CompareBytesTest {
               leftSegment, leftPad, left.length, rightSegment, rightPad, right.length);
       assertEquals(
           Integer.signum(reference(left, right)), Integer.signum(actual), "round " + round);
+      assertEquals(
+          reference(left, right) == 0,
+          ScalarFunctions.equalBytes(
+              leftSegment, leftPad, left.length, rightSegment, rightPad, right.length),
+          "equality, round " + round);
     }
   }
 

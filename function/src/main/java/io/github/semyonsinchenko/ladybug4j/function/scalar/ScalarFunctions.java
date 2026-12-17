@@ -1324,6 +1324,45 @@ public final class ScalarFunctions {
     return Integer.compare(leftLength, rightLength);
   }
 
+  /**
+   * Native {@code string_t} equality over the byte ranges {@code [leftOffset, leftOffset +
+   * leftLength)} and {@code [rightOffset, rightOffset + rightLength)}: exactly when {@link
+   * #compareBytes} returns zero. Different lengths decide without reading a byte; equal lengths
+   * compare eight, then four bytes at a time. The segments bound every read.
+   */
+  public static boolean equalBytes(
+      MemorySegment left,
+      long leftOffset,
+      int leftLength,
+      MemorySegment right,
+      long rightOffset,
+      int rightLength) {
+    if (leftLength != rightLength) {
+      return false;
+    }
+    int i = 0;
+    for (; i + Long.BYTES <= leftLength; i += Long.BYTES) {
+      if (left.get(NativeLayouts.LE_LONG, leftOffset + i)
+          != right.get(NativeLayouts.LE_LONG, rightOffset + i)) {
+        return false;
+      }
+    }
+    if (i + Integer.BYTES <= leftLength) {
+      if (left.get(NativeLayouts.LE_INT, leftOffset + i)
+          != right.get(NativeLayouts.LE_INT, rightOffset + i)) {
+        return false;
+      }
+      i += Integer.BYTES;
+    }
+    for (; i < leftLength; i++) {
+      if (left.get(ValueLayout.JAVA_BYTE, leftOffset + i)
+          != right.get(ValueLayout.JAVA_BYTE, rightOffset + i)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /** Native three-valued {@code AND}: false dominates, null only when no input is false. */
   public static byte and(byte left, byte right) {
     if (left == FALSE || right == FALSE) {

@@ -650,12 +650,19 @@ public final class Codecs {
    * one tight loop; page edges keep the per-value path.
    */
   private static final class IntegerBitpacking implements Codec {
+
+    /** Fewest whole 32-value chunks of a run that take the staged path. */
+    private static final int STAGED_MIN_CHUNKS = 2;
+
     private final int bitWidth;
     private final boolean hasNegative;
     private final long offset;
     private final long mask;
     private final boolean signed;
     private final int widthShift;
+    // Values per native page, kept because span decoding asks once per window and the division by
+    // the bit width showed in profiles; an int fits the object's padding, a long would not.
+    private final int valuesPerNativePage;
     private final String sourceLocation;
 
     IntegerBitpacking(
@@ -666,6 +673,7 @@ public final class Codecs {
       this.mask = bitWidth >= 64 ? -1L : (1L << bitWidth) - 1;
       this.signed = signed;
       this.widthShift = 64 - valueWidth * 8;
+      this.valuesPerNativePage = bitWidth == 0 ? 0 : NativeFormat.PAGE_SIZE * 8 / bitWidth;
       this.sourceLocation = sourceLocation;
     }
 
@@ -679,7 +687,16 @@ public final class Codecs {
       if (bitWidth == 0) {
         return Long.MAX_VALUE;
       }
+      if (pageSize == NativeFormat.PAGE_SIZE) {
+        return valuesPerNativePage;
+      }
       return (long) pageSize * 8 / bitWidth;
+    }
+
+    /** One fastpfor chunk: 32 values unpack through a generated block routine. */
+    @Override
+    public int blockValues() {
+      return 32;
     }
 
     private long checkedFirstBit(MemorySegment page, int offsetInPage, int count) {
@@ -707,7 +724,50 @@ public final class Codecs {
         MemorySegment dst,
         long dstByteOffset,
         int dstWidth) {
+      decode(page, offsetInPage, count, dst, dstByteOffset, dstWidth, null);
+    }
+
+    @Override
+    public void decode(
+        MemorySegment page,
+        int offsetInPage,
+        int count,
+        MemorySegment dst,
+        long dstByteOffset,
+        int dstWidth,
+        UnpackScratch scratch) {
       long bit = checkedFirstBit(page, offsetInPage, count);
+      // Staging through heap words drops the per-access segment checks of the block routines
+      // but pays two bulk copies per call: it wins from two whole chunks at the widths that have
+      // a word routine and loses on one chunk (kernel decision record "Bit-unpack staged through
+      // heap words").
+      if (scratch != null
+          && BlockUnpack.hasWords(bitWidth)
+          && (dstWidth == 8 || (dstWidth == 4 && bitWidth <= 32))) {
+        int head = Math.min(count, (32 - (offsetInPage & 31)) & 31);
+        int chunks = (count - head) >>> 5;
+        if (chunks >= STAGED_MIN_CHUNKS) {
+          decodeValues(page, bit, head, dst, dstByteOffset, dstWidth);
+          long chunkByte = ((long) (offsetInPage + head) * bitWidth) >>> 3;
+          decodeStaged(
+              page,
+              chunkByte,
+              chunks,
+              dst,
+              dstByteOffset + (long) head * dstWidth,
+              dstWidth,
+              scratch);
+          int done = head + (chunks << 5);
+          decodeValues(
+              page,
+              bit + (long) done * bitWidth,
+              count - done,
+              dst,
+              dstByteOffset + (long) done * dstWidth,
+              dstWidth);
+          return;
+        }
+      }
       if (dstWidth == 8 || (dstWidth == 4 && bitWidth <= 32)) {
         // Whole 32-value chunks go through the generated block routines; the values before the
         // first chunk boundary and after the last one take the per-value path.
@@ -734,6 +794,57 @@ public final class Codecs {
         }
       }
       decodeValues(page, bit, count, dst, dstByteOffset, dstWidth);
+    }
+
+    /**
+     * Decodes {@code chunks} whole 32-value chunks starting at page byte {@code chunkByte} through
+     * {@code scratch}, at most {@link UnpackScratch#CHUNKS} at a time: one bounded copy of their
+     * words out of the page, the generated heap-word routines, {@link #finish} in the heap, and one
+     * bounded copy into {@code dst}. The caller has checked that the chunks lie in the page.
+     */
+    private void decodeStaged(
+        MemorySegment page,
+        long chunkByte,
+        int chunks,
+        MemorySegment dst,
+        long dstByteOffset,
+        int dstWidth,
+        UnpackScratch scratch) {
+      int[] words = scratch.words;
+      long[] values = scratch.values;
+      long at = dstByteOffset;
+      int remaining = chunks;
+      while (remaining > 0) {
+        int staged = Math.min(remaining, UnpackScratch.CHUNKS);
+        int wordCount = staged * bitWidth;
+        MemorySegment.copy(page, NativeLayouts.LE_INT, chunkByte, words, 0, wordCount);
+        for (int chunk = 0; chunk < staged; chunk++) {
+          BlockUnpack.unpackWords(bitWidth, words, chunk * bitWidth, values, chunk << 5);
+        }
+        int count = staged << 5;
+        if (!(offset == 0 && !hasNegative && dstWidth * 8 == 64 - widthShift)) {
+          finishValues(values, count);
+        }
+        if (dstWidth == 8) {
+          MemorySegment.copy(values, 0, dst, NativeLayouts.LE_LONG, at, count);
+        } else {
+          int[] narrow = scratch.narrow;
+          for (int i = 0; i < count; i++) {
+            narrow[i] = (int) values[i];
+          }
+          MemorySegment.copy(narrow, 0, dst, NativeLayouts.LE_INT, at, count);
+        }
+        chunkByte += 4L * wordCount;
+        at += (long) count * dstWidth;
+        remaining -= staged;
+      }
+    }
+
+    /** Applies {@link #finish} to the first {@code count} raw values of {@code values}. */
+    private void finishValues(long[] values, int count) {
+      for (int i = 0; i < count; i++) {
+        values[i] = finish(values[i]);
+      }
     }
 
     /**
@@ -1405,6 +1516,11 @@ public final class Codecs {
     }
 
     @Override
+    public int blockValues() {
+      return child.blockValues();
+    }
+
+    @Override
     public void decode(
         MemorySegment page,
         int offsetInPage,
@@ -1412,12 +1528,24 @@ public final class Codecs {
         MemorySegment dst,
         long dstByteOffset,
         int dstWidth) {
+      decode(page, offsetInPage, count, dst, dstByteOffset, dstWidth, null);
+    }
+
+    @Override
+    public void decode(
+        MemorySegment page,
+        int offsetInPage,
+        int count,
+        MemorySegment dst,
+        long dstByteOffset,
+        int dstWidth,
+        UnpackScratch scratch) {
       if (dstWidth != valueWidth) {
         throw new IllegalArgumentException(
             "ALP decodes at its value width " + valueWidth + ", not " + dstWidth);
       }
       // The child writes the encoded integers in place; each is then replaced by its value.
-      child.decode(page, offsetInPage, count, dst, dstByteOffset, valueWidth);
+      child.decode(page, offsetInPage, count, dst, dstByteOffset, valueWidth, scratch);
       long fact = FACT[factor];
       long end = dstByteOffset + (long) count * valueWidth;
       if (valueWidth == 4) {

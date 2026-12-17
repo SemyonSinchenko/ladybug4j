@@ -40,7 +40,7 @@ read path, and they have never had an owner:
 ## Non-goals
 
 - Spilling root-pipeline probes (change 140's unnumbered follow-up, still unowned); plan
-  alternatives beyond the default rules (013).
+  alternatives beyond the default rules (013-2).
 
 ## Capabilities
 

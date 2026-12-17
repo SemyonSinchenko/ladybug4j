@@ -275,7 +275,27 @@ public final class OptimizerContracts {
             Set.of(),
             "opt-in rule, off by default, after TimeRespectingResultForm: marks each top-k"
                 + " order-by, so code generation builds the generated top-k stage for its sink;"
-                + " chooses the backend only and preserves results"));
+                + " chooses the backend only and preserves results"),
+        implemented(
+            "optimizer",
+            "AggregateKeysByNodeId",
+            "LBJ-optimizer-rule-aggregate-keys-by-node-id",
+            Set.of(),
+            "opt-in rule, off by default, before RemoveUnnecessaryJoinOptimizer: an aggregate"
+                + " keyed by STRING properties of a single-table node groups by the node's"
+                + " internal ID, joins the node table for the keys once per group, and merges"
+                + " counts, integer sums, minima and maxima by the original keys; preserves"
+                + " results"),
+        implemented(
+            "optimizer",
+            "CountExtendTrees",
+            "LBJ-optimizer-rule-count-extend-trees",
+            Set.of(),
+            "opt-in rule, off by default, before ForeignJoinPushDownOptimizer: a keyless COUNT(*)"
+                + " over a tree of single-table extensions with a node of three or more"
+                + " extensions, and one-relationship OPTIONAL MATCHes on its nodes, is counted per"
+                + " node offset from the most connected node, hops into leaves reading CSR list"
+                + " lengths only; preserves results"));
   }
 
   /** Every {@code optimizer} support entry in catalog order. */

@@ -127,6 +127,11 @@ class BenchmarkWorkerTest {
     assertTrue(number(memory.get("nativeReservedBytes")) >= 0, memory.toString());
     assertTrue(number(memory.get("ownersPerExecution")) > 0, memory.toString());
     assertTrue(number(memory.get("arenaClosesPerExecution")) > 0, memory.toString());
+    // Spilling is off in the default options, so nothing spills.
+    Map<String, Object> spill = map(memory.get("spillPerExecution"));
+    assertEquals(0, number(spill.get("spilledBytes")), memory.toString());
+    assertEquals(0, number(spill.get("readBackBytes")), memory.toString());
+    assertEquals(0.0, ((Number) spill.get("probePasses")).doubleValue(), memory.toString());
     Map<String, Object> facts = map(memory.get("region"));
     assertTrue(number(facts.get("chunksPerExecution")) > 0, memory.toString());
     Map<String, Object> fallbacks = map(facts.get("fallbacksPerExecution"));

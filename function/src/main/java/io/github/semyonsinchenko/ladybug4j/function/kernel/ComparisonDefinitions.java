@@ -193,9 +193,8 @@ public final class ComparisonDefinitions {
       MemorySegment rightData,
       long rightOffset,
       int rightLength) {
-    return ScalarFunctions.compareBytes(
-            leftData, leftOffset, leftLength, rightData, rightOffset, rightLength)
-        == 0;
+    return ScalarFunctions.equalBytes(
+        leftData, leftOffset, leftLength, rightData, rightOffset, rightLength);
   }
 
   public static boolean notEqualsString(
@@ -205,9 +204,8 @@ public final class ComparisonDefinitions {
       MemorySegment rightData,
       long rightOffset,
       int rightLength) {
-    return ScalarFunctions.compareBytes(
-            leftData, leftOffset, leftLength, rightData, rightOffset, rightLength)
-        != 0;
+    return !ScalarFunctions.equalBytes(
+        leftData, leftOffset, leftLength, rightData, rightOffset, rightLength);
   }
 
   public static boolean lessThanString(

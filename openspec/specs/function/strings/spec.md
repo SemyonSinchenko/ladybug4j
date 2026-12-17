@@ -211,3 +211,14 @@ The ASCII prefix scans of the grapheme functions and `SIZE`, and the ASCII runs 
 #### Scenario: Word-wise equals byte-wise
 - **WHEN** every ASCII byte, every run length from 0 to 40 and every start offset within a word are case-mapped, and a run is scanned with its first non-ASCII byte at every position of a word and one just past its end
 - **THEN** the word-wise mapping equals the byte-wise mapping, and the scan stops at the first non-ASCII byte inside the range
+
+### Requirement: Word-wise string order, equality and search
+String order (the native `string_t` comparison), string equality and the candidate search of `CONTAINS` MAY read eight bytes at a time; results SHALL equal the byte-wise definitions exactly: order by unsigned bytes with a proper prefix first, equality only for equal lengths and bytes, and `CONTAINS` true exactly when a naive search finds the needle, at every byte offset of either operand.
+
+#### Scenario: Word-wise order and equality equal byte-wise
+- **WHEN** pairs of strings that share prefixes of every length from 0 to 29, differ in high bytes, are sometimes identical, and start at unaligned offsets are compared and tested for equality
+- **THEN** the sign of every comparison and every equality equal those of a byte-by-byte unsigned reference
+
+#### Scenario: Word-wise search equals a naive search
+- **WHEN** needles are searched in haystacks where the needle's first byte recurs, sits beside bytes that a zero-byte word test flags falsely, and starts at unaligned offsets
+- **THEN** `CONTAINS` agrees with a naive search on every pair

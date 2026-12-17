@@ -21,7 +21,11 @@ public final class OptimizerRules {
 
   /** The built-in opt-in rules, in the order they run at one anchor. */
   private static final List<OptimizerRule> OPT_IN =
-      List.of(new TimeRespectingOrderedSteps(), new GeneratedTopK());
+      List.of(
+          new TimeRespectingOrderedSteps(),
+          new GeneratedTopK(),
+          new AggregateKeysByNodeId(),
+          new CountExtendTrees());
 
   private final List<String> optIn;
   private final List<OptimizerRule> user;

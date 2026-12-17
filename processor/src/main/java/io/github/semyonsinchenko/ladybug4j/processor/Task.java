@@ -51,8 +51,8 @@ public final class Task {
   private final Pipeline pipeline;
   private final ExecutionContext context;
   private final PhysicalPlan plan;
-  // The table of the spilled join whose passes this task runs; null with one pass.
-  private HashTable passDriver;
+  // The probe passes this task runs, planned before its shared states exist.
+  private ProbePasses probePasses;
 
   Task(PhysicalPlan plan, Pipeline pipeline, ExecutionContext context) {
     this.plan = plan;
@@ -221,9 +221,8 @@ public final class Task {
   }
 
   /**
-   * Plans the probe passes of every spilled join probed in this pipeline, before its shared states
-   * exist: the first probe over a repeatable source, with no {@code LIMIT} or {@code SKIP} below
-   * it, may drive passes; every other one loads its whole table. Returns the number of passes.
+   * Plans the probe passes of every spilled join probed in this pipeline ({@link ProbePasses}),
+   * before its shared states exist. Returns the number of passes.
    */
   private int planJoinPasses(boolean iterativeSink) {
     boolean repeatable = !iterativeSink && pipeline.source().repeatableSource();
@@ -231,61 +230,13 @@ public final class Task {
         pipeline.sink().spillable() && context.memoryPlan() != null
             ? context.options().maxThreads()
             : 0;
-    boolean limited = false;
-    int passes = 1;
-    for (PhysicalOperator operator : pipeline.operators()) {
-      if (operator instanceof Limit || operator instanceof Skip) {
-        limited = true;
-      }
-      if (!(operator instanceof HashJoinProbe probe)) {
-        // An intersect or path-property probe never drives passes.
-        loadWhole(operator, sinkWorkers);
-        continue;
-      }
-      HashTable table = (HashTable) context.sharedState(probe.build().id());
-      if (!table.awaitsProbePlan()) {
-        continue;
-      }
-      boolean drive = passDriver == null && repeatable && !limited;
-      int count;
-      try {
-        count = table.planProbe(pipeline.id(), drive, sinkWorkers);
-      } catch (RuntimeException | Error failure) {
-        throw fail(failure, probe.id());
-      }
-      if (count > 1) {
-        passDriver = table;
-        passes = count;
-      }
+    try {
+      probePasses = ProbePasses.plan(pipeline, context, repeatable, sinkWorkers);
+    } catch (QueryExecutionException failure) {
+      context.recordFailure(failure);
+      throw failure;
     }
-    return passes;
-  }
-
-  /** Loads the whole table of each spilled build {@code operator} reads, other than a join's. */
-  private void loadWhole(PhysicalOperator operator, int sinkWorkers) {
-    for (HashJoinBuild build : wholeLoadedBuilds(operator)) {
-      HashTable table = (HashTable) context.sharedState(build.id());
-      if (!table.awaitsProbePlan()) {
-        continue;
-      }
-      try {
-        table.planProbe(pipeline.id(), false, sinkWorkers);
-      } catch (RuntimeException | Error failure) {
-        throw fail(failure, operator.id());
-      }
-    }
-  }
-
-  /**
-   * The builds an intersect or a path-property probe reads: spilled join tables those operators
-   * read back whole, as they run no probe passes; none for any other operator.
-   */
-  static List<HashJoinBuild> wholeLoadedBuilds(PhysicalOperator operator) {
-    return switch (operator) {
-      case Intersect intersect -> intersect.builds();
-      case PathPropertyProbe probe -> probe.builds();
-      default -> List.of();
-    };
+    return probePasses.passes();
   }
 
   /** Waits for the minimum of a spillable sink's consumers before a pass's workers start. */
@@ -299,37 +250,27 @@ public final class Task {
     }
   }
 
-  /**
-   * Ends pass {@code pass} for the sink's shared state; returns false, with the failure recorded,
-   * when that fails.
-   */
+  /** Ends pass {@code pass} at the sink. Returns false, with the failure recorded, on failure. */
   private boolean endPass(int pass) {
     try {
-      context.sharedState(pipeline.sink().id()).passEnded();
+      probePasses.endPass(pipeline, context);
       return true;
-    } catch (RuntimeException | Error failure) {
-      fail(failure, pipeline.sink().id());
+    } catch (QueryExecutionException failure) {
+      context.recordFailure(failure);
       return false;
     }
   }
 
   /**
-   * Starts pass {@code pass}: the source gets a fresh shared state and the driving join loads the
-   * pass's partitions. Returns false, with the failure recorded, when either fails.
+   * Starts pass {@code pass} ({@link ProbePasses#startPass}). Returns false, with the failure
+   * recorded, when it fails.
    */
   private boolean startPass(int pass) {
-    PhysicalOperator source = pipeline.source();
     try {
-      OperatorSharedState previous = context.sharedState(source.id());
-      context.installSharedState(source.id(), source.createSharedState(context));
-      RuntimeException closeFailure = Cleanup.close(previous, null);
-      if (closeFailure != null) {
-        throw closeFailure;
-      }
-      passDriver.loadProbePass(pass);
+      probePasses.startPass(pipeline, context, pass);
       return true;
-    } catch (RuntimeException | Error failure) {
-      fail(failure, source.id());
+    } catch (QueryExecutionException failure) {
+      context.recordFailure(failure);
       return false;
     }
   }

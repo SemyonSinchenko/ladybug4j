@@ -17,11 +17,12 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
- * Ascending CSR positions with small gaps decode as one span through decode scratch and a gather.
- * Every fixed-width column of the native node-scan fixtures (every integer width, ALP doubles and
- * floats with exceptions, 128-bit integers and decimals, every timestamp unit, constant and
- * uncompressed bodies, nulls, several segments) decodes the same values and validity through spans
- * as one position at a time, at densities on both sides of the span gap.
+ * Ascending node (int) and CSR (long) positions with small gaps decode as one block-aligned span
+ * through decode scratch and a gather. Every fixed-width column of the native node-scan fixtures
+ * (every integer width, ALP doubles and floats with exceptions, 128-bit integers and decimals,
+ * every timestamp unit, constant and uncompressed bodies, nulls, several segments) decodes the same
+ * values and validity through spans as one position at a time, at densities on both sides of the
+ * span gap.
  */
 class ColumnSpanDecodeTest {
 
@@ -91,7 +92,7 @@ class ColumnSpanDecodeTest {
                       positions(random, rows, keep),
                       where + " keep " + keep);
             }
-            for (int stride : new int[] {2, 16, 17}) {
+            for (int stride : new int[] {2, 16, 17, 31, 64, 65}) {
               long[] strided = new long[(int) ((rows + stride - 1) / stride)];
               for (int i = 0; i < strided.length; i++) {
                 strided[i] = (long) i * stride;
@@ -132,22 +133,42 @@ class ColumnSpanDecodeTest {
     for (int from = 0; from < positions.length; from += BATCH) {
       int count = Math.min(BATCH, positions.length - from);
       long[] rows = Arrays.copyOfRange(positions, from, from + count);
+      int[] nodeRows = new int[count];
+      for (int i = 0; i < count; i++) {
+        nodeRows[i] = Math.toIntExact(rows[i]);
+      }
       column.scan(rows, count, batch);
       pins.endWindow();
-      VectorView actual = batch.openWriteView(0, count);
-      for (int i = 0; i < count; i++) {
-        column.scan(new long[] {rows[i]}, 1, single);
-        pins.endWindow();
-        VectorView expected = single.openWriteView(0, 1);
-        String at = where + " position " + rows[i];
-        assertEquals(expected.isValid(0), actual.isValid(i), at);
-        if (expected.isValid(0)) {
-          MemorySegment want = expected.data().asSlice((long) expected.base() * width, width);
-          MemorySegment got = actual.data().asSlice(((long) actual.base() + i) * width, width);
-          assertEquals(-1L, want.mismatch(got), at);
-        }
-      }
+      compareRows(column, pins, batch, single, rows, count, width, where + " (CSR positions)");
+      column.scan(nodeRows, count, batch);
+      pins.endWindow();
+      compareRows(column, pins, batch, single, rows, count, width, where + " (node positions)");
     }
     return positions.length;
+  }
+
+  /** Compares rows {@code [0, count)} of {@code batch} with a one-position decode of each row. */
+  private static void compareRows(
+      Column column,
+      PagePins pins,
+      ValueVector batch,
+      ValueVector single,
+      long[] rows,
+      int count,
+      int width,
+      String where) {
+    VectorView actual = batch.openWriteView(0, count);
+    for (int i = 0; i < count; i++) {
+      column.scan(new long[] {rows[i]}, 1, single);
+      pins.endWindow();
+      VectorView expected = single.openWriteView(0, 1);
+      String at = where + " position " + rows[i];
+      assertEquals(expected.isValid(0), actual.isValid(i), at);
+      if (expected.isValid(0)) {
+        MemorySegment want = expected.data().asSlice((long) expected.base() * width, width);
+        MemorySegment got = actual.data().asSlice(((long) actual.base() + i) * width, width);
+        assertEquals(-1L, want.mismatch(got), at);
+      }
+    }
   }
 }

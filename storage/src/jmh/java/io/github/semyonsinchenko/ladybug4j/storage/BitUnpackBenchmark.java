@@ -22,26 +22,37 @@ import org.openjdk.jmh.annotations.TearDown;
 
 /**
  * Decoding one bit-packed page per bit width into 8-byte slots, with and without a frame of
- * reference, and filling 2048 internal IDs for a contiguous run of positions. Run the same class on
- * two trees to compare the per-value and the block paths. A smoke measurement, not a benchmark
- * conclusion.
+ * reference, through the memory-segment block routines or staged through heap words. Run the same
+ * class on two trees to compare other changes. A smoke measurement, not a benchmark conclusion.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
 public class BitUnpackBenchmark {
 
-  @Param({"3", "8", "13", "17", "32", "45", "64"})
+  @Param({"3", "8", "10", "13", "17", "20", "21", "27", "32", "45", "64"})
   public int width;
+
+  /** Whether whole chunks stage through heap words ({@link UnpackScratch}). */
+  @Param({"false", "true"})
+  public boolean staged;
 
   @Param({"false", "true"})
   public boolean frameOfReference;
+
+  /**
+   * Values decoded per call from the page start: whole 32-value chunks as a span window hands them
+   * over; 0 decodes the whole page.
+   */
+  @Param({"0"})
+  public int runValues;
 
   private Arena arena;
   private MemorySegment page;
   private MemorySegment dst;
   private Codec codec;
   private int values;
+  private UnpackScratch scratch;
 
   @Setup(Level.Trial)
   public void open() {
@@ -66,8 +77,10 @@ public class BitUnpackBenchmark {
             "bench");
     codec =
         Codec.open(CompressionType.INTEGER_BITPACKING.nativeCode(), 8, false, metadata, "bench");
-    values = (int) codec.numValuesPerPage(NativeFormat.PAGE_SIZE);
-    dst = arena.allocate((long) values * 8);
+    int perPage = (int) codec.numValuesPerPage(NativeFormat.PAGE_SIZE);
+    values = runValues == 0 ? perPage : Math.min(runValues, perPage);
+    dst = arena.allocate((long) perPage * 8);
+    scratch = staged ? new UnpackScratch() : null;
   }
 
   @TearDown(Level.Trial)
@@ -77,7 +90,7 @@ public class BitUnpackBenchmark {
 
   @Benchmark
   public long decodePage() {
-    codec.decode(page, 0, values, dst, 0, 8);
+    codec.decode(page, 0, values, dst, 0, 8, scratch);
     return dst.get(NativeLayouts.LE_LONG, 0);
   }
 }

@@ -30,6 +30,12 @@ class Database:
     times increase skip relationships that cannot continue a path, which pays on graphs where
     some nodes have many relationships. ``["GeneratedTopK"]`` compiles the sorting step of
     ``ORDER BY ... LIMIT`` queries when ``codegen`` compiles; it is not faster yet.
+    ``["AggregateKeysByNodeId"]`` makes queries that count or sum per text property of a node,
+    such as ``RETURN t.name, count(*)``, group by the node first and read the text once per
+    node; it pays when many rows share a node. ``["CountExtendTrees"]`` answers ``count(*)``
+    over a pattern where three or more relationships meet at one node, such as a message with
+    its tags, likes and replies, by counting relationships per node instead of listing every
+    combination.
     ``spill_dir`` is a directory for temporary files that queries may write when they need
     more memory than allowed; it is created if missing, and without it such a query fails.
     ``max_spill`` limits the disk space of those files, as bytes or a size such as ``"4G"``,

@@ -27,6 +27,12 @@ import java.util.concurrent.atomic.AtomicLong;
  * memory and never waits for another operator to spill. Any thread may spill a sealed run through
  * the query's plan when a reservation is denied.
  *
+ * <p>An owner whose {@link #batchGrowthBytes()} bounds the growth of any run of batches adding at
+ * most {@link #rowsPerCheck()} rows in total may call {@link #checkGrant(int)} instead: it measures
+ * only when the rows since the last measurement would pass that count, the grant or the fair share
+ * changed, or a seal was requested, so a run of small batches costs a constant number of field
+ * reads per batch.
+ *
  * <p>Threading: {@link #checkGrant()} and {@link #seal()} run on the owning thread; the grant and
  * the seal request are written by the planner and read once per batch; sealed runs and counters are
  * safe for any thread.
@@ -43,6 +49,11 @@ public abstract class SpillableConsumer {
   private volatile boolean sealRequested;
   private volatile QueryMemoryPlan plan;
   private volatile Thread owner;
+  // Owner-only state of checkGrant(int): rows the last measurement still covers, and the grant and
+  // fair share it measured against.
+  private long rowsBeforeCheck;
+  private long checkedGrant = -1;
+  private long checkedEntitlement = -1;
 
   protected SpillableConsumer(String name) {
     this.name = name;
@@ -117,17 +128,55 @@ public abstract class SpillableConsumer {
   }
 
   /**
-   * The owner's batch-boundary check, before the batch grows the state: a constant number of field
-   * reads while the consumer is within its entitlement and grant.
+   * The rows of any run of batches whose growth {@link #batchGrowthBytes()} bounds, such as the
+   * rows of one batch whose entries each fill at most one row; 0, the default, when the bound holds
+   * only for one batch.
+   */
+  protected int rowsPerCheck() {
+    return 0;
+  }
+
+  /**
+   * The owner's batch-boundary check, before the batch grows the state: measures the consumer's
+   * bytes against its entitlement and grant, and seals, borrows or spills as needed.
    *
    * @throws SpillException if a spill fails
    */
   public final void checkGrant() {
+    measure();
+  }
+
+  /**
+   * The owner's check before a batch that adds {@code rows} rows: as {@link #checkGrant()}, but
+   * without measuring while the rows since the last measurement that found the consumer within its
+   * entitlement and grant stay within {@link #rowsPerCheck()}, the grant and fair share are
+   * unchanged, and no seal was requested.
+   *
+   * @throws SpillException if a spill fails
+   */
+  public final void checkGrant(int rows) {
+    long limit = grant;
+    long share = entitlement;
+    if (rows <= rowsBeforeCheck
+        && limit == checkedGrant
+        && share == checkedEntitlement
+        && !sealRequested) {
+      rowsBeforeCheck -= rows;
+      return;
+    }
+    boolean within = measure();
+    checkedGrant = grant;
+    checkedEntitlement = entitlement;
+    rowsBeforeCheck = within ? Math.max(0, rowsPerCheck() - rows) : 0;
+  }
+
+  /** The measuring check; returns whether the consumer was within entitlement and grant. */
+  private boolean measure() {
     long growth = batchGrowthBytes();
     long limit = grant;
     boolean seal = sealRequested || openBytes() + growth > entitlement / 2;
     if (!seal && bytes() + growth <= limit) {
-      return;
+      return true;
     }
     if (seal) {
       sealRequested = false;
@@ -138,6 +187,7 @@ public abstract class SpillableConsumer {
     if (need > 0 && (current == null || !current.borrow(this, need))) {
       spillDownTo(Math.max(0, grant - growth));
     }
+    return false;
   }
 
   /**

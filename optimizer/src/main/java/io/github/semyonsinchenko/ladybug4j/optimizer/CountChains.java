@@ -6,12 +6,16 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.CountChainHop;
 import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountAntiEdgeChain;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountExtendChain;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ExpressionsScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
@@ -69,6 +73,104 @@ final class CountChains {
       return Match.decline(path.declined());
     }
     return Match.of(new CountExtendChain(path.hops(), path.rels(), path.nodes(), count));
+  }
+
+  /**
+   * The keyless {@code COUNT(*)} over a tree of extensions that is not a linear chain, for the
+   * opt-in rule {@code CountExtendTrees}: the input passes {@link #collectExtendChain}, also
+   * accepting left joins of one-relationship {@code OPTIONAL MATCH}es whose extension then ends at
+   * a leaf as an optional hop, every extension passes {@link #singleTableHop}, the extensions
+   * connect one more node than they have, and some node has three or more incident extensions. The
+   * root is the first node with the most incident extensions, so the hops into leaves start there
+   * and read degrees only; the hops are ordered breadth first from it, each from-node reached
+   * before its hop.
+   */
+  static Match extendTree(LogicalOperator input, AggregateFunctionExpression count) {
+    List<Extend> extensions = new ArrayList<>();
+    List<Extend> optional = new ArrayList<>();
+    String declined = collect(input, extensions, optional);
+    if (declined != null) {
+      return Match.decline(declined);
+    }
+    extensions.addAll(optional);
+    if (extensions.size() < 2) {
+      return Match.decline("the input holds fewer than two extensions");
+    }
+    Map<String, NodeExpression> nodes = new LinkedHashMap<>();
+    Map<String, Integer> degrees = new HashMap<>();
+    for (Extend extend : extensions) {
+      String reason = singleTableHop(extend);
+      if (reason != null) {
+        return Match.decline(reason);
+      }
+      for (NodeExpression node : List.of(extend.boundNode(), extend.nbrNode())) {
+        nodes.putIfAbsent(node.uniqueName(), node);
+        degrees.merge(node.uniqueName(), 1, Integer::sum);
+      }
+    }
+    if (extensions.size() != nodes.size() - 1) {
+      return Match.decline("the extensions are not a tree");
+    }
+    String root = null;
+    for (String name : nodes.keySet()) {
+      if (root == null || degrees.get(name) > degrees.get(root)) {
+        root = name;
+      }
+    }
+    if (degrees.get(root) < 3) {
+      return Match.decline("the extensions are a linear chain");
+    }
+    boolean[] used = new boolean[extensions.size()];
+    List<String> reached = new ArrayList<>(List.of(root));
+    List<NodeExpression> ordered = new ArrayList<>(List.of(nodes.get(root)));
+    List<RelExpression> rels = new ArrayList<>();
+    List<CountChainHop> hops = new ArrayList<>();
+    List<Integer> fromNodes = new ArrayList<>();
+    List<Boolean> optionalHops = new ArrayList<>();
+    for (int at = 0; at < reached.size(); at++) {
+      String current = reached.get(at);
+      for (int e = 0; e < extensions.size(); e++) {
+        Extend extend = extensions.get(e);
+        boolean bound = extend.boundNode().uniqueName().equals(current);
+        if (used[e] || !(bound || extend.nbrNode().uniqueName().equals(current))) {
+          continue;
+        }
+        used[e] = true;
+        NodeExpression to = bound ? extend.nbrNode() : extend.boundNode();
+        if (reached.contains(to.uniqueName())) {
+          return Match.decline("the extensions are not a tree");
+        }
+        NodeExpression from = nodes.get(current);
+        CountChainHop hop = CountChainHop.between(extend.rel(), from, to);
+        if (hop == null) {
+          return Match.decline(
+              "no table of "
+                  + extend.rel().render()
+                  + " joins "
+                  + CountChainHop.tableName(from)
+                  + " to "
+                  + CountChainHop.tableName(to));
+        }
+        boolean isOptional = false;
+        for (Extend leaf : optional) {
+          isOptional |= leaf == extend;
+        }
+        if (isOptional && degrees.get(to.uniqueName()) != 1) {
+          return Match.decline(
+              "the OPTIONAL MATCH of " + extend.rel().render() + " does not end at a leaf");
+        }
+        hops.add(hop);
+        rels.add(extend.rel());
+        fromNodes.add(at);
+        optionalHops.add(isOptional);
+        reached.add(to.uniqueName());
+        ordered.add(to);
+      }
+    }
+    if (hops.size() != extensions.size()) {
+      return Match.decline("the extensions are not connected");
+    }
+    return Match.of(new CountExtendChain(hops, rels, ordered, fromNodes, optionalHops, count));
   }
 
   /** A simple path of extensions in walk order, or the reason it is not one. */
@@ -164,8 +266,32 @@ final class CountChains {
    * every other operator can change the row count.
    */
   private static String collectExtendChain(LogicalOperator operator, List<Extend> out) {
+    return collect(operator, out, null);
+  }
+
+  /**
+   * {@link #collectExtendChain}, also accepting, when {@code optional} is not null, the left join
+   * of a one-relationship {@code OPTIONAL MATCH} (its extension added to {@code optional}) and the
+   * accumulate below its probe side.
+   */
+  private static String collect(LogicalOperator operator, List<Extend> out, List<Extend> optional) {
     if (operator instanceof Projection projection) {
-      return collectExtendChain(projection.child(), out);
+      return collect(projection.child(), out, optional);
+    }
+    if (optional != null
+        && operator instanceof Accumulate accumulate
+        && accumulate.accumulateType() == AccumulateType.REGULAR) {
+      return collect(accumulate.child(), out, optional);
+    }
+    if (optional != null && operator instanceof HashJoin join && join.joinType() == JoinType.LEFT) {
+      Extend leaf = optionalExtension(join);
+      if (leaf == null) {
+        return "the left join "
+            + join.printExpressions()
+            + " is not a one-relationship OPTIONAL MATCH";
+      }
+      optional.add(leaf);
+      return collect(join.probe(), out, optional);
     }
     if (operator instanceof ScanNodeTable scan) {
       return plainScan(scan);
@@ -175,7 +301,7 @@ final class CountChains {
         return "the extension " + extend.printExpressions() + " carries pushed predicates";
       }
       out.add(extend);
-      return collectExtendChain(extend.child(), out);
+      return collect(extend.child(), out, optional);
     }
     if (operator instanceof HashJoin join) {
       if (join.joinType() != JoinType.INNER
@@ -183,8 +309,8 @@ final class CountChains {
           || !join.valueConditions().isEmpty()) {
         return "the hash join " + join.printExpressions() + " is not an inner join on one node";
       }
-      String probe = collectExtendChain(join.probe(), out);
-      return probe != null ? probe : collectExtendChain(join.build(), out);
+      String probe = collect(join.probe(), out, optional);
+      return probe != null ? probe : collect(join.build(), out, optional);
     }
     if (operator instanceof Filter filter) {
       return "the filter " + filter.predicate().render() + " is in the chain";
@@ -465,6 +591,60 @@ final class CountChains {
   // Shared checks.
 
   /** Why a native count chain cannot start from {@code scan}, or {@code null}. */
+  /**
+   * The extension of a one-relationship {@code OPTIONAL MATCH} on the left join's node {@code n}:
+   * the build side is an inner join on {@code n} of the distinct correlated IDs of {@code n} with
+   * one filter-free extension touching {@code n} over a plain node scan. {@code null} otherwise.
+   */
+  private static Extend optionalExtension(HashJoin left) {
+    if (left.joinNodeIds().size() != 1
+        || !left.valueConditions().isEmpty()
+        || left.mark() != null
+        || !(left.build() instanceof HashJoin inner)
+        || inner.joinType() != JoinType.INNER
+        || inner.joinNodeIds().size() != 1
+        || !inner.valueConditions().isEmpty()) {
+      return null;
+    }
+    String node = left.joinNodeIds().getFirst().variableUniqueName();
+    if (!inner.joinNodeIds().getFirst().variableUniqueName().equals(node)) {
+      return null;
+    }
+    for (int side = 0; side < 2; side++) {
+      LogicalOperator ids = side == 0 ? inner.probe() : inner.build();
+      LogicalOperator matched = side == 0 ? inner.build() : inner.probe();
+      if (!correlatedIds(ids, node)
+          || !(skipProjections(matched) instanceof Extend extend)
+          || !extend.pushedPredicates().isEmpty()
+          || !(skipProjections(extend.child()) instanceof ScanNodeTable scan)
+          || plainScan(scan) != null) {
+        continue;
+      }
+      if (extend.boundNode().uniqueName().equals(node)
+          || extend.nbrNode().uniqueName().equals(node)) {
+        return extend;
+      }
+    }
+    return null;
+  }
+
+  /** {@code DISTINCT} of {@code node}'s internal ID over an expressions scan of it alone. */
+  private static boolean correlatedIds(LogicalOperator operator, String node) {
+    if (!(skipProjections(operator) instanceof Distinct distinct)
+        || distinct.skip().isPresent()
+        || distinct.limit().isPresent()
+        || !distinct.payloads().isEmpty()
+        || distinct.keys().size() != 1
+        || !(skipProjections(distinct.child()) instanceof ExpressionsScan scan)
+        || scan.expressions().size() != 1) {
+      return false;
+    }
+    String id = scan.expressions().getFirst().uniqueName();
+    return distinct.keys().getFirst().uniqueName().equals(id)
+        && scan.expressions().getFirst() instanceof PropertyExpression property
+        && property.variableUniqueName().equals(node);
+  }
+
   private static String plainScan(ScanNodeTable scan) {
     if (scan.scanType() != ScanNodeTableType.SCAN) {
       return "the node scan of " + scan.node().render() + " is a " + scan.scanType();

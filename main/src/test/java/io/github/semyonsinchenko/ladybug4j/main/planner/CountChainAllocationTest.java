@@ -4,12 +4,15 @@ import static io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog.pr
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
@@ -19,6 +22,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
+import java.util.List;
 import java.util.Random;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -39,6 +43,14 @@ class CountChainAllocationTest {
   private static final int NODES = 3000;
   private static final String QUERY =
       "MATCH (a:A)-[:AB]->(b1:B)-[:R]->(b2:B)-[:R]->(b3:B) RETURN count(*)";
+
+  /** A tree for the opt-in rule {@code CountExtendTrees}: leaf hops from b0, an inner hop to b1. */
+  private static final String TREE =
+      "MATCH (b0:B)-[:R]->(b1:B), (b0)-[:R]->(b2:B), (a:A)-[:AB]->(b0), (b1)-[:R]->(b3:B)"
+          + " RETURN count(*)";
+
+  private static final PassSequence TREES =
+      OptimizerRules.of(List.of("CountExtendTrees"), List.of()).sequence();
 
   private static InMemoryTables graph(int edgesPerNode) {
     TestCatalog catalog =
@@ -63,8 +75,20 @@ class CountChainAllocationTest {
 
   /** Worker heap bytes and native owners of each of {@code runs} executions of one plan. */
   private static long[][] measure(InMemoryTables tables, int runs) {
+    return measure(tables, runs, QUERY, PassSequence.nativeOrder());
+  }
+
+  private static long[][] measure(
+      InMemoryTables tables, int runs, String query, PassSequence sequence) {
     InMemoryStorage storage = InMemoryStorage.of(tables);
-    PhysicalPlan plan = InMemoryQueries.map(storage, InMemoryStatistics.of(storage), QUERY);
+    PhysicalPlan plan =
+        InMemoryQueries.map(
+            storage,
+            InMemoryStatistics.of(storage),
+            query,
+            ParameterValues.empty(),
+            "UTC",
+            sequence);
     boolean chain = false;
     for (var pipeline : plan.pipelines()) {
       for (var operator : pipeline.operators()) {
@@ -120,6 +144,34 @@ class CountChainAllocationTest {
         manyBytes - fewBytes <= 128 * extraBatches,
         "extra edges cost " + (manyBytes - fewBytes) + " bytes over ~" + extraBatches + " batches");
     // The same vectors and scratch every warmed execution, whatever the edge count.
+    for (int run = 10; run < few.length; run++) {
+      assertEquals(few[10][1], few[run][1], "owners of run " + run);
+      assertEquals(few[10][1], many[run][1], "owners of run " + run + " with more edges");
+    }
+  }
+
+  /**
+   * The tree count reads leaf degrees without neighbour batches and sums the inner hop's targets
+   * through them, so extra edges cost no more than the chain's per-batch shells, and every warmed
+   * execution leases the same products.
+   */
+  @Test
+  @Tag("allocation")
+  void warmedTreeCountsAllocateNothingPerEdgeAndLeaseTheSameVectors() {
+    long[][] few;
+    long[][] many;
+    try (InMemoryTables tables = graph(1)) {
+      few = measure(tables, 30, TREE, TREES);
+    }
+    try (InMemoryTables tables = graph(8)) {
+      many = measure(tables, 30, TREE, TREES);
+    }
+    long extraBatches = 4L * 7 * NODES / 2048;
+    long fewBytes = minimumOfLast(few, 10, 0);
+    long manyBytes = minimumOfLast(many, 10, 0);
+    assertTrue(
+        manyBytes - fewBytes <= 128 * extraBatches,
+        "extra edges cost " + (manyBytes - fewBytes) + " bytes over ~" + extraBatches + " batches");
     for (int run = 10; run < few.length; run++) {
       assertEquals(few[10][1], few[run][1], "owners of run " + run);
       assertEquals(few[10][1], many[run][1], "owners of run " + run + " with more edges");

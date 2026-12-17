@@ -231,6 +231,10 @@ Chunk and result state SHALL preserve flat or unflat factorization domains, chec
 - **WHEN** combining factorization-domain counts and multiplicity would overflow the supported count range
 - **THEN** tuple-count calculation fails deterministically instead of wrapping
 
+#### Scenario: One-parent publication
+- **WHEN** a packed output of one selected parent is published from its position and child count
+- **THEN** it holds exactly that parent with child offsets from zero to the count, including zero children, passes publication validation, and a position outside the parent domain or a negative count is rejected before anything is published
+
 ### Requirement: Nested execution forms
 Nested execution SHALL use the vector hierarchy with ordered children: LIST (int32 offsets, one child), FIXED_LIST (positive size, one child), STRUCT (named children), DENSE_UNION (int8 type IDs, int32 offsets, members, execution-only parent validity), apart from native codes, leaving native MAP and UNION declarations unchanged. A nested batch SHALL validate shape, depth, counts, child ranges, offsets, and union IDs before access; unsupported descendants fail before allocation.
 

@@ -1,0 +1,49 @@
+{
+ "schema": "ladybug4j.matrix-plan/1",
+ "name": "attribution-009b",
+ "description": "Change 009 second pass: attribution of the tree after the first pass (D1-D4): async-profiler CPU stacks and a flight recording at 1 worker for the scenario medium queries the pass targets (node-double, node-bool, the dense hub filter, edge-group-channel, node-deep-int, str-lower-utf8).",
+ "rounds": 1,
+ "windows": {
+  "warmupMin": "10s",
+  "warmupMax": "60s",
+  "runs": 10,
+  "measureMin": "5s",
+  "measureMax": "60s",
+  "forkTimeout": "900s"
+ },
+ "workloads": {
+  "scenario": {
+   "dataset": "scenario-medium",
+   "queries": "benchmark/harness/workload/scenario/scenario.queries.json",
+   "select": [
+    "node-double",
+    "node-bool",
+    "hub-sparse-1e-1-d01",
+    "hub-sparse-1e-1-d04",
+    "edge-group-channel",
+    "node-deep-int",
+    "str-lower-utf8"
+   ]
+  }
+ },
+ "cells": [],
+ "profiles": [
+  {
+   "workload": "scenario",
+   "tools": [
+    "asprof-cpu",
+    "jfr"
+   ],
+   "warmSeconds": 20,
+   "seconds": 20,
+   "cells": [
+    {
+     "engine": "ladybug4j",
+     "mode": "interpreted",
+     "threads": 1,
+     "cpus": "2,3"
+    }
+   ]
+  }
+ ]
+}

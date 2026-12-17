@@ -550,10 +550,10 @@ Projected relationship properties SHALL decode with the node-column codecs and p
 - **THEN** opening the scan fails with the unsupported-feature or unsupported-codec diagnostic before reading pages
 
 ### Requirement: Dense row spans decode once
-When the ascending data rows at which a projected fixed-width relationship property decodes for one batch lie close together (current defaults: at most 16 rows apart, at most 4,096 rows per span), the scan SHALL decode the span once into scratch and gather the selected rows; consecutive runs decode straight into the output. Rows between selected ones count as decoded values and scratch bytes, gathered bytes as `DECODE` copies; output SHALL equal a per-row decode.
+When the ascending rows at which a projected fixed-width node property or relationship property decodes for one batch lie close together (current defaults: at most 64 rows apart, at most 4,096 rows per span), the scan SHALL decode the span once into scratch and gather the selected rows; consecutive runs decode straight into the output. Rows between selected ones count as decoded values and scratch bytes, gathered bytes as `DECODE` copies; output SHALL equal a per-row decode.
 
 #### Scenario: Fixture columns at every density
-- **WHEN** every fixed-width column of the native node-scan fixtures (every integer width, ALP doubles and floats with exceptions, 128-bit integers and decimals, every timestamp unit, constant and uncompressed bodies, nulls, several segments) decodes ascending rows kept at densities from 1 % to 100 % and at strides 2, 16 and 17
+- **WHEN** every fixed-width column of the native node-scan fixtures (every integer width, ALP doubles and floats with exceptions, 128-bit integers and decimals, every timestamp unit, constant and uncompressed bodies, nulls, several segments) decodes ascending rows kept at densities from 1 % to 100 % and at strides 2, 16, 17, 31, 64 and 65, through both node-scan and CSR positions
 - **THEN** the values and validity equal those of a decode of each row on its own
 
 #### Scenario: Survivors of a predicate decode through spans
@@ -663,3 +663,17 @@ Unless the database was opened with the `exclusiveReads` option, the provider SH
 #### Scenario: Exclusive reads lock only while queries run
 - **WHEN** a database opened with `exclusiveReads` runs two overlapping queries, and then both end
 - **THEN** the lock table lists one read lock on the data file's inode held by the Ladybug4j process while either query runs, and none after both ended
+
+### Requirement: Span windows align to decode blocks
+A dense span's decode window SHALL start at the start of the main codec's decode block holding its first row (32 values of a bit-packed body, counted from the page's first value) and end at the end of the block holding its last row, never past that row's page or segment, so the window's pages decode through whole blocks; the extra rows count as decoded values and scratch bytes.
+
+#### Scenario: Strides around the block size
+- **WHEN** every bit-packed and ALP fixture column decodes rows at strides 31, 64 and 65 through node-scan and CSR positions
+- **THEN** the values and validity equal those of a decode of each row on its own
+
+### Requirement: Staged bit-unpacking
+A scan with worker-local decode scratch SHALL decode a bit-packed run of at least two whole 32-value chunks, at a bit width whose staged routine won its measurement (current: up to 21, and 32), by one bulk copy of the chunks' words into the scratch and generated word routines from the block routines' definition; other runs take the block routines. No allocation per run; values equal the other paths.
+
+#### Scenario: Staged and block decode agree
+- **WHEN** seeded pages of every bit width from 1 to 64, with frame-of-reference offsets of both signs and negative values, are decoded at runs from a page start, mid-page, and the page end, into the stored width and into 8-byte slots, with and without scratch
+- **THEN** every value equals the reference decoder's, and each generated word routine compiles at C1's profiling tier

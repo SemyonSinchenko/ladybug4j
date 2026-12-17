@@ -106,11 +106,11 @@ The Java runner SHALL accept a per-query memory limit in measurement and load mo
 
 #### Scenario: Allowlist
 - **WHEN** the runner's accepted engine options are listed, and the runner is started with `--engine-option buffer.pool=1g`
-- **THEN** they are exactly `region.chunkBytes`, `join.chunkShift`, `join.hashPartitionBits`, `join.directDensity`, `join.directEnabled`, `join.vectorIdHash`, `aggregate.directorySlots`, `codegen.tieredThreshold`, `codegen.adaptiveTimeBudgetMillis`, `codegen.vectorFlavors`, `scheduler.rowsPerWorker`, `execution.vectorCapacity`, `database.exclusiveReads`, `adjacency.temporal`, `graph.timeRespecting.sourceBatch`, `graph.timeRespecting.resultForms`, `graph.timeRespecting.dominance` and `optimizer.rules`, and the unknown option exits with an error naming them and runs no query
+- **THEN** they are exactly `region.chunkBytes`, `join.chunkShift`, `join.hashPartitionBits`, `join.directDensity`, `join.directEnabled`, `join.vectorIdHash`, `aggregate.directorySlots`, `codegen.tieredThreshold`, `codegen.adaptiveTimeBudgetMillis`, `codegen.vectorFlavors`, `scheduler.rowsPerWorker`, `execution.vectorCapacity`, `database.exclusiveReads`, `spill.directory`, `adjacency.temporal`, `graph.timeRespecting.sourceBatch`, `graph.timeRespecting.resultForms`, `graph.timeRespecting.dominance` and `optimizer.rules`, and the unknown option exits with an error naming them and runs no query
 
 #### Scenario: Options reach every process
-- **WHEN** the runner runs with `region.chunkBytes=1048576`, `scheduler.rowsPerWorker=65536`, `database.exclusiveReads=true`, `join.vectorIdHash=true`, or `adjacency.temporal=off`
-- **THEN** every process uses that chunk size, one worker per 65,536 source rows up to the thread count, exclusive reads, the vector internal-ID hash in hash joins, or temporal adjacency `OFF`, the document's settings list the option, and a rows-per-worker value outside 1 to 16,777,216 or an adjacency value other than `off`, `auto` or `eager:<table.property,...>` is rejected before any query
+- **WHEN** the runner runs with `region.chunkBytes=1048576`, `scheduler.rowsPerWorker=65536`, `database.exclusiveReads=true`, `join.vectorIdHash=true`, or `adjacency.temporal=off`, or `spill.directory=/tmp/spill`
+- **THEN** every process uses that chunk size, one worker per 65,536 source rows up to the thread count, exclusive reads, the vector internal-ID hash in hash joins, temporal adjacency `OFF`, or spilling into that directory with no quota, the document's settings list the option, and a rows-per-worker value outside 1 to 16,777,216, an adjacency value other than `off`, `auto` or `eager:<table.property,...>`, or a relative spill directory is rejected before any query
 
 ### Requirement: Query file
 A query file SHALL list named queries; each entry has a unique name, its Cypher text inline or as a path relative to the query file, and optional parameter values: a JSON integer is an `INT64`, a string a `STRING`, a Boolean a `BOOL`, `null` an untyped null, and `{"date": "YYYY-MM-DD"}` a `DATE`. A malformed file, a duplicate or empty name, an entry with both or neither text form, or an unreadable query path SHALL fail with code 2 before any fork, naming the entry.
@@ -463,7 +463,7 @@ The matrix kit (`benchmark/harness/matrix/matrix.py`) SHALL run committed plans 
 - **THEN** their identities are `ldbc-sf1-native-t1` and `ldbc-sf1-interpreted-t1`, and each writes its own result documents
 
 ### Requirement: Matrix plan offline check
-An offline check in `check` SHALL reject a plan with an unknown workload, engine, mode or tree, a missing query or parameter file, two cells with the same identity, a native cell with a mode or engine options, or windows below the configured floors.
+An offline check in `check` SHALL reject a plan with an unknown workload, engine, mode or tree, a missing query or parameter file, two cells with the same identity, a native cell with a mode, engine options or runner arguments, a runner argument outside the memory arguments, or windows below the configured floors.
 
 #### Scenario: Plan consistency
 - **WHEN** the offline check reads a plan whose two cells differ only in their CPU list, and a plan whose warm-up minimum is 5 s under a configured floor of 10 s
@@ -546,3 +546,17 @@ The Java runner SHALL record for every measured execution, beside its phase spli
 #### Scenario: Production ends inside the window
 - **WHEN** a fork measures a query returning a few rows
 - **THEN** its phase split lists one engine time per measured execution, each positive and at most that execution's drained time, and the report gives a fixed-cost engine-window geomean for its cell
+
+### Requirement: Spill facts
+Per query and mode the Java runner's `memory` SHALL hold `spillPerExecution`: the memory bytes written to spill files, the spilled runs and the bytes read back, each summed over all operators, and the largest probe-pass count of any one join build, each averaged over the measured executions; null when no measured execution recorded a profile.
+
+#### Scenario: Spill facts recorded
+- **WHEN** a query runs in the runner with spilling off
+- **THEN** its document records zero spilled bytes, read-back bytes and probe passes
+
+### Requirement: Matrix runner memory arguments
+A Ladybug4j cell of a matrix plan MAY list runner memory arguments, each `--name` or `--name=value`, from `--memory-budget`, `--query-memory-limit` and `--no-execution-region`; each of its forks SHALL start the runner with them.
+
+#### Scenario: Runner memory arguments
+- **WHEN** a Ladybug4j cell lists `--memory-budget=1g` and `--no-execution-region`
+- **THEN** each of its forks starts the runner with `--memory-budget 1g --no-execution-region`

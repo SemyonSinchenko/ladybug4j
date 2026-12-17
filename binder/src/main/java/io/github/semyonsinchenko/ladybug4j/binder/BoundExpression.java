@@ -791,6 +791,24 @@ public sealed interface BoundExpression {
       return overload.name().equals("CAST");
     }
 
+    /**
+     * The non-null {@code CAST} of {@code child} to {@code type} through the cast overload {@code
+     * cast}, under {@code uniqueName} and at {@code child}'s source position: an optimizer rewrite
+     * that restores an output column's type and name.
+     */
+    public static ScalarFunctionExpression castOf(
+        BoundExpression child, FunctionOverload cast, LogicalType type, String uniqueName) {
+      return new ScalarFunctionExpression(
+          ExpressionType.FUNCTION,
+          cast,
+          List.of(child),
+          type,
+          false,
+          null,
+          child.span(),
+          uniqueName);
+    }
+
     /** This function under {@code name}, as native {@code Expression::setUniqueName}. */
     public ScalarFunctionExpression withUniqueName(String name) {
       return new ScalarFunctionExpression(
@@ -899,6 +917,15 @@ public sealed interface BoundExpression {
 
     @Override
     public AggregateFunctionExpression withAlias(String alias) {
+      return new AggregateFunctionExpression(uniqueName, overload, children, alias, span);
+    }
+
+    /**
+     * An aggregate at this one's alias and source position under {@code uniqueName}, applying
+     * {@code overload} to {@code children}: an optimizer rewrite's partial or merge aggregate.
+     */
+    public AggregateFunctionExpression rebound(
+        String uniqueName, FunctionOverload overload, List<BoundExpression> children) {
       return new AggregateFunctionExpression(uniqueName, overload, children, alias, span);
     }
 

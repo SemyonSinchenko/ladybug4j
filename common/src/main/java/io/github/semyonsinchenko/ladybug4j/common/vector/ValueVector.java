@@ -2239,25 +2239,40 @@ public final class ValueVector implements AutoCloseable {
    *     offset leaves the reservation
    */
   public void commitUtf8Sparse(int window, int[] positions, int count) {
+    commitUtf8Sparse(0, window, positions, count);
+  }
+
+  /**
+   * {@link #commitUtf8Sparse(int, int[], int)} for a reservation opened at the appendable row
+   * {@code from} (see {@link #utf8AppendableAt}): publishes the rows {@code [from, window)}, every
+   * position at or above {@code from}; the rows below {@code from} keep what earlier commits left.
+   * The cost follows {@code window - from}, not the window.
+   *
+   * @throws IllegalStateException if no reservation is open, {@code from} is not appendable, a
+   *     position is out of order or below {@code from}, or an offset leaves the reservation
+   */
+  public void commitUtf8Sparse(int from, int window, int[] positions, int count) {
     ensureOpen();
     requireUtf8();
-    requireAppendableRow(0);
+    requireAppendableRow(from);
     if (utf8ReservedEnd < 0) {
       throw new IllegalStateException("commitUtf8Sparse without an open reserveUtf8");
     }
-    if (window < 0 || window > capacity || count < 0 || count > window) {
+    if (from < 0 || window < from || window > capacity || count < 0 || count > window - from) {
       throw new IndexOutOfBoundsException(
           "UTF-8 sparse commit of "
               + count
-              + " rows in a window of "
+              + " rows in the window ["
+              + from
+              + ", "
               + window
-              + " outside "
+              + ") outside "
               + capacity);
     }
     MemorySegment ends = offsets;
     long reservedEnd = utf8ReservedEnd;
     long previous = utf8Cursor;
-    int row = 0;
+    int row = from;
     for (int i = 0; i < count; i++) {
       int position = positions[i];
       if (position < row || position >= window) {
@@ -2336,6 +2351,23 @@ public final class ValueVector implements AutoCloseable {
     if (layout.form() != VectorLayout.Form.UTF8) {
       throw new IllegalStateException("UTF-8 access requires UTF8, got " + layout.form());
     }
+  }
+
+  /**
+   * Whether a UTF-8 bulk append may start at {@code row}: the allocating vector at base zero with
+   * no open reservation, where {@code row} and every row after it are empty at the append cursor.
+   * The rows below keep their values, so a producer whose positions ascend across batches may
+   * append after the previous batch instead of resetting and rewriting the window from row 0.
+   */
+  public boolean utf8AppendableAt(int row) {
+    ensureOpen();
+    requireUtf8();
+    return !slice
+        && base == 0
+        && utf8ReservedEnd < 0
+        && row >= 0
+        && row <= capacity
+        && readOffset(row) == utf8Cursor;
   }
 
   private void requireAppendableRow(int index) {

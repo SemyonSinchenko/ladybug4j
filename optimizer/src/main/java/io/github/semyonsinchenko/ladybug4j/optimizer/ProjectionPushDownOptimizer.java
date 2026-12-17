@@ -70,8 +70,7 @@ final class ProjectionPushDownOptimizer extends NativePass {
   }
 
   /** {@code operator} with the properties no operator in {@code used} reads dropped below it. */
-  private static LogicalOperator prune(
-      LogicalOperator operator, Set<String> used, PassContext context) {
+  static LogicalOperator prune(LogicalOperator operator, Set<String> used, RuleContext context) {
     return switch (operator) {
       case ScanNodeTable scan -> {
         List<PropertyExpression> kept = kept(scan.properties(), used);
@@ -180,7 +179,7 @@ final class ProjectionPushDownOptimizer extends NativePass {
    * some payload property is not.
    */
   private static LogicalOperator prunedPayload(
-      HashJoin join, LogicalOperator build, Set<String> used, PassContext context) {
+      HashJoin join, LogicalOperator build, Set<String> used, RuleContext context) {
     List<BoundExpression> payload = build.schema().expressionsInScope();
     List<BoundExpression> kept = new ArrayList<>();
     for (BoundExpression expression : payload) {

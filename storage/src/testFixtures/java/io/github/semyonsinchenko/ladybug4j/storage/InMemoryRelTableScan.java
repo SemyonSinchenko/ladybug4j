@@ -367,6 +367,29 @@ final class InMemoryRelTableScan implements RelTableScan {
     return inRange;
   }
 
+  @Override
+  public void degrees(long start, int count, java.lang.foreign.MemorySegment out) {
+    if (count < 0 || start < 0 || start + count > adjacency.boundRows) {
+      throw new FormatException(
+          "degree range [" + start + ", " + (start + count) + ") leaves the bound table");
+    }
+    boolean masked = mask != null && mask.isEnabled();
+    for (int i = 0; i < count; i++) {
+      long node = start + i;
+      long degree = 0;
+      for (long row = adjacency.listStart[(int) node];
+          row < adjacency.listStart[(int) node + 1];
+          row++) {
+        if (!table.isDeleted(adjacency.edges[(int) row])
+            && (!masked || mask.isMasked(adjacency.neighbors[(int) row]))) {
+          degree++;
+        }
+      }
+      out.setAtIndex(
+          io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts.LE_LONG, i, degree);
+    }
+  }
+
   /** {@code RelTableScanState.expandRange} over the heap CSR. */
   private boolean expandRange(VectorView neighbors) {
     long[] positions = window.positions();

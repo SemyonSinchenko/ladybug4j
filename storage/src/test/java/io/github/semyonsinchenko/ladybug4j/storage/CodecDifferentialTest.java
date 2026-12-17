@@ -310,12 +310,21 @@ class CodecDifferentialTest {
       int width) {
     long[] expected = new long[count];
     reference.decodePage(bytes, offsetInPage, count, expected, 0);
-    codec.decode(page, offsetInPage, count, dst, 3L * width, width);
-    for (int i = 0; i < count; i++) {
-      assertEquals(
-          narrow(expected[i], width),
-          Codecs.loadUnsigned(dst, (long) (i + 3) * width, width),
-          "run at " + offsetInPage + " value " + i + " width " + width);
+    for (UnpackScratch scratch : new UnpackScratch[] {null, new UnpackScratch()}) {
+      codec.decode(page, offsetInPage, count, dst, 3L * width, width, scratch);
+      for (int i = 0; i < count; i++) {
+        assertEquals(
+            narrow(expected[i], width),
+            Codecs.loadUnsigned(dst, (long) (i + 3) * width, width),
+            "run at "
+                + offsetInPage
+                + " value "
+                + i
+                + " width "
+                + width
+                + " staged "
+                + (scratch != null));
+      }
     }
     assertEquals(narrow(expected[0], width), narrow(codec.decodeOne(page, offsetInPage), width));
   }
@@ -336,14 +345,23 @@ class CodecDifferentialTest {
       boolean signed) {
     long[] expected = new long[count];
     reference.decodePage(bytes, offsetInPage, count, expected, 0);
-    codec.decode(page, offsetInPage, count, dst, 0, 8);
     int shift = 64 - width * 8;
-    for (int i = 0; i < count; i++) {
-      long extended = signed ? (expected[i] << shift) >> shift : (expected[i] << shift) >>> shift;
-      assertEquals(
-          extended,
-          dst.get(NativeLayouts.LE_LONG, (long) i * 8),
-          "widened run at " + offsetInPage + " value " + i + " width " + width);
+    for (UnpackScratch scratch : new UnpackScratch[] {null, new UnpackScratch()}) {
+      codec.decode(page, offsetInPage, count, dst, 0, 8, scratch);
+      for (int i = 0; i < count; i++) {
+        long extended = signed ? (expected[i] << shift) >> shift : (expected[i] << shift) >>> shift;
+        assertEquals(
+            extended,
+            dst.get(NativeLayouts.LE_LONG, (long) i * 8),
+            "widened run at "
+                + offsetInPage
+                + " value "
+                + i
+                + " width "
+                + width
+                + " staged "
+                + (scratch != null));
+      }
     }
     long one = signed ? (expected[0] << shift) >> shift : (expected[0] << shift) >>> shift;
     assertEquals(one, codec.decodeOne(page, offsetInPage));

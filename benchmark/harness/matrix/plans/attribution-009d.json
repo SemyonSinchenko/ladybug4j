@@ -1,0 +1,79 @@
+{
+ "schema": "ladybug4j.matrix-plan/1",
+ "name": "attribution-009d",
+ "description": "Change 009 final tree against the 008 tree (../l4j-008a on the host) on the 1 % dense hub filters, where the final gate measured this tree slower: timed cells of both trees in one session and async-profiler CPU stacks of both at 1 worker.",
+ "rounds": 4,
+ "windows": {
+  "warmupMin": "10s",
+  "warmupMax": "60s",
+  "runs": 10,
+  "measureMin": "5s",
+  "measureMax": "60s",
+  "forkTimeout": "900s"
+ },
+ "trees": {
+  "head": ".",
+  "base": "../l4j-008a"
+ },
+ "workloads": {
+  "scenario": {
+   "dataset": "scenario-medium",
+   "queries": "benchmark/harness/workload/scenario/scenario.queries.json",
+   "select": [
+    "hub-sparse-1e-2-d01",
+    "hub-sparse-1e-2-d04",
+    "hub-sparse-1e-2-d16",
+    "hub-sparse-1e-1-d04"
+   ]
+  }
+ },
+ "cells": [
+  {
+   "workload": "scenario",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "scenario",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "tree": "base",
+   "threads": 1,
+   "cpus": "2,3",
+   "label": "base"
+  }
+ ],
+ "profiles": [
+  {
+   "workload": "scenario",
+   "queries": [
+    "hub-sparse-1e-2-d04",
+    "hub-sparse-1e-2-d16"
+   ],
+   "tools": [
+    "asprof-cpu",
+    "jfr"
+   ],
+   "warmSeconds": 20,
+   "seconds": 20,
+   "cells": [
+    {
+     "engine": "ladybug4j",
+     "mode": "interpreted",
+     "threads": 1,
+     "cpus": "2,3"
+    },
+    {
+     "engine": "ladybug4j",
+     "mode": "interpreted",
+     "tree": "base",
+     "threads": 1,
+     "cpus": "2,3",
+     "label": "base"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,57 @@
+{
+ "schema": "ladybug4j.matrix-plan/1",
+ "name": "smoke-009b",
+ "description": "Change 009 second pass, smoke: the scenario medium queries the pass targets at 1 worker, this tree against the first-pass tree (../l4j-009b on the host) and native, one round.",
+ "rounds": 1,
+ "windows": {
+  "warmupMin": "10s",
+  "warmupMax": "60s",
+  "runs": 10,
+  "measureMin": "5s",
+  "measureMax": "60s",
+  "forkTimeout": "900s"
+ },
+ "trees": {
+  "head": ".",
+  "base": "../l4j-009b"
+ },
+ "workloads": {
+  "scenario": {
+   "dataset": "scenario-medium",
+   "queries": "benchmark/harness/workload/scenario/scenario.queries.json",
+   "select": [
+    "node-",
+    "hub-sparse-1e-1",
+    "hub-sparse-1e-2",
+    "hub-sparse-1e-3-d04",
+    "hub-project",
+    "edge-case-sum",
+    "str-"
+   ]
+  }
+ },
+ "cells": [
+  {
+   "workload": "scenario",
+   "engine": "native",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "scenario",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "scenario",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "tree": "base",
+   "threads": 1,
+   "cpus": "2,3",
+   "label": "base"
+  }
+ ]
+}

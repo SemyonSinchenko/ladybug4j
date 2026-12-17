@@ -413,6 +413,8 @@ native counterpart to claim.
 | `LBJ-optimizer-rules` | `optimizer.OptimizerRules` | JVM-specific | per-database opt-in and user rules, validated at open |
 | `LBJ-optimizer-rule-time-respecting-ordered-steps` | `optimizer.TimeRespectingOrderedSteps` | JVM-specific (change 150.1 mechanism D) | opt-in rule marking ordered steps |
 | `LBJ-optimizer-rule-generated-top-k` | `optimizer.GeneratedTopK` | JVM-specific (change 136) | opt-in rule marking top-k order-bys for the generated top-k stage |
+| `LBJ-optimizer-rule-aggregate-keys-by-node-id` | `optimizer.AggregateKeysByNodeId` | JVM-specific (change 013-3) | opt-in rule grouping an aggregate keyed by `STRING` node properties by the node's internal ID, joining the keys once per group |
+| `LBJ-optimizer-rule-count-extend-trees` | `optimizer.CountExtendTrees` | JVM-specific (change 013-3; native counts linear chains only) | opt-in rule counting a keyless `COUNT(*)` over a tree of extensions as a `COUNT_EXTEND_CHAIN` of tree hops |
 | `LBJ-optimizer-optimized-plan` | `optimizer.OptimizedPlan` | JVM-specific (native optimizes the plan in place) | plan with estimates and trace |
 | `LBJ-optimizer-planner-statistics` | `optimizer.PlannerStatistics` | `PlannerTableStats` in `src/include/storage/stats/planner_stats.h` | immutable snapshot-tagged statistics |
 | `LBJ-optimizer-cardinality-estimator` | `optimizer.CardinalityEstimator` | `src/planner/join_order/cardinality_estimator.cpp`, `src/optimizer/cardinality_updater.cpp` | planner and final estimates |

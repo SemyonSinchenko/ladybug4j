@@ -103,7 +103,7 @@ With spilling on, each live spillable consumer SHALL get a grant from measured b
 - **THEN** the remaining consumer's grant is recomputed and grows by the room the ended consumer released
 
 ### Requirement: A consumer at its grant spills itself
-A spillable consumer SHALL declare an upper bound of one batch's growth and check at each batch boundary, before growing its state: when its open run plus that growth passes half its fair share, or a seal was requested, it SHALL seal; when its bytes plus that growth pass its grant, it SHALL ask for more and, if refused, spill its own sealed runs on its own thread until it fits. A consumer SHALL NOT wait for memory or for another operator to spill.
+A spillable consumer SHALL declare an upper bound of one batch's growth and check before a batch grows its state, at every batch or as an amortized check allows: when its open run plus that growth passes half its fair share, or a seal was requested, it SHALL seal; when its bytes plus that growth pass its grant, it SHALL ask for more and, if refused, spill its own sealed runs on its own thread until it fits. A consumer SHALL NOT wait for memory or for another operator to spill.
 
 #### Scenario: Consumer stays within its grant
 - **WHEN** a test consumer appends ten times its grant under a fixed budget
@@ -138,3 +138,10 @@ With spilling on, a pipeline with spillable consumers SHALL start only when each
 #### Scenario: Room too small at start
 - **WHEN** a pipeline with 16 test consumers starts while the room is below 16 minimum runs, and no other query releases memory
 - **THEN** it fails after the wait timeout with the managed memory error naming the minimum run size, and none of its workers ran
+
+### Requirement: Amortized grant checks
+A consumer whose growth bound also covers any batches adding a declared number of rows MAY skip its check while the rows added since a check that found it within its fair share and grant stay within that number; it SHALL check again once they would pass it, its grant or fair share changed, or a seal was requested.
+
+#### Scenario: Small batches check once per covered rows
+- **WHEN** a consumer whose growth bound covers 100 rows checks before ten batches of 10 rows and then one more row, and before batches after its grant or share changed, a seal was requested, or a check found it over its grant
+- **THEN** it measures its bytes at the first batch and at the 101st row, and at every batch of the other cases

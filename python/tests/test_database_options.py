@@ -85,7 +85,12 @@ INCREASING = (
 
 
 def test_opt_in_optimizer_rules(jvm):
-    assert _bridge.opt_in_optimizer_rules() == ("TimeRespectingOrderedSteps", "GeneratedTopK")
+    assert _bridge.opt_in_optimizer_rules() == (
+        "TimeRespectingOrderedSteps",
+        "GeneratedTopK",
+        "AggregateKeysByNodeId",
+        "CountExtendTrees",
+    )
     with ladybug4j.Database(BULK_DB, optimizer_rules=["TimeRespectingOrderedSteps"]) as database:
         connection = ladybug4j.Connection(database)
         assert " orderedSteps" in connection.explain(INCREASING)

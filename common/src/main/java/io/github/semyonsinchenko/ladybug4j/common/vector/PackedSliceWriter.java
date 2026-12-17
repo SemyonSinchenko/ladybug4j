@@ -73,6 +73,30 @@ public final class PackedSliceWriter {
     state.installPackedSlices(target);
   }
 
+  /**
+   * Writes and installs the one-parent descriptor in which bound position {@code position} owns all
+   * {@code childCount} selected children: the same descriptor and checks as {@code begin(1,
+   * parentDomain)}, one position, offsets {@code [0, childCount]} and {@code publish(childCount)},
+   * without the per-entry passes. A write begun and not published is abandoned.
+   *
+   * @throws IllegalArgumentException for a negative count or domain, or a position outside the
+   *     domain; nothing is installed
+   */
+  public void publishSingle(int position, int parentDomain, long childCount) {
+    if (parentDomain < 0) {
+      throw new IllegalArgumentException(
+          "negative packed shape: 1 parent over domain " + parentDomain);
+    }
+    if (childCount < 0) {
+      throw new IllegalArgumentException("negative child count: " + childCount);
+    }
+    PackedChildSlices.checkParentDomain(parentDomain);
+    pendingParents = -1;
+    target = state.packedSlicesForWriting(1);
+    target.publishSingle(position, childCount, parentDomain);
+    state.installPackedSlices(target);
+  }
+
   private void requireIndex(int index, int bound) {
     if (pendingParents < 0) {
       throw new IllegalStateException("packed slice write without begin");

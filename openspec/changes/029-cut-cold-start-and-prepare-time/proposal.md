@@ -38,7 +38,7 @@ cold first-execution regression (q01 83 to 117 ms) dropped in change 132.
 
 ## Non-goals
 
-- Native image (assessed in 015, re-measured in draft 035); plan changes for speed (013).
+- Native image (assessed in 015, re-measured in draft 035); plan changes for speed (013-1..013-5).
 - Retaining operator state across executions (008).
 
 ## Capabilities

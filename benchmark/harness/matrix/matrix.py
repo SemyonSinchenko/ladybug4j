@@ -85,6 +85,11 @@ def millis(value) -> int:
 # Plans
 
 
+# Runner options a ladybug4j cell may set, as "--name" or "--name=value": the memory settings a
+# small-budget plan varies per cell.
+RUNNER_ARGS = ("--memory-budget", "--query-memory-limit", "--no-execution-region")
+
+
 def cell_id(cell: dict) -> str:
     engine = cell["engine"] if cell["engine"] == "native" else cell.get("mode", "interpreted")
     parts = [cell["workload"], engine]
@@ -152,8 +157,11 @@ def plan_problems(plan: dict) -> list[str]:
                 problems.append(f"cell mode must be one of {MODES}: {cell}")
             if cell.get("tree", "head") not in trees:
                 problems.append(f"cell names unknown tree {cell.get('tree')}")
-        elif cell.get("engineOptions") or cell.get("jvmArgs") or cell.get("mode"):
-            problems.append(f"a native cell takes no mode, engine options or JVM arguments: {cell}")
+            for argument in cell.get("runnerArgs", []):
+                if argument.split("=", 1)[0] not in RUNNER_ARGS:
+                    problems.append(f"cell runner argument must be one of {RUNNER_ARGS}: {cell}")
+        elif cell.get("engineOptions") or cell.get("jvmArgs") or cell.get("mode") or cell.get("runnerArgs"):
+            problems.append(f"a native cell takes no mode, engine options, runner or JVM arguments: {cell}")
         if int(cell.get("threads", 0)) < 1:
             problems.append(f"cell threads must be at least 1: {cell}")
         identity = cell_id(cell)
@@ -341,6 +349,8 @@ class Context:
             command += ["--engine-option", f"{key}={value}"]
         for argument in cell.get("jvmArgs", []) + self.plan.get("jvmArgs", []):
             command += ["--jvm-arg", argument]
+        for argument in cell.get("runnerArgs", []):
+            command += argument.split("=", 1)
         return command + (extra or [])
 
     def bound(self, cell: dict) -> int:

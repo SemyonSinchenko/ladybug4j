@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -254,9 +255,27 @@ class NodeScanRowFilterTest {
       assertEquals(expected(i -> i % 3 == 0), filtered.rows());
       long survivors = filtered.rows().size();
       assertEquals(ROWS - survivors, filtered.metrics().rowsDroppedByPredicates());
-      // v decodes every row then the survivors again; w and s decode only the survivors, so the
-      // whole scan decodes less than without the predicate.
+      // v decodes every row once and compacts to the survivors; w and s decode only the
+      // survivors, so the whole scan decodes less than without the predicate.
       assertTrue(filtered.metrics().valuesDecoded() < all.metrics().valuesDecoded());
+    }
+  }
+
+  @Test
+  void aFixedWidthPredicateSlotCompactsToTheSurvivorsInsteadOfDecodingAgain() {
+    SyntheticScanTable.Opened opened = table();
+    try (PageFile file = opened.file();
+        opened) {
+      Scanned filtered = scan(opened.table(), null, new TestFilter(0, value -> value % 3 == 0));
+      assertEquals(expected(i -> i % 3 == 0), filtered.rows());
+      long survivors = filtered.rows().size();
+      assertEquals(survivors * Long.BYTES, filtered.metrics().bytesCopied(CopyReason.COMPACT));
+      // v decodes each row once; w decodes only the survivors, through spans that also decode
+      // the rows between them; s decodes the survivors' strings.
+      Scanned all = scan(opened.table(), null, null);
+      assertTrue(
+          filtered.metrics().valuesDecoded() < all.metrics().valuesDecoded(),
+          "the predicate slot does not decode a second time");
     }
   }
 

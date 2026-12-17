@@ -179,7 +179,11 @@ Storing a value into a row or key buffer, reading it back, and copying it out to
 
 #### Scenario: Sparse string gather across chunks
 - **WHEN** a string payload stored across several chunks, with nulls, empty strings and values longer than 12 bytes, is gathered for refs alternating between chunks at sparse positions of a wider window, with unmatched rows before, between and after the matches
-- **THEN** every matched row equals its stored value or is null, every other row is an empty valid value, and every row starts where the previous one ends
+- **THEN** the output declares the rows up to the last match, every matched row equals its stored value or is null, every other declared row is an empty valid value, and every row starts where the previous one ends
+
+#### Scenario: Ascending string gathers append
+- **WHEN** successive string gathers into one output vector start past the previous gather's last match, as the one-parent batches of a packed child group do, and a later gather starts below it
+- **THEN** each ascending gather writes only the rows from its first to its last match, the rows below keep their values with ascending offsets, and the lower gather resets the vector before writing
 
 #### Scenario: Join payload of every form
 - **WHEN** a hash-join build side carries one payload column of each value form, 16-byte widths included, with nulls and empty strings, and is probed with unflat and with flat probe keys

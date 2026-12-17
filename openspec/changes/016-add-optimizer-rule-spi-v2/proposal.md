@@ -9,7 +9,7 @@ Status: draft stub from the 2026-12-11 reset; scope to be designed.
 Change 161 added a public `OptimizerRule` (name, BEFORE/AFTER anchor, `apply` on an immutable
 `LogicalOperator`, explicit registration through `DatabaseOptions.optimizerRules`). Only two opt-in
 rules use it (`TimeRespectingOrderedSteps`, `GeneratedTopK`); the default passes are a fixed
-`PassSequence` in native order (change 17), so built-ins do not dogfood the SPI. Change 013 needs
+`PassSequence` in native order (change 17), so built-ins do not dogfood the SPI. Changes 013-1..013-5 need
 to add plan alternatives without editing the planner, and the specs block it:
 
 - `optimizer/rules` (from graph-aware) keeps "Native pass order", "Native cardinality estimation",
@@ -46,7 +46,7 @@ to add plan alternatives without editing the planner, and the specs block it:
 
 ## Non-goals
 
-- New plan alternatives (013); a memo or e-graph optimizer (set aside in change 14 for simplicity;
+- New plan alternatives (013-1..013-5); a memo or e-graph optimizer (set aside in change 14 for simplicity;
   the design may reconsider it).
 
 ## Capabilities

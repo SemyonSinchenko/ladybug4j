@@ -15,8 +15,9 @@ final class BoundedJobJoin implements AutoCloseable {
   private static final long POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(Limits.TASK_POLL_MILLIS);
 
   /**
-   * An inline worker reads the clock for the query deadline at every this many cancellation checks:
-   * a clock read per operator call was 16 % of a one-row batch's time.
+   * An inline worker reads the clock for the query deadline and its coordinator's interrupt flag at
+   * every this many cancellation checks: a clock read per operator call was 16 % of a one-row
+   * batch's time, and the interrupt read about 6 % of a one-row probe pipeline's time.
    */
   static final int INLINE_DEADLINE_INTERVAL = 64;
 
@@ -89,20 +90,21 @@ final class BoundedJobJoin implements AutoCloseable {
 
   /**
    * What {@link #await} watches, for a coordinator that runs its pipeline's only worker itself,
-   * called at each of the worker's cancellation checks: a passed query deadline, read at every
-   * {@value #INLINE_DEADLINE_INTERVAL}th check, records the timeout, and an interrupt of the
-   * coordinator records a cancellation and is restored when the task returns, as for a join.
+   * called at each of the worker's cancellation checks. At every {@value
+   * #INLINE_DEADLINE_INTERVAL}th check, a passed query deadline records the timeout, and an
+   * interrupt of the coordinator records a cancellation and is restored when the task returns, as
+   * for a join. The execution's own cancellation flag is read by the worker at every check.
    */
   void checkInline() {
+    if (++inlineChecks < INLINE_DEADLINE_INTERVAL) {
+      return;
+    }
+    inlineChecks = 0;
     if (Thread.interrupted()) {
       interrupted = true;
       context.recordFailure(
           QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, pipeline.id()));
     }
-    if (++inlineChecks < INLINE_DEADLINE_INTERVAL) {
-      return;
-    }
-    inlineChecks = 0;
     if (!context.isCancelled() && context.remainingNanos() <= 0) {
       context.recordFailure(
           new ExecutionTimeoutException(

@@ -53,7 +53,10 @@ import java.util.TreeSet;
  * neighbours in canonical bitset order and delegates retention to a {@link SubgraphPlanRetention}.
  * A statistics-free retention also seeds the reference plan's steps, which native never offers.
  * Packed extensions are not planned; native disables them by default. Trivial nodes are never
- * joined through their empty scan (see {@link SubqueryGraph}).
+ * joined through their empty scan (see {@link SubqueryGraph}). Two departures let intersections
+ * reach wide cyclic queries: each exact level plans its intersections before its inner joins, and
+ * an intersection plans the build rooted at its bound node when retention kept only the other scan
+ * direction.
  */
 public final class JoinOrderEnumerator {
 
@@ -208,10 +211,13 @@ public final class JoinOrderEnumerator {
       if (level > MAX_LEVEL_TO_PLAN_EXACTLY) {
         planInnerJoin(1, level - 1);
       } else {
+        // Native plans each left level's intersections just before its inner joins, so the
+        // one-relationship hash joins of a wide query fill the level and every intersection of
+        // the level is rejected; intersections go first here.
+        for (int leftLevel = 2; leftLevel <= level / 2; leftLevel++) {
+          planWorstCaseOptimalJoin(leftLevel, level - leftLevel);
+        }
         for (int leftLevel = 1; leftLevel <= level / 2; leftLevel++) {
-          if (leftLevel > 1) {
-            planWorstCaseOptimalJoin(leftLevel, level - leftLevel);
-          }
           planInnerJoin(leftLevel, level - leftLevel);
         }
       }
@@ -757,7 +763,17 @@ public final class JoinOrderEnumerator {
         }
       }
       if (relPlan == null) {
-        return;
+        // A one-relationship subgraph selects no node, so its retention keeps only the cheaper
+        // scan direction (native encodePlan does the same); the build rooted at the bound node is
+        // planned here instead of giving up the intersection.
+        ExtendDirection storage =
+            rel.srcNodeName().equals(bound.uniqueName())
+                ? ExtendDirection.FWD
+                : ExtendDirection.BWD;
+        if (!builder.relScanDirections(rel).contains(storage)) {
+          return;
+        }
+        relPlan = builder.relScan(relPos, storage);
       }
       boundNodeIds.add(bound.internalId());
       relPlans.add(relPlan);

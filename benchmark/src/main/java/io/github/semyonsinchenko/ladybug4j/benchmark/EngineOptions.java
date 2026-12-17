@@ -2,10 +2,12 @@ package io.github.semyonsinchenko.ladybug4j.benchmark;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ExecutionRegion;
+import io.github.semyonsinchenko.ladybug4j.common.spill.SpillOptions;
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.TemporalAdjacencyOptions;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,6 +38,7 @@ final class EngineOptions {
           "scheduler.rowsPerWorker",
           "execution.vectorCapacity",
           "database.exclusiveReads",
+          "spill.directory",
           "adjacency.temporal",
           "graph.timeRespecting.sourceBatch",
           "graph.timeRespecting.resultForms",
@@ -123,6 +126,7 @@ final class EngineOptions {
             execution = execution.withVectorCapacity(intValue(value));
         // Applied after the loop: database options, not execution options.
         case "database.exclusiveReads" -> booleanValue(value);
+        case "spill.directory" -> spillDirectory(value);
         case "adjacency.temporal" -> temporalAdjacency(value);
         // Collected first and checked together after the loop, so their order does not matter.
         case "graph.timeRespecting.sourceBatch" ->
@@ -145,6 +149,10 @@ final class EngineOptions {
         .withExecution(execution.withTimeRespecting(timeRespecting))
         .withCodegen(codegen)
         .withExclusiveReads(exclusiveReads(set))
+        .withSpill(
+            set.containsKey("spill.directory")
+                ? new SpillOptions(spillDirectory(set.get("spill.directory")), 0)
+                : options.spill())
         .withOptimizerRules(
             set.containsKey("optimizer.rules")
                 ? optimizerRules(set.get("optimizer.rules"))
@@ -207,6 +215,18 @@ final class EngineOptions {
   }
 
   /** The {@code database.exclusiveReads} value of {@code values}, false when absent. */
+  /**
+   * The spill directory of {@code spill.directory}: an absolute path, with no quota beyond the file
+   * system's space. The database creates and cleans its own subdirectory there at open.
+   */
+  private static Path spillDirectory(String value) {
+    Path directory = Path.of(value);
+    if (!directory.isAbsolute()) {
+      throw new IllegalArgumentException("the spill directory must be an absolute path: " + value);
+    }
+    return directory;
+  }
+
   private static boolean exclusiveReads(Map<String, String> values) {
     String value = values.get("database.exclusiveReads");
     return value != null && booleanValue(value);

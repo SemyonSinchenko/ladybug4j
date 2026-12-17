@@ -1958,11 +1958,27 @@ public final class PhysicalMapper {
       description.append(hop.relName()).append(", ");
     }
     description.append("Hops: ").append(chain.hops().size());
+    int[] fromNodes = null;
+    boolean[] optional = null;
+    if (!chain.isChain()) {
+      fromNodes = new int[chain.fromNodes().size()];
+      optional = new boolean[fromNodes.length];
+      for (int k = 0; k < fromNodes.length; k++) {
+        fromNodes[k] = chain.fromNodes().get(k);
+        optional[k] = chain.optional().get(k);
+      }
+      description.append(", tree from nodes ").append(chain.fromNodes());
+      if (chain.optional().contains(true)) {
+        description.append(", optional ").append(chain.optional());
+      }
+    }
     CountExtendChain physical =
         register(
             new CountExtendChain(
                 nextId(),
                 preparedHops.get(chain),
+                fromNodes,
+                optional,
                 VectorLayouts.of(chain.countExpression()),
                 chain.countExpression().uniqueName(),
                 description.toString()));

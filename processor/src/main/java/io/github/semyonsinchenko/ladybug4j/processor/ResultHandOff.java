@@ -225,6 +225,29 @@ final class ResultHandOff<W> {
   }
 
   /**
+   * Starts the next probe pass of the root pipeline on the thread that claimed the end of the
+   * previous one ({@link #workerFinished()} returned true): counts {@code workers} workers as
+   * running and gives up the claim. Returns false, keeping the claim, when the stream failed or its
+   * consumer closed it in the meantime; the caller then ends production.
+   */
+  boolean nextPass(int workers) {
+    lock.lock();
+    try {
+      if (!ending || active != 0 || !parked.isEmpty()) {
+        throw new IllegalStateException("a pass starts only after the previous one ended");
+      }
+      if (failure != null || consumerClosed) {
+        return false;
+      }
+      ending = false;
+      active = workers;
+      return true;
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /**
    * A worker taken for resumption could not be resubmitted and stopped; as {@link
    * #workerFinished()}.
    */

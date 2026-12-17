@@ -152,4 +152,46 @@ class Utf8OffsetTailTest {
       vector.close();
     }
   }
+
+  @Test
+  void aSparseCommitFromAnAppendableRowKeepsTheRowsBelow() {
+    try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      DataChunkState state = DataChunkState.create(CAPACITY, governor, scope);
+      ValueVector vector =
+          ValueVector.allocate(VectorLayout.utf8(), CAPACITY, state, governor, scope);
+      vector.resetForBatch(CAPACITY);
+      vector.setBaseAndCount(0, 5);
+      long cursor = vector.reserveUtf8(2, 2);
+      VectorView write = vector.openWriteView(2, 5);
+      write.data().set(ValueLayout.JAVA_BYTE, cursor, (byte) 'x');
+      write.data().set(ValueLayout.JAVA_BYTE, cursor + 1, (byte) 'y');
+      write.offsets().set(NativeLayouts.LE_INT, 3L << 2, (int) cursor + 1);
+      write.offsets().set(NativeLayouts.LE_INT, 5L << 2, (int) cursor + 2);
+      vector.commitUtf8Sparse(2, 5, new int[] {2, 4}, 2);
+      assertTrue(vector.utf8AppendableAt(5), "the row after the window is appendable");
+      assertTrue(vector.utf8AppendableAt(9), "every later row is appendable");
+      assertEquals(false, vector.utf8AppendableAt(4), "a written row is not appendable");
+      // A second commit appends at row 9; rows 0-4 keep their values, rows 5-8 read empty.
+      vector.setBaseAndCount(0, 10);
+      long next = vector.reserveUtf8(9, 3);
+      VectorView more = vector.openWriteView(9, 10);
+      for (int i = 0; i < 3; i++) {
+        more.data().set(ValueLayout.JAVA_BYTE, next + i, (byte) ('p' + i));
+      }
+      more.offsets().set(NativeLayouts.LE_INT, 10L << 2, (int) next + 3);
+      vector.commitUtf8Sparse(9, 10, new int[] {9}, 1);
+      VectorView view = vector.view();
+      String[] expected = {"", "", "x", "", "y", "", "", "", "", "pqr"};
+      for (int row = 0; row < expected.length; row++) {
+        assertEquals(expected[row], read(view, row), "row " + row);
+      }
+      assertMonotonic(vector.offsetData(), CAPACITY + 1);
+      vector.setBaseAndCount(0, 12);
+      vector.reserveUtf8(11, 0);
+      assertThrows(
+          IllegalStateException.class, () -> vector.commitUtf8Sparse(11, 12, new int[] {10}, 1));
+      vector.close();
+    }
+  }
 }

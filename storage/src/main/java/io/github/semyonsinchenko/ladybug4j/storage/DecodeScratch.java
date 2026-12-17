@@ -13,7 +13,8 @@ import java.lang.foreign.MemorySegment;
  * dictionary indexes and offsets, masked-count neighbor offsets, string preflight validity, dense
  * span values and validity, and list sizes, end offsets, and preflight validity per nesting depth)
  * that grow geometrically under the governor and are reused across batches, so steady-state decode
- * allocates nothing. Slot contents are not preserved across growth.
+ * allocates nothing. Slot contents are not preserved across growth. It also holds the small heap
+ * staging arrays of bit-packed block decode ({@link UnpackScratch}).
  *
  * <p>Lifetime: one scan state ({@code WORKER_LOCAL}); not thread-safe.
  */
@@ -84,10 +85,21 @@ final class DecodeScratch implements AutoCloseable {
   private final BufferLease[] leases = new BufferLease[SLOTS];
   private final MemorySegment[] segments = new MemorySegment[SLOTS];
   private boolean closed;
+  private UnpackScratch unpack;
 
   DecodeScratch(MemoryGovernor governor, MemoryScope scope) {
     this.governor = governor;
     this.scope = scope;
+  }
+
+  /** The scan state's heap staging for bit-packed block decode, created on first use. */
+  UnpackScratch unpack() {
+    UnpackScratch scratch = unpack;
+    if (scratch == null) {
+      scratch = new UnpackScratch();
+      unpack = scratch;
+    }
+    return scratch;
   }
 
   /** Slot {@code slot} with at least {@code bytes} bytes, growing it when needed. */

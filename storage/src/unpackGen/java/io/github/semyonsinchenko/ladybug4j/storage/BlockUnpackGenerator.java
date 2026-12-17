@@ -103,8 +103,127 @@ public final class BlockUnpackGenerator {
         routine(out, w, 4);
       }
     }
+    wordsDispatcher(out);
+    for (int w = 1; w <= 64; w++) {
+      if (hasWords(w)) {
+        wordsRoutine(out, w);
+      }
+    }
     out.append("}\n");
     return out.toString();
+  }
+
+  /**
+   * The heap-word entry point: a chunk whose {@code width} 32-bit words were copied out of the page
+   * into an {@code int[]} unpacks with plain array accesses, which C2 checks once per part, not
+   * once per load and store as it does for memory-segment accesses.
+   */
+  /**
+   * The widths that get a heap-word routine. Staging won from two chunks at widths up to 21 and at
+   * 32 and lost at 27, 45 and 64 (kernel decision record "Bit-unpack staged through heap words");
+   * widths between 22 and 31 were not measured and keep the block path.
+   */
+  private static boolean hasWords(int width) {
+    return width <= 21 || width == 32;
+  }
+
+  private static void wordsDispatcher(StringBuilder out) {
+    out.append("\n  /** Whether {@link #unpackWords} has a routine for {@code width}. */\n");
+    StringBuilder widths = new StringBuilder();
+    for (int w = 1; w <= 64; w++) {
+      if (hasWords(w)) {
+        widths.append(widths.isEmpty() ? "" : ", ").append(w);
+      }
+    }
+    out.append("  static boolean hasWords(int width) {\n");
+    out.append("    return switch (width) {\n");
+    out.append("      case ").append(widths).append(" -> true;\n");
+    out.append("      default -> false;\n");
+    out.append("    };\n");
+    out.append("  }\n");
+    out.append("\n  /**\n");
+    out.append(
+        "   * Unpacks the chunk whose {@code width} little-endian 32-bit words start at {@code\n");
+    out.append(
+        "   * words[from]} into the 32 raw values {@code values[to, to + 32)}. The caller has"
+            + " copied\n");
+    out.append("   * the chunk's words out of the page and sized both arrays.\n");
+    out.append("   */\n");
+    out.append(
+        "  static void unpackWords(int width, int[] words, int from, long[] values, int to) {\n");
+    out.append("    switch (width) {\n");
+    for (int w = 1; w <= 64; w++) {
+      if (!hasWords(w)) {
+        continue;
+      }
+      out.append("      case ")
+          .append(w)
+          .append(" -> words")
+          .append(w)
+          .append("(words, from, values, to);\n");
+    }
+    out.append(
+        "      default -> throw new IllegalArgumentException(\"no unpack of width \" + width);\n");
+    out.append("    }\n");
+    out.append("  }\n");
+  }
+
+  private static void wordsRoutine(StringBuilder out, int width) {
+    String name = "words" + width;
+    out.append("\n  private static void ")
+        .append(name)
+        .append("(final int[] in, final int from, final long[] out, final int to) {\n");
+    for (int part = 0; part < 32 / PART_VALUES; part++) {
+      out.append("    ").append(name).append("part").append(part).append("(in, from, out, to);\n");
+    }
+    out.append("  }\n");
+    for (int part = 0; part < 32 / PART_VALUES; part++) {
+      wordsPart(out, name, part, width);
+    }
+  }
+
+  /**
+   * Values {@code [PART_VALUES * part, PART_VALUES * (part + 1))} of a heap-word routine: every
+   * word the part's values span is read once into a local, and each value is assembled from at most
+   * three of them.
+   */
+  private static void wordsPart(StringBuilder out, String name, int part, int width) {
+    out.append("\n  private static void ")
+        .append(name)
+        .append("part")
+        .append(part)
+        .append("(final int[] in, final int from, final long[] out, final int to) {\n");
+    String mask = width == 64 ? "-1L" : "0x" + Long.toHexString((1L << width) - 1) + "L";
+    int firstWord = (int) (((long) PART_VALUES * part * width) >>> 5);
+    int lastWord = (int) (((long) PART_VALUES * (part + 1) * width - 1) >>> 5);
+    for (int word = firstWord; word <= lastWord; word++) {
+      out.append("    final long w")
+          .append(word)
+          .append(" = in[from + ")
+          .append(word)
+          .append("] & 0xFFFFFFFFL;\n");
+    }
+    for (int i = PART_VALUES * part; i < PART_VALUES * (part + 1); i++) {
+      long firstBit = (long) i * width;
+      int word = (int) (firstBit >>> 5);
+      int shift = (int) (firstBit & 31);
+      StringBuilder value =
+          new StringBuilder("(w").append(word).append(" >>> ").append(shift).append(")");
+      if (shift + width > 32) {
+        value.append(" | (w").append(word + 1).append(" << ").append(32 - shift).append(")");
+      }
+      if (shift + width > 64) {
+        value.append(" | (w").append(word + 2).append(" << ").append(64 - shift).append(")");
+      }
+      out.append("    out[to + ")
+          .append(i)
+          .append("] = (")
+          .append(value)
+          .append(") & ")
+          .append(mask)
+          .append(";\n");
+    }
+    out.append("  }\n");
   }
 
   private static void routine(StringBuilder out, int width, int dstWidth) {

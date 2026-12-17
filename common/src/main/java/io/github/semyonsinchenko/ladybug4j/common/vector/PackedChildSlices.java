@@ -352,6 +352,26 @@ public final class PackedChildSlices implements AutoCloseable {
   }
 
   /**
+   * Writer support: writes and publishes the one-parent descriptor in which parent {@code position}
+   * owns all {@code children} children. One position is unique and its offsets {@code [0,
+   * children]} are monotonic by construction, so only the domain check of {@link
+   * #invariantViolation} remains; the caller has checked {@code children >= 0}.
+   */
+  void publishSingle(int position, long children, int domain) {
+    if (position < 0 || position >= domain) {
+      throw new IllegalArgumentException(
+          "parent position " + position + " outside the bound domain [0, " + domain + ")");
+    }
+    parentPositions.setAtIndex(NativeLayouts.LE_INT, 0, position);
+    prefixOffsets.setAtIndex(NativeLayouts.LE_LONG, 0, 0L);
+    prefixOffsets.setAtIndex(NativeLayouts.LE_LONG, 1, children);
+    parentCount = 1;
+    childCount = children;
+    parentDomain = domain;
+    validated = true;
+  }
+
+  /**
    * Checks positions (in domain, unique) and offsets (zero first, monotonic, terminal equals the
    * child count) in one pass each, using the reusable bitset; returns {@code null} when valid and
    * builds a message only on failure.

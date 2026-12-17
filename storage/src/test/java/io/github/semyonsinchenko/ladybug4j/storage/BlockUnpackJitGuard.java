@@ -40,6 +40,11 @@ final class BlockUnpackJitGuard {
         page.set(ValueLayout.JAVA_BYTE, i, (byte) random.nextInt());
       }
       MemorySegment dst = arena.allocate(32 * 8);
+      int[] words = new int[64];
+      for (int i = 0; i < words.length; i++) {
+        words[i] = random.nextInt();
+      }
+      long[] values = new long[32];
       long sum = 0;
       for (int width = 1; width <= 64; width++) {
         for (int call = 0; call < CALLS; call++) {
@@ -47,7 +52,10 @@ final class BlockUnpackJitGuard {
           if (width <= 32) {
             BlockUnpack.unpack(width, page, 0, dst, 0, 4);
           }
-          sum += dst.get(ValueLayout.JAVA_LONG, 8L * (call & 31));
+          if (BlockUnpack.hasWords(width)) {
+            BlockUnpack.unpackWords(width, words, 0, values, 0);
+          }
+          sum += dst.get(ValueLayout.JAVA_LONG, 8L * (call & 31)) + values[call & 31];
         }
       }
       recording.stop();

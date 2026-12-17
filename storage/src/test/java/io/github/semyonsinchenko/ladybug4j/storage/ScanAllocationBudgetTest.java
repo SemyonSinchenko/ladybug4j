@@ -139,6 +139,70 @@ class ScanAllocationBudgetTest {
   }
 
   /**
+   * A node scan whose row filter reads the bit-packed slot and keeps every third row compacts that
+   * slot to the survivors and decodes the other slots at them through dense spans, with no native
+   * allocation and no heap array per batch.
+   */
+  @Tag("allocation")
+  @Test
+  @Timeout(300)
+  void filteredNodeScanBatchesStayWithinTheBudget(@TempDir Path dir) throws Exception {
+    SyntheticScanTable.Opened small = table(dir.resolve("small"), "small", 16);
+    SyntheticScanTable.Opened large =
+        table(dir.resolve("large"), "large", 2 * Limits.DEFAULT_VECTOR_CAPACITY);
+    MemoryMetrics metrics = new MemoryMetrics();
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+    try (small;
+        large;
+        PageFile smallFile = small.file();
+        PageFile largeFile = large.file()) {
+      runNodeBudget(
+          small,
+          large,
+          smallFile,
+          largeFile,
+          List.of(-1, 0, 1, 2),
+          null,
+          new KeepEveryNth(3, 1),
+          governor,
+          metrics);
+    }
+  }
+
+  /** Keeps every {@code stride}th row of each batch, reading slot {@code slot} in its one stage. */
+  private record KeepEveryNth(int stride, int slot) implements ScanRowFilter {
+
+    @Override
+    public boolean active() {
+      return true;
+    }
+
+    @Override
+    public int stages() {
+      return 1;
+    }
+
+    @Override
+    public boolean reads(int stage, int slot) {
+      return slot == this.slot;
+    }
+
+    @Override
+    public boolean reads(int slot) {
+      return slot == this.slot;
+    }
+
+    @Override
+    public int filter(int stage, DataChunk output, int count, int[] kept) {
+      int passing = 0;
+      for (int row = 0; row < count; row += stride) {
+        kept[passing++] = row;
+      }
+      return passing;
+    }
+  }
+
+  /**
    * {@code layouts} with each absent slot's {@code null} entry replaced by the layout its caller
    * installs: nullable STRING and INT64 in turn.
    */
@@ -163,6 +227,20 @@ class ScanAllocationBudgetTest {
       Integer maskStride,
       MemoryGovernor governor,
       MemoryMetrics metrics) {
+    runNodeBudget(
+        small, large, smallFile, largeFile, projection, maskStride, null, governor, metrics);
+  }
+
+  private static void runNodeBudget(
+      SyntheticScanTable.Opened small,
+      SyntheticScanTable.Opened large,
+      PageFile smallFile,
+      PageFile largeFile,
+      List<Integer> projection,
+      Integer maskStride,
+      ScanRowFilter rowFilter,
+      MemoryGovernor governor,
+      MemoryMetrics metrics) {
     try (MemoryScope scope = MemoryScope.create("node-budget", ScopeRole.WORKER);
         NodeTableScanState smallScan =
             small
@@ -172,7 +250,7 @@ class ScanAllocationBudgetTest {
                     projection,
                     java.util.Map.of(),
                     mask(16, maskStride),
-                    null,
+                    rowFilter,
                     governor,
                     scope);
         NodeTableScanState largeScan =
@@ -183,7 +261,7 @@ class ScanAllocationBudgetTest {
                     projection,
                     java.util.Map.of(),
                     mask(2 * Limits.DEFAULT_VECTOR_CAPACITY, maskStride),
-                    null,
+                    rowFilter,
                     governor,
                     scope);
         DataChunkPool smallPool =
@@ -202,7 +280,11 @@ class ScanAllocationBudgetTest {
       long fewBytes = AllocationBudget.bytesPerIteration(few);
       long manyBytes = AllocationBudget.bytesPerIteration(many);
       MemoryMetrics.Snapshot after = metrics.snapshot();
-      String what = "node scan " + projection + (maskStride == null ? "" : " masked");
+      String what =
+          "node scan "
+              + projection
+              + (maskStride == null ? "" : " masked")
+              + (rowFilter == null ? "" : " filtered");
       assertEquals(before.ownersAllocated(), after.ownersAllocated(), what + " native allocation");
       assertEquals(before.arenasCreated(), after.arenasCreated(), what + " arena creation");
       AllocationBudget.assertRowCountIndependent(

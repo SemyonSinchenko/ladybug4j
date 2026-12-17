@@ -1,9 +1,12 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -13,6 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import java.lang.foreign.MemorySegment;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -230,6 +234,41 @@ class CsrHeaderAccessTest {
       }
       assertEquals(headerPages.size(), scan.metrics().pagesRead());
       assertEquals(headerLengths[8], scan.degree(8));
+    }
+  }
+
+  @Test
+  void unmaskedDegreesReadOnlyHeaderPages() {
+    Set<Integer> headerPages = new HashSet<>();
+    for (int node = 0; node < headerOffsets.length; node++) {
+      headerPages.add(pageOf(group.offsetChunk(), node, 8));
+      headerPages.add(pageOf(group.lengthChunk(), node, 8));
+    }
+    int nodes = headerOffsets.length;
+    MemorySegment out = MemorySegment.ofArray(new byte[(nodes + 1) * 8]);
+    TestPageCaches.coldStart(opened.cache());
+    try (RelTableScanState scan =
+        opened
+            .table()
+            .scan(
+                opened.file().acquireReadSnapshot(),
+                RelDirection.FWD,
+                List.of(0, 1, 2),
+                governor,
+                scope)) {
+      assertTrue(!group.visibility().tracksAnyRow());
+      scan.degrees(0, nodes, out);
+      for (int node = 0; node < nodes; node++) {
+        assertEquals(
+            headerLengths[node], out.getAtIndex(NativeLayouts.LE_LONG, node), "node " + node);
+      }
+      assertEquals(headerPages.size(), scan.metrics().pagesRead());
+      // A range starting inside the group writes its first node at index 0.
+      scan.degrees(3, 5, out);
+      for (int i = 0; i < 5; i++) {
+        assertEquals(headerLengths[3 + i], out.getAtIndex(NativeLayouts.LE_LONG, i));
+      }
+      assertThrows(FormatException.class, () -> scan.degrees(-1, 5, out));
     }
   }
 }

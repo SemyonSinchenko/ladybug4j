@@ -21,6 +21,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -100,6 +101,9 @@ final class Column {
 
   private int lastSegment;
 
+  // Window offsets of the current dense span; grows to the largest span and is reused.
+  private int[] spanOffsets = new int[0];
+
   /**
    * A string morsel decodes its referenced dictionary offsets as one window when the index span is
    * at most this many times its non-null row count; sparser morsels read each row's offset pair.
@@ -107,11 +111,15 @@ final class Column {
   private static final int STRING_DENSE_SPAN_FACTOR = 4;
 
   /**
-   * Ascending CSR positions whose gaps are at most this many values decode as one span through
-   * decode scratch and a gather, rather than as one run per gap: a run's setup (segment, page pin,
-   * codec bounds, validity) costs about as much as decoding a few dozen values.
+   * Ascending node or CSR positions whose gaps are at most this many values decode as one span
+   * through decode scratch and a gather, rather than as one run per gap: a run's setup (segment,
+   * page pin, codec bounds, per-value unpack up to the next block, ALP exception search, validity)
+   * costs about as much as decoding a block-aligned window of this many values.
    */
-  private static final int DENSE_SPAN_GAP = 16;
+  private static final int DENSE_SPAN_GAP = 64;
+
+  /** Dictionary byte runs at least this long copy in bulk; shorter runs by word accesses. */
+  private static final int SHORT_RUN_BYTES = 64;
 
   /** The most values one dense span covers, which bounds its decode scratch. */
   private static final int DENSE_SPAN_VALUES = 4096;
@@ -1014,14 +1022,36 @@ final class Column {
       return;
     }
     VectorView out = openOutput(output, outRow, count);
+    boolean spans = decodesSpans();
     int i = 0;
     while (i < count) {
+      int first = positions[i];
       int runEnd = i + 1;
       while (runEnd < count && positions[runEnd] == positions[runEnd - 1] + 1) {
         runEnd++;
       }
-      decodeRun(out, i, positions[i], runEnd - i);
-      i = runEnd;
+      int spanEnd = runEnd;
+      if (spans) {
+        while (spanEnd < count) {
+          int gap = positions[spanEnd] - positions[spanEnd - 1];
+          if (gap <= 0 || gap > DENSE_SPAN_GAP || positions[spanEnd] - first >= DENSE_SPAN_VALUES) {
+            break;
+          }
+          spanEnd++;
+        }
+      }
+      if (spanEnd == runEnd) {
+        decodeRun(out, i, first, runEnd - i);
+      } else {
+        long windowFirst = spanWindowFirst(first);
+        int span = (int) (spanWindowEnd(positions[spanEnd - 1]) - windowFirst);
+        int[] offsets = spanOffsets(spanEnd - i);
+        for (int k = i; k < spanEnd; k++) {
+          offsets[k - i] = (int) (positions[k] - windowFirst);
+        }
+        decodeSpan(out, i, windowFirst, span, offsets, spanEnd - i);
+      }
+      i = spanEnd;
     }
   }
 
@@ -1038,11 +1068,7 @@ final class Column {
       throw new IllegalStateException("struct columns are not read through CSR positions");
     }
     VectorView out = openOutput(output, 0, count);
-    boolean spans =
-        form == ValueForm.INTEGER
-            || form == ValueForm.FLOATING
-            || form == ValueForm.WIDE
-            || form == ValueForm.INTERVAL;
+    boolean spans = decodesSpans();
     int i = 0;
     while (i < count) {
       long first = positions[i];
@@ -1063,34 +1089,87 @@ final class Column {
       if (spanEnd == runEnd) {
         decodeRun(out, i, first, runEnd - i);
       } else {
-        decodeSpan(out, i, positions, i, spanEnd);
+        long windowFirst = spanWindowFirst(first);
+        int span = (int) (spanWindowEnd(positions[spanEnd - 1]) - windowFirst);
+        int[] offsets = spanOffsets(spanEnd - i);
+        for (int k = i; k < spanEnd; k++) {
+          offsets[k - i] = (int) (positions[k] - windowFirst);
+        }
+        decodeSpan(out, i, windowFirst, span, offsets, spanEnd - i);
       }
       i = spanEnd;
     }
   }
 
+  /** The scan state's bit-packed block staging, or null for a column opened without scratch. */
+  private UnpackScratch unpackScratch() {
+    return scratch == null ? null : scratch.unpack();
+  }
+
+  /** Whether sparse ascending positions of this column may decode as dense spans. */
+  private boolean decodesSpans() {
+    return form == ValueForm.INTEGER
+        || form == ValueForm.FLOATING
+        || form == ValueForm.WIDE
+        || form == ValueForm.INTERVAL;
+  }
+
   /**
-   * Decodes the fixed-width values of the ascending positions {@code positions[from, to)}, which
-   * lie within {@link #DENSE_SPAN_VALUES} of each other, into output rows from {@code outRow}: the
-   * whole span from the first to the last position decodes once into decode scratch, one segment
-   * and page run at a time, and the selected values and their validity are then gathered.
+   * The first position of the span window holding {@code first}: {@code first} moved down to the
+   * start of its decode block, so the window's first page decodes through whole blocks.
    */
-  private void decodeSpan(VectorView out, int outRow, long[] positions, int from, int to) {
-    long first = positions[from];
-    int span = (int) (positions[to - 1] - first + 1);
+  private long spanWindowFirst(long first) {
+    Segment segment = requireSegment(first);
+    return segment.startValue + segment.blockStart(first - segment.startValue);
+  }
+
+  /**
+   * The exclusive end of the span window holding {@code last}: past {@code last}, moved up to the
+   * end of its decode block inside its page and segment.
+   */
+  private long spanWindowEnd(long last) {
+    Segment segment = requireSegment(last);
+    return segment.startValue + segment.blockEnd(last + 1 - segment.startValue);
+  }
+
+  /** The reused window offsets of a span of {@code count} positions. */
+  private int[] spanOffsets(int count) {
+    if (spanOffsets.length < count) {
+      spanOffsets = new int[Math.max(count, spanOffsets.length * 2)];
+    }
+    return spanOffsets;
+  }
+
+  /**
+   * Decodes the window {@code [windowFirst, windowFirst + span)}, which holds the {@code count}
+   * ascending positions {@code windowFirst + offsets[k]}, once into decode scratch, one segment and
+   * page run at a time, and gathers the positions' values and validity into output rows from {@code
+   * outRow}. The window starts and ends on decode blocks where it can, so its pages decode through
+   * whole blocks.
+   */
+  private void decodeSpan(
+      VectorView out, int outRow, long windowFirst, int span, int[] offsets, int count) {
     MemorySegment values = scratch.segment(DecodeScratch.SPAN_VALUES, (long) span * valueWidth);
     boolean nullable = out.layout().nullable();
     MemorySegment nulls =
         nullable ? scratch.segment(DecodeScratch.SPAN_VALIDITY, Validity.paddedBytes(span)) : null;
     boolean anyNull = false;
-    long position = first;
+    long position = windowFirst;
     int done = 0;
     while (done < span) {
       Segment segment = requireSegment(position);
       long inSegment = position - segment.startValue;
       int step = (int) Math.min(span - done, segment.endValue - position);
       segment.decodeValues(
-          frames, metrics, inSegment, step, values, (long) done * valueWidth, valueWidth, true);
+          frames,
+          metrics,
+          inSegment,
+          step,
+          values,
+          (long) done * valueWidth,
+          valueWidth,
+          true,
+          unpackScratch());
       if (nullable && segment.nullCodec != null) {
         anyNull |= segment.decodeNulls(frames, metrics, inSegment, step, nulls, done);
       } else if (nullable) {
@@ -1099,29 +1178,8 @@ final class Column {
       position += step;
       done += step;
     }
-    int count = to - from;
     long row = (long) out.base() + outRow;
-    MemorySegment data = out.data();
-    switch (valueWidth) {
-      case 8 -> {
-        for (int k = 0; k < count; k++) {
-          long at = (positions[from + k] - first) << 3;
-          data.set(NativeLayouts.LE_LONG, (row + k) << 3, values.get(NativeLayouts.LE_LONG, at));
-        }
-      }
-      case 4 -> {
-        for (int k = 0; k < count; k++) {
-          long at = (positions[from + k] - first) << 2;
-          data.set(NativeLayouts.LE_INT, (row + k) << 2, values.get(NativeLayouts.LE_INT, at));
-        }
-      }
-      default -> {
-        for (int k = 0; k < count; k++) {
-          long at = (positions[from + k] - first) * valueWidth;
-          MemorySegment.copy(values, at, data, (row + k) * valueWidth, valueWidth);
-        }
-      }
-    }
+    gatherSpanValues(values, out.data(), row, offsets, count);
     metrics.recordBytesCopied(CopyReason.DECODE, (long) count * valueWidth);
     if (!nullable) {
       return;
@@ -1130,7 +1188,7 @@ final class Column {
     MemorySegment validity = out.validity();
     if (anyNull) {
       for (int k = 0; k < count; k++) {
-        if (Validity.isValid(nulls, positions[from + k] - first)) {
+        if (Validity.isValid(nulls, offsets[k])) {
           Validity.setValid(validity, row + k);
         } else {
           Validity.setNull(validity, row + k);
@@ -1139,6 +1197,43 @@ final class Column {
       out.declareMayHaveNulls();
     } else {
       Validity.fillRange(validity, row, row + count, true);
+    }
+  }
+
+  /** Copies the span values at window offsets {@code offsets[0, count)} to output rows from row. */
+  private void gatherSpanValues(
+      MemorySegment values, MemorySegment data, long row, int[] offsets, int count) {
+    switch (valueWidth) {
+      case 8 -> {
+        for (int k = 0; k < count; k++) {
+          data.set(
+              NativeLayouts.LE_LONG,
+              (row + k) << 3,
+              values.get(NativeLayouts.LE_LONG, (long) offsets[k] << 3));
+        }
+      }
+      case 4 -> {
+        for (int k = 0; k < count; k++) {
+          data.set(
+              NativeLayouts.LE_INT,
+              (row + k) << 2,
+              values.get(NativeLayouts.LE_INT, (long) offsets[k] << 2));
+        }
+      }
+      case 16 -> {
+        for (int k = 0; k < count; k++) {
+          long from = (long) offsets[k] << 4;
+          long to = (row + k) << 4;
+          data.set(NativeLayouts.LE_LONG, to, values.get(NativeLayouts.LE_LONG, from));
+          data.set(NativeLayouts.LE_LONG, to + 8, values.get(NativeLayouts.LE_LONG, from + 8));
+        }
+      }
+      default -> {
+        for (int k = 0; k < count; k++) {
+          MemorySegment.copy(
+              values, (long) offsets[k] * valueWidth, data, (row + k) * valueWidth, valueWidth);
+        }
+      }
     }
   }
 
@@ -1310,12 +1405,21 @@ final class Column {
                 out.data(),
                 bufferRow * valueWidth,
                 valueWidth,
-                false);
+                false,
+                unpackScratch());
         case BOOLEAN ->
             segment.decodeBooleans(frames, metrics, inSegment, step, out.data(), bufferRow);
         case INTERNAL_ID -> {
           segment.decodeValues(
-              frames, metrics, inSegment, step, out.idOffsets(), bufferRow << 3, 8, false);
+              frames,
+              metrics,
+              inSegment,
+              step,
+              out.idOffsets(),
+              bufferRow << 3,
+              8,
+              false,
+              unpackScratch());
           fillTableIds(out.tableIds(), bufferRow, step);
         }
         case STRING, BYTES, LIST, STRUCT ->
@@ -1383,7 +1487,15 @@ final class Column {
       Segment segment = requireSegment(position);
       int step = (int) Math.min(remaining, segment.endValue - position);
       segment.decodeValues(
-          frames, metrics, position - segment.startValue, step, dst, at, dstWidth, toScratch);
+          frames,
+          metrics,
+          position - segment.startValue,
+          step,
+          dst,
+          at,
+          dstWidth,
+          toScratch,
+          unpackScratch());
       position += step;
       at += (long) step * dstWidth;
       remaining -= step;
@@ -1898,11 +2010,38 @@ final class Column {
     return cursor;
   }
 
-  /** Copies one merged run of contiguous dictionary bytes out of a pinned page. */
+  /**
+   * Copies one merged run of contiguous dictionary bytes out of a pinned page. A run shorter than
+   * {@link #SHORT_RUN_BYTES} - a typical dictionary string - copies by two overlapping word or int
+   * accesses that cover exactly its bytes, or by whole words and one overlapping last word: a bulk
+   * copy of a few bytes spends most of its time in its overlap check (10 % of scenario node-bool),
+   * and a byte loop costs a checked access per byte.
+   */
   private static void copyRun(
       MemorySegment page, long offsetInPage, MemorySegment data, long target, long length) {
-    if (length > 0) {
+    if (length >= SHORT_RUN_BYTES) {
       MemorySegment.copy(page, offsetInPage, data, target, length);
+    } else if (length >= Long.BYTES) {
+      long last = length - Long.BYTES;
+      for (long at = 0; at < last; at += Long.BYTES) {
+        data.set(
+            NativeLayouts.LE_LONG, target + at, page.get(NativeLayouts.LE_LONG, offsetInPage + at));
+      }
+      data.set(
+          NativeLayouts.LE_LONG,
+          target + last,
+          page.get(NativeLayouts.LE_LONG, offsetInPage + last));
+    } else if (length >= Integer.BYTES) {
+      long last = length - Integer.BYTES;
+      int first = page.get(NativeLayouts.LE_INT, offsetInPage);
+      int end = page.get(NativeLayouts.LE_INT, offsetInPage + last);
+      data.set(NativeLayouts.LE_INT, target, first);
+      data.set(NativeLayouts.LE_INT, target + last, end);
+    } else {
+      for (long at = 0; at < length; at++) {
+        data.set(
+            ValueLayout.JAVA_BYTE, target + at, page.get(ValueLayout.JAVA_BYTE, offsetInPage + at));
+      }
     }
   }
 
@@ -1939,7 +2078,10 @@ final class Column {
     private final long startValue;
     private final long endValue;
     private final Codec codec;
+
+    /** The main codec's values per page, {@code Long.MAX_VALUE} for a zero-page body. */
     private final Codec nullCodec;
+
     private final int decodeWidth;
 
     /**
@@ -2039,6 +2181,40 @@ final class Column {
       return codec.numValuesPerPage(NativeFormat.PAGE_SIZE);
     }
 
+    /**
+     * The segment position at or below {@code inSegment} where a decode block of the main codec
+     * starts within its page ({@link Codec#blockValues()}); {@code inSegment} itself for a codec
+     * without blocks or a zero-page body.
+     */
+    long blockStart(long inSegment) {
+      int block = codec == null ? 1 : codec.blockValues();
+      long perPage = valuesPerPage();
+      if (block == 1 || perPage == Long.MAX_VALUE) {
+        return inSegment;
+      }
+      return inSegment - inSegment % perPage % block;
+    }
+
+    /**
+     * The segment position at or above the exclusive end {@code end} where a decode block of the
+     * main codec ends, never past {@code end}'s page or the segment; {@code end} itself for a codec
+     * without blocks or a zero-page body.
+     */
+    long blockEnd(long end) {
+      int block = codec == null ? 1 : codec.blockValues();
+      long perPage = valuesPerPage();
+      if (block == 1 || perPage == Long.MAX_VALUE) {
+        return end;
+      }
+      long offsetInPage = end % perPage;
+      long partial = offsetInPage % block;
+      if (partial == 0) {
+        return end;
+      }
+      long pageEnd = end - offsetInPage + perPage;
+      return Math.min(Math.min(end + block - partial, pageEnd), numValues());
+    }
+
     /** The narrowed statistics bound of the segment's value body. */
     Long statisticBound(boolean min, Column owner) {
       if (owner.form != ValueForm.INTEGER) {
@@ -2105,6 +2281,23 @@ final class Column {
         long dstByteOffset,
         int dstWidth,
         boolean toScratch) {
+      decodeValues(frames, metrics, first, count, dst, dstByteOffset, dstWidth, toScratch, null);
+    }
+
+    /**
+     * {@link #decodeValues(PagePins, ScanMetrics, long, int, MemorySegment, long, int, boolean)}
+     * with the scan state's heap staging for bit-packed blocks ({@code unpack}, may be null).
+     */
+    void decodeValues(
+        PagePins frames,
+        ScanMetrics metrics,
+        long first,
+        int count,
+        MemorySegment dst,
+        long dstByteOffset,
+        int dstWidth,
+        boolean toScratch,
+        UnpackScratch unpack) {
       long valuesPerPage = valuesPerPage();
       if (valuesPerPage == Long.MAX_VALUE) {
         // Zero-page constant body: fill without touching a page.
@@ -2127,7 +2320,7 @@ final class Column {
         int inPage = (int) Math.min(valuesPerPage - offsetInPage, count - decoded);
         int frame = frames.pin(range.startPageIdx() + (int) (position / valuesPerPage), range);
         try {
-          codec.decode(frames.page(frame), offsetInPage, inPage, dst, at, dstWidth);
+          codec.decode(frames.page(frame), offsetInPage, inPage, dst, at, dstWidth, unpack);
         } finally {
           frames.unpin(frame);
         }

@@ -26,6 +26,8 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DistinctValues;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.StatisticsSource;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
 import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
@@ -128,6 +130,43 @@ class PlannerStatisticsCollectorTest {
     assertEquals(database.collector.snapshotId(), one.snapshotId());
     assertTrue(firstPlan.plan().estimates().isPresent(), firstPlan.trace().render());
     assertTrue(secondPlan.plan().estimates().isPresent(), secondPlan.trace().render());
+  }
+
+  @Test
+  void aRecursiveRelationshipCollectsItsInnerTables() {
+    long knows = table("knows").oid().value();
+    PlannerStatistics stats =
+        database.collector.collect(
+            database.bind("MATCH (a:Person)-[:knows*1..2]->(b:Person) RETURN COUNT(*)"));
+    assertTrue(stats.relGroups().containsKey(knows), stats.relGroups().keySet().toString());
+    assertEquals(2, database.collector.directionPasses(), "knows stores both directions");
+  }
+
+  @Test
+  void aPrimaryKeySourceStartsTheRecursiveExtend() {
+    BoundStatement statement =
+        database.bind(
+            "MATCH (p:Person)-[:knows*1..2]->(f:Person)<-[:commentHasCreator]-(m:Comment) "
+                + "WHERE p.ID = 1000001 RETURN COUNT(*)");
+    OptimizedPlan optimized =
+        Optimizer.optimize(
+            statement,
+            Optional.of(database.collector.collect(statement)),
+            database.collector.snapshotId());
+    List<RecursiveExtend> recursiveExtends = new ArrayList<>();
+    collectRecursive(optimized.plan().root(), recursiveExtends);
+    assertEquals(1, recursiveExtends.size(), optimized.plan().explain());
+    assertEquals(
+        "p", recursiveExtends.getFirst().boundNode().variableName(), optimized.trace().render());
+  }
+
+  private static void collectRecursive(LogicalOperator operator, List<RecursiveExtend> out) {
+    if (operator instanceof RecursiveExtend extend) {
+      out.add(extend);
+    }
+    for (LogicalOperator child : operator.children()) {
+      collectRecursive(child, out);
+    }
   }
 
   @Test

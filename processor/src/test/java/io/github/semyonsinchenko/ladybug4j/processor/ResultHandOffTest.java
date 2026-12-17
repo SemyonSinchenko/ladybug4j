@@ -166,4 +166,31 @@ class ResultHandOffTest {
     assertSame(cancelled, waiting.get(5, TimeUnit.SECONDS).failure());
     assertTrue(System.nanoTime() - cancelledAt < TimeUnit.SECONDS.toNanos(1), "woken at once");
   }
+
+  @Test
+  void aNextPassReopensTheStreamOnlyWhileItIsHealthy() {
+    ResultHandOff<String> handOff = new ResultHandOff<>(2);
+    handOff.workersStarting(2);
+    assertFalse(handOff.workerFinished());
+    assertTrue(handOff.workerFinished(), "the last worker of the pass claims its end");
+    assertTrue(handOff.nextPass(1), "a healthy stream opens the next pass");
+    assertTrue(handOff.workerFinished(), "the pass's only worker claims its end again");
+    assertFalse(handOff.fail(new IllegalStateException("boom")), "the end is already claimed");
+    assertFalse(handOff.nextPass(1), "a failed stream ends production instead");
+
+    ResultHandOff<String> closed = new ResultHandOff<>(1);
+    closed.workersStarting(1);
+    assertTrue(closed.workerFinished());
+    closed.closeConsumer();
+    assertFalse(closed.nextPass(1), "a closed stream ends production instead");
+  }
+
+  @Test
+  void aNextPassBeforeThePreviousOneEndedIsRejected() {
+    ResultHandOff<String> handOff = new ResultHandOff<>(2);
+    handOff.workersStarting(2);
+    assertFalse(handOff.workerFinished());
+    org.junit.jupiter.api.Assertions.assertThrows(
+        IllegalStateException.class, () -> handOff.nextPass(1));
+  }
 }

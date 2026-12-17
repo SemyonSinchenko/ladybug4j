@@ -1784,11 +1784,20 @@ public sealed interface LogicalOperator {
    * relationships and the chain's nodes in chain order so validation still sees the pattern
    * covered; both are absent natively. The schema is one single-state group holding {@code
    * countExpression}.
+   *
+   * <p>Ladybug4j also counts a tree of extensions (the opt-in rule {@code CountExtendTrees}):
+   * {@code fromNodes.get(k)} is the index in {@code nodes} of hop {@code k}'s from-node, and {@code
+   * nodes.get(k + 1)} is its to-node, so every hop starts at the root {@code nodes.get(0)} or at a
+   * node an earlier hop reached. A chain has {@code fromNodes} {@code 0, 1, ..., n - 1}. An {@code
+   * optional} hop (an {@code OPTIONAL MATCH} of one relationship) ends at a leaf and counts at
+   * least one row per from-node; a chain has none.
    */
   record CountExtendChain(
       List<CountChainHop> hops,
       List<RelExpression> rels,
       List<NodeExpression> nodes,
+      List<Integer> fromNodes,
+      List<Boolean> optional,
       AggregateFunctionExpression countExpression,
       Schema schema)
       implements LogicalOperator {
@@ -1797,13 +1806,25 @@ public sealed interface LogicalOperator {
       hops = List.copyOf(hops);
       rels = List.copyOf(rels);
       nodes = List.copyOf(nodes);
+      fromNodes = List.copyOf(fromNodes);
+      optional = List.copyOf(optional);
       Objects.requireNonNull(countExpression, "countExpression");
-      if (hops.size() < 2 || rels.size() != hops.size() || nodes.size() != hops.size() + 1) {
+      if (hops.size() < 2
+          || rels.size() != hops.size()
+          || nodes.size() != hops.size() + 1
+          || fromNodes.size() != hops.size()
+          || optional.size() != hops.size()) {
         throw new PlannerInvariantException(
-            "COUNT_EXTEND_CHAIN needs two or more hops, one relationship per hop, and one more"
-                + " node than hops");
+            "COUNT_EXTEND_CHAIN needs two or more hops, one relationship and one from-node per"
+                + " hop, and one more node than hops");
       }
-      requireLinked(hops, "COUNT_EXTEND_CHAIN");
+      requireTree(hops, fromNodes, "COUNT_EXTEND_CHAIN");
+      for (int k = 0; k < hops.size(); k++) {
+        if (optional.get(k) && fromNodes.contains(k + 1)) {
+          throw new PlannerInvariantException(
+              "COUNT_EXTEND_CHAIN optional hop " + k + " does not end at a leaf");
+        }
+      }
       schema =
           checked(
               schema,
@@ -1811,12 +1832,51 @@ public sealed interface LogicalOperator {
               LogicalOperatorType.COUNT_EXTEND_CHAIN);
     }
 
+    /** A linear chain: hop {@code k} starts at node {@code k}. */
     public CountExtendChain(
         List<CountChainHop> hops,
         List<RelExpression> rels,
         List<NodeExpression> nodes,
         AggregateFunctionExpression countExpression) {
-      this(hops, rels, nodes, countExpression, null);
+      this(
+          hops,
+          rels,
+          nodes,
+          chainFromNodes(hops.size()),
+          java.util.Collections.nCopies(hops.size(), false),
+          countExpression,
+          null);
+    }
+
+    /**
+     * A tree of hops; see the record's documentation for {@code fromNodes} and {@code optional}.
+     */
+    public CountExtendChain(
+        List<CountChainHop> hops,
+        List<RelExpression> rels,
+        List<NodeExpression> nodes,
+        List<Integer> fromNodes,
+        List<Boolean> optional,
+        AggregateFunctionExpression countExpression) {
+      this(hops, rels, nodes, fromNodes, optional, countExpression, null);
+    }
+
+    /** Whether hop {@code k} starts at node {@code k} for every hop and no hop is optional. */
+    public boolean isChain() {
+      for (int k = 0; k < fromNodes.size(); k++) {
+        if (fromNodes.get(k) != k || optional.get(k)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    private static List<Integer> chainFromNodes(int hops) {
+      List<Integer> from = new java.util.ArrayList<>(hops);
+      for (int k = 0; k < hops; k++) {
+        from.add(k);
+      }
+      return from;
     }
 
     @Override
@@ -1944,6 +2004,26 @@ public sealed interface LogicalOperator {
     @Override
     public String printExpressions() {
       return countExpression.render();
+    }
+  }
+
+  /**
+   * Every hop starts at the root (node 0) or at a node an earlier hop reached ({@code fromNodes[k]
+   * <= k}), and its from-table is that node's table: the root's is the first hop's from-table, and
+   * node {@code j + 1}'s is hop {@code j}'s to-table.
+   */
+  private static void requireTree(
+      List<CountChainHop> hops, List<Integer> fromNodes, String operator) {
+    for (int k = 0; k < hops.size(); k++) {
+      int from = Objects.requireNonNull(fromNodes.get(k), "fromNodes");
+      if (from < 0 || from > k) {
+        throw new PlannerInvariantException(
+            operator + " hop " + k + " starts at node " + from + ", not at a reached node");
+      }
+      long table = from == 0 ? hops.getFirst().fromTableId() : hops.get(from - 1).toTableId();
+      if (hops.get(k).fromTableId() != table) {
+        throw new PlannerInvariantException(operator + " hops are not linked by node tables");
+      }
     }
   }
 

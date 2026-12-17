@@ -72,7 +72,8 @@ class JoinOrderEnumerationTest {
    * three plans from the rel-endpoint WCOJ connectivity rule. Recomputed again for q07, q09, q10,
    * q12-q19, q22-q28, and q30: native {@code isNodeSequentialOnPlan} extends from a node bound by
    * an extension only when a filter sits inside the chain, so unfiltered chains of two or more hops
-   * leave the space (the seeded reference plan stays).
+   * leave the space (the seeded reference plan stays). Recomputed for q30 once each exact level
+   * planned its intersections before its inner joins: the same 79 plans, intersections earlier.
    */
   private static final Map<Integer, String> PLAN_LIST_DIGESTS =
       Map.ofEntries(
@@ -105,7 +106,7 @@ class JoinOrderEnumerationTest {
           Map.entry(27, "13e3e6f84b26fb20ebbe3a3b225fa8fb0a99668be1583b6654bcc56462abd541"),
           Map.entry(28, "9577f7ee25afce7f2176c3ca2fbbfbf24014ced8874b858bff0741128e35e942"),
           Map.entry(29, "c0c71d596ec014d2bb2d1c72d813ef8ec9694c932f177002420f13f465dd6324"),
-          Map.entry(30, "0e81e95231e2068ea4e56b97b6b63bad237e4ea1c7d1c9839139786cc7b9cebc"));
+          Map.entry(30, "067115da84ea09ecdc45aa31151da2795512f971bfc7f16aab71f48d68a0ecbb"));
 
   private static final BoundStatementResult EMPTY = new BoundStatementResult(List.of());
 

@@ -177,7 +177,7 @@ With spilling on, each build worker SHALL be a spillable consumer whose sealed r
 - **THEN** the build spills runs, the query returns the same rows, list payload rows included, as without spilling, and the profile counts the spilled runs
 
 ### Requirement: Hybrid join finalize from measured bytes
-At the probe pipeline's start, a table awaiting a plan SHALL choose the partitions it keeps in memory from the measured bytes of their runs and directories against the room the query can admit, never from the planner's estimate; when all fit, it SHALL load one pass with the probe structure chosen from exact build facts. A probe not driving passes, every root-pipeline probe included, SHALL load its whole table as one pass, failing with `LBJ-processor-memory-limit` if it does not fit.
+At the probe pipeline's start, a table awaiting a plan SHALL choose the partitions it keeps in memory from the measured bytes of their runs and directories against the room the query can admit, never from the planner's estimate; when all fit, it SHALL load one pass with the probe structure chosen from exact build facts. A probe not driving passes SHALL load its whole table as one pass, failing with `LBJ-processor-memory-limit` if it does not fit.
 
 #### Scenario: Everything fits
 - **WHEN** a spilling-enabled join's runs and directories fit the room at the probe's start, also with the probe in the root pipeline
@@ -201,3 +201,22 @@ A probe whose pipeline runs as a task with a repeatable storage source, no itera
 #### Scenario: Cancellation between passes
 - **WHEN** a partitioned join is cancelled during a pass or between passes
 - **THEN** the query fails with the cancellation diagnostic and no spill file, lease, or pinned byte is left
+
+### Requirement: Root pipeline probe passes
+A probe in the streamed root pipeline over a repeatable storage source SHALL drive probe passes as a task's probe does. Its result stream SHALL stay open between passes: the thread ending a pass ends it at the sink, loads the next pass and submits its workers, unless the execution failed or was cancelled, an operator completed the pipeline, or the consumer closed the stream, which end production instead.
+
+#### Scenario: Root pipeline probe in passes
+- **WHEN** a join whose table does not fit is probed in the root pipeline, with one and two workers and with one hash partition
+- **THEN** the root pipeline runs more than one pass, the stream returns the same rows as without spilling, and no spill file is left
+
+#### Scenario: Early completion above a root probe
+- **WHEN** a `LIMIT` above a root-pipeline probe over passes is reached
+- **THEN** no later pass starts, the stream returns rows of the unlimited query, and no spill file is left
+
+#### Scenario: Root probe cancelled across passes
+- **WHEN** an execution whose root pipeline probes in passes is cancelled at several points during the build, its spill and its passes
+- **THEN** it fails with the cancellation, and no spill file or spill byte is left
+
+#### Scenario: No pass after the consumer closed
+- **WHEN** a pass ends after the consumer closed the stream or after a worker failed
+- **THEN** the stream refuses the next pass and production ends; starting a pass before the previous one ended fails as a defect

@@ -20,7 +20,7 @@ a way for a user to pick a profile without reading the engine.
 
 - One catalog of installed plugins (storage providers, rule sets, function libraries, types) and of opt-in
   rules and flags (codegen modes, vector capacity, region tiering, generated stages,
-  temporal adjacency, ordered steps, beyond-native plan alternatives of 013, later plugin rules): name,
+  temporal adjacency, ordered steps, beyond-native plan alternatives of 013-1..013-5, later plugin rules): name,
   what it changes, the scenarios of 006/005 where it wins and loses with the measured numbers and their scope,
   default on or off, and the risk.
 - Named presets (for example `interactive`, `analytic`, `temporal`) that bundle entries, selectable by one

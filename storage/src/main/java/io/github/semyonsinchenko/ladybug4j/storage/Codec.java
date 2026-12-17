@@ -53,6 +53,15 @@ public interface Codec {
   long numValuesPerPage(int pageSize);
 
   /**
+   * The values of one decode block: a {@link #decode} whose first value starts a block at a page's
+   * value offset that is a multiple of this and that covers whole blocks takes the codec's block
+   * path for every value. A codec without blocks returns one.
+   */
+  default int blockValues() {
+    return 1;
+  }
+
+  /**
    * Decodes {@code count} values starting at value offset {@code offsetInPage} of one pinned {@code
    * page} into {@code dst} at {@code dstByteOffset}, one {@code dstWidth}-byte little-endian value
    * per row. Implementations bound every read against the page before acting on it and fail
@@ -66,6 +75,22 @@ public interface Codec {
       MemorySegment dst,
       long dstByteOffset,
       int dstWidth);
+
+  /**
+   * {@link #decode(MemorySegment, int, int, MemorySegment, long, int)} with the caller's
+   * worker-local {@code scratch} (may be null), which a codec with blocks may stage whole blocks
+   * in. Values and failures are the same.
+   */
+  default void decode(
+      MemorySegment page,
+      int offsetInPage,
+      int count,
+      MemorySegment dst,
+      long dstByteOffset,
+      int dstWidth,
+      UnpackScratch scratch) {
+    decode(page, offsetInPage, count, dst, dstByteOffset, dstWidth);
+  }
 
   /**
    * Decodes the single value at value offset {@code offsetInPage} of one pinned {@code page},

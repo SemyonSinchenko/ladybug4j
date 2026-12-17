@@ -85,13 +85,19 @@ final class TableColumnGather {
       int window,
       Nested nested,
       MemoryMetrics metrics) {
+    if (form == ValueForm.UTF8 && count > 0) {
+      long copied = writeStrings(table, part, column, refs, positions, count, out);
+      metrics.recordCopy(CopyReason.RESULT, copied);
+      return copied;
+    }
     out.resetForReuse();
     out.setBaseAndCount(0, window);
     long copied;
     if (form.nested()) {
       copied = writeNested(table, part, column, refs, positions, count, out, window, nested);
     } else if (form == ValueForm.UTF8) {
-      copied = writeStrings(table, part, column, refs, positions, count, out, window);
+      // No match: the reset window's rows all read as empty values.
+      copied = 0;
     } else {
       copied = writeFixed(table, part, form, column, refs, positions, count, out, window);
     }
@@ -316,8 +322,12 @@ final class TableColumnGather {
   }
 
   /**
-   * Writes the window's UTF-8 rows: matched positions carry their stored value, every other row an
-   * empty value, written by the vector's sparse commit.
+   * Writes the matched UTF-8 rows and declares the window {@code [0, last matched position + 1)}.
+   * When the first position is appendable (positions ascend past the previous batch's, as the
+   * one-parent batches of a packed child group do), the rows below keep the previous batches'
+   * values and only {@code [first, last]} is written; otherwise the vector is reset first. Either
+   * way the rows between the matches become empty values and no row above the last match is
+   * touched, so a batch costs its matched span, not the group's domain.
    */
   private static long writeStrings(
       HashTable table,
@@ -326,8 +336,7 @@ final class TableColumnGather {
       long[] refs,
       int[] positions,
       int count,
-      ValueVector out,
-      int window) {
+      ValueVector out) {
     long total = 0;
     RowBuffer last = null;
     MemorySegment ends = null;
@@ -339,9 +348,15 @@ final class TableColumnGather {
       }
       total += Utf8Values.length(ends, table.localRow(refs[i]));
     }
-    long cursor = out.reserveUtf8(0, total);
+    int from = positions[0];
+    int window = positions[count - 1] + 1;
+    if (!out.utf8AppendableAt(from)) {
+      out.resetForReuse();
+    }
+    out.setBaseAndCount(0, window);
+    long cursor = out.reserveUtf8(from, total);
     // The owner walks the window; every ref's chunk supplies its own bytes and validity.
-    writeStringWindow(table, part, column, refs, positions, count, out, window, cursor);
+    writeStringWindow(table, part, column, refs, positions, count, out, from, window, cursor);
     return total + 4L * count;
   }
 
@@ -353,12 +368,16 @@ final class TableColumnGather {
       int[] positions,
       int count,
       ValueVector out,
+      int from,
       int window,
       long cursor) {
-    VectorView view = out.openWriteView(0, window);
+    VectorView view = out.openWriteView(from, window);
+    // A chunk reset leaves the bits above its row count null, and an appending gather skips the
+    // vector reset, so the written span declares its own validity before the nulls are set.
+    view.fillAllValid();
     MemorySegment data = view.data();
     MemorySegment endOffsets = view.offsets();
-    long base = view.base();
+    long base = view.base() - from;
     boolean nullable = view.layout().nullable();
     // Consecutive refs mostly share a chunk: its segments are looked up once per run of refs.
     RowBuffer last = null;
@@ -380,12 +399,12 @@ final class TableColumnGather {
       MemorySegment.copy(bytes, start, data, cursor, length);
       cursor += length;
       if (nullable && !Validity.isValid(validity, local)) {
-        view.setNull(position);
+        view.setNull(position - from);
       }
       endOffsets.set(NativeLayouts.LE_INT, (base + position + 1) << 2, (int) cursor);
     }
     // The vector writes the rows between the matches as empty values and checks the matches.
-    out.commitUtf8Sparse(window, positions, count);
+    out.commitUtf8Sparse(from, window, positions, count);
   }
 
   private static RowBuffer chunk(HashTable table, Part part, long ref) {

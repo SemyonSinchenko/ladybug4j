@@ -398,49 +398,24 @@ public final class RelTableScanState implements RelTableScan {
       // bound is the vector's buffer rather than its window.
       int positionLimit = bound.capacity() - ids.base();
       int captured = 0;
-      boundCursor.reset(selection);
-      for (int position = boundCursor.next(); position >= 0; position = boundCursor.next()) {
-        if (position >= positionLimit) {
-          throw new IndexOutOfBoundsException(
-              table.tableName()
-                  + ": bound selection position "
-                  + position
-                  + " is outside the bound vector's "
-                  + positionLimit
-                  + " rows");
+      if (selected == 1) {
+        // A flat bound batch: its one position needs no cursor.
+        captured =
+            captureBound(
+                bound,
+                ids,
+                selection.lastPosition(),
+                positionLimit,
+                skipUnmatched,
+                boundTableId,
+                0);
+      } else {
+        boundCursor.reset(selection);
+        for (int position = boundCursor.next(); position >= 0; position = boundCursor.next()) {
+          captured =
+              captureBound(
+                  bound, ids, position, positionLimit, skipUnmatched, boundTableId, captured);
         }
-        if (skipUnmatched && bound.mayHaveNulls() && bound.isNull(position)) {
-          continue;
-        }
-        long tableId = ids.tableIdAt(position);
-        long offset = ids.offsetAt(position);
-        if (skipUnmatched && tableId != boundTableId) {
-          continue;
-        }
-        if (tableId != boundTableId) {
-          throw new FormatException(
-              table.tableName()
-                  + ": bound node "
-                  + tableId
-                  + ":"
-                  + offset
-                  + " is not in the bound table "
-                  + boundTableId);
-        }
-        if (offset < 0 || offset >= boundRowCount) {
-          throw new FormatException(
-              table.tableName()
-                  + " "
-                  + data.direction().lowerName()
-                  + ": bound node offset "
-                  + offset
-                  + " leaves the bound table's "
-                  + boundRowCount
-                  + " rows");
-        }
-        boundPositions[captured] = position;
-        boundOffsets[captured] = offset;
-        captured++;
       }
       boundOrder.sort(boundOffsets, boundPositions, captured);
       boundCount = captured;
@@ -462,6 +437,61 @@ public final class RelTableScanState implements RelTableScan {
       endExpansionWindow();
       windowNodeGroup = group;
     }
+  }
+
+  /**
+   * Captures bound {@code position} into slot {@code captured} unless it is skipped; returns the
+   * new captured count.
+   */
+  private int captureBound(
+      ValueVector bound,
+      VectorView ids,
+      int position,
+      int positionLimit,
+      boolean skipUnmatched,
+      long boundTableId,
+      int captured) {
+    if (position >= positionLimit) {
+      throw new IndexOutOfBoundsException(
+          table.tableName()
+              + ": bound selection position "
+              + position
+              + " is outside the bound vector's "
+              + positionLimit
+              + " rows");
+    }
+    if (skipUnmatched && bound.mayHaveNulls() && bound.isNull(position)) {
+      return captured;
+    }
+    long tableId = ids.tableIdAt(position);
+    long offset = ids.offsetAt(position);
+    if (skipUnmatched && tableId != boundTableId) {
+      return captured;
+    }
+    if (tableId != boundTableId) {
+      throw new FormatException(
+          table.tableName()
+              + ": bound node "
+              + tableId
+              + ":"
+              + offset
+              + " is not in the bound table "
+              + boundTableId);
+    }
+    if (offset < 0 || offset >= boundRowCount) {
+      throw new FormatException(
+          table.tableName()
+              + " "
+              + data.direction().lowerName()
+              + ": bound node offset "
+              + offset
+              + " leaves the bound table's "
+              + boundRowCount
+              + " rows");
+    }
+    boundPositions[captured] = position;
+    boundOffsets[captured] = offset;
+    return captured + 1;
   }
 
   /** Returns every pin of the expansion window and closes it. */
@@ -1105,7 +1135,8 @@ public final class RelTableScanState implements RelTableScan {
           stageRows[i] = stageRows[keptScratch[i]];
           stageOrigins[i] = stageOrigins[keptScratch[i]];
         }
-        compactDecodedSlots(output, count, passing);
+        DecodedSlotCompaction.compact(
+            output, currentSlots, projection.length, keptScratch, count, passing, metrics);
         count = passing;
       }
     }
@@ -1143,75 +1174,6 @@ public final class RelTableScanState implements RelTableScan {
     }
     servedCount = served;
     childCount = written;
-  }
-
-  /**
-   * Moves the values of every decoded fixed-width slot from rows {@code keptScratch[0, passing)} of
-   * the stage's {@code count} rows to rows {@code [0, passing)}, in place (the kept indices ascend
-   * and never fall behind the write position), and clears the validity of the freed tail. Other
-   * decoded slots are marked stale and decode again at the survivors.
-   */
-  private void compactDecodedSlots(DataChunk output, int count, int passing) {
-    for (int slot = 0; slot < projection.length; slot++) {
-      if (!currentSlots[slot]) {
-        continue;
-      }
-      VectorLayout layout = output.vector(slot).layout();
-      if (layout.form() != VectorLayout.Form.FIXED_WIDTH) {
-        currentSlots[slot] = false;
-        continue;
-      }
-      int width = layout.byteWidth();
-      VectorView view = output.vector(slot).openWriteView(0, count);
-      MemorySegment data = view.data();
-      long base = (long) view.base() * width;
-      int[] kept = keptScratch;
-      switch (width) {
-        case 8 -> {
-          for (int i = 0; i < passing; i++) {
-            long from = base + ((long) kept[i] << 3);
-            data.set(
-                NativeLayouts.LE_LONG,
-                base + ((long) i << 3),
-                data.get(NativeLayouts.LE_LONG, from));
-          }
-        }
-        case 4 -> {
-          for (int i = 0; i < passing; i++) {
-            long from = base + ((long) kept[i] << 2);
-            data.set(
-                NativeLayouts.LE_INT, base + ((long) i << 2), data.get(NativeLayouts.LE_INT, from));
-          }
-        }
-        case 16 -> {
-          for (int i = 0; i < passing; i++) {
-            long from = base + ((long) kept[i] << 4);
-            long to = base + ((long) i << 4);
-            data.set(NativeLayouts.LE_LONG, to, data.get(NativeLayouts.LE_LONG, from));
-            data.set(NativeLayouts.LE_LONG, to + 8, data.get(NativeLayouts.LE_LONG, from + 8));
-          }
-        }
-        default -> {
-          for (int i = 0; i < passing; i++) {
-            MemorySegment.copy(
-                data, base + (long) kept[i] * width, data, base + (long) i * width, width);
-          }
-        }
-      }
-      if (view.mayHaveNulls()) {
-        for (int i = 0; i < passing; i++) {
-          if (view.isValid(kept[i])) {
-            view.setValid(i);
-          } else {
-            view.setNull(i);
-          }
-        }
-        for (int i = passing; i < count; i++) {
-          view.setNull(i);
-        }
-      }
-      metrics.recordBytesCopied(CopyReason.COMPACT, (long) passing * width);
-    }
   }
 
   /** Decodes every projected column except the already written neighbor IDs from rowScratch. */
@@ -1486,6 +1448,85 @@ public final class RelTableScanState implements RelTableScan {
       node = groupEnd;
     }
     return total;
+  }
+
+  @Override
+  public void degrees(long start, int count, MemorySegment out) {
+    requireOpen();
+    long endExclusive = start + count;
+    if (count < 0 || start < 0 || endExclusive > boundRowCount) {
+      throw new FormatException(
+          table.tableName()
+              + " "
+              + data.direction().lowerName()
+              + ": degree range ["
+              + start
+              + ", "
+              + endExclusive
+              + ") leaves the bound table's "
+              + boundRowCount
+              + " rows");
+    }
+    if (out.byteSize() < (long) count * 8) {
+      throw new IllegalArgumentException("degree output holds fewer than " + count + " longs");
+    }
+    out.asSlice(0, (long) count * 8).fill((byte) 0);
+    if (mask != null && mask.isEnabled() && mask.getNumMaskedNodes() == 0) {
+      metrics.recordPagesSkipped(ScanMetrics.SkipReason.SEMI_MASK_EMPTY, 1);
+      return;
+    }
+    try {
+      long node = start;
+      while (node < endExclusive) {
+        long groupBase = node / NativeFormat.NODE_GROUP_SIZE * NativeFormat.NODE_GROUP_SIZE;
+        long groupEnd = Math.min(endExclusive, groupBase + NativeFormat.NODE_GROUP_SIZE);
+        CsrGroup group = data.groupFor(node);
+        if (group != null && !group.isEmpty()) {
+          degreesInGroup(
+              group, (int) (node - groupBase), (int) (groupEnd - groupBase), out, node - start);
+        }
+        node = groupEnd;
+      }
+    } finally {
+      frames.endWindow();
+    }
+  }
+
+  /**
+   * {@link #countInGroup} per node: writes each node's visible degree at {@code out[at + k]} for
+   * the group's nodes {@code [fromNode, toNodeExclusive)}; nodes past the group's headers keep 0.
+   */
+  private void degreesInGroup(
+      CsrGroup group, int fromNode, int toNodeExclusive, MemorySegment out, long at) {
+    openHeaderColumns(group);
+    int to = Math.min(toNodeExclusive, headerCount);
+    boolean needsVisibility = group.visibility().tracksAnyRow();
+    boolean needsMask = mask != null && mask.isEnabled();
+    MemorySegment offsets =
+        scratch.segment(DecodeScratch.HEADER_OFFSETS, (long) (DECODE_WINDOW + 1) * 8);
+    MemorySegment lengths = scratch.segment(DecodeScratch.HEADER_LENGTHS, (long) DECODE_WINDOW * 8);
+    for (int window = fromNode; window < to; window += DECODE_WINDOW) {
+      int nodes = Math.min(DECODE_WINDOW, to - window);
+      if (window == 0) {
+        offsets.set(NativeLayouts.LE_LONG, 0, 0L);
+        offsetColumn.decodeTo(0, nodes, offsets, 8, 8);
+      } else {
+        offsetColumn.decodeTo(window - 1L, nodes + 1, offsets, 0, 8);
+      }
+      lengthColumn.decodeTo(window, nodes, lengths, 0, 8);
+      long base = at + (window - fromNode);
+      for (int k = 0; k < nodes; k++) {
+        long listStart = offsets.get(NativeLayouts.LE_LONG, (long) k * 8);
+        long listEnd = offsets.get(NativeLayouts.LE_LONG, (long) (k + 1) * 8);
+        long length = lengths.get(NativeLayouts.LE_LONG, (long) k * 8);
+        validateHeader(group, window + k, listStart, listEnd, length);
+        long degree =
+            length == 0 || (!needsVisibility && !needsMask)
+                ? length
+                : countVisible(group, listStart, listStart + length, needsVisibility, needsMask);
+        out.setAtIndex(NativeLayouts.LE_LONG, base + k, degree);
+      }
+    }
   }
 
   private long countInGroup(CsrGroup group, int fromNode, int toNodeExclusive) {

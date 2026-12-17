@@ -526,6 +526,17 @@ final class RowBuffer implements AutoCloseable {
    * worker's {@code readers} from {@link #readers}, or the buffer's own when {@code null}.
    */
   long copyRows(long start, int count, ValueVector[] vectors, NestedValues[] readers) {
+    long copied = copyRowsUnrecorded(start, count, vectors, readers);
+    metrics.recordCopy(CopyReason.RESULT, copied);
+    return copied;
+  }
+
+  /**
+   * {@link #copyRows(long, int, ValueVector[], NestedValues[])} without adding the copied bytes to
+   * the shared memory metrics: a reader that copies a few rows per call sums them worker-locally
+   * and records the sum itself, so the shared counter is not updated per row.
+   */
+  long copyRowsUnrecorded(long start, int count, ValueVector[] vectors, NestedValues[] readers) {
     long copied = 0;
     for (int c = 0; c < columns.length; c++) {
       // A scan of some columns only (an expressions scan) passes no vector for others.
@@ -583,7 +594,6 @@ final class RowBuffer implements AutoCloseable {
       }
     }
     copiedBytes += copied;
-    metrics.recordCopy(CopyReason.RESULT, copied);
     return copied;
   }
 

@@ -35,8 +35,8 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * A hash join whose build exceeds a small query limit with a spill directory spills partition runs
  * and returns the rows of the same query without spilling, for inner, left, mark and count joins,
- * with one and several workers; a probe below a sink runs in passes; a probe in the root pipeline
- * reads its table back or fails with the memory diagnostic; cancellation leaves no spill file.
+ * with one and several workers; a probe below a sink and a probe in the root pipeline run in
+ * passes; cancellation leaves no spill file.
  */
 @Timeout(900)
 @Tag("slow")
@@ -239,39 +239,86 @@ class JoinSpillQueriesTest {
   }
 
   @Test
-  void aRootPipelineProbeReadsItsTableBackOrFailsWithTheMemoryDiagnostic() {
+  void aRootPipelineProbeRunsPassesOverItsSpilledTable() {
+    String query = "MATCH (a:P)-[:K]->(b:P) RETURN a.id, b.id, b.name";
+    List<String> expected =
+        sorted(
+            InMemoryQueries.execute(
+                    STORAGE, STATISTICS, query, ExecutionOptions.withThreads(2), interpreted())
+                .rows());
+    for (int threads : new int[] {1, 2}) {
+      for (int partitionBits : new int[] {-1, 0}) {
+        ExecutionOptions options = ExecutionOptions.withThreads(threads);
+        if (partitionBits >= 0) {
+          options = options.withHashPartitionBits(partitionBits);
+        }
+        InMemoryQueries.Outcome actual = spilling(query, options, LIMIT);
+        assertNoSpillFiles();
+        String where = "threads " + threads + ", partition bits " + partitionBits;
+        assertEquals(expected, sorted(actual.rows()), where);
+        long passes = buildTotal(actual, QueryProfile.Metric.SPILL_PROBE_PASSES);
+        assertTrue(passes > 1, where + ": passes " + passes);
+      }
+    }
+  }
+
+  @Test
+  void aRootPipelineProbeThatFitsRunsOnce() {
     String query = "MATCH (a:P)-[:K]->(b:P) RETURN a.id, b.id";
     InMemoryQueries.Outcome expected =
         InMemoryQueries.execute(
             STORAGE, STATISTICS, query, ExecutionOptions.withThreads(2), interpreted());
-    for (long limit : new long[] {LIMIT, 64 * MIB}) {
-      try {
-        InMemoryQueries.Outcome actual = spilling(query, 2, limit);
-        assertEquals(sorted(expected.rows()), sorted(actual.rows()), "limit " + limit);
-      } catch (QueryExecutionException failure) {
-        assertEquals("LBJ-processor-memory-limit", failure.diagnosticId(), failure.toString());
-      }
-      assertNoSpillFiles();
+    InMemoryQueries.Outcome actual = spilling(query, 2, 256 * MIB);
+    assertNoSpillFiles();
+    assertEquals(sorted(expected.rows()), sorted(actual.rows()));
+    assertTrue(buildTotal(actual, QueryProfile.Metric.SPILL_PROBE_PASSES) <= 1);
+  }
+
+  @Test
+  void aLimitAboveARootPipelineProbeEndsItsPassesEarly() {
+    String all = "MATCH (a:P)-[:K]->(b:P) RETURN a.id, b.id";
+    List<String> every =
+        sorted(
+            InMemoryQueries.execute(
+                    STORAGE, STATISTICS, all, ExecutionOptions.withThreads(2), interpreted())
+                .rows());
+    InMemoryQueries.Outcome limited = spilling(all + " LIMIT 7", 2, LIMIT);
+    assertNoSpillFiles();
+    assertEquals(7, limited.rows().size());
+    for (String row : sorted(limited.rows())) {
+      assertTrue(java.util.Collections.binarySearch(every, row) >= 0, row);
     }
   }
 
   @Test
   void cancellationDuringBuildSpillOrPassesLeavesNothing() {
-    String query = "MATCH (a:P)-[:K]->(b:P) RETURN b.grp, count(*), sum(a.id)";
     ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
     try {
-      for (long delay : new long[] {2, 15, 50, 150, 400, 900}) {
-        InMemoryQueries.Spilling spilling =
-            InMemoryQueries.Spilling.of(spillRoot, LIMIT)
-                .onStart(context -> timer.schedule(context::cancel, delay, TimeUnit.MILLISECONDS));
-        try {
-          InMemoryQueries.executeSpilling(
-              STORAGE, STATISTICS, query, ExecutionOptions.withThreads(2), interpreted(), spilling);
-        } catch (QueryExecutionException cancelled) {
-          assertEquals(
-              QueryExecutionException.CANCELLED, cancelled.diagnosticId(), cancelled.toString());
+      // A join below an aggregate runs its passes in a task, one in the root pipeline in the
+      // streaming root task.
+      for (String query :
+          List.of(
+              "MATCH (a:P)-[:K]->(b:P) RETURN b.grp, count(*), sum(a.id)",
+              "MATCH (a:P)-[:K]->(b:P) RETURN a.id, b.name")) {
+        for (long delay : new long[] {2, 15, 50, 150, 400, 900}) {
+          InMemoryQueries.Spilling spilling =
+              InMemoryQueries.Spilling.of(spillRoot, LIMIT)
+                  .onStart(
+                      context -> timer.schedule(context::cancel, delay, TimeUnit.MILLISECONDS));
+          try {
+            InMemoryQueries.executeSpilling(
+                STORAGE,
+                STATISTICS,
+                query,
+                ExecutionOptions.withThreads(2),
+                interpreted(),
+                spilling);
+          } catch (QueryExecutionException cancelled) {
+            assertEquals(
+                QueryExecutionException.CANCELLED, cancelled.diagnosticId(), cancelled.toString());
+          }
+          assertNoSpillFiles();
         }
-        assertNoSpillFiles();
       }
     } finally {
       timer.shutdownNow();

@@ -256,10 +256,12 @@ class TableColumnGatherTest {
             null,
             governor.metrics());
         VectorView view = out.view();
-        assertEquals(window, view.count());
+        int declared = positions[count - 1] + 1;
+        assertTrue(declared < window, "the caller's window extends past the last match");
+        assertEquals(declared, view.count(), "the window ends at the last match");
         int next = 0;
         long previousEnd = view.utf8Start(0);
-        for (int row = 0; row < window; row++) {
+        for (int row = 0; row < declared; row++) {
           long start = view.utf8Start(row);
           long end = view.utf8End(row);
           assertEquals(previousEnd, start, "row " + row + " starts where the previous ends");
@@ -301,6 +303,130 @@ class TableColumnGatherTest {
                     window,
                     null,
                     governor.metrics()));
+      }
+    } finally {
+      table.close();
+      chunk.close();
+      scope.close();
+    }
+    assertEquals(0, governor.outstandingBytes());
+  }
+
+  /**
+   * One-parent batches of a packed child group gather at ascending positions of one wide domain:
+   * each later batch appends after the previous one instead of rewriting the window from row 0, the
+   * earlier rows keep their values, and a batch whose positions start below the previous end resets
+   * the vector first.
+   */
+  @Test
+  @Timeout(120)
+  void ascendingBatchesAppendAndALowerBatchResets() {
+    int rows = 40;
+    HashTable table = table(List.of(VectorLayout.utf8(true)));
+    DataChunk chunk = DataChunk.create(TestPlans.capacity(), governor, scope);
+    ValueVector key = install(chunk, 0, VectorLayout.internalId(true));
+    ValueVector hashes = install(chunk, 1, VectorLayout.fixedWidth(8, false));
+    ValueVector source = install(chunk, 2, VectorLayout.utf8(true));
+    String[] values = new String[rows];
+    try {
+      chunk.reset(rows);
+      VectorView keyView = key.openWriteView(0, rows);
+      VectorView hashView = hashes.openWriteView(0, rows);
+      int[] tuples = new int[rows];
+      for (int i = 0; i < rows; i++) {
+        keyView.setId(i, 5, i);
+        hashView.setLong(i, 0);
+        tuples[i] = i;
+        values[i] = i % 9 == 0 ? null : i % 4 == 0 ? "" : "value " + i;
+        source.appendUtf8(i, (values[i] == null ? "" : values[i]).getBytes(StandardCharsets.UTF_8));
+        if (values[i] == null) {
+          source.setNull(i);
+        }
+      }
+      source.setBaseAndCount(0, rows);
+      HashTable.WorkerPartitions partitions =
+          table.openPartitions(governor, 0, 0, TestPlans.capacity());
+      partitions.append(
+          new VectorView[] {key.view()},
+          new int[] {-1},
+          hashes.view(),
+          new VectorView[] {source.view()},
+          new int[] {-1},
+          tuples,
+          rows,
+          new VectorView[0][],
+          new int[0][],
+          new int[0],
+          1);
+      table.publish(0, partitions);
+      table.finalizeState();
+      int domain = 1024;
+      // Batches 0-2 ascend (append); batch 3 starts below batch 2's end (reset); before batch 4
+      // the chunk resets to fewer rows than its positions, which leaves their validity bits null.
+      int[][] batchPositions = {{3, 4, 5}, {40, 41}, {700, 702, 703}, {10, 12}, {500, 501}};
+      int[][] batchRows = {{1, 2, 9}, {4, 7}, {18, 11, 30}, {27, 36}, {5, 6}};
+      try (ValueVector out =
+          ValueVector.allocate(
+              VectorLayout.utf8(true), TestPlans.capacity(), chunk.state(), governor, scope)) {
+        java.util.TreeMap<Integer, Integer> live = new java.util.TreeMap<>();
+        for (int b = 0; b < batchPositions.length; b++) {
+          int[] positions = batchPositions[b];
+          long[] refs = new long[positions.length];
+          for (int i = 0; i < positions.length; i++) {
+            refs[i] = handleOf(table, batchRows[b][i]);
+          }
+          if (b == 4) {
+            out.resetForBatch(2);
+            live.clear();
+          }
+          if (!live.isEmpty() && positions[0] <= live.lastKey()) {
+            live.clear();
+          }
+          for (int i = 0; i < positions.length; i++) {
+            live.put(positions[i], batchRows[b][i]);
+          }
+          TableColumnGather.write(
+              table,
+              TableColumnGather.Part.PAYLOAD,
+              ValueForm.UTF8,
+              0,
+              refs,
+              positions,
+              positions.length,
+              out,
+              domain,
+              null,
+              governor.metrics());
+          VectorView view = out.view();
+          int declared = positions[positions.length - 1] + 1;
+          assertEquals(declared, view.count(), "batch " + b + " window");
+          long previousEnd = view.utf8Start(0);
+          for (int row = 0; row < declared; row++) {
+            long start = view.utf8Start(row);
+            long end = view.utf8End(row);
+            assertEquals(previousEnd, start, "batch " + b + " row " + row + " is contiguous");
+            assertTrue(end >= start, "batch " + b + " row " + row + " offsets ascend");
+            previousEnd = end;
+            String text =
+                new String(
+                    view.data().asSlice(start, end - start).toArray(ValueLayout.JAVA_BYTE),
+                    StandardCharsets.UTF_8);
+            Integer sourceRow = live.get(row);
+            if (sourceRow == null) {
+              // The rows below batch 4's span keep the chunk reset's validity.
+              if (b != 4 || row >= positions[0]) {
+                assertTrue(view.isValid(row), "batch " + b + " row " + row + " is valid");
+              }
+              assertEquals("", text, "batch " + b + " row " + row + " is empty");
+            } else {
+              String expected = values[sourceRow];
+              assertEquals(expected != null, view.isValid(row), "batch " + b + " row " + row);
+              if (expected != null) {
+                assertEquals(expected, text, "batch " + b + " row " + row);
+              }
+            }
+          }
+        }
       }
     } finally {
       table.close();

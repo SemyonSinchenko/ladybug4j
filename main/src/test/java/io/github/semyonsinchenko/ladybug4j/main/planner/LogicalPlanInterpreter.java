@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.PathSemantic;
 import io.github.semyonsinchenko.ladybug4j.binder.RecursiveInfo;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryGraph.Edge;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
@@ -371,7 +372,10 @@ public final class LogicalPlanInterpreter {
       }
       case CountRelTable count -> once(countRelTable(count));
       case CountExtendChain chain ->
-          once(countRow(chain.countExpression(), pathsFrom(chain.hops(), null)));
+          once(
+              countRow(
+                  chain.countExpression(),
+                  chain.isChain() ? pathsFrom(chain.hops(), null) : treeCount(chain)));
       case CountAntiEdgeChain chain ->
           once(countRow(chain.countExpression(), antiEdgeChain(chain)));
       case DummyScan ignored -> once(new HashMap<>());
@@ -1111,6 +1115,35 @@ public final class LogicalPlanInterpreter {
     return total;
   }
 
+  /**
+   * A tree of hops by enumeration: the embeddings below node {@code at} bound to {@code id} are the
+   * product, over the hops leaving {@code at}, of the embeddings summed over each hop's targets (at
+   * least one for an optional hop).
+   */
+  private long treeCount(CountExtendChain chain) {
+    long root = chain.hops().getFirst().fromTableId();
+    long total = 0;
+    for (int offset = 0; offset < graph.rows(root).size(); offset++) {
+      total = Math.addExact(total, embeddingsBelow(chain, 0, new InternalId(root, offset)));
+    }
+    return total;
+  }
+
+  private long embeddingsBelow(CountExtendChain chain, int at, InternalId id) {
+    long product = 1;
+    for (int k = 0; k < chain.hops().size(); k++) {
+      if (chain.fromNodes().get(k) != at) {
+        continue;
+      }
+      long sum = 0;
+      for (InternalId target : hopTargets(chain.hops().get(k), id)) {
+        sum = Math.addExact(sum, embeddingsBelow(chain, k + 1, target));
+      }
+      product = Math.multiplyExact(product, chain.optional().get(k) ? Math.max(sum, 1) : sum);
+    }
+    return product;
+  }
+
   /** The rows of {@code hop} read from {@code from}, one target per row, multi-edges repeated. */
   private List<InternalId> hopTargets(CountChainHop hop, InternalId from) {
     List<InternalId> targets = new ArrayList<>();
@@ -1201,11 +1234,45 @@ public final class LogicalPlanInterpreter {
         row.put(aggregate.keys().get(i).uniqueName(), group.getKey().get(i));
       }
       for (AggregateFunctionExpression function : aggregate.aggregates()) {
-        row.put(function.uniqueName(), count(function, group.getValue()));
+        row.put(function.uniqueName(), aggregateValue(function, group.getValue()));
       }
       out.add(row);
     }
     return out;
+  }
+
+  /**
+   * Counts as {@link #count}; a non-distinct {@code SUM} over integers adds its valid inputs (null
+   * for none), and {@code MIN} and {@code MAX} keep the least and the greatest valid input, as the
+   * merge aggregates of a regrouped aggregate need.
+   */
+  private static Object aggregateValue(
+      AggregateFunctionExpression aggregate, List<Map<String, Object>> rows) {
+    AggregateKind kind = AggregateKind.of(aggregate.overload());
+    if (kind == AggregateKind.COUNT_STAR || kind == AggregateKind.COUNT) {
+      return count(aggregate, rows);
+    }
+    if (aggregate.distinct() || kind == AggregateKind.AVG) {
+      throw new AssertionError("the interpreter does not evaluate " + aggregate);
+    }
+    BoundExpression input = aggregate.children().getFirst();
+    Object result = null;
+    for (Map<String, Object> row : rows) {
+      Object value = RowValues.evaluate(input, row);
+      if (value == null) {
+        continue;
+      }
+      if (result == null) {
+        result = value;
+      } else if (kind == AggregateKind.SUM) {
+        result = Math.addExact((Long) result, (Long) value);
+      } else if (kind == AggregateKind.MIN
+          ? compare(value, result) < 0
+          : compare(value, result) > 0) {
+        result = value;
+      }
+    }
+    return result;
   }
 
   /** {@code COUNT_STAR} counts rows; {@code COUNT} counts valid (optionally distinct) inputs. */

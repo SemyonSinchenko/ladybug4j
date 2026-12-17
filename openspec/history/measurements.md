@@ -2174,3 +2174,97 @@ Scope as 007's gate (AWS c7i.4xlarge SF1 split over two hosts, r7i.4xlarge SF10,
 | SF10 | 8 | 0.79 / 0.79 | 0.71 | 0.70 / 0.69 | - |
 
 Fixed-cost attribution (007 tree, SF1, 1 worker, share of samples): VM-thread handshakes 4.1-25.5 % plus `closeScope0` 0.7-8.8 %, operator setup 5.6-14.6 % (of it vectors 0.7-8.3 %, storage scan state 0.7-2.3 %, objects 2.6-6.9 %), client Arrow import 2.9-33.1 %.
+
+### 009 — word-at-a-time decode, 009 tree / 008 tree / native (2026-12-16)
+Scope: AWS c7i.4xlarge (scenario medium on one host, LDBC SF1 on another) and r7i.4xlarge (LDBC SF10), C1E/C6 off, Temurin 25.0.4.1, interpreted, warm, 4 rounds of one fork per cell, noise twin; Ladybug4j / native geomeans. The staged-unpack rule was narrowed after this gate; the recheck covers the queries it touched.
+
+| Plan | Workers | 009 tree | 008 tree | Noise twin |
+|---|---|---|---|---|
+| Scenario medium, 37 queries | 1 | 0.43 | 0.47 | 0.99 (0.91-1.07) |
+| LDBC SF1, all / fixed / data | 4 | 0.80 / 0.85 / 0.54 | 0.81 / 0.86 / 0.54 | 0.99 (0.91-1.02) |
+| LDBC SF1, all / fixed / data | 8 | 0.66 / 0.66 / 0.63 | 0.67 / 0.68 / 0.64 | - |
+| LDBC SF10, all / fixed / data | 4 | 0.85 / 0.88 / 0.81 | 0.88 / 0.90 / 0.85 | 1.02 (0.99-1.07) |
+| LDBC SF10, all / fixed / data | 8 | 0.73 / 0.79 / 0.67 | 0.75 / 0.80 / 0.70 | - |
+
+Recheck after narrowing (one c7i host, 4 rounds, noise 1.00), 009 / 008 tree: `node-double` 0.24, `node-bool` 0.57, hub filter 10 % depth 1 / 4 0.74 / 0.68, 1 % depth 1 / 4 / 16 1.07 / 1.08 / 1.00, 0.1 % depth 4 1.00. LDBC SF10 q17 / q19 at 4 workers 2.12 / 2.07 of native (008 tree 2.08 / 2.76).
+
+Staged bit-unpack, JMH (AWS c7i, 4 forks), staged / block time per run: whole page 0.69 / 0.74 / 0.41 at widths 10 / 21 / 32, 1.02 / 1.00 at 27 / 45, 2.8 at 64; one 32-value chunk 1.14-1.32; 128 values 0.47-1.11.
+
+### 010 — value objects against off-heap layouts, JDK 25 / Valhalla EA 3 / JDK 28 EA (2026-12-16)
+Scope: AWS c7i.4xlarge (Xeon Platinum 8488C), C1E/C6 enabled, standalone JMH 1.37, 4 forks, 5 x 1 s warm-up, 5 x 1 s measurement, `-Xms8g -Xmx8g`, GC profiler; errors below 5 %. Join-entry chain walk, ns per 1,024 probes over 4M entries, JDK 28 EA (JDK 25 in brackets):
+
+| Layout | Chain 1 | Chain 4 | Chain 16 |
+|---|---|---|---|
+| Off-heap struct-of-arrays (today's shape) | 22,653 (24,434) | 46,252 (48,026) | 324,123 (334,542) |
+| Off-heap row (hash, key, next) | 14,725 (14,442) | 42,360 (40,133) | 250,054 (237,759) |
+| Heap struct-of-arrays | 20,640 (22,273) | 38,925 (41,500) | 267,762 (267,351) |
+| Identity records | 20,100 (22,103) | 51,849 (57,282) | 539,770 (543,876) |
+| Value records, public nullable array | 20,226 | 52,360 | 538,967 |
+| Value records, internal flat array | 13,533 | 34,885 | 263,922 |
+
+Aggregate-entry update, ns per 1,024 updates, 4K / 4M slots: off-heap row 802 / 1,279, heap struct-of-arrays 941 / 2,918, identity 992 / 2,985, value records in a nullable array 6,126 / 6,401 (32 B per update), internal flat array 693 / 1,167. Returned pair: 24 B -> 0 B per call, time 0.89. Vector API at C1: 72 B per vector operation, 14x scalar on every JDK.
+
+### 011 — small-budget spilling, 4 GiB and 1 GiB, spill on / off, region on / off (2026-12-16)
+Scope: AWS c7i.4xlarge (Xeon Platinum 8488C), C1E/C6 disabled, 4 workers on CPUs 2-6, interpreted, JVM heap 2 GiB, SF1, one round, one fork per cell, spill directory on a 16 GiB tmpfs (spill I/O at memory speed); warm medians in ms, indicative only. "F" is `LBJ-processor-memory-limit`.
+
+| Query | default | 4 GiB spill | 4 GiB no spill | 1 GiB spill | 1 GiB spill, region off | 1 GiB no spill | native |
+|---|---|---|---|---|---|---|---|
+| LSQB q3 | 2367 | 4734 | 2400 | 6340 | 6459 | F | 1643 |
+| LSQB q7 | 2731 | 3527 | 2826 | F | F | F | 1814 |
+| LSQB q8 | 2755 | 3170 | 2707 | F | 3251 | F | 1344 |
+| ic05 | 4617 | 8711 | 4751 | 8969 | 8775 | 4714 | 1092 |
+| ic06 | F | F | F | F | F | F | 670 |
+| ic09 | 5035 | 5139 | 4912 | 5355 | 5317 | F | 1509 |
+
+At 1 GiB with spilling: q3 spilled 1226 MB and read back 2084 MB, ic09 571 / 629 MB, ic05 120 / 119 MB. Spill-on columns predate the amortized grant check; after it (host C, 2 rounds, 4 GiB, spill on / off): q3 3069 / 2202, q7 2938 / 2564, ic01 13.0 / 10.1, ic07 0.9 / 0.4 ms.
+
+### 012 — per-batch cuts and join link rows, LSQB SF1, head / base / noise (2026-12-16)
+Scope: AWS c7i.4xlarge (Xeon Platinum 8488C), C1E/C6 disabled, Temurin 25.0.4.1, interpreted, warm, JVM heap 2 GiB, 3 rounds of one fork per cell, base twice in the same session as the noise twin; median of round medians in ms; smoke scale, indicative. Attribution (tree after 011, one round, native same host): q2 1.35 / 1.33, q4 2.60 / 2.53, q5 1.68 / 1.56, q8 2.02 / 1.99 of native at 1 / 4 workers.
+
+| Query | D1-D3 / 011 tree / noise, 1 worker | 4 workers | Link rows / D1-D3 tree / noise, 1 worker | 4 workers |
+|---|---|---|---|---|
+| q2 | 2419 / 2454 / 2456 | 676 / 671 | 2452 / 2450 / 2427 | 672 / 679 |
+| q4 | 247 / 256 / 240 | 69 / 71 | 249 / 243 / 249 | 70 / 70 |
+| q5 | 3816 / 3893 / 3943 | 1023 / 1060 | 3836 / 3861 / 3862 | 1021 / 1030 |
+| q7 | - | - | 8022 / 8124 / 7909 | 2690 / 2707 |
+| q8 | 9165 / 9323 / 9369 | 2666 / 2750 | 9161 / 9271 / 9429 | 2701 / 2715 |
+
+Profiles (async-profiler, 1 worker, share of samples): q4 CSR decode about 40 %, cursor re-arm 9.7 %, one-parent descriptor validation 10.9 %, `checkedView` 4.2 %; q8 `FlatKeyState.hasMatch` 10.0 % self, `HashTable.next` 0.8 % inclusive, `Thread.interrupted` in `checkInline` 6.4 %, region zeroing for `RowBuffer.grow` 5.8 %; at 4 workers the shared copy `LongAdder` 3.8 %.
+
+### 013-1 — recursive-relationship statistics, LDBC-shaped SF1, head / base / native (2026-12-16)
+Scope: AWS c7i.4xlarge, C1E/C6 disabled, Temurin 25.0.4.1, interpreted, warm, 3 interleaved rounds of one fork per cell, base = the same tree without the collector change, head noise cell at 1 worker; median of round medians in ms, [min-max of rounds]; smoke scale, indicative.
+
+| Query | Workers | Native | Head | Base | Noise | Head/native | Head/base |
+|---|---|---|---|---|---|---|---|
+| ic03 | 1 | 234 | 593 [588-600] | no result (not run) | 609 | 2.54 | - |
+| ic05 | 1 | 3767 | 8215 [8116-8276] | 10624 [10551-10772] | 8181 | 2.18 | 0.77 |
+| ic06 | 1 | 2160 | 4482 [4461-4482] | out of memory (not run) | 4481 | 2.08 | - |
+| ic09 | 1 | 5134 | 9368 [9202-10113] | 12738 [12602-12773] | 9419 | 1.82 | 0.74 |
+| ic11 | 1 | 12.9 | 13.5 [13-14] | 11.3 [11-11] | 13.4 | 1.05 | 1.19 |
+| ic03 | 4 | 134 | 295 | - | - | 2.21 | - |
+| ic05 | 4 | 1103 | 2280 | 4837 | - | 2.07 | 0.47 |
+| ic06 | 4 | 668 | 1532 | - | - | 2.29 | - |
+| ic09 | 4 | 1499 | 2688 | 5036 | - | 1.79 | 0.53 |
+| ic11 | 4 | 10.9 | 9.0 | 6.7 | - | 0.82 | 1.34 |
+
+### 013-2 — string gather window, intersection candidates, lookup over filtered inner (2026-12-16)
+Scope: AWS host A (c7i), Temurin 25.0.4.1, SF1, warm JVM in jshell (not the matrix runner), interleaved rounds; indicative smoke numbers. Base = the same tree without the change.
+
+String gather window (D3), 3 JVM rounds, medians of the last six of eight runs, ms:
+
+| Query | Workers | Base | Fixed | Fixed/base |
+|---|---|---|---|---|
+| bi02 | 1 | 204 / 207 / 203 | 164 / 163 / 166 | 0.80 |
+| bi02 | 8 | 57 / 54 / 58 | 62 / 49 / 75 | noise |
+| bi04 | 1 | 3196 / 3222 / 3141 | 3157 / 3176 / 3337 | noise |
+
+Intersection candidates (D4), LSQB, 2 rounds, last runs in ms (native q2 1.75 s, q3 4.26 / 1.15 s at 1 / 8 workers):
+
+| Query | Plan | 1 worker | 8 workers |
+|---|---|---|---|
+| q2 | hash joins (cost 26.8M) | 2,436 / 2,550 | 413 / 383 |
+| q2 | intersection on person2 (cost 22.1M) | 2,643 / 2,561 | 434 / 425 |
+| q3 | hash joins (cost 3.66M) | 4,541 / 4,461 | 2,002 / 2,000 |
+| q3 | two intersections (cost 1.60M) | 2,704 / 2,702 | 2,032 / 1,984 |
+
+Lookup join over a filtered inner (D5, not kept), LDBC, 2 rounds of 25 runs, medians of runs 6-25, prototype/base: q01 1.84 / 2.37, q02 1.10 / 1.19, q04 0.53 / 0.89, q06 1.00 / 0.70, q12 1.12 / 1.51, q29 0.84 / 0.59, s-ic03 0.87 / 1.20 at 1 / 8 workers; nine other changed plans within 0.8-1.25.

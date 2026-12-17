@@ -243,6 +243,12 @@ public final class PlannerStatisticsCollector {
               for (PropertyInfo info : rel.internalId().infos()) {
                 groupIds.add(info.tableId());
               }
+              // A recursive relationship's outer internal ID carries no table infos; without its
+              // inner tables the estimator reads a one-hop rate of 0 and sizes every expansion at
+              // one row.
+              if (rel.isRecursive()) {
+                groupIds.addAll(rel.recursive().orElseThrow().relTableIds());
+              }
             }
           }
         }

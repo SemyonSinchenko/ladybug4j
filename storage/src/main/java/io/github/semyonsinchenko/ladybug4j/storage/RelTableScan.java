@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import java.lang.foreign.MemorySegment;
 import java.util.List;
 
 /**
@@ -50,6 +51,17 @@ public interface RelTableScan extends AutoCloseable {
               getClass().getSimpleName() + " does not capture matching non-null bound IDs");
     }
   }
+
+  /**
+   * Writes the visible degree of each bound node {@code start + i}, {@code i < count}, into {@code
+   * out} as a little-endian long at index {@code i}, honoring this scan's neighbor mask. A storage
+   * that keeps list lengths reads only them where no row of a list is hidden. Called between bound
+   * batches, never while one is being expanded.
+   *
+   * @throws io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException if the range
+   *     leaves the bound table or a header is corrupt
+   */
+  void degrees(long start, int count, MemorySegment out);
 
   /**
    * Expands the next batch into {@code output} and returns its child count, or {@code -1} when the

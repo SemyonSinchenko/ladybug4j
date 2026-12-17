@@ -665,6 +665,11 @@
       "reason": "drift test: the in-memory chain equals Connection over the native csr-deletes-db in every mode"
     },
     {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.planner.IntersectionEnumerationTest",
+      "area": "semantic oracle",
+      "reason": "beyond-native: intersection candidates enumerated with the statistics of the native optimizer fixture database"
+    },
+    {
       "class": "io.github.semyonsinchenko.ladybug4j.main.planner.NativeEstimateParityTest",
       "area": "semantic oracle",
       "reason": "native-default: native EXPLAIN LOGICAL estimates (change 135.15)"

@@ -395,9 +395,6 @@ final class HashJoinBuild implements PhysicalOperator {
 
     /** One batch; {@code stage} hashes the keys when bound, else the interpreted path. */
     private void append(KeyHashStage stage) {
-      if (consumer != null) {
-        consumer.checkGrant();
-      }
       for (int k = 0; k < keyViews.length; k++) {
         keyViews[k] = keyChunks[k].vector(keys.get(k).vectorPosition()).view();
         keyFlat[k] = keyChunks[k] == unflatKeyChunk ? -1 : flatPosition(keyChunks[k]);
@@ -440,6 +437,10 @@ final class HashJoinBuild implements PhysicalOperator {
           listViews[g][column] =
               listChunks[g].vector(lists.get(g).get(column).vectorPosition()).view();
         }
+      }
+      if (consumer != null) {
+        // List payloads grow their stores by their elements, not by the tuples: measure each batch.
+        consumer.checkGrant(listChunks.length == 0 ? count : Integer.MAX_VALUE);
       }
       if (sortColumn >= 0) {
         sortList();

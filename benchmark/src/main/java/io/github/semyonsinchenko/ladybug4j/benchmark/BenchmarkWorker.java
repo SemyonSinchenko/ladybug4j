@@ -157,6 +157,12 @@ final class BenchmarkWorker {
     long arenasClosed;
     // Morsels the plan's sources handed out, summed over the phase's executions.
     long morsels;
+    // Spill facts summed over the phase's executions (QueryProfile totals over all operators).
+    long spilledBytes;
+    long spilledRuns;
+    long spillReadBackBytes;
+    // The largest probe-pass count of any one join build, summed over the phase's executions.
+    long probePasses;
     boolean region;
     long regionChunks;
     long closedUnreleasedHighWaterBytes;
@@ -508,6 +514,16 @@ final class BenchmarkWorker {
         times.isEmpty()
             ? null
             : arenaCensus(arenasBefore, database.memoryStatus().arenas(), times.size()));
+    if (executed == 0) {
+      memory.put("spillPerExecution", null);
+    } else {
+      Map<String, Object> spill = new LinkedHashMap<>();
+      spill.put("spilledBytes", measuredFacts.spilledBytes / executed);
+      spill.put("spilledRuns", (double) measuredFacts.spilledRuns / executed);
+      spill.put("readBackBytes", measuredFacts.spillReadBackBytes / executed);
+      spill.put("probePasses", (double) measuredFacts.probePasses / executed);
+      memory.put("spillPerExecution", spill);
+    }
     ProcessFacts.Counters measuredCounters = measuredEnd.since(measuredStart);
     memory.put(
         "contextSwitchesPerExecution",
@@ -765,6 +781,14 @@ final class BenchmarkWorker {
       phase.owners += memory.ownersAllocated();
       phase.arenasClosed += memory.arenasClosed();
       phase.morsels += profile.total(QueryProfile.Metric.MORSELS);
+      phase.spilledBytes += profile.total(QueryProfile.Metric.SPILLED_BYTES);
+      phase.spilledRuns += profile.total(QueryProfile.Metric.SPILLED_RUNS);
+      phase.spillReadBackBytes += profile.total(QueryProfile.Metric.SPILL_READ_BACK_BYTES);
+      long passes = 0;
+      for (int operator = 0; operator < statement.plan().operatorCount(); operator++) {
+        passes = Math.max(passes, profile.get(QueryProfile.Metric.SPILL_PROBE_PASSES, operator));
+      }
+      phase.probePasses += passes;
       if (memory.region() != null) {
         phase.region = true;
         phase.regionChunks += memory.region().chunks();

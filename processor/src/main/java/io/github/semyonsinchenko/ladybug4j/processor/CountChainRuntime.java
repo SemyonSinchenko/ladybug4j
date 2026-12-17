@@ -84,6 +84,135 @@ final class CountChainRuntime {
     return (Long) propagate(hops, true);
   }
 
+  /**
+   * The number of embeddings of a tree of hops: hop {@code k} goes from node {@code fromNodes[k]}
+   * to node {@code k + 1}, node 0 is the root, and {@code fromNodes[k] <= k}. Hops run from the
+   * last to the first, so every hop leaving node {@code k + 1} has run when hop {@code k} reads
+   * that node's product {@code P_{k+1}}: {@code P_j[v]} is the product over the hops leaving {@code
+   * j} of their per-offset sums, all ones for a leaf. A hop into a leaf needs only degrees, which
+   * it reads from list lengths without decoding neighbours, multiplied straight into its
+   * from-node's product. An {@code optional} hop ends at a leaf and contributes {@code max(degree,
+   * 1)}, as an {@code OPTIONAL MATCH} keeps a row without a match. The count is the sum of {@code
+   * P_0}.
+   */
+  long treeCount(List<Hop> hops, int[] fromNodes, boolean[] optional) {
+    int nodes = hops.size() + 1;
+    boolean[] inner = new boolean[nodes];
+    for (int from : fromNodes) {
+      inner[from] = true;
+    }
+    ScratchBuffers.Allocation[] products = new ScratchBuffers.Allocation[nodes];
+    try {
+      for (int k = hops.size() - 1; k >= 0; k--) {
+        Hop hop = hops.get(k);
+        int from = fromNodes[k];
+        long fromSize = hop.from().cardinality();
+        boolean first = products[from] == null;
+        if (first) {
+          products[from] =
+              ScratchBuffers.allocate(Math.multiplyExact(fromSize, 8L), governor, scope);
+        }
+        MemorySegment product = products[from].segment();
+        if (!inner[k + 1]) {
+          degreeLevel(hop, product, !first, optional[k], fromSize);
+          continue;
+        }
+        ScratchBuffers.Allocation sums = first ? products[from] : null;
+        try {
+          if (!first) {
+            sums = ScratchBuffers.allocate(Math.multiplyExact(fromSize, 8L), governor, scope);
+          }
+          level(hop, products[k + 1].segment(), sums, fromSize);
+          release(products[k + 1]);
+          products[k + 1] = null;
+          if (!first) {
+            checkStop();
+            MemorySegment factors = sums.segment();
+            for (long v = 0; v < fromSize; v++) {
+              product.setAtIndex(
+                  LE_LONG,
+                  v,
+                  multiply(product.getAtIndex(LE_LONG, v), factors.getAtIndex(LE_LONG, v)));
+            }
+          }
+        } finally {
+          if (!first) {
+            release(sums);
+          }
+        }
+      }
+      checkStop();
+      MemorySegment root = products[0].segment();
+      long rootSize = hops.getFirst().from().cardinality();
+      long total = 0;
+      for (long v = 0; v < rootSize; v++) {
+        total = add(total, root.getAtIndex(LE_LONG, v));
+      }
+      return total;
+    } finally {
+      for (ScratchBuffers.Allocation product : products) {
+        release(product);
+      }
+    }
+  }
+
+  /**
+   * A hop into a leaf: {@code product[v]} becomes the visible degree of {@code v}, or is multiplied
+   * by it when {@code multiply}, read from list lengths by morsels of from-table offsets.
+   */
+  private void degreeLevel(
+      Hop hop, MemorySegment product, boolean multiply, boolean atLeastOne, long fromSize) {
+    long morsels = (fromSize + capacity - 1) / capacity;
+    if (morsels == 0) {
+      return;
+    }
+    int jobs = (int) Math.min(runner.slots(), morsels);
+    AtomicLong cursor = new AtomicLong();
+    run(
+        morsels,
+        jobs,
+        slot -> degreeMorsels(slot, hop, cursor, morsels, fromSize, product, multiply, atLeastOne));
+  }
+
+  private void degreeMorsels(
+      int slot,
+      Hop hop,
+      AtomicLong cursor,
+      long morsels,
+      long fromSize,
+      MemorySegment product,
+      boolean multiply,
+      boolean atLeastOne) {
+    SlotScan scan = slotScan(slot, hop);
+    // A degree read binds no batch, so the bound offsets buffer holds the morsel's degrees.
+    final MemorySegment degrees = scan.boundOffsets;
+    long morsel;
+    while ((morsel = cursor.getAndIncrement()) < morsels) {
+      if (runner.control(slot).stopRequested()) {
+        return;
+      }
+      long start = morsel * capacity;
+      int count = (int) Math.min(capacity, fromSize - start);
+      scan.scan.degrees(start, count, degrees);
+      if (atLeastOne) {
+        for (int i = 0; i < count; i++) {
+          if (degrees.getAtIndex(LE_LONG, i) == 0) {
+            degrees.setAtIndex(LE_LONG, i, 1L);
+          }
+        }
+      }
+      if (multiply) {
+        for (int i = 0; i < count; i++) {
+          long v = start + i;
+          product.setAtIndex(
+              LE_LONG, v, multiply(product.getAtIndex(LE_LONG, v), degrees.getAtIndex(LE_LONG, i)));
+        }
+      } else {
+        MemorySegment.copy(degrees, 0, product, start * 8, (long) count * 8);
+      }
+    }
+  }
+
   private Object propagate(List<Hop> hops, boolean sumFirstHop) {
     ScratchBuffers.Allocation next = null;
     try {

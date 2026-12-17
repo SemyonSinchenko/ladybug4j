@@ -76,7 +76,7 @@ Re-measure list carried from 005 (each item: its evidence scope, and the 005 ses
 - result-batch buffer recycling, and result reservations drawing on the unused EXECUTION floor (37);
 - GC choice: Parallel GC at 0.91 of G1 (124.10 MM4, 7 queries, t4); Graal as JIT (150.0 Q7, CE only);
 - interpreter Vector API compare-to-bitmask (124.9 D10, 151.3: JMH 3.8-6.4x, never on AWS in the interpreter);
-  the expression-region share of interpreted time (100: LDBC SF0.1, laptop, single executions: median about 3 %, q13 66.9 %, q22 41.7 %, q02 26.6 %; see 013 C45);
+  the expression-region share of interpreted time (100: LDBC SF0.1, laptop, single executions: median about 3 %, q13 66.9 %, q22 41.7 %, q02 26.6 %; see 013-4 C45);
 - the generated extend step kernel and per-edge loop at degree 256-1024, and arithmetic/AML extend predicates at
   more than one worker (135.2, 135.16);
 - generated hash, aggregate and top-k stages at SF10 (136), with 136's open gate items;
@@ -91,7 +91,7 @@ Re-measure list carried from 005 (each item: its evidence scope, and the 005 ses
 
 ## Non-goals
 
-Fixing the gaps the plans find (007, 008, 009, 013, 011).
+Fixing the gaps the plans find (007, 008, 009, 011, 013-1..013-5).
 
 ## Impact
 

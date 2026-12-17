@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
-import io.github.semyonsinchenko.ladybug4j.common.vector.PackedSliceWriter;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -597,12 +596,9 @@ public final class ScanRelTable implements PhysicalOperator {
       boundChunk.setFlatSingleValue(position);
       boundChunk.setCount(1);
       output.selectRange(start, children);
-      PackedSliceWriter packed = output.packedSliceWriter();
-      packed.begin(1, boundChunk.state().selection().domainCount());
-      packed.setParentPosition(0, position);
-      packed.setPrefixOffset(0, 0);
-      packed.setPrefixOffset(1, children);
-      packed.publish(children);
+      output
+          .packedSliceWriter()
+          .publishSingle(position, boundChunk.state().selection().domainCount(), children);
       profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, children);
       profile.add(
           QueryProfile.Metric.OUTPUT_ROWS,

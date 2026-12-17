@@ -357,8 +357,9 @@ final class HashJoinProbe implements PhysicalOperator {
     }
 
     /**
-     * Counts flat payload bytes copied for one emitted tuple; they reach the shared memory metrics
-     * in sums of at least {@link #COPY_FLUSH_BYTES} and when the state closes, not per tuple.
+     * Counts the payload and list bytes copied for one emitted tuple; they reach the shared memory
+     * metrics in sums of at least {@link #COPY_FLUSH_BYTES} and when the state closes, not per
+     * tuple.
      */
     final void recordFlatCopy(long bytes) {
       unrecordedCopies += bytes;
@@ -1100,15 +1101,15 @@ final class HashJoinProbe implements PhysicalOperator {
           copied += writeFlatPayload(c, row, selection.lastPosition(), selection.domainCount());
         }
       }
-      recordFlatCopy(copied);
       for (int g = 0; g < listChunks.length; g++) {
         int count = table.listCount(g, row);
         listChunks[g].reset(count);
         copied +=
             table
                 .list(g, row)
-                .copyRows(table.listStart(g, row), count, listVectors[g], listReaders[g]);
+                .copyRowsUnrecorded(table.listStart(g, row), count, listVectors[g], listReaders[g]);
       }
+      recordFlatCopy(copied);
       profile.add(QueryProfile.Metric.MATCHES, operatorId, 1);
       profile.add(QueryProfile.Metric.FLATTENED_ROWS, operatorId, 1);
       profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, 1);

@@ -13,7 +13,7 @@ open:
 - **Mechanism ablation beyond code generation modes.** The session compared interpreted, adaptive and eager
   only. The hub ladder's win (0.02-0.04 of native at 10^-3-10^-4 and depth 16) comes from the in-scan predicate
   order of legacy 135.8, not from code generation, but no cell switched that order off; the time-ordered
-  adjacency, `GeneratedTopK` (on `hub-topk`) and every 013 rule need on/off cells.
+  adjacency, `GeneratedTopK` (on `hub-topk`) and every rule of 013-1..013-5 need on/off cells.
 - **Scale.** Only `medium` (20M transfers) was built on AWS. The proposal's example, a hub with 100,000 edges in a
   graph of a billion edges where an edge filter keeps ten, needs a `large` scale (or a hub-only variant) and
   disk-resident runs.
@@ -23,7 +23,7 @@ open:
 - **Native defects in temporal and boolean evaluation** that the maintainer reported: each needs a scenario
   query whose native result is wrong, recorded in `fixtures/native-v49/provenance/upstream-defects.md`, and kept
   out of ratios.
-- **A placement ladder** for 013 C45 and C46: the same conjuncts at the same selectivity and depth, written so
+- **A placement ladder** for 013-4 C45 and C46: the same conjuncts at the same selectivity and depth, written so
   they read edge-only properties (an extend can own them), the bound node and the edge (bound-side owned), or both
   edges of a two-hop pattern (a separate filter today), in interpreted, adaptive and eager cells, with the region
   share per query; later the same cells with C3, C7, C45 and C46 switched on.

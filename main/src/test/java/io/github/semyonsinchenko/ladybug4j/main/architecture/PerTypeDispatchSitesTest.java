@@ -228,8 +228,8 @@ class PerTypeDispatchSitesTest {
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:copyRows"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:copyRows"
-              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]#2",
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:copyRowsUnrecorded"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:describe"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:ensureRows"
@@ -316,8 +316,8 @@ class PerTypeDispatchSitesTest {
               + "RowBuffer.java:copyRows"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           PROCESSOR
-              + "RowBuffer.java:copyRows"
-              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]#2",
+              + "RowBuffer.java:copyRowsUnrecorded"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           PROCESSOR
               + "RowBuffer.java:describe"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",

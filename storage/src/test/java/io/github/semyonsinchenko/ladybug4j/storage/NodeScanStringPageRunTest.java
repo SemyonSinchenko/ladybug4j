@@ -102,6 +102,54 @@ class NodeScanStringPageRunTest {
     }
   }
 
+  /** The empty string and one string of each length from 1 to 8, all distinct. */
+  private static final String[] SHORT = {
+    "", "a", "bc", "def", "ghij", "klmno", "pqrstu", "vwxyz01", "23456789"
+  };
+
+  /**
+   * Rows reference the short strings in a stride of five, so no two consecutive rows are adjacent
+   * in the dictionary: every value is its own short run, copied by the overlapping word, int and
+   * byte accesses, and every byte of every length arrives exactly.
+   */
+  @Test
+  void shortValuesOfEveryLengthCopyExactly() {
+    long[] values = new long[ROWS];
+    for (int i = 0; i < ROWS; i++) {
+      values[i] = SyntheticScanTable.encodeString(SHORT[i * 5 % SHORT.length]);
+    }
+    try (SyntheticScanTable.Opened opened =
+            SyntheticScanTable.named("short")
+                .rowsPerChunkedGroup(ROWS)
+                .column(
+                    "s",
+                    SyntheticScanTable.STRING_TYPE,
+                    values,
+                    null,
+                    SyntheticScanTable.SegmentCodec.DICTIONARY)
+                .build(dir);
+        NodeTableScanState scan =
+            opened.table().scan(opened.file().acquireReadSnapshot(), List.of(0), governor, scope);
+        DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+      chunk.setVector(
+          0,
+          ValueVector.allocate(
+              scan.vectorLayouts().get(0), chunk.capacity(), chunk.state(), governor, scope));
+      int row = 0;
+      while (scan.next(chunk)) {
+        VectorView view = chunk.vector(0).view();
+        for (int i = 0; i < view.count(); i++, row++) {
+          byte[] bytes = new byte[(int) (view.utf8End(i) - view.utf8Start(i))];
+          MemorySegment.copy(
+              view.data(), ValueLayout.JAVA_BYTE, view.utf8Start(i), bytes, 0, bytes.length);
+          assertArrayEquals(
+              SHORT[row * 5 % SHORT.length].getBytes(StandardCharsets.UTF_8), bytes, "row " + row);
+        }
+      }
+      assertEquals(ROWS, row);
+    }
+  }
+
   private static long dataPages(int width) {
     return ((long) ROWS * width + NativeFormat.PAGE_SIZE - 1) / NativeFormat.PAGE_SIZE;
   }

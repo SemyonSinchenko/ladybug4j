@@ -511,12 +511,13 @@ final class HashAggregate implements PhysicalOperator {
 
     /** One batch; {@code stage}'s parts hash when bound, else the interpreted path. */
     private void consume(AggregateStage stage) {
-      if (consumer != null) {
-        consumer.checkGrant();
-      }
       int count = aggregate.prepare(stage == null ? null : stage.groupKeys());
       if (count == 0) {
         return;
+      }
+      if (consumer != null) {
+        // Preparing hashes the keys into worker scratch; the state grows only after this check.
+        consumer.checkGrant(count);
       }
       if (stage != null) {
         tap.generated(count);

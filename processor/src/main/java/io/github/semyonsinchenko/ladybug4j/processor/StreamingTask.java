@@ -30,6 +30,11 @@ import java.util.concurrent.RejectedExecutionException;
  *       finds no worker running ends production on the cancelling thread.
  * </ul>
  *
+ * <p>A spilled join probed here may drive probe passes ({@link ProbePasses}) as in a {@link Task}:
+ * the thread that ends a pass, instead of ending production, ends the pass at the sink, loads the
+ * next one and submits its workers, and the stream stays open in between. A failure, cancellation,
+ * early completion or consumer close ends production at the next pass boundary.
+ *
  * <p>Each run segment of a worker, from submission to park or finish, emits one JFR task-worker
  * event and adds its CPU time to the worker; only the segment that builds the worker's state has a
  * setup time. The pipeline's profile is complete once production ended.
@@ -50,6 +55,10 @@ final class StreamingTask {
   private final QueryProcessor.ProductionEnd listener;
   private final List<Runnable> endedCallbacks = new ArrayList<>();
   private final List<Worker> workers = new ArrayList<>();
+  private ProbePasses probePasses;
+  // The probe pass running; written only by the thread that starts a pass, after every worker of
+  // the previous pass finished, which the hand-off's lock orders.
+  private int pass;
   private boolean callbacksRan;
   private volatile boolean ended;
   private volatile boolean succeeded;
@@ -108,31 +117,6 @@ final class StreamingTask {
   }
 
   /**
-   * Loads the whole table of every spilled join probed in the root pipeline: the root pipeline runs
-   * no passes, so a table that does not fit fails with the managed memory error.
-   */
-  private void loadSpilledJoins() {
-    for (PhysicalOperator operator : pipeline.operators()) {
-      List<HashJoinBuild> builds =
-          operator instanceof HashJoinProbe probe
-              ? List.of(probe.build())
-              : Task.wholeLoadedBuilds(operator);
-      for (HashJoinBuild build : builds) {
-        HashTable table = (HashTable) context.sharedState(build.id());
-        if (table.awaitsProbePlan()) {
-          try {
-            table.planProbe(pipeline.id(), false, 0);
-          } catch (RuntimeException | Error failure) {
-            throw failure instanceof QueryExecutionException execution
-                ? execution
-                : QueryExecutionException.failed(failure, operator.id(), pipeline.id());
-          }
-        }
-      }
-    }
-  }
-
-  /**
    * Creates the root operators' shared states in operator-ID order and submits the workers. Any
    * failure is recorded and ends production; it never throws.
    */
@@ -148,21 +132,28 @@ final class StreamingTask {
     List<PhysicalOperator> byId = new ArrayList<>(pipeline.operators());
     byId.sort(Comparator.comparingInt(PhysicalOperator::id));
     try {
-      loadSpilledJoins();
-      for (PhysicalOperator operator : byId) {
-        OperatorSharedState state;
-        try {
-          state = operator.createSharedState(context);
-        } catch (RuntimeException | Error failure) {
-          throw QueryExecutionException.failed(failure, operator.id(), pipeline.id());
+      // The root sink does not spill, so the room keeps no consumer minimum for it.
+      probePasses = ProbePasses.plan(pipeline, context, pipeline.source().repeatableSource(), 0);
+      int passes = probePasses.passes();
+      context.workerSlots(passes > 1 ? context.options().maxThreads() * passes : 0);
+      try {
+        for (PhysicalOperator operator : byId) {
+          OperatorSharedState state;
+          try {
+            state = operator.createSharedState(context);
+          } catch (RuntimeException | Error failure) {
+            throw QueryExecutionException.failed(failure, operator.id(), pipeline.id());
+          }
+          context.installSharedState(operator.id(), state);
         }
-        context.installSharedState(operator.id(), state);
+      } finally {
+        context.workerSlots(0);
       }
     } catch (QueryExecutionException failure) {
       context.recordFailure(failure);
       for (int i = 0; i < count; i++) {
         if (handOff.workerFinished()) {
-          endProduction();
+          passFinished();
         }
       }
       return;
@@ -170,14 +161,27 @@ final class StreamingTask {
     // The source's exact morsel count may lower the bound counted above.
     int started = pipeline.workerCount(context.options(), pipeline.source().exactWork(context));
     handOff.fewerWorkers(count - started);
-    count = started;
+    submitWorkers(started);
+    if (context.isCancelled()) {
+      cancelled();
+    }
+  }
+
+  /**
+   * Creates and submits the {@code count} workers of the current pass, which the hand-off already
+   * counts as running; worker {@code w} of pass {@code k} has index {@code k × maxThreads + w}.
+   */
+  private void submitWorkers(int count) {
+    int base = pass * context.options().maxThreads();
+    List<Worker> started = new ArrayList<>(count);
     for (int index = 0; index < count; index++) {
-      workers.add(new Worker(index));
+      Worker worker = new Worker(base + index);
+      workers.add(worker);
+      started.add(worker);
     }
     for (int index = 0; index < count; index++) {
-      Worker worker = workers.get(index);
       try {
-        scheduler.execute(new Segment(worker, TaskWorkerEvent.submissionTime(timed)));
+        scheduler.execute(new Segment(started.get(index), TaskWorkerEvent.submissionTime(timed)));
       } catch (RejectedExecutionException rejected) {
         // The scheduler is closing, which cancels the execution: this worker and every later one
         // never start.
@@ -185,15 +189,50 @@ final class StreamingTask {
             QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, pipeline.id()));
         for (int rest = index; rest < count; rest++) {
           if (handOff.workerFinished()) {
-            endProduction();
+            passFinished();
           }
         }
         return;
       }
     }
-    if (context.isCancelled()) {
-      cancelled();
+  }
+
+  /**
+   * The last worker of a pass finished and this thread claimed the end: starts the next probe pass
+   * unless the passes are done, the execution failed or was cancelled, or an operator completed the
+   * pipeline early; otherwise ends production.
+   */
+  private void passFinished() {
+    if (probePasses != null
+        && pass + 1 < probePasses.passes()
+        && context.firstError() == null
+        && !context.isCancelled()
+        && context.completion(pipeline.id()).completedThrough() < 0
+        && startNextPass()) {
+      return;
     }
+    endProduction();
+  }
+
+  /**
+   * Ends the current pass at the sink, loads the next one and submits its workers. Returns false,
+   * with any failure recorded and the end still claimed, when production must end instead.
+   */
+  private boolean startNextPass() {
+    try {
+      probePasses.endPass(pipeline, context);
+      pass++;
+      probePasses.startPass(pipeline, context, pass);
+    } catch (QueryExecutionException failure) {
+      context.recordFailure(failure);
+      return false;
+    }
+    int count = pipeline.workerCount(context.options(), pipeline.source().exactWork(context));
+    if (!handOff.nextPass(count)) {
+      return false;
+    }
+    submitWorkers(count);
+    return true;
   }
 
   /** The execution's cancellation hook: fails the stream and ends production if no worker runs. */
@@ -217,7 +256,7 @@ final class StreamingTask {
           QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, pipeline.id()));
       worker.closeState();
       if (handOff.resumeFailed()) {
-        endProduction();
+        passFinished();
       }
     }
   }
@@ -360,7 +399,7 @@ final class StreamingTask {
             QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, pipeline.id()));
         worker.closeState();
         if (handOff.workerFinished()) {
-          endProduction();
+          passFinished();
         }
       }
     }
@@ -439,7 +478,7 @@ final class StreamingTask {
                   cleanup, QueryExecutionException.NO_OPERATOR, pipeline.id()));
         }
         if (handOff.workerFinished()) {
-          endProduction();
+          passFinished();
         }
         return;
       }
@@ -451,7 +490,8 @@ final class StreamingTask {
      */
     private RetainedChunks.WorkerChunks retainedSet() {
       RetainedChunks cache = context.retainedChunks();
-      if (cache == null) {
+      // Retained sets are per worker index, which probe passes do not reuse.
+      if (cache == null || probePasses.passes() > 1) {
         return null;
       }
       int resultChunks = 0;

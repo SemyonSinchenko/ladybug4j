@@ -2339,11 +2339,27 @@
     },
     {
       "area": "optimizer",
+      "contract": "AggregateKeysByNodeId",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-optimizer-rule-aggregate-keys-by-node-id",
+      "ownership": [],
+      "supportedScope": "opt-in rule, off by default, before RemoveUnnecessaryJoinOptimizer: an aggregate keyed by STRING properties of a single-table node groups by the node's internal ID, joins the node table for the keys once per group, and merges counts, integer sums, minima and maxima by the original keys; preserves results"
+    },
+    {
+      "area": "optimizer",
       "contract": "RuleContext",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-optimizer-rule-context",
       "ownership": ["WORKER_LOCAL"],
       "supportedScope": "the bound statement, the usable statistics snapshot, and trace reason lines; no storage, memory, governor or execution state"
+    },
+    {
+      "area": "optimizer",
+      "contract": "CountExtendTrees",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-optimizer-rule-count-extend-trees",
+      "ownership": [],
+      "supportedScope": "opt-in rule, off by default, before ForeignJoinPushDownOptimizer: a keyless COUNT(*) over a tree of single-table extensions with a node of three or more extensions, and one-relationship OPTIONAL MATCHes on its nodes, is counted per node offset from the most connected node, hops into leaves reading CSR list lengths only; preserves results"
     },
     {
       "area": "optimizer",

@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -32,6 +34,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the range dispenser is per execution.
  */
 public final class FactorizedTableScan implements PhysicalOperator {
+
+  private static final long COPY_FLUSH_BYTES = 1L << 20;
 
   private final int id;
   private final RowBufferSource child;
@@ -542,10 +546,13 @@ public final class FactorizedTableScan implements PhysicalOperator {
     private final long[] listStarts;
     private final int[] listRows;
     private final int[] pieces;
+    private final MemoryMetrics metrics;
     private FactorizedTable table;
     private long tuple;
     private long morselEnd;
     private boolean pending;
+    // Copied bytes not yet added to the shared memory metrics; see recordCopy.
+    private long unrecordedCopies;
 
     TupleState(
         WorkerContext worker,
@@ -558,6 +565,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
       super(operatorId, worker);
       this.source = source;
       this.ranges = ranges;
+      this.metrics = worker.governor().metrics();
       this.outputs = outputs;
       this.columns = columns;
       this.singleStateVectors = singleStateVectors;
@@ -657,7 +665,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
       long copied =
           shape.flatColumns() == 0
               ? 0
-              : table.tuples().copyRows(tuple, 1, flatVectors, tupleReaders);
+              : table.tuples().copyRowsUnrecorded(tuple, 1, flatVectors, tupleReaders);
       long selected = 1;
       for (int g = 0; g < pieces.length; g++) {
         int capacity = listChunks[g].capacity();
@@ -665,9 +673,12 @@ public final class FactorizedTableScan implements PhysicalOperator {
         int rows = Math.min(capacity, listRows[g] - offset);
         listChunks[g].reset(rows);
         copied +=
-            table.list(g).copyRows(listStarts[g] + offset, rows, listVectors[g], listReaders[g]);
+            table
+                .list(g)
+                .copyRowsUnrecorded(listStarts[g] + offset, rows, listVectors[g], listReaders[g]);
         selected *= rows;
       }
+      recordCopy(copied);
       profile.add(QueryProfile.Metric.BYTES_COPIED, operatorId, copied);
       profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, selected);
       profile.add(
@@ -688,8 +699,27 @@ public final class FactorizedTableScan implements PhysicalOperator {
       pending = false;
     }
 
+    /**
+     * Counts the bytes copied for one emitted tuple; they reach the shared memory metrics in sums
+     * of at least {@link #COPY_FLUSH_BYTES} and when the state closes, not per tuple.
+     */
+    private void recordCopy(long bytes) {
+      unrecordedCopies += bytes;
+      if (unrecordedCopies >= COPY_FLUSH_BYTES) {
+        flushCopies();
+      }
+    }
+
+    private void flushCopies() {
+      if (unrecordedCopies > 0) {
+        metrics.recordCopy(CopyReason.RESULT, unrecordedCopies);
+        unrecordedCopies = 0;
+      }
+    }
+
     @Override
     public void close() {
+      flushCopies();
       RuntimeException failure = RowBuffer.closeReaders(tupleReaders, null);
       for (NestedValues[] readers : listReaders) {
         if (readers != null) {
