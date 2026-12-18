@@ -170,7 +170,36 @@ Changes run strictly one at a time, in the order of this table (ordered on 2026-
 | 039 | `039-speed-up-time-respecting-step` (archived 2026-12-17) | G2 wins beyond joins (placed 2026-12-17) |
 | 040 | `040-spill-accumulated-tables-and-recursive-state` (archived 2026-12-17) | X memory model: spilling (placed 2026-12-17) |
 | 041 | `041-retire-execution-region-memory-under-pressure` (archived 2026-12-17) | X memory model: spilling (placed 2026-12-17) |
-| 042 | `042-group-spillable-state-arenas` | X memory model: spilling (placed 2026-12-17) |
+| 042 | `042-group-spillable-state-arenas` (archived 2026-12-17) | X memory model: spilling (placed 2026-12-17) |
+| 043 | `043-cut-one-row-batch-decode-and-view-costs` (archived 2026-12-18) | G1 parity (placed 2026-12-17) |
+| 044 | `044-deduplicate-and-parallelize-recursive-expansion` (archived 2026-12-18) | G1 parity (placed 2026-12-17) |
+| 045 | `045-scale-intersection-plans-across-workers` (archived 2026-12-18) | G1/G2 plans (placed 2026-12-17) |
+| 046 | `046-cost-lookup-joins-with-index-access` | G1/G2 plans (placed 2026-12-18) |
+| 047 | `047-group-by-node-id-before-join-order` | G1/G2 plans (placed 2026-12-18) |
+| 048 | `048-implement-count-rel-table` | G1/G2 plans (placed 2026-12-18) |
+| 049 | `049-aggregate-small-key-domains-without-hashing` | G1/G2 plans (placed 2026-12-18) |
+| 050 | `050-batch-aggregate-and-distinct-input` | G1/G2 plans (placed 2026-12-18) |
+| 051 | `051-split-hub-adjacency-lists-across-workers` | G2 plans (placed 2026-12-18) |
+| 052 | `052-evaluate-relation-predicates-inside-the-second-extend` | G2 plans (placed 2026-12-18) |
+| 053 | `053-batch-hash-probes-for-memory-parallelism` | G2 plans (placed 2026-12-18) |
+| 054 | `054-form-fused-stages-across-operators` | G2 plans (placed 2026-12-18) |
+| 055 | `055-reshape-plans-beyond-native-operators` | G2 plans (placed 2026-12-18) |
+| 056 | `056-adapt-execution-to-observed-work` | G2 plans (placed 2026-12-18) |
+| 057 | `057-strength-reduce-constant-operands-and-vector-arithmetic` | G2 wins beyond joins (placed 2026-12-18) |
+| 058 | `058-choose-the-dense-span-gap-per-density` | G2 wins beyond joins (placed 2026-12-18) |
+| 059 | `059-share-decoded-runs-across-predicate-stages` | G2 wins beyond joins (placed 2026-12-18) |
+| 060 | `060-own-node-scan-predicates-by-estimated-pass-fraction` | G2 wins beyond joins (placed 2026-12-18) |
+| 061 | `061-prune-chunks-on-floating-and-int128-statistics` | G2 wins beyond joins (placed 2026-12-18) |
+| 062 | `062-cut-string-payload-copies` | G2 wins beyond joins (placed 2026-12-18) |
+| 063 | `063-cut-random-csr-reads-in-time-respecting-steps` | G2 wins beyond joins (placed 2026-12-18) |
+| 064 | `064-dominate-across-time-respecting-levels` | G2 wins beyond joins (placed 2026-12-18) |
+| 065 | `065-stop-aggregate-seal-thrash-under-small-shares` | X memory model: spilling (placed 2026-12-18) |
+| 066 | `066-spill-recursive-output` | X memory model: spilling (placed 2026-12-18) |
+| 067 | `067-attribute-the-cost-of-spilling-on` | X memory model: spilling (placed 2026-12-18) |
+| 068 | `068-sort-an-unflat-key-group-with-flat-broadcast` | G1 parity (placed 2026-12-18) |
+| 069 | `069-batch-bound-nodes-through-chained-flat-extends` | G1 parity (placed 2026-12-18) |
+| 070 | `070-overlap-flat-probe-directory-reads-and-skip-grown-prefix-zeroing` | G1 parity (placed 2026-12-18) |
+| 071 | `071-carry-walk-counts-instead-of-repeated-rows` | G1 parity (placed 2026-12-18) |
 | 014 | `014-add-public-api-and-jpms-modules` | B public boundary |
 | 015 | `015-relax-platform-and-optional-modules` | B public boundary |
 | 016 | `016-add-optimizer-rule-spi-v2` | G3 plugin shop |
@@ -191,7 +220,7 @@ Changes run strictly one at a time, in the order of this table (ordered on 2026-
 
 Each draft lists the revisit candidates the 2026-12 audit found for its area: decisions rejected on parity grounds or on narrow measurements, and follow-ups that earlier changes left as free text.
 
-Unplaced drafts (split from changes 002 and 003 on 2026-12-13; the maintainer places them in the order table): `031-slim-native-fixtures`, `032-consolidate-query-test-harnesses`, `033-split-large-classes-and-hot-method-rules`; from changes 005 and 006 (2026-12-14): `035-complete-benchmark-matrix-coverage`, `036-extend-scenario-workloads`; from change 012 (2026-12-16): `043-cut-one-row-batch-decode-and-view-costs`; from change 013-1 (2026-12-16): `044-deduplicate-and-parallelize-recursive-expansion`; from change 013-2 (2026-12-16): `045-scale-intersection-plans-across-workers`, `046-cost-lookup-joins-with-index-access`; from change 013-3 (2026-12-17): `047-group-by-node-id-before-join-order`, `048-implement-count-rel-table`, `049-aggregate-small-key-domains-without-hashing`, `050-batch-aggregate-and-distinct-input`; from change 013-4 (2026-12-17): `051-split-hub-adjacency-lists-across-workers`, `052-evaluate-relation-predicates-inside-the-second-extend`, `053-batch-hash-probes-for-memory-parallelism`, `054-form-fused-stages-across-operators`; from change 013-5 (2026-12-17): `055-reshape-plans-beyond-native-operators`, `056-adapt-execution-to-observed-work`; from change 037 (2026-12-17): `057-strength-reduce-constant-operands-and-vector-arithmetic`, `058-choose-the-dense-span-gap-per-density`, `059-share-decoded-runs-across-predicate-stages`, `060-own-node-scan-predicates-by-estimated-pass-fraction`; from change 038 (2026-12-17): `061-prune-chunks-on-floating-and-int128-statistics`, `062-cut-string-payload-copies`; from change 039 (2026-12-17): `063-cut-random-csr-reads-in-time-respecting-steps`, `064-dominate-across-time-respecting-levels`; from change 040 (2026-12-17): `065-stop-aggregate-seal-thrash-under-small-shares`, `066-spill-recursive-output`; from change 042 (2026-12-17): `067-attribute-the-cost-of-spilling-on`.
+Unplaced drafts (split from changes 002 and 003 on 2026-12-13; the maintainer places them in the order table): `031-slim-native-fixtures`, `032-consolidate-query-test-harnesses`, `033-split-large-classes-and-hot-method-rules`; from changes 005 and 006 (2026-12-14): `035-complete-benchmark-matrix-coverage`, `036-extend-scenario-workloads`. Drafts 046-071 were placed after 045 and before 014 on 2026-12-18 (maintainer: execution and memory-model work runs before the public-API refactoring).
 
 Removed on 2026-12-11: `143-add-planning-time-budget` (its measured problem, cold prepare, moved to 029), `155-measure-ldbc-parity-gate` (parity gate retired; per-query attribution moved to 005), `159-plan-relation-predicates-across-groups` (candidate C3 of 013-4), `200`-`204` (graph-algorithm framework, projected graphs, PageRank/WCC, SCC/k-core/Louvain, layout view).
 

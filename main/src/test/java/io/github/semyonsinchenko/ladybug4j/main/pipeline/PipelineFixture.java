@@ -208,9 +208,15 @@ public final class PipelineFixture implements AutoCloseable {
 
   /** The query bound and optimized with this database's statistics. */
   public LogicalPlan optimize(String query) {
+    return optimize(query, PassSequence.nativeOrder());
+  }
+
+  /** {@code query} optimized with {@code sequence}. */
+  public LogicalPlan optimize(String query, PassSequence sequence) {
     BoundStatement statement = bind(query);
     PlannerStatistics statistics = statistics(statement);
-    return Optimizer.optimize(statement, Optional.of(statistics), statistics.snapshotId()).plan();
+    return Optimizer.optimize(statement, Optional.of(statistics), statistics.snapshotId(), sequence)
+        .plan();
   }
 
   /**
@@ -361,12 +367,38 @@ public final class PipelineFixture implements AutoCloseable {
     return false;
   }
 
+  /**
+   * Whether two runs of {@code plan} agree: the same rows, or with several workers and a skip,
+   * limit or top-k the same row count, since which of the rows tied at a cut's boundary are kept
+   * depends on which worker gets there first; the caller checks those rows against the tie
+   * contract.
+   */
+  private static boolean sameRows(PhysicalPlan plan, ExecutionOptions options, Run a, Run b) {
+    if (options.maxThreads() > 1 && cutsRows(plan)) {
+      return a.rows().size() == b.rows().size();
+    }
+    return sortedRows(a).equals(sortedRows(b));
+  }
+
+  /** Whether {@code plan} keeps only some of its rows: a skip, a limit or a top-k. */
+  private static boolean cutsRows(PhysicalPlan plan) {
+    for (int id = 0; id < plan.operatorCount(); id++) {
+      PhysicalOperatorType type = plan.operator(id).type();
+      if (type == PhysicalOperatorType.LIMIT
+          || type == PhysicalOperatorType.SKIP
+          || type == PhysicalOperatorType.TOP_K) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** See {@link #executeInAllModes(PhysicalPlan, int)}. */
   public Run executeInAllModes(PhysicalPlan plan, ExecutionOptions options) {
     Run scalar = execute(plan, options);
     // The vector internal-ID hash path gives the same joins switched on or off.
     Run hashed = execute(plan, options.withVectorIdHash(!options.vectorIdHash()));
-    if (!sortedRows(scalar).equals(sortedRows(hashed))) {
+    if (!sameRows(plan, options, scalar, hashed)) {
       throw new AssertionError("the vector ID hash changed the result\n" + plan.explain());
     }
     // Which worker observes an early completion, and so the stop count, varies with several
@@ -410,7 +442,7 @@ public final class PipelineFixture implements AutoCloseable {
       try (TaskScheduler scheduler = TaskScheduler.create(options.maxThreads())) {
         generated = execute(plan, options, governor, scheduler, stages.bindingsForExecution());
       }
-      if (!sortedRows(scalar).equals(sortedRows(generated))) {
+      if (!sameRows(plan, options, scalar, generated)) {
         throw new AssertionError(
             "generated rows differ from scalar\n" + plan.explain() + stages.explain());
       }

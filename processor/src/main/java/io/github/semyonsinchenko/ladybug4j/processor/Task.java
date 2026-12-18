@@ -87,7 +87,9 @@ public final class Task {
     } finally {
       context.workerSlots(0);
     }
-    int workers = pipeline.workerCount(context.options(), pipeline.source().exactWork(context));
+    int workers =
+        pipeline.splitSourceMorsels(
+            context, pipeline.workerCount(context.options(), pipeline.source().exactWork(context)));
     startSpillableSink(workers);
     // One worker runs on the coordinator itself, unless the coordinator
     // is a scheduler thread, which must not hold its thread for a whole pipeline.
@@ -127,7 +129,10 @@ public final class Task {
           }
           // The sink's minimum was reserved for the first pass; the runs of earlier passes'
           // consumers spill when a later pass's reservation is denied.
-          workers = pipeline.workerCount(context.options(), pipeline.source().exactWork(context));
+          workers =
+              pipeline.splitSourceMorsels(
+                  context,
+                  pipeline.workerCount(context.options(), pipeline.source().exactWork(context)));
           inline = workers == 1 && !scheduler.isWorkerThread(Thread.currentThread());
           futures.clear();
         }

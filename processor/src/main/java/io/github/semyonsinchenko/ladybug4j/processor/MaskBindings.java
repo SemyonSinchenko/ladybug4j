@@ -27,6 +27,11 @@ final class MaskBindings implements OperatorSharedState, AutoCloseable {
     this.owned = owned;
   }
 
+  /** Bindings that borrow {@code masks}, the mask of each table index, without closing them. */
+  static MaskBindings borrowing(SemiMask... masks) {
+    return new MaskBindings(masks.clone(), new boolean[masks.length]);
+  }
+
   /**
    * Resolves the mask of each of {@code tableIds} from the maskers {@code maskerIds}.
    *

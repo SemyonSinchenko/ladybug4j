@@ -318,6 +318,7 @@ final class LimitPushDownOptimizer extends NativePass {
         extend.outputNodeMasked(),
         extend.trackPath(),
         extend.timeRespecting(),
+        extend.distinctWalks(),
         null);
   }
 }

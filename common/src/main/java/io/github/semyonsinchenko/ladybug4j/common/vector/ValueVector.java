@@ -101,6 +101,11 @@ public final class ValueVector implements AutoCloseable {
   private MemorySegment tableIds;
   private MemorySegment idOffsets;
 
+  // The row end every scalar buffer of a fixed-width, boolean or internal-ID layout covers,
+  // validity included, recomputed whenever a buffer segment changes; 0 for other layouts, whose
+  // views check their buffers each time. A view within it needs no storage check.
+  private long coveredRows;
+
   private final NullTracking nulls;
 
   private static final ValueVector[] NO_CHILDREN = new ValueVector[0];
@@ -1316,13 +1321,21 @@ public final class ValueVector implements AutoCloseable {
       int viewBase, int rows, boolean validateContent, boolean readWindow) {
     ensureOpen();
     long end = (long) viewBase + rows;
-    if (layout.nullable()) {
+    boolean covered = end <= coveredRows;
+    if (layout.nullable() && !covered) {
       requireCovered("validity", validity, (end + 7) >>> 3);
     }
     switch (layout.form()) {
-      case FIXED_WIDTH ->
+      case FIXED_WIDTH -> {
+        if (!covered) {
           requireCovered("data", value, MemorySizes.checkedMultiply(end, layout.byteWidth()));
-      case BOOLEAN -> requireCovered("data", value, (end + 7) >>> 3);
+        }
+      }
+      case BOOLEAN -> {
+        if (!covered) {
+          requireCovered("data", value, (end + 7) >>> 3);
+        }
+      }
       case UTF8 -> {
         requireCovered("offsets", offsets, MemorySizes.checkedMultiply(end + 1, 4L));
         materializeUtf8(end + 1);
@@ -1343,8 +1356,10 @@ public final class ValueVector implements AutoCloseable {
         }
       }
       case INTERNAL_ID -> {
-        requireCovered("table IDs", tableIds, end << 3);
-        requireCovered("ID offsets", idOffsets, end << 3);
+        if (!covered) {
+          requireCovered("table IDs", tableIds, end << 3);
+          requireCovered("ID offsets", idOffsets, end << 3);
+        }
       }
       case LIST, FIXED_LIST, STRUCT, DENSE_UNION -> {
         return checkedNestedView(viewBase, rows, end, validateContent, readWindow);
@@ -2438,6 +2453,7 @@ public final class ValueVector implements AutoCloseable {
     this.valueLease = newLease;
     this.valueBuffer = whole(newOwner);
     this.value = newSegment;
+    this.coveredRows = scalarCoveredRows();
     previousLease.close();
     previousOwner.close();
   }
@@ -2566,6 +2582,7 @@ public final class ValueVector implements AutoCloseable {
       nulls.markWritten(newCapacity);
     }
     capacity = newCapacity;
+    coveredRows = scalarCoveredRows();
     metrics.recordCopy(CopyReason.GROW, copied);
     metrics.recordResize();
     closeDistinct(oldLeases);
@@ -2876,6 +2893,7 @@ public final class ValueVector implements AutoCloseable {
   }
 
   private void closeLeases() {
+    coveredRows = 0;
     if (valueLease != null) {
       valueLease.close();
       valueLease = null;
@@ -2941,6 +2959,25 @@ public final class ValueVector implements AutoCloseable {
     offsets = segmentOf(offsetBuffer, offsetLease);
     tableIds = segmentOf(tableIdBuffer, tableIdLease);
     idOffsets = segmentOf(idOffsetBuffer, idOffsetLease);
+    coveredRows = scalarCoveredRows();
+  }
+
+  /** The row end the scalar buffers of this layout cover; 0 for UTF-8 and nested layouts. */
+  private long scalarCoveredRows() {
+    long rows =
+        switch (layout.form()) {
+          case FIXED_WIDTH -> value == null ? 0 : value.byteSize() / layout.byteWidth();
+          case BOOLEAN -> value == null ? 0 : value.byteSize() << 3;
+          case INTERNAL_ID ->
+              tableIds == null || idOffsets == null
+                  ? 0
+                  : Math.min(tableIds.byteSize(), idOffsets.byteSize()) >>> 3;
+          case UTF8, LIST, FIXED_LIST, STRUCT, DENSE_UNION, UNSUPPORTED -> 0;
+        };
+    if (layout.nullable()) {
+      rows = validity == null ? 0 : Math.min(rows, validity.byteSize() << 3);
+    }
+    return rows;
   }
 
   /** The lease already taken on {@code member}'s owner by this vector, or a new one. */
@@ -3129,6 +3166,7 @@ public final class ValueVector implements AutoCloseable {
     this.offsets = source.offsets;
     this.tableIds = source.tableIds;
     this.idOffsets = source.idOffsets;
+    this.coveredRows = source.coveredRows;
     this.nulls = source.nulls;
     this.utf8Cursor = source.utf8Cursor;
     this.utf8Ready = source.utf8Ready;

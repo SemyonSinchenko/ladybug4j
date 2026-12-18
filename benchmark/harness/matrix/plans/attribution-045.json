@@ -1,0 +1,104 @@
+{
+  "schema": "ladybug4j.matrix-plan/1",
+  "name": "attribution-045",
+  "description": "Change 045 attribution on the 044 tree: LSQB q2 and q3 (intersection plans) at 1 and 8 workers against native (one round, indicative), with async-profiler CPU and per-thread wall profiles of q3 at 1 and 8 workers and of q2 at 8 workers, to find the serial part of the intersection plans.",
+  "rounds": 1,
+  "windows": {
+    "warmupMin": "10s",
+    "warmupMax": "60s",
+    "runs": 10,
+    "measureMin": "5s",
+    "measureMax": "60s",
+    "forkTimeout": "900s"
+  },
+  "jvmArgs": [
+    "-Xms2g",
+    "-Xmx2g"
+  ],
+  "workloads": {
+    "lsqb-sf1": {
+      "dataset": "hf-lsqb-sf1",
+      "queries": "benchmark/harness/workload/lsqb/lsqb.queries.json",
+      "select": [
+        "lsqb-q2",
+        "lsqb-q3"
+      ]
+    }
+  },
+  "cells": [
+    {
+      "workload": "lsqb-sf1",
+      "engine": "native",
+      "threads": 1,
+      "cpus": "2"
+    },
+    {
+      "workload": "lsqb-sf1",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2"
+    },
+    {
+      "workload": "lsqb-sf1",
+      "engine": "native",
+      "threads": 8,
+      "cpus": "0-15"
+    },
+    {
+      "workload": "lsqb-sf1",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "0-15"
+    }
+  ],
+  "profiles": [
+    {
+      "workload": "lsqb-sf1",
+      "queries": [
+        "lsqb-q3"
+      ],
+      "tools": [
+        "asprof-cpu",
+        "asprof-wall"
+      ],
+      "warmSeconds": 20,
+      "seconds": 20,
+      "cells": [
+        {
+          "engine": "ladybug4j",
+          "mode": "interpreted",
+          "threads": 1,
+          "cpus": "2"
+        },
+        {
+          "engine": "ladybug4j",
+          "mode": "interpreted",
+          "threads": 8,
+          "cpus": "0-15"
+        }
+      ]
+    },
+    {
+      "workload": "lsqb-sf1",
+      "queries": [
+        "lsqb-q2"
+      ],
+      "tools": [
+        "asprof-cpu",
+        "asprof-wall"
+      ],
+      "warmSeconds": 20,
+      "seconds": 20,
+      "cells": [
+        {
+          "engine": "ladybug4j",
+          "mode": "interpreted",
+          "threads": 8,
+          "cpus": "0-15"
+        }
+      ]
+    }
+  ]
+}

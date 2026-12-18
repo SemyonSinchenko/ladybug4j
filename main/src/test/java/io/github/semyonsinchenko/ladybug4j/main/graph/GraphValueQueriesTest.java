@@ -859,7 +859,7 @@ class GraphValueQueriesTest {
     for (int threads : new int[] {1, 3}) {
       Set<Integer> buildCancels = new HashSet<>();
       Set<Integer> builds = null;
-      for (int cancelAt = 1; cancelAt <= 8; cancelAt++) {
+      for (int cancelAt = 1; cancelAt <= 40; cancelAt++) {
         MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
         AtomicReference<ExecutionContext> context = new AtomicReference<>();
         AtomicInteger batches = new AtomicInteger();

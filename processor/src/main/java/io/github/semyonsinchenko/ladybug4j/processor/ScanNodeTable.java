@@ -130,6 +130,33 @@ public final class ScanNodeTable implements PredicateScan {
   }
 
   @Override
+  public int splitMorsels(ExecutionContext context, int workers, int minimumRows) {
+    NodeScanMorsels morsels = (NodeScanMorsels) context.sharedState(id);
+    if (selectsWithoutPredicates()) {
+      morsels.split(workers, minimumRows);
+    }
+    return morsels.morselCount();
+  }
+
+  /**
+   * Whether this scan has no scan predicate and no pushed predicate. Only such a scan is sliced:
+   * each slice decodes its range again, which the fan-out of the rows it emits repays only when it
+   * emits the rows it decodes (a semi mask is applied before decoding); and sampled scan predicates
+   * are worker-local, so slices of one range could cut different selections.
+   */
+  private boolean selectsWithoutPredicates() {
+    if (!scanPredicates.isEmpty()) {
+      return false;
+    }
+    for (TableScan table : tables) {
+      if (!table.predicates().isEmpty()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @Override
   public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState child) {
     return new LocalState(worker);
   }
@@ -229,6 +256,8 @@ public final class ScanNodeTable implements PredicateScan {
     private final List<VectorLayout> layouts;
     private final ScanPredicateFilter predicateFilter;
     private NodeTableScan current;
+    private int slice;
+    private int sliceCount = 1;
 
     LocalState(WorkerContext worker) {
       super(id, worker);
@@ -269,6 +298,17 @@ public final class ScanNodeTable implements PredicateScan {
       while (true) {
         if (current != null && current.next(chunk)) {
           int rows = chunk.rowCount();
+          if (sliceCount > 1) {
+            // The slice's share of the batch rows, also for a slice that keeps none: the slices of
+            // a range count its rows once, whatever the selection held when it was cut.
+            rows =
+                (int) ((long) rows * (slice + 1) / sliceCount - (long) rows * slice / sliceCount);
+            if (!keepSlice()) {
+              profile.add(QueryProfile.Metric.OUTPUT_ROWS, operatorId, rows);
+              profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, rows);
+              continue;
+            }
+          }
           profile.add(QueryProfile.Metric.OUTPUT_ROWS, operatorId, rows);
           profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, rows);
           return true;
@@ -287,6 +327,8 @@ public final class ScanNodeTable implements PredicateScan {
         int tableIndex = morsels.tableIndex(morsel);
         long start = morsels.start(morsel);
         long end = morsels.end(morsel);
+        slice = morsels.slice(morsel);
+        sliceCount = morsels.sliceCount(morsel);
         profile.add(QueryProfile.Metric.MORSELS, operatorId, 1);
         SemiMask mask = morsels.masks().mask(tableIndex);
         if (mask != null && !mask.anyMasked(start, end)) {
@@ -299,6 +341,26 @@ public final class ScanNodeTable implements PredicateScan {
         worker.morsels().morselClaimed(operatorId, start, end, current.metrics());
         current.openRange(start, end);
       }
+    }
+
+    /**
+     * Keeps this worker's slice of the batch just read: the selected positions of rank {@code
+     * [s*slice/n, s*(slice+1)/n)}; false when it holds none of them.
+     */
+    private boolean keepSlice() {
+      int selected = (int) chunk.state().selection().selectedCount();
+      int from = (int) ((long) selected * slice / sliceCount);
+      int to = (int) ((long) selected * (slice + 1) / sliceCount);
+      if (from == to) {
+        return false;
+      }
+      if (to < selected) {
+        SelectionEdits.keepPrefix(chunk, to);
+      }
+      if (from > 0) {
+        SelectionEdits.dropPrefix(chunk, from);
+      }
+      return true;
     }
 
     @Override

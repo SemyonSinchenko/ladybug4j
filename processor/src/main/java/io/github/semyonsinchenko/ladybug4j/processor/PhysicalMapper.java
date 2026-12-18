@@ -1887,9 +1887,10 @@ public final class PhysicalMapper {
                 prepared.stepPredicates(),
                 prepared.names(),
                 prepared.layouts(),
-                prepared.description(),
+                prepared.description() + (recursive.distinctWalks() ? " distinct-walks" : ""),
                 prepared.timeRespecting(),
-                prepared.shortest()));
+                prepared.shortest(),
+                recursive.distinctWalks()));
     mappedTargets.put(recursive, physical);
     sinkLayouts.put(physical, layout);
     if (recursive.nodePredicateChild().isPresent()) {
@@ -2229,13 +2230,15 @@ public final class PhysicalMapper {
     List<VectorLayout> payloadLayouts = new ArrayList<>();
     List<DataPos> payloadOutputs = new ArrayList<>();
     int flatGroupChunk = -1;
+    // The join's own groups follow the probe's in the output schema.
+    int probeGroups = join.probe().schema().groups().size();
     for (BoundExpression payload : shape.flatPayloads()) {
       payloadNames.add(payload.render());
       buildPayloads.add(buildLayout.position(payload));
       payloadLayouts.add(VectorLayouts.of(payload));
       DataPos target = layout.position(payload);
       payloadOutputs.add(target);
-      if (shape.otherFlatPayloads().contains(payload)) {
+      if (shape.otherFlatPayloads().contains(payload) || output.groupPos(payload) >= probeGroups) {
         if (flatGroupChunk >= 0 && flatGroupChunk != target.chunkPosition()) {
           throw new PlannerInvariantException("HASH_JOIN flat build payloads span two groups");
         }
@@ -2297,6 +2300,7 @@ public final class PhysicalMapper {
             listOutputs,
             flatGroupChunk,
             singleState,
+            join.batchFlatMatches(),
             join.sipInfo().direction().name(),
             PipelineLayout.groupsInScope(output),
             probeMode(join.joinType()),

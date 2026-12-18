@@ -38,7 +38,12 @@ class Database:
     combination. ``["AdaptiveConjunctOrder"]`` checks the conditions of a ``WHERE`` clause that
     compare values of two different relationships or nodes in the order that drops rows
     fastest, as observed while the query runs; it pays when a narrow condition, such as a short
-    time window, would otherwise be checked last.
+    time window, would otherwise be checked last. ``["BatchFlatMatches"]`` passes on the many
+    matches of one row in a join together instead of one at a time, which pays when a row
+    matches many others, such as a person with many comments. ``["DistinctRecursiveWalks"]``
+    lets a pattern such as ``-[:knows*1..2]-`` return each reached node once per length instead
+    of once per route, when the query only counts distinct values or returns ``DISTINCT`` rows;
+    it pays when many routes lead to the same node, such as friends of friends.
     ``spill_dir`` is a directory for temporary files that queries may write when they need
     more memory than allowed; it is created if missing, and without it such a query fails.
     ``max_spill`` limits the disk space of those files, as bytes or a size such as ``"4G"``,

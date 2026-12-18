@@ -225,6 +225,29 @@ public final class SemiMask implements AutoCloseable {
     return count;
   }
 
+  /** The masked offsets inside {@code [start, end)}; word at a time, with no allocation. */
+  public long countMasked(long start, long end) {
+    long from = Math.max(0, start);
+    long to = Math.min(end, maxOffset + 1);
+    if (from >= to) {
+      return 0;
+    }
+    int firstWord = (int) (from >>> 6);
+    int lastWord = (int) ((to - 1) >>> 6);
+    long count = 0;
+    for (int word = firstWord; word <= lastWord; word++) {
+      long bits = word(word);
+      if (word == firstWord) {
+        bits &= -1L << (from & 63);
+      }
+      if (word == lastWord) {
+        bits &= -1L >>> (63 - ((to - 1) & 63));
+      }
+      count += Long.bitCount(bits);
+    }
+    return count;
+  }
+
   /**
    * Whether any offset inside {@code [start, end)} is masked; a word-at-a-time range test with no
    * allocation, for the scan-side morsel pre-check.

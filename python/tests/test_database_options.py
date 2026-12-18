@@ -91,6 +91,8 @@ def test_opt_in_optimizer_rules(jvm):
         "AggregateKeysByNodeId",
         "CountExtendTrees",
         "AdaptiveConjunctOrder",
+        "BatchFlatMatches",
+        "DistinctRecursiveWalks",
     )
     with ladybug4j.Database(BULK_DB, optimizer_rules=["TimeRespectingOrderedSteps"]) as database:
         connection = ladybug4j.Connection(database)

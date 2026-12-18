@@ -47,6 +47,30 @@ class SemiMaskRangeTest {
   }
 
   @Test
+  void countMaskedMatchesAPerOffsetCount() {
+    Random random = new Random(20_261_218L);
+    int maxOffset = 199;
+    for (int round = 0; round < 20; round++) {
+      SemiMask mask = TestSemiMasks.create(maxOffset);
+      int bits = round % 5 == 0 ? 0 : 1 + random.nextInt(round % 2 == 0 ? 8 : 150);
+      for (int i = 0; i < bits; i++) {
+        mask.mask(random.nextInt(maxOffset + 1));
+      }
+      mask.enable();
+      for (int start = -2; start <= maxOffset + 2; start++) {
+        for (int end = start; end <= maxOffset + 3; end++) {
+          long expected = 0;
+          for (int offset = Math.max(0, start); offset < Math.min(end, maxOffset + 1); offset++) {
+            expected += mask.isMasked(offset) ? 1 : 0;
+          }
+          assertEquals(expected, mask.countMasked(start, end), "[" + start + ", " + end + ")");
+        }
+      }
+      assertEquals(mask.getNumMaskedNodes(), mask.countMasked(0, maxOffset + 1));
+    }
+  }
+
+  @Test
   void retainMaskedMatchesThePointTestInOrder() {
     Random random = new Random(20_261_214L);
     int maxOffset = 999;

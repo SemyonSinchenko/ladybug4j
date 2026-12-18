@@ -984,6 +984,76 @@ class HashJoinTest {
     }
   }
 
+  /**
+   * Offset 3 repeats on the build side past one batch of matches and offset 5 a few times. The
+   * batched probe passes the matches of one probe tuple in at most one batch per buffer of matches,
+   * with every payload form, and equals the probe that passes one match per batch.
+   */
+  @Test
+  @Timeout(300)
+  void aBatchedFlatProbeCopiesEveryPayloadFormOfEveryDuplicate() {
+    // Two build batches, each within one batch's capacity.
+    long[][] first = new long[12 + 1000][];
+    System.arraycopy(dense(7, 0, 12), 0, first, 0, 12);
+    for (int i = 0; i < 1000; i++) {
+      first[12 + i] = JoinTestPlans.id(7, 3);
+    }
+    long[][] second = new long[1500 + 3][];
+    for (int i = 0; i < 1500; i++) {
+      second[i] = JoinTestPlans.id(7, 3);
+    }
+    for (int i = 0; i < 3; i++) {
+      second[1500 + i] = JoinTestPlans.id(7, 5);
+    }
+    long[][] probeRows = dense(7, 0, 15);
+    for (boolean batched : new boolean[] {false, true}) {
+      String what = "batched=" + batched;
+      JoinTestPlans.AllPayloadIdSource build =
+          new JoinTestPlans.AllPayloadIdSource(
+              0, new long[][][] {first, second}, SelectionForm.ALL, true, 2);
+      JoinTestPlans.AllPayloadIdSource probe =
+          new JoinTestPlans.AllPayloadIdSource(
+              2, new long[][][] {probeRows}, SelectionForm.ALL, false, 1);
+      PhysicalPlan plan =
+          JoinTestPlans.singleKeyAllPayloads(
+              build,
+              probe,
+              true,
+              HashTable.NO_ROW_LIMIT,
+              JoinTestPlans.collector(),
+              false,
+              batched);
+      long baseline = governor.outstandingBytes();
+      try (MemoryScope scope = MemoryScope.create("batched-all-payload-join", ScopeRole.QUERY);
+          TaskScheduler scheduler = TaskScheduler.create(1)) {
+        ExecutionContext context = TestPlans.context(governor, scope, options(1, false));
+        ResultBatches.Drained table = ResultBatches.execute(scheduler, plan, context);
+        try (table) {
+          assertEquals(2515, table.rowCount(), what);
+          int[] seen = new int[15];
+          for (long row = 0; row < table.rowCount(); row++) {
+            assertEquals(7, table.getInternalId(row, 0).tableId(), what);
+            int at = (int) table.getInternalId(row, 0).offset();
+            seen[at]++;
+            assertPayload(table, row, at, what);
+          }
+          for (int at = 0; at < seen.length; at++) {
+            int expected = at >= 12 ? 0 : at == 3 ? 2501 : at == 5 ? 4 : 1;
+            assertEquals(expected, seen[at], what + " matches of offset " + at);
+          }
+          QueryProfile profile = context.profile();
+          assertEquals(2515, profile.get(QueryProfile.Metric.MATCHES, 4), what);
+          assertEquals(15, profile.get(QueryProfile.Metric.PROBE_ROWS, 4), what);
+          // Unbatched: one batch per match. Batched: one per probe tuple, two for offset 3.
+          assertEquals(batched ? 13 : 2515, profile.get(QueryProfile.Metric.BATCHES, 4), what);
+          assertEquals(
+              batched ? 0 : 2515, profile.get(QueryProfile.Metric.FLATTENED_ROWS, 4), what);
+        }
+      }
+      assertEquals(baseline, governor.outstandingBytes(), what);
+    }
+  }
+
   private static void assertPayload(
       ResultBatches.Drained table, long row, int offset, String what) {
     boolean nullPayload = offset % 5 == 0;
@@ -1034,6 +1104,42 @@ class HashJoinTest {
             2, new long[][][] {probe}, SelectionForm.BITMASK, false, probeBatches);
     return JoinTestPlans.singleKeyAllPayloads(
         build, probeSource, flat, HashTable.NO_ROW_LIMIT, JoinTestPlans.counting());
+  }
+
+  /** Every build key repeats four times, so each batched probe tuple emits a batch of four. */
+  private PhysicalPlan batchedAllPayloadBudgetPlan(int probeBatches) {
+    long[][] buildRows = new long[2000][];
+    for (int i = 0; i < buildRows.length; i++) {
+      buildRows[i] = JoinTestPlans.id(7, i % 500);
+    }
+    long[][] probe = new long[64][];
+    for (int i = 0; i < probe.length; i++) {
+      probe[i] = JoinTestPlans.id(7, (i * 7L) % 500);
+    }
+    JoinTestPlans.AllPayloadIdSource build =
+        new JoinTestPlans.AllPayloadIdSource(
+            0, new long[][][] {buildRows}, SelectionForm.ALL, true, 1);
+    JoinTestPlans.AllPayloadIdSource probeSource =
+        new JoinTestPlans.AllPayloadIdSource(
+            2, new long[][][] {probe}, SelectionForm.ALL, false, probeBatches);
+    return JoinTestPlans.singleKeyAllPayloads(
+        build, probeSource, true, HashTable.NO_ROW_LIMIT, JoinTestPlans.counting(), false, true);
+  }
+
+  @Tag("allocation")
+  @Test
+  @Timeout(300)
+  void theBatchedAllPayloadProbeStaysWithinTheShellBudgetPerBatch() {
+    long budget = 3 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
+    long owners =
+        perBatch(
+            batchedAllPayloadBudgetPlan(4),
+            batchedAllPayloadBudgetPlan(404),
+            options(1, false),
+            4,
+            "batched all payloads",
+            budget);
+    assertEquals(0, owners, "batched all payloads: no native allocation per batch");
   }
 
   @Tag("allocation")

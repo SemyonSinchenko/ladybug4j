@@ -290,9 +290,16 @@ public sealed interface LogicalOperator {
       boolean outputNodeMasked,
       boolean trackPath,
       Optional<io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition> timeRespecting,
+      boolean distinctWalks,
       Schema schema)
       implements LogicalOperator {
 
+    /**
+     * {@code distinctWalks}: every consumer of this walk extend depends on the set of its rows
+     * only, so it emits each (source, destination, length) once instead of once per walk. Only a
+     * plain walk, without a node predicate, path tracking, shortest search or time-respecting
+     * condition, can carry it.
+     */
     public RecursiveExtend {
       Objects.requireNonNull(timeRespecting, "timeRespecting");
       Objects.requireNonNull(boundNode, "boundNode");
@@ -317,11 +324,82 @@ public sealed interface LogicalOperator {
       if (limit.isPresent() && limit.getAsLong() < 0) {
         throw new PlannerInvariantException("RECURSIVE_EXTEND limit is negative");
       }
+      if (distinctWalks && !plainWalk(rel, nodePredicateChild, trackPath, timeRespecting)) {
+        throw new PlannerInvariantException(
+            "RECURSIVE_EXTEND "
+                + rel.uniqueName()
+                + " is not a plain walk; it cannot emit distinct walks");
+      }
       schema =
           checked(
               schema,
               OperatorSchemas.recursiveExtend(boundNode, nbrNode, rel, trackPath),
               LogicalOperatorType.RECURSIVE_EXTEND);
+    }
+
+    /** The canonical form without distinct walks. */
+    public RecursiveExtend(
+        NodeExpression boundNode,
+        NodeExpression nbrNode,
+        RelExpression rel,
+        ExtendDirection direction,
+        Optional<LogicalOperator> nodePredicateChild,
+        OptionalLong limit,
+        boolean inputNodeMasked,
+        boolean outputNodeMasked,
+        boolean trackPath,
+        Optional<io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition> timeRespecting,
+        Schema schema) {
+      this(
+          boundNode,
+          nbrNode,
+          rel,
+          direction,
+          nodePredicateChild,
+          limit,
+          inputNodeMasked,
+          outputNodeMasked,
+          trackPath,
+          timeRespecting,
+          false,
+          schema);
+    }
+
+    private static boolean plainWalk(
+        RelExpression rel,
+        Optional<LogicalOperator> nodePredicateChild,
+        boolean trackPath,
+        Optional<io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition>
+            timeRespecting) {
+      var info = rel.recursive().orElseThrow();
+      return info.semantic() == io.github.semyonsinchenko.ladybug4j.binder.PathSemantic.WALK
+          && info.nodePredicate().isEmpty()
+          && nodePredicateChild.isEmpty()
+          && !info.search().shortest()
+          && !trackPath
+          && timeRespecting.isEmpty();
+    }
+
+    /** Whether this extend is a plain walk, the only kind that can emit distinct walks. */
+    public boolean plainWalk() {
+      return plainWalk(rel, nodePredicateChild, trackPath, timeRespecting);
+    }
+
+    /** This extend emitting each (source, destination, length) once ({@code distinctWalks}). */
+    public RecursiveExtend withDistinctWalks() {
+      return new RecursiveExtend(
+          boundNode,
+          nbrNode,
+          rel,
+          direction,
+          nodePredicateChild,
+          limit,
+          inputNodeMasked,
+          outputNodeMasked,
+          trackPath,
+          timeRespecting,
+          true,
+          null);
     }
 
     public RecursiveExtend(
@@ -404,6 +482,7 @@ public sealed interface LogicalOperator {
           outputNodeMasked,
           trackPath,
           condition,
+          distinctWalks && condition.isEmpty(),
           null);
     }
 
@@ -451,6 +530,7 @@ public sealed interface LogicalOperator {
           outputNodeMasked,
           trackPath,
           timeRespecting,
+          distinctWalks && children.isEmpty(),
           null);
     }
 
@@ -501,6 +581,9 @@ public sealed interface LogicalOperator {
       }
       if (trackPath) {
         out.append(" TRACK_PATH");
+      }
+      if (distinctWalks) {
+        out.append(" DISTINCT_WALKS");
       }
       timeRespecting.ifPresent(
           condition -> out.append(" TIME_RESPECTING(").append(condition.render()).append(')'));
@@ -1230,7 +1313,10 @@ public sealed interface LogicalOperator {
    * native order. Several keys close a cycle. Value conditions come only from an optional leg
    * correlated through a non-ID expression; no such join is mapped. Every native join type is
    * supported. A {@code MARK} join carries its {@link #mark}, the {@code EXISTS} subquery whose
-   * {@code BOOL} column it produces; every other join carries none.
+   * {@code BOOL} column it produces; every other join carries none. With {@link #batchFlatMatches}
+   * an inner join whose build keys may repeat puts its new build expressions into one new unflat
+   * group when its probe keys are flat (beyond native, set only after join ordering); see {@link
+   * OperatorSchemas#hashJoin}.
    */
   record HashJoin(
       List<PropertyExpression> joinNodeIds,
@@ -1241,6 +1327,7 @@ public sealed interface LogicalOperator {
       LogicalOperator probe,
       LogicalOperator build,
       List<PhysicalAlternative> alternatives,
+      boolean batchFlatMatches,
       Schema schema)
       implements LogicalOperator {
 
@@ -1271,8 +1358,35 @@ public sealed interface LogicalOperator {
                   build.schema(),
                   conditions(joinNodeIds, valueConditions),
                   joinType,
-                  mark),
+                  mark,
+                  batchFlatMatches
+                      && OperatorSchemas.buildKeysMayRepeat(
+                          conditions(joinNodeIds, valueConditions), build, joinNodeIds)),
               LogicalOperatorType.HASH_JOIN);
+    }
+
+    /** A join with native factorization. */
+    public HashJoin(
+        List<PropertyExpression> joinNodeIds,
+        List<JoinCondition> valueConditions,
+        JoinType joinType,
+        SubqueryExpression mark,
+        SipInfo sipInfo,
+        LogicalOperator probe,
+        LogicalOperator build,
+        List<PhysicalAlternative> alternatives,
+        Schema schema) {
+      this(
+          joinNodeIds,
+          valueConditions,
+          joinType,
+          mark,
+          sipInfo,
+          probe,
+          build,
+          alternatives,
+          false,
+          schema);
     }
 
     /** A join without a mark. */
@@ -1330,6 +1444,14 @@ public sealed interface LogicalOperator {
       return OperatorSchemas.requireFlatProbeKeys(this);
     }
 
+    /**
+     * Whether a probe key may match several build tuples: several keys, a value key, or a node-ID
+     * key not provably unique on the build side.
+     */
+    public boolean buildKeysMayRepeat() {
+      return OperatorSchemas.buildKeysMayRepeat(conditions(), build, joinNodeIds);
+    }
+
     private static List<JoinCondition> conditions(
         List<PropertyExpression> joinNodeIds, List<JoinCondition> valueConditions) {
       List<JoinCondition> result = new ArrayList<>(valueConditions);
@@ -1350,7 +1472,25 @@ public sealed interface LogicalOperator {
           probe,
           build,
           alternatives,
+          batchFlatMatches,
           null);
+    }
+
+    /** This join with its flat probe tuples' matches batched, when the schema rule admits it. */
+    public HashJoin withBatchedFlatMatches() {
+      return batchFlatMatches
+          ? this
+          : new HashJoin(
+              joinNodeIds,
+              valueConditions,
+              joinType,
+              mark,
+              sipInfo,
+              probe,
+              build,
+              alternatives,
+              true,
+              null);
     }
 
     /** This join with new SIP and sides, keeping its keys, type, mark and alternatives. */
@@ -1365,6 +1505,7 @@ public sealed interface LogicalOperator {
           newProbe,
           newBuild,
           alternatives,
+          batchFlatMatches,
           null);
     }
 

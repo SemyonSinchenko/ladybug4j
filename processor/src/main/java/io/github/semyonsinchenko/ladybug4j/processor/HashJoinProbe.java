@@ -92,6 +92,9 @@ final class HashJoinProbe implements PhysicalOperator {
   private final List<List<DataPos>> listOutputs;
   private final int flatGroupChunk;
   private final boolean flatGroupSingleState;
+  // An inner join whose every payload is in the unflat new group: a flat probe tuple's matches
+  // fill that group, a batch of them at a time.
+  private final boolean batchedMatches;
   private final String sipDirection;
   private final int[] outputScope;
   private final Mode mode;
@@ -105,8 +108,10 @@ final class HashJoinProbe implements PhysicalOperator {
    * @param payloadOutputs the output position of each flat build payload column
    * @param listOutputs the output positions of each list payload group's columns
    * @param flatGroupChunk the chunk of the new group holding flat payloads of non-key build groups,
-   *     or -1
+   *     and of key build groups when the schema batches flat matches, or -1
    * @param flatGroupSingleState whether that group is single-state (otherwise unflat with one row)
+   * @param batchMatches whether the join was marked to batch flat matches; they are batched when
+   *     every payload of an inner join is in the unflat new group and no list payload exists
    * @param mode the join type: an unmatched left tuple is null-extended, a mark join writes its
    *     mark and no payload, a count join writes {@code 0} for an unmatched tuple
    * @param markOutput the mark's position in the first key's group for a mark join, else {@code
@@ -123,6 +128,7 @@ final class HashJoinProbe implements PhysicalOperator {
       List<List<DataPos>> listOutputs,
       int flatGroupChunk,
       boolean flatGroupSingleState,
+      boolean batchMatches,
       String sipDirection,
       int[] outputScope,
       Mode mode,
@@ -150,6 +156,18 @@ final class HashJoinProbe implements PhysicalOperator {
     this.listOutputs = List.copyOf(copies);
     this.flatGroupChunk = flatGroupChunk;
     this.flatGroupSingleState = flatGroupSingleState;
+    boolean allInGroup = !payloadOutputs.isEmpty();
+    for (DataPos output : payloadOutputs) {
+      allInGroup &= output.chunkPosition() == flatGroupChunk;
+    }
+    this.batchedMatches =
+        batchMatches
+            && mode == Mode.INNER
+            && !unflatKey
+            && flatGroupChunk >= 0
+            && !flatGroupSingleState
+            && listOutputs.isEmpty()
+            && allInGroup;
     this.sipDirection = sipDirection;
     this.outputScope = outputScope.clone();
     this.mode = mode;
@@ -170,6 +188,40 @@ final class HashJoinProbe implements PhysicalOperator {
   @Override
   public int[] sharedStateReads() {
     return new int[] {build.id()};
+  }
+
+  /** A probe that emits a flat probe tuple's matches one per batch, as native does. */
+  HashJoinProbe(
+      int id,
+      PhysicalOperator probe,
+      HashJoinBuild build,
+      List<String> keyNames,
+      List<DataPos> keys,
+      boolean unflatKey,
+      List<DataPos> payloadOutputs,
+      List<List<DataPos>> listOutputs,
+      int flatGroupChunk,
+      boolean flatGroupSingleState,
+      String sipDirection,
+      int[] outputScope,
+      Mode mode,
+      DataPos markOutput) {
+    this(
+        id,
+        probe,
+        build,
+        keyNames,
+        keys,
+        unflatKey,
+        payloadOutputs,
+        listOutputs,
+        flatGroupChunk,
+        flatGroupSingleState,
+        false,
+        sipDirection,
+        outputScope,
+        mode,
+        markOutput);
   }
 
   @Override
@@ -228,7 +280,10 @@ final class HashJoinProbe implements PhysicalOperator {
         + " lists->"
         + lists
         + (flatGroupChunk >= 0
-            ? " flatGroup=chunk " + flatGroupChunk + (flatGroupSingleState ? " single-state" : "")
+            ? " flatGroup=chunk "
+                + flatGroupChunk
+                + (flatGroupSingleState ? " single-state" : "")
+                + (batchedMatches ? " batched" : "")
             : "")
         + " sip="
         + sipDirection
@@ -793,6 +848,8 @@ final class HashJoinProbe implements PhysicalOperator {
     private final long[] keyTables;
     private final long[] keyOffsets;
     private final long[] matches;
+    // The output rows 0, 1, ... of a batch of matches; null unless matches are batched.
+    private final int[] matchPositions;
     private final DataChunk flatGroup;
     // The first key's build table when every build row shares it, else -1: a probe key of another
     // table has no match, and a single key then compares its offset alone (no hash, no table load).
@@ -821,8 +878,18 @@ final class HashJoinProbe implements PhysicalOperator {
       }
       this.keyTables = new long[keys.size()];
       this.keyOffsets = new long[keys.size()];
-      this.matches = new long[keyChunks[0].capacity()];
       this.flatGroup = flatGroupChunk >= 0 ? worker.chunk(flatGroupChunk) : null;
+      int capacity = keyChunks[0].capacity();
+      if (batchedMatches) {
+        capacity = Math.min(capacity, flatGroup.capacity());
+        this.matchPositions = new int[capacity];
+        for (int i = 0; i < capacity; i++) {
+          matchPositions[i] = i;
+        }
+      } else {
+        this.matchPositions = null;
+      }
+      this.matches = new long[capacity];
       this.uniformKeyTable = table.uniformKeyTableId();
       List<List<VectorLayout>> layouts = build.listLayouts();
       this.listChunks = new DataChunk[listOutputs.size()];
@@ -883,7 +950,11 @@ final class HashJoinProbe implements PhysicalOperator {
       }
       while (true) {
         if (matchIndex < matchCount) {
-          emit(matches[matchIndex++]);
+          if (batchedMatches) {
+            emitMatches();
+          } else {
+            emit(matches[matchIndex++]);
+          }
           return true;
         }
         if (cursor >= 0) {
@@ -1084,6 +1155,28 @@ final class HashJoinProbe implements PhysicalOperator {
         }
       }
       return true;
+    }
+
+    /** The collected matches as one batch of the new group; the probe tuple stays flat. */
+    private void emitMatches() {
+      tupleMatched = true;
+      int count = matchCount - matchIndex;
+      if (matchIndex != 0) {
+        throw new IllegalStateException("batched matches start at the first collected match");
+      }
+      flatGroup.reset(count);
+      long copied = 0;
+      for (int c = 0; c < payloadVectors.length; c++) {
+        copied += writePayload(c, matches, matchPositions, count, count);
+      }
+      matchIndex = matchCount;
+      profile.add(QueryProfile.Metric.MATCHES, operatorId, count);
+      profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, count);
+      profile.add(QueryProfile.Metric.BYTES_COPIED, operatorId, copied);
+      profile.add(
+          QueryProfile.Metric.OUTPUT_ROWS,
+          operatorId,
+          SelectionEdits.tupleCount(chunks, outputScope, worker.resultSet().multiplicity()));
     }
 
     private void emit(long row) {

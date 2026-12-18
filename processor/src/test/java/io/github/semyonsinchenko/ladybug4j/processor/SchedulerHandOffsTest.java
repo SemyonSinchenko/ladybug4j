@@ -24,6 +24,7 @@ import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.ScanRowFilter;
 import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
+import io.github.semyonsinchenko.ladybug4j.storage.TestSemiMasks;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -425,6 +426,64 @@ class SchedulerHandOffsTest {
     assertEquals(8, large.morselCount(), "one morsel per node group");
     assertEquals(8L * NativeFormat.NODE_GROUP_SIZE, large.rows());
     assertEquals(4, pipeline.workerCount(options, large.rows()), "every thread");
+  }
+
+  /**
+   * A range split for more workers than ranges: a 1,343-row table at eight workers and slices of at
+   * least 64 rows becomes 20 slices of its one range, covering its rows once; a table with as many
+   * ranges as workers, or a range too small for two slices, stays whole.
+   */
+  @Test
+  void aSmallNodeScanSplitsItsRangeIntoSlices() {
+    NodeScanMorsels small = NodeScanMorsels.plan(List.of(new SizedTable(1343)), 8, false);
+    assertEquals(1, small.morselCount());
+    small.split(8, 64);
+    assertEquals(20, small.morselCount(), "min(8 * 4, 1343 / 64) slices");
+    assertEquals(1343, small.rows(), "the range counts once");
+    for (int m = 0; m < small.morselCount(); m++) {
+      assertEquals(0, small.start(m));
+      assertEquals(1343, small.end(m));
+      assertEquals(m, small.slice(m));
+      assertEquals(20, small.sliceCount(m));
+    }
+    NodeScanMorsels many =
+        NodeScanMorsels.plan(List.of(new SizedTable(8L * NativeFormat.NODE_GROUP_SIZE)), 8, false);
+    many.split(8, 64);
+    assertEquals(8, many.morselCount(), "as many ranges as workers");
+    assertEquals(1, many.sliceCount(0));
+    NodeScanMorsels tiny = NodeScanMorsels.plan(List.of(new SizedTable(100)), 8, false);
+    tiny.split(8, 64);
+    assertEquals(1, tiny.morselCount(), "too small for two slices");
+    Pipeline pipeline = pipelineOf(source(1, 0, -1));
+    assertEquals(
+        1, pipeline.workerCount(ExecutionOptions.withThreads(8), 1343), "a scan alone: one worker");
+  }
+
+  /**
+   * Under a semi mask, a range is sliced by its masked offsets, the only rows its slices emit,
+   * while its exact work stays its rows: the scan walks the whole range, skipping the unmasked
+   * pages.
+   */
+  @Test
+  void aSemiMaskedRangeSlicesByItsMaskedOffsetsAndCountsItsRows() {
+    SemiMask sparse = TestSemiMasks.create(1342);
+    for (int offset = 0; offset < 100; offset++) {
+      sparse.mask(offset * 13L);
+    }
+    sparse.enable();
+    NodeScanMorsels few = NodeScanMorsels.plan(List.of(new SizedTable(1343)), 8, false);
+    few.bindMasks(MaskBindings.borrowing(sparse));
+    assertEquals(1343, few.rows(), "the range's rows, not its 100 masked offsets");
+    few.split(8, 64);
+    assertEquals(1, few.morselCount(), "100 masked offsets: too few for two slices of 64");
+    SemiMask dense = TestSemiMasks.create(1342);
+    dense.maskRange(0, 640);
+    dense.enable();
+    NodeScanMorsels many = NodeScanMorsels.plan(List.of(new SizedTable(1343)), 8, false);
+    many.bindMasks(MaskBindings.borrowing(dense));
+    many.split(8, 64);
+    assertEquals(10, many.morselCount(), "640 masked offsets: slices of at least 64");
+    assertEquals(1343, many.rows());
   }
 
   /**

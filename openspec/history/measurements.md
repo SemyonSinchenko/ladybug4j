@@ -2376,3 +2376,64 @@ Scope: AWS host C (c7i.4xlarge, C1E and C6 disabled), `attribution-040` (LSQB SF
 | default | LSQB q7 | 2,464 -> 2,464 MB | 2,566 -> 2,566 MB | | 99 -> 99 | 2,536 -> 2,694 ms |
 
 Spilling on: closed bytes 4-52 MB on both trees, arena closes equal within one per execution (q7 4 GiB 8,304 -> 8,287). Every checksum equal.
+
+### 042 — one arena per run of spillable state, measured and removed (2026-12-17)
+Scope: AWS host C (c7i.4xlarge, C1E and C6 disabled), `attribution-040`, 4 workers, interpreted, `-Xmx2g`, one round, 041 tree then the 042 prototype the same day; every checksum equal.
+
+| cell | query | arena closes / execution | median | spilling off (042) |
+|---|---|---|---|---|
+| 4 GiB spill | LSQB q7 | 8,287 -> 6,172 | 3,291 -> 3,391 ms | 2,756 ms |
+| 4 GiB spill | LSQB q8 | 4,364 -> 3,341 | 3,204 -> 3,208 ms | 2,705 ms |
+| 4 GiB spill | LDBC ic05 | 4,014 -> 2,942 | 2,252 -> 2,263 ms | 2,156 ms |
+| 4 GiB spill | LDBC ic09 | 2,762 -> 1,683 | 2,597 -> 2,493 ms | 2,605 ms |
+| 4 GiB spill | LDBC ic01 | 196 -> 197 | 14.4 -> 14.6 ms | 11.1 ms |
+| 4 GiB spill | LDBC ic07 | 34 -> 34 | 0.9 -> 1.0 ms | 0.4 ms |
+| 1 GiB spill | LSQB q7 | 16,457 -> 13,326 | 3,583 -> 3,509 ms | fails |
+
+Price of an arena close: LDBC ic01, 4 GiB spill without the region 538 closes and 23.7 ms against 196 and 14.4 ms with it, about 27 us per close.
+
+### 043 — validated-view cache and opt-in batched flat probe matches (2026-12-18)
+Scope: AWS c7i.4xlarge, C1E and C6 disabled, SF1, interpreted, warm, median of rounds. LSQB: host B, 4 rounds interleaved, head (043, default rules) against base (042 tree) and native, head noise twin at 1 worker 1.004; CPUs 2-3 / 2-6 / 0-15.
+
+| workers | head / base | head / native | base / native | q4 head / native |
+|---|---|---|---|---|
+| 1 | 0.991 | 1.250 | 1.261 | 253.4 / 96.5 ms |
+| 4 | 0.983 | 1.218 | 1.239 | 67.0 / 26.4 ms |
+| 8 | 0.995 | 1.213 | 1.219 | 34.7 / 13.8 ms |
+
+`BatchFlatMatches` off -> on, host C, LDBC-shaped SF1, 2 rounds, no noise cell, equal checksums:
+
+| query | 1 worker | 4 workers |
+|---|---|---|
+| ic05 | 7,842 -> 2,458 ms | 2,102 -> 723 ms |
+| ic06 | 4,267 -> 1,658 ms | 1,380 -> 573 ms |
+| ic09 | 9,391 -> 5,021 ms | 2,521 -> 1,474 ms |
+| ic04 | 66.2 -> 42.5 ms | 33.9 -> 25.8 ms |
+| ic02 | 23.6 -> 27.8 ms | 9.99 -> 11.5 ms |
+| geomean of 17 | 0.837 | 0.850 |
+
+LDBC SF1 regression set (host A, same setup, 30 queries): geomean 0.997 / 1.003 at 1 / 4 workers.
+
+### 044 — distinct recursive walks, opt-in (2026-12-18)
+Scope: AWS host A (c7i.4xlarge, C1E and C6 disabled), LDBC-shaped SF1, recursive queries, warm, 2 interleaved rounds of the 043+044 tree, median of rounds in ms; native one round; equal checksums in every cell. batch = `BatchFlatMatches`, walks = `DistinctRecursiveWalks`, both = both rules.
+
+| query | native t1 | batch t1 | walks t1 | both t1 | native t4 | batch t4 | both t4 |
+|---|---|---|---|---|---|---|---|
+| ic01 | 320.8 | 27.9 | 8.4 | 8.3 | 134.1 | 10.3 | 3.7 |
+| ic03 | 203.1 | 162.1 | 529.7 | 161.9 | 108.8 | 145.4 | 141.1 |
+| ic05 | 3,385 | 2,450 | 1,497 | 634.0 | 982.6 | 708.4 | 196.8 |
+| ic06 | 1,896 | 1,597 | 1,630 | 755.5 | 571.7 | 505.2 | 275.0 |
+| ic09 | 4,658 | 5,074 | 8,825 | 5,052 | 1,378 | 1,421 | 1,443 |
+| ic11 | 11.4 | 11.8 | 8.0 | 7.9 | 9.9 | 7.9 | 6.1 |
+
+both / batch geomean over the 8 recursive queries: 0.65 at 1 worker, 0.67 at 4 workers.
+
+### 045 — expanding pipelines count a 128th of the rows per worker; small sources split (2026-12-18)
+Scope: AWS c7i.4xlarge, C1E and C6 disabled, warm, interpreted; LSQB SF1 on host C, 4 interleaved rounds; LDBC SF1 regression set on host A, 2 interleaved rounds; median of rounds in ms; base = the 043+044 tree in the same session; noise = a head twin cell.
+
+| query | base t4 | head t4 | native t4 | base t8 | head t8 | native t8 |
+|---|---|---|---|---|---|---|
+| LSQB q3 | 1,893.0 | 717.9 | 1,529.4 | 1,799.2 | 426.8 | 1,100.0 |
+| LSQB q6 | 121.7 | 120.9 | 257.1 | 70.5 | 47.6 | 133.3 |
+
+LSQB geomean head/base 0.895 (t4) / 0.815 (t8), head/native 1.080 / 0.981, noise 0.995. LDBC SF1 regression set head/base 0.984 / 0.990 (noise 1.049; q30 0.827 at t8). First version (slices under sampled scan predicates): LDBC q06 wrong rows at t8 (6 of 100,000 executions) and q06/q15/q22 1.4-2.0x slower at t8; counting a semi mask's offsets as exact work: LDBC q04 1.40x at t4 (4 workers -> 1).

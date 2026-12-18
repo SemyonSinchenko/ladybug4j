@@ -100,7 +100,7 @@ A hash join's build pipeline SHALL be a dependency of the pipeline holding its p
 - **THEN** the pipeline ending in the probe side's accumulate finishes first, the build pipeline starting at the expressions scan depends on it, and the probe pipeline starting at the accumulate's scan depends on both
 
 ### Requirement: Source-owned morsels and worker count
-Sources SHALL hand out coarse morsels (node-group or aligned sub-group ranges for node scans, one per primary-key scan, row ranges for accumulated-table scans), each source row in exactly one morsel; a worker ends a morsel before taking another. A source reporting exact work SHALL run `min(threads, ceil(work / W))` workers, at least one, `W` being the rows per worker, an eighth of it when an operator after the source may emit more rows than it reads; else `min(threads, source parallelism)`.
+Sources SHALL hand out coarse morsels (node-group or aligned sub-group ranges for node scans, one per primary-key scan, row ranges for accumulated-table scans), each source row in exactly one morsel; a worker ends a morsel before taking another. A source reporting exact work SHALL run `min(threads, ceil(work / W))` workers, at least one, `W` being the rows per worker, a 128th of it when an operator after the source may emit more rows than it reads; else `min(threads, source parallelism)`.
 
 #### Scenario: Exact-once coverage
 - **WHEN** a node scan over several node groups and a partial final group, over a table with fewer node groups than workers, and over several node tables runs with one, two, and many workers
@@ -115,7 +115,7 @@ Sources SHALL hand out coarse morsels (node-group or aligned sub-group ranges fo
 - **THEN** its work is the rows of its partitions, with the rows of its `DISTINCT` tables' partitions, or of its accumulated table, and the worker count follows that work
 
 #### Scenario: Expanding pipeline
-- **WHEN** a node scan of 250 rows feeds an extend and another node scan of 250 rows feeds no expanding operator, with four threads and `W` of 800 rows
+- **WHEN** a node scan of 250 rows feeds an extend and another node scan of 250 rows feeds no expanding operator, with four threads and `W` of 12,800 rows
 - **THEN** the pipeline with the extend runs three workers and the other one worker
 
 #### Scenario: Every node table split on request
@@ -716,3 +716,33 @@ A reader SHALL share one in-memory table per run with every other reader of that
 #### Scenario: Cross product over accumulated runs
 - **WHEN** a cross product reads an accumulated build that holds runs, under a small query limit with a spill directory, with one and with three workers
 - **THEN** its rows equal those of the same query without spilling, and no spill file is left
+
+### Requirement: Small expanding sources split their morsels
+When an expanding pipeline starts more workers than its source has morsels, a node scan without scan predicates or pushed predicates SHALL split each range into slices, slice `j` of `n` keeping of each batch the selected positions of rank `[s·j/n, s·(j+1)/n)`, and a one-chunk or tuple accumulated-table scan SHALL shrink its ranges: about four pieces per worker, each of at least half the expanding rows per worker. No more workers SHALL start than morsels.
+
+#### Scenario: A small node scan is sliced
+- **WHEN** a node scan of 1,343 rows in one aligned range feeds an extend with eight workers and pieces of at least 64 rows
+- **THEN** it hands out 20 slices of that range, its exact work stays 1,343 rows, and with one worker the range stays whole
+
+#### Scenario: Every selected row in exactly one slice
+- **WHEN** a sliced node scan whose selection a semi mask thinned runs with four workers
+- **THEN** its query returns the same rows as with one worker
+
+#### Scenario: A scan with a predicate is not sliced
+- **WHEN** a node scan of one range whose sampled scan predicate keeps three of every four rows feeds an extend with four threads
+- **THEN** the range stays one morsel, the pipeline runs one worker, and the query returns the same rows as with one worker
+
+#### Scenario: Enough morsels stay whole
+- **WHEN** an expanding pipeline's node scan already has as many ranges as workers, or a range too small for two pieces
+- **THEN** no range is sliced
+
+### Requirement: Semi-masked node scan work
+A node scan under a semi mask SHALL report as its exact work the rows of its ranges, since it walks each range and skips the unmasked pages, and SHALL size the slices of a range by the range's masked offsets, the only rows the slices emit.
+
+#### Scenario: A semi-masked scan slices by its masked offsets
+- **WHEN** a node scan of 250 rows in one range under a semi mask of a few offsets feeds an extend, with four threads and `W` of 12,800 rows
+- **THEN** the range stays one morsel and its pipeline runs one worker
+
+#### Scenario: Masked offsets size the slices, rows the work
+- **WHEN** a node scan of one 1,343-row range under a semi mask of 100 offsets, and one under a mask of 640 offsets, are split for eight workers with slices of at least 64 rows
+- **THEN** the first range stays one morsel, the second becomes 10 slices, and the exact work of each is 1,343 rows

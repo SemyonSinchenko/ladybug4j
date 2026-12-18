@@ -159,7 +159,9 @@ final class StreamingTask {
       return;
     }
     // The source's exact morsel count may lower the bound counted above.
-    int started = pipeline.workerCount(context.options(), pipeline.source().exactWork(context));
+    int started =
+        pipeline.splitSourceMorsels(
+            context, pipeline.workerCount(context.options(), pipeline.source().exactWork(context)));
     handOff.fewerWorkers(count - started);
     submitWorkers(started);
     if (context.isCancelled()) {
@@ -227,7 +229,9 @@ final class StreamingTask {
       context.recordFailure(failure);
       return false;
     }
-    int count = pipeline.workerCount(context.options(), pipeline.source().exactWork(context));
+    int count =
+        pipeline.splitSourceMorsels(
+            context, pipeline.workerCount(context.options(), pipeline.source().exactWork(context)));
     if (!handOff.nextPass(count)) {
       return false;
     }

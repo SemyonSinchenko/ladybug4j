@@ -6,9 +6,11 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -108,12 +110,21 @@ final class OperatorSchemas {
    * count join, or a build key that is not the node ID of the scan at the build side's root chain.
    */
   static boolean requireFlatProbeKeys(LogicalOperator.HashJoin join) {
-    List<JoinCondition> conditions = join.conditions();
-    return conditions.size() > 1
-        || join.joinType() == JoinType.LEFT
+    return join.joinType() == JoinType.LEFT
         || join.joinType() == JoinType.COUNT
+        || buildKeysMayRepeat(join.conditions(), join.build(), join.joinNodeIds());
+  }
+
+  /**
+   * Whether a probe key may match several build tuples: several keys, a value key, or a node-ID key
+   * that {@link #isUnique} cannot prove unique on the build side.
+   */
+  static boolean buildKeysMayRepeat(
+      List<JoinCondition> conditions, LogicalOperator build, List<PropertyExpression> joinNodeIds) {
+    return conditions.size() > 1
         || !conditions.getFirst().isNodeId()
-        || !isUnique(join.build(), join.joinNodeIds().getFirst());
+        || joinNodeIds.isEmpty()
+        || !isUnique(build, joinNodeIds.getFirst());
   }
 
   /** Native {@code JoinNodeIDUniquenessAnalyzer::isUnique}. */
@@ -363,13 +374,18 @@ final class OperatorSchemas {
    * Native {@code LogicalHashJoin::computeFactorizedSchema}: build expressions in a key group move
    * into the probe's key group, the rest are materialized like a sink's payloads. A key missing on
    * either side maps no group; validation reports it.
+   *
+   * <p>Beyond native, when {@code buildKeysMayRepeat} and {@link #batchesFlatMatches} holds, every
+   * new build expression goes to one new unflat group instead, so the matches of a flat probe tuple
+   * leave the probe several per batch rather than one.
    */
   static Schema hashJoin(
       Schema probe,
       Schema build,
       List<JoinCondition> conditions,
       JoinType joinType,
-      BoundExpression mark) {
+      BoundExpression mark,
+      boolean buildKeysMayRepeat) {
     if (conditions.isEmpty()) {
       throw new PlannerInvariantException("HASH_JOIN without join keys");
     }
@@ -385,6 +401,9 @@ final class OperatorSchemas {
         buildToProbeKeyGroup.putIfAbsent(buildPos, probePos);
       }
     }
+    if (buildKeysMayRepeat && batchesFlatMatches(probe, build, conditions, joinType)) {
+      return batchedFlatMatches(probe, build, buildToProbeKeyGroup, schema);
+    }
     List<BoundExpression> toMaterialize = new ArrayList<>();
     for (int buildPos = 0; buildPos < build.groups().size(); buildPos++) {
       Integer probePos = buildToProbeKeyGroup.get(buildPos);
@@ -397,6 +416,60 @@ final class OperatorSchemas {
       }
     }
     mergeSchema(build, toMaterialize, schema);
+    return schema.build();
+  }
+
+  /**
+   * Whether an inner join's flat probe tuples take their matches in batches: every probe key group
+   * is flat, and every new build expression is in a build key group or a flat build group, so each
+   * match is one build row whose values all belong to it (an unflat non-key build group would make
+   * every match its own list).
+   */
+  static boolean batchesFlatMatches(
+      Schema probe, Schema build, List<JoinCondition> conditions, JoinType joinType) {
+    if (joinType != JoinType.INNER) {
+      return false;
+    }
+    Set<Integer> keyGroups = new HashSet<>();
+    for (JoinCondition condition : conditions) {
+      int probePos = probe.groupPos(condition.probeKey());
+      int buildPos = build.groupPos(condition.buildKey());
+      if (probePos < 0 || buildPos < 0 || !probe.group(probePos).flat()) {
+        return false;
+      }
+      keyGroups.add(buildPos);
+    }
+    boolean any = false;
+    for (int buildPos = 0; buildPos < build.groups().size(); buildPos++) {
+      for (BoundExpression expression : build.expressionsInScope(buildPos)) {
+        if (probe.inScope(expression)) {
+          continue;
+        }
+        if (!keyGroups.contains(buildPos) && !build.group(buildPos).flat()) {
+          return false;
+        }
+        any = true;
+      }
+    }
+    return any;
+  }
+
+  private static Schema batchedFlatMatches(
+      Schema probe,
+      Schema build,
+      Map<Integer, Integer> buildToProbeKeyGroup,
+      SchemaBuilder schema) {
+    int matches = schema.createGroup();
+    for (int buildPos = 0; buildPos < build.groups().size(); buildPos++) {
+      Integer probePos = buildToProbeKeyGroup.get(buildPos);
+      for (BoundExpression expression : build.expressionsInScope(buildPos)) {
+        if (!probe.inScope(expression)) {
+          schema.insertToGroupAndScope(expression, matches);
+        } else if (probePos != null) {
+          schema.insertToGroupAndScopeMayRepeat(expression, probePos);
+        }
+      }
+    }
     return schema.build();
   }
 

@@ -424,7 +424,7 @@ An optimizer rule SHALL have a unique name, a placement and a rewrite from plan 
 
 #### Scenario: Opt-in rules are listed
 - **WHEN** the built-in opt-in rules are listed
-- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, each with its placement, and no pass of the default sequence appears in it
+- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, each with its placement, and no pass of the default sequence appears in it
 
 #### Scenario: A rule cannot reach storage
 - **WHEN** the rule context type is inspected by the architecture test
@@ -536,3 +536,25 @@ The built-in opt-in rule `AdaptiveConjunctOrder`, placed after `TimeRespectingRe
 #### Scenario: Conjuncts an extend owns keep their operator
 - **WHEN** both conjuncts of a one-hop filter are owned by the extend
 - **THEN** the explain output shows the extend's predicates and no `adaptiveOrder`, and the rows equal the default sequence's
+
+### Requirement: Batch flat matches rule
+The built-in opt-in rule `BatchFlatMatches`, placed before `FactorizationRewriter`, SHALL mark every inner hash join whose build keys may repeat. A marked join with flat probe keys whose new build expressions all lie in build key groups or flat build groups SHALL put them in one new unflat group instead of the probe key group. Join order SHALL NOT change; the trace SHALL give a reason line per marked join.
+
+#### Scenario: A repeated build key is batched
+- **WHEN** a comment's creator is known by several persons, the comment side is the build side keyed by the repeating comment, and the query runs with the rule enabled at 1 and 4 workers
+- **THEN** the explain output shows the probe as `batched`, the rows equal the default sequence's, and the probe counts the same matches and no flattened row
+
+#### Scenario: A left join keeps native factorization
+- **WHEN** an `OPTIONAL MATCH` of a person's comments is optimized with the rule enabled
+- **THEN** the left join's probe is not `batched` and the rows equal the default sequence's
+
+### Requirement: Distinct recursive walks rule
+The built-in opt-in rule `DistinctRecursiveWalks`, placed before `FactorizationRewriter`, SHALL mark a plain walk extend (no node predicate, path, shortest search or time-respecting condition) whose every consumer depends on its rows' set only (a distinct projection, or an aggregate of only `DISTINCT`, `min` or `max`), looking only through filters, projections, flattens, semi maskers, plain extends, both sides of inner and left joins and other joins' probe side.
+
+#### Scenario: A distinct count over joins is marked
+- **WHEN** members of the forums of persons within two `knows` hops are counted distinct per forum with the rule enabled, at 1 and 4 workers
+- **THEN** the explain output shows the extend as `distinct-walks`, it emits fewer rows than the walks the default sequence emits, and the rows equal the default sequence's
+
+#### Scenario: Row-counting consumers keep every walk
+- **WHEN** the same pattern returns `count(*)` per forum, `sum(f.id)`, the plain rows, or a distinct count behind a `LIMIT`, or uses a `TRAIL` pattern
+- **THEN** the extend is not marked and emits as many rows as the default sequence's

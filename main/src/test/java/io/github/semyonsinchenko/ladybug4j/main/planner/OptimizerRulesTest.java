@@ -142,7 +142,9 @@ class OptimizerRulesTest {
             "GeneratedTopK",
             "AggregateKeysByNodeId",
             "CountExtendTrees",
-            "AdaptiveConjunctOrder"),
+            "AdaptiveConjunctOrder",
+            "BatchFlatMatches",
+            "DistinctRecursiveWalks"),
         OptimizerRules.builtInOptInNames());
     List<OptimizerRule.Placement> placements = new ArrayList<>();
     for (OptimizerRule rule : OptimizerRules.builtInOptIn()) {
@@ -154,7 +156,9 @@ class OptimizerRulesTest {
             OptimizerRule.Placement.after("TimeRespectingResultForm"),
             OptimizerRule.Placement.before("RemoveUnnecessaryJoinOptimizer"),
             OptimizerRule.Placement.before("ForeignJoinPushDownOptimizer"),
-            OptimizerRule.Placement.after("TimeRespectingResultForm")),
+            OptimizerRule.Placement.after("TimeRespectingResultForm"),
+            OptimizerRule.Placement.before("FactorizationRewriter"),
+            OptimizerRule.Placement.before("FactorizationRewriter")),
         placements);
     List<String> passes = names(PassSequence.nativeOrder().passes());
     for (String name : OptimizerRules.builtInOptInNames()) {
@@ -378,7 +382,8 @@ class OptimizerRulesTest {
     assertEquals(
         "unknown opt-in optimizer rule 'NoSuchRule'; the opt-in rules are"
             + " TimeRespectingOrderedSteps, GeneratedTopK, AggregateKeysByNodeId,"
-            + " CountExtendTrees, AdaptiveConjunctOrder",
+            + " CountExtendTrees, AdaptiveConjunctOrder, BatchFlatMatches,"
+            + " DistinctRecursiveWalks",
         invalid(OptimizerRules.of(List.of("NoSuchRule"), List.of())));
     assertEquals(
         "optimizer rule 'TimeRespectingOrderedSteps' is enabled twice",

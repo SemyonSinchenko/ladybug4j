@@ -185,7 +185,9 @@ class ClientSessionOpenOptionsTest {
           "GeneratedTopK",
           "AggregateKeysByNodeId",
           "CountExtendTrees",
-          "AdaptiveConjunctOrder"
+          "AdaptiveConjunctOrder",
+          "BatchFlatMatches",
+          "DistinctRecursiveWalks"
         },
         ClientSession.optInOptimizerRules());
     try (ClientSession session =

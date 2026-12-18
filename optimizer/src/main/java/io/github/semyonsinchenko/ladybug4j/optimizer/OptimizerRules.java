@@ -26,7 +26,9 @@ public final class OptimizerRules {
           new GeneratedTopK(),
           new AggregateKeysByNodeId(),
           new CountExtendTrees(),
-          new AdaptiveConjunctOrder());
+          new AdaptiveConjunctOrder(),
+          new BatchFlatMatches(),
+          new DistinctRecursiveWalks());
 
   private final List<String> optIn;
   private final List<OptimizerRule> user;

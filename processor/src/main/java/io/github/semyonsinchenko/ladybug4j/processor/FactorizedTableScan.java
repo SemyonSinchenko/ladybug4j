@@ -297,8 +297,8 @@ public final class FactorizedTableScan implements PhysicalOperator {
   static final class RowRanges implements OperatorSharedState {
 
     private final AccumulatedTables tables;
-    private final int morselRows;
-    private final long[] rangeEnds;
+    private int morselRows;
+    private long[] rangeEnds;
     private final AtomicLong cursor = new AtomicLong();
 
     /**
@@ -309,14 +309,47 @@ public final class FactorizedTableScan implements PhysicalOperator {
     RowRanges(AccumulatedTables tables, boolean nullRowWhenEmpty, int morselRows) {
       this.tables = tables;
       this.morselRows = morselRows;
-      this.rangeEnds = new long[tables.size()];
+      this.rangeEnds = rangeEnds(tables, morselRows);
+      long rangeCount = rangeEnds.length == 0 ? 0 : rangeEnds[rangeEnds.length - 1];
+      this.emptyNullRow = nullRowWhenEmpty && rangeCount == 0;
+      this.nullRow = new java.util.concurrent.atomic.AtomicBoolean(emptyNullRow);
+    }
+
+    private static long[] rangeEnds(AccumulatedTables tables, int morselRows) {
+      long[] ends = new long[tables.size()];
       long rangeCount = 0;
       for (int t = 0; t < tables.size(); t++) {
         rangeCount = Math.addExact(rangeCount, (tables.rows(t) + morselRows - 1) / morselRows);
-        rangeEnds[t] = rangeCount;
+        ends[t] = rangeCount;
       }
-      this.emptyNullRow = nullRowWhenEmpty && rangeCount == 0;
-      this.nullRow = new java.util.concurrent.atomic.AtomicBoolean(emptyNullRow);
+      return ends;
+    }
+
+    /**
+     * Shrinks the ranges when there are fewer than {@code workers}: to about {@link
+     * Pipeline#SLICES_PER_WORKER} per worker, of at least {@code minimumRows} rows. Called once,
+     * before any worker starts.
+     */
+    /** The ranges handed out, over every table. */
+    long rangeCount() {
+      return rangeEnds.length == 0 ? 0 : rangeEnds[rangeEnds.length - 1];
+    }
+
+    void split(int workers, int minimumRows) {
+      long count = rangeCount();
+      if (count == 0 || count >= workers) {
+        return;
+      }
+      long rows = 0;
+      for (int t = 0; t < tables.size(); t++) {
+        rows += tables.rows(t);
+      }
+      long target = (long) workers * Pipeline.SLICES_PER_WORKER;
+      long size = Math.max(minimumRows, (rows + target - 1) / target);
+      if (size < morselRows) {
+        morselRows = (int) size;
+        rangeEnds = rangeEnds(tables, morselRows);
+      }
     }
 
     /** Whether the tables hold no row and the scan yields one row of nulls instead. */
@@ -374,6 +407,14 @@ public final class FactorizedTableScan implements PhysicalOperator {
       }
       return rows;
     }
+  }
+
+  /** A one-chunk scan splits by rows, a tuple scan by tuples, at least one per range. */
+  @Override
+  public int splitMorsels(ExecutionContext context, int workers, int minimumRows) {
+    RowRanges ranges = (RowRanges) context.sharedState(id);
+    ranges.split(workers, shape == null ? minimumRows : 1);
+    return (int) Math.min(Integer.MAX_VALUE, ranges.rangeCount());
   }
 
   /** The rows of a one-chunk scan; a tuple scan's batches follow the stored lists. */

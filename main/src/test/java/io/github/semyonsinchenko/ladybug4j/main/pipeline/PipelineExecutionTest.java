@@ -319,10 +319,10 @@ class PipelineExecutionTest {
         assertEquals(edges, profile.get(QueryProfile.Metric.EXPANSIONS, extend), "edges traversed");
         assertEquals(run.rows().size(), profile.get(QueryProfile.Metric.OUTPUT_ROWS, collector));
         assertEquals(run.rows().size(), edges);
+        // Morsels are not compared: with more workers the small scan feeding the extend is sliced.
         long[] current = {
           profile.total(QueryProfile.Metric.OUTPUT_ROWS),
           profile.total(QueryProfile.Metric.EXPANSIONS),
-          profile.total(QueryProfile.Metric.MORSELS),
           profile.total(QueryProfile.Metric.FLATTENED_ROWS)
         };
         if (totals != null) {

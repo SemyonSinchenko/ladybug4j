@@ -2816,6 +2816,14 @@
       },
       {
         "area": "optimizer",
+        "contract": "BatchFlatMatches",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-rule-batch-flat-matches",
+        "ownership": [],
+        "supportedScope": "opt-in rule, off by default, before FactorizationRewriter: an inner hash join whose build keys may repeat, whose probe keys are flat and whose build adds no unflat non-key group, puts its new build columns in one new unflat group and emits up to a batch of a probe tuple's matches at once; preserves results"
+      },
+      {
+        "area": "optimizer",
         "contract": "RuleContext",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-optimizer-rule-context",
@@ -2831,6 +2839,14 @@
         "diagnosticId": "LBJ-optimizer-rule-count-extend-trees",
         "ownership": [],
         "supportedScope": "opt-in rule, off by default, before ForeignJoinPushDownOptimizer: a keyless COUNT(*) over a tree of single-table extensions with a node of three or more extensions, and one-relationship OPTIONAL MATCHes on its nodes, is counted per node offset from the most connected node, hops into leaves reading CSR list lengths only; preserves results"
+      },
+      {
+        "area": "optimizer",
+        "contract": "DistinctRecursiveWalks",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-rule-distinct-recursive-walks",
+        "ownership": [],
+        "supportedScope": "opt-in rule, off by default, before FactorizationRewriter: a plain walk recursive extend whose every consumer depends on the set of its rows only (DISTINCT, or only DISTINCT, min and max aggregates) emits each source, destination and length once instead of once per walk; preserves results"
       },
       {
         "area": "optimizer",

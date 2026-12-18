@@ -304,7 +304,25 @@ public final class OptimizerContracts {
             "opt-in rule, off by default, after TimeRespectingResultForm: every run of adjacent"
                 + " error-free filters that no scan or extend takes is evaluated as one filter"
                 + " whose conjunct order follows the pass rates and costs observed per worker;"
-                + " preserves results"));
+                + " preserves results"),
+        implemented(
+            "optimizer",
+            "BatchFlatMatches",
+            "LBJ-optimizer-rule-batch-flat-matches",
+            Set.of(),
+            "opt-in rule, off by default, before FactorizationRewriter: an inner hash join whose"
+                + " build keys may repeat, whose probe keys are flat and whose build adds no unflat"
+                + " non-key group, puts its new build columns in one new unflat group and emits up"
+                + " to a batch of a probe tuple's matches at once; preserves results"),
+        implemented(
+            "optimizer",
+            "DistinctRecursiveWalks",
+            "LBJ-optimizer-rule-distinct-recursive-walks",
+            Set.of(),
+            "opt-in rule, off by default, before FactorizationRewriter: a plain walk recursive"
+                + " extend whose every consumer depends on the set of its rows only (DISTINCT, or"
+                + " only DISTINCT, min and max aggregates) emits each source, destination and"
+                + " length once instead of once per walk; preserves results"));
   }
 
   /** Every {@code optimizer} support entry in catalog order. */

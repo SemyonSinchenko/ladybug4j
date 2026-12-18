@@ -544,6 +544,25 @@ final class JoinTestPlans {
       long rowLimit,
       TopFactory top,
       boolean leftJoin) {
+    return singleKeyAllPayloads(build, probe, flatProbe, rowLimit, top, leftJoin, false);
+  }
+
+  /**
+   * {@link #singleKeyAllPayloads} whose inner flat probe, when {@code batched}, writes the payloads
+   * into a second, unflat chunk and passes all matches of one probe tuple in one batch. The top
+   * operator then reads the key at {@code (0, 0)} and payload {@code c} at {@code (1, c)}.
+   */
+  static PhysicalPlan singleKeyAllPayloads(
+      AllPayloadIdSource build,
+      AllPayloadIdSource probe,
+      boolean flatProbe,
+      long rowLimit,
+      TopFactory top,
+      boolean leftJoin,
+      boolean batched) {
+    if (batched && (!flatProbe || leftJoin)) {
+      throw new IllegalArgumentException("only an inner flat probe batches its matches");
+    }
     int sinkId = build.id + 1;
     if (probe.id != sinkId + 1) {
       throw new IllegalArgumentException("the probe source must have ID " + (sinkId + 1));
@@ -557,10 +576,17 @@ final class JoinTestPlans {
     LogicalTypeId[] typeArray = types.toArray(LogicalTypeId[]::new);
     ResultSetDescriptor buildDescriptor = new ResultSetDescriptor(List.of(chunk(false, typeArray)));
     ResultSetDescriptor probeDescriptor =
-        new ResultSetDescriptor(List.of(chunk(flatProbe, typeArray)));
+        batched
+            ? new ResultSetDescriptor(
+                List.of(
+                    chunk(true, typeArray),
+                    chunk(false, types.subList(1, types.size()).toArray(LogicalTypeId[]::new))))
+            : new ResultSetDescriptor(List.of(chunk(flatProbe, typeArray)));
     List<DataPos> payloadPositions = new ArrayList<>();
+    List<DataPos> payloadOutputs = new ArrayList<>();
     for (int c = 0; c < payloadTypes.size(); c++) {
       payloadPositions.add(new DataPos(0, c + 1));
+      payloadOutputs.add(batched ? new DataPos(1, c) : new DataPos(0, c + 1));
     }
     int joinId = probe.id + (flatProbe ? 2 : 1);
     HashJoinBuild sink =
@@ -594,18 +620,18 @@ final class JoinTestPlans {
             List.of("k"),
             List.of(new DataPos(0, 0)),
             !flatProbe,
-            payloadPositions,
+            payloadOutputs,
             List.of(),
-            -1,
+            batched ? 1 : -1,
             false,
+            batched,
             "NONE",
-            new int[] {0},
+            batched ? new int[] {0, 1} : new int[] {0},
             leftJoin ? HashJoinProbe.Mode.LEFT : HashJoinProbe.Mode.INNER,
             null);
     List<DataPos> outputs = new ArrayList<>();
-    for (int i = 0; i < types.size(); i++) {
-      outputs.add(new DataPos(0, i));
-    }
+    outputs.add(new DataPos(0, 0));
+    outputs.addAll(payloadOutputs);
     PhysicalOperator end = top.create(join, next, types, outputs, probeDescriptor);
     List<PhysicalOperator> above = new ArrayList<>();
     for (PhysicalOperator operator = end;

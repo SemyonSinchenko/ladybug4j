@@ -220,3 +220,18 @@ A probe in the streamed root pipeline over a repeatable storage source SHALL dri
 #### Scenario: No pass after the consumer closed
 - **WHEN** a pass ends after the consumer closed the stream or after a worker failed
 - **THEN** the stream refuses the next pass and production ends; starting a pass before the previous one ended fails as a defect
+
+### Requirement: Batched flat matches
+A probe whose join `BatchFlatMatches` marked, with flat probe keys and every build payload in the join's unflat new group, SHALL emit a flat probe tuple's matches as that group, up to a batch of them per output batch, each exactly once, and count no flattened row. Left, mark and count joins, and joins with a list payload, SHALL keep one match per batch.
+
+#### Scenario: Batched flat matches
+- **WHEN** flat probe keys of an inner join marked by `BatchFlatMatches` match several build tuples each, at 1 and 4 workers
+- **THEN** the probe emits at most one batch per probe tuple, the match count equals the unmarked plan's, no flattened row is counted, and the rows equal the unmarked plan's
+
+#### Scenario: More matches than a batch holds
+- **WHEN** a batched probe with a payload of every value form probes a key that repeats on the build side past one batch's capacity, and keys that repeat a few times or miss
+- **THEN** the repeated key's matches fill one full batch and then one partial batch, every other matching tuple takes one batch, every match and payload equals the one-match-per-batch probe's, and no native allocation is made per batch
+
+#### Scenario: Batched flat matches equal the reference
+- **WHEN** every implemented fragment of the 30 benchmark plans is optimized with `BatchFlatMatches` and run at 1 and 4 workers
+- **THEN** each equals the row reference interpreter, and some fragment's probe is `batched`

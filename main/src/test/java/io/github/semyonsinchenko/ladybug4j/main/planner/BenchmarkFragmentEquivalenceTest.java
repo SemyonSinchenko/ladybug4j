@@ -8,6 +8,8 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
 import io.github.semyonsinchenko.ladybug4j.main.testing.BenchmarkData;
+import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.FactorizationGroup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
@@ -86,8 +88,13 @@ public class BenchmarkFragmentEquivalenceTest {
   /** The fragments of {@code text}'s optimized plan, labelled with {@code name}, in pre-order. */
   public static List<Fragment> fragments(
       PipelineFixture fixture, int query, String name, String text) {
+    return fragments(fixture, query, name, text, PassSequence.nativeOrder());
+  }
+
+  private static List<Fragment> fragments(
+      PipelineFixture fixture, int query, String name, String text, PassSequence sequence) {
     List<Fragment> fragments = new ArrayList<>();
-    LogicalPlan plan = fixture.optimize(text);
+    LogicalPlan plan = fixture.optimize(text, sequence);
     collect(query, name, plan, plan.root(), fragments);
     return fragments;
   }
@@ -218,6 +225,37 @@ public class BenchmarkFragmentEquivalenceTest {
     }
     assertTrue(generated > 0, status.toString());
     golden("benchmark-codegen-status.txt", status.toString());
+  }
+
+  /**
+   * With the opt-in rule {@code BatchFlatMatches} (optimizer rules spec "Batch flat matches rule"),
+   * every fragment still equals the reference interpreter, and some flat probe batches its matches.
+   */
+  @Test
+  void batchedFlatMatchesKeepEveryFragmentEqualToTheReferenceInterpreter() {
+    PassSequence rule = OptimizerRules.of(List.of("BatchFlatMatches"), List.of()).sequence();
+    int batched = 0;
+    for (int query = 1; query <= 30; query++) {
+      for (Fragment fragment :
+          fragments(
+              fixture,
+              query,
+              "q%02d".formatted(query),
+              PipelineFixture.benchmarkQuery(query),
+              rule)) {
+        PhysicalPlan plan = fixture.mapFragment(fragment.root());
+        if (plan.explain().contains(" batched")) {
+          batched++;
+        }
+        List<String> expected = reference(fragment.root());
+        for (int threads : new int[] {1, 4}) {
+          PipelineFixture.Run run =
+              fixture.executeInAllModes(plan, ExecutionOptions.withThreads(threads));
+          assertEquals(expected, rendered(run), fragment.label() + " with " + threads + " workers");
+        }
+      }
+    }
+    assertTrue(batched > 0, "no fragment batches flat matches");
   }
 
   @Test

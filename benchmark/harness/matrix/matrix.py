@@ -52,7 +52,7 @@ JFC = REPO / "benchmark/perf/ladybug4j.jfc"
 CPU_ROOT = Path("/sys/devices/system/cpu")
 ENGINES = ("native", "ladybug4j")
 MODES = ("interpreted", "eager", "tiered", "adaptive")
-PROFILE_TOOLS = ("asprof-cpu", "asprof-alloc", "perf-native", "native-profile", "jfr")
+PROFILE_TOOLS = ("asprof-cpu", "asprof-wall", "asprof-alloc", "perf-native", "native-profile", "jfr")
 # Floors of every plan's windows: both sides of a ratio use the plan's windows, never less.
 FLOOR_WARMUP_MILLIS = harness_config.get("matrix.floor.warmupMinMillis")
 FLOOR_RUNS = harness_config.get("matrix.floor.runs")
@@ -450,12 +450,14 @@ def worker_pid(root: int, engine: str) -> int | None:
 
 
 def attach(context: Context, engine: str, tool: str, pid: int, seconds: int, out_base: Path) -> None:
-    if tool == "asprof-cpu" or tool == "asprof-alloc":
+    if tool in ("asprof-cpu", "asprof-wall", "asprof-alloc"):
         asprof = Path(context.plan.get("asyncProfiler", str(Path.home() / "async-profiler-4.6-linux-x64")))
-        event = "cpu" if tool == "asprof-cpu" else "alloc"
+        event = tool.removeprefix("asprof-")
         target = out_base.with_suffix(f".{event}.collapsed")
         command = [str(asprof / "bin/asprof"), "-d", str(seconds), "-e", event, "-i",
-                   "1ms" if event == "cpu" else "512k", "-o", "collapsed", "-f", str(target), str(pid)]
+                   "512k" if event == "alloc" else "1ms", "-o", "collapsed", "-f", str(target)]
+        # Wall samples per thread, so idle workers and serial phases show as their own roots.
+        command += ["-t", str(pid)] if event == "wall" else [str(pid)]
     elif tool == "perf-native":
         target = out_base.with_suffix(".perf.data")
         command = ["perf", "record", "-F", "1999", "-p", str(pid), "-o", str(target), "--", "sleep", str(seconds)]

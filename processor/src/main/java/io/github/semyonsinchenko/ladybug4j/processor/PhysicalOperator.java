@@ -89,6 +89,19 @@ public interface PhysicalOperator {
     return false;
   }
 
+  /**
+   * Re-cuts the morsels of this source's installed shared state for {@code workers} workers of a
+   * pipeline that may expand: a source handing out fewer morsels than {@code workers} splits them
+   * into about {@link Pipeline#SLICES_PER_WORKER} pieces per worker of at least {@code minimumRows}
+   * rows each, every source row still in exactly one piece. Called on the coordinator after the
+   * shared state is installed and before any worker starts; a source that cannot split keeps its
+   * morsels. Returns the morsels the source hands out afterwards, or {@code workers} for a source
+   * that does not count them: the pipeline starts no more workers than that.
+   */
+  default int splitMorsels(ExecutionContext context, int workers, int minimumRows) {
+    return workers;
+  }
+
   /** Creates the per-execution shared state, or {@link OperatorSharedState#NONE}. */
   default OperatorSharedState createSharedState(ExecutionContext context) {
     return OperatorSharedState.NONE;

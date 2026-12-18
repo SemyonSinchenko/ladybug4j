@@ -62,6 +62,8 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
   private final long limit;
   private final boolean recording;
   private final boolean forceEnumeration;
+  // Every consumer depends on the set of rows only: emit each level entry once, not once per walk.
+  private final boolean distinctWalks;
   private final boolean inputNodeMasked;
   private final boolean outputNodeMasked;
   private final boolean emptyPattern;
@@ -205,6 +207,64 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       String description,
       TimeRespecting timeRespecting,
       Shortest shortest) {
+    this(
+        id,
+        graph,
+        nodeTables,
+        boundTableIds,
+        outputTableIds,
+        lowerBound,
+        upperBound,
+        limit,
+        recording,
+        forceEnumeration,
+        inputNodeMasked,
+        outputNodeMasked,
+        emptyPattern,
+        trackPath,
+        reversePath,
+        semantic,
+        stepPredicates,
+        names,
+        layouts,
+        description,
+        timeRespecting,
+        shortest,
+        false);
+  }
+
+  /**
+   * The constructor of every form, with {@code distinctWalks}: a plain walk (not recording, not
+   * time-respecting, no shortest search) whose consumers depend on the set of its rows only emits
+   * each level entry once and runs the frontier without multiplicity.
+   */
+  RecursiveExtend(
+      int id,
+      RecursiveGraph graph,
+      NodeTableSource[] nodeTables,
+      long[] boundTableIds,
+      long[] outputTableIds,
+      int lowerBound,
+      int upperBound,
+      long limit,
+      boolean recording,
+      boolean forceEnumeration,
+      boolean inputNodeMasked,
+      boolean outputNodeMasked,
+      boolean emptyPattern,
+      boolean trackPath,
+      boolean reversePath,
+      PathSemantic semantic,
+      ExpressionDescription[] stepPredicates,
+      List<String> names,
+      List<VectorLayout> layouts,
+      String description,
+      TimeRespecting timeRespecting,
+      Shortest shortest,
+      boolean distinctWalks) {
+    if (distinctWalks
+        && (recording || forceEnumeration || timeRespecting != null || shortest != null))
+      throw new IllegalArgumentException("distinct walks require a plain, non-recording walk");
     if (shortest != null && (timeRespecting != null || (!recording && !emptyPattern)))
       throw new IllegalArgumentException("a shortest search records paths and is not temporal");
     if (shortest != null
@@ -239,6 +299,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
     this.limit = limit;
     this.recording = recording;
     this.forceEnumeration = forceEnumeration;
+    this.distinctWalks = distinctWalks;
     this.inputNodeMasked = inputNodeMasked;
     this.outputNodeMasked = outputNodeMasked;
     this.emptyPattern = emptyPattern;
@@ -600,7 +661,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
               shortest != null
                   ? io.github.semyonsinchenko.ladybug4j.graph.Activation.FIRST_VISIT
                   : io.github.semyonsinchenko.ladybug4j.graph.Activation.WALK,
-              !operator.enumerating(),
+              !operator.enumerating() && !operator.distinctWalks,
               operator.enumerating(),
               List.of(),
               operator.upperBound());
@@ -871,7 +932,9 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
     private void walk(LevelRunner runner, WorkerContext coordinator) {
       MemoryGovernor governor = coordinator.governor();
       MemoryScope scope = coordinator.scope();
-      try (DataChunk source = sourceChunk(governor, scope, false);
+      // Distinct walks run without multiplicities, so their sources carry no multiplicity column.
+      boolean withoutMultiplicity = operator.distinctWalks;
+      try (DataChunk source = sourceChunk(governor, scope, withoutMultiplicity);
           DataChunk frontier = idChunk(governor, scope);
           Emitter emitter = new Emitter(governor, scope, runner)) {
         long[] multiplicities = new long[capacity];
@@ -885,7 +948,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
             runner,
             source,
             (table, offset) -> {
-              fillSource(source, table, offset, false);
+              fillSource(source, table, offset, withoutMultiplicity);
               runtime.run(source, runner, runner.control(), sink);
             });
         // A walk does not enumerate: each emitted row is one walk of the multiset.
@@ -909,7 +972,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
           long tableId = ids.tableIdAt(i);
           long offset = ids.offsetAt(i);
           if (!allows(tableId, offset)) continue;
-          long multiplicity = multiplicities[i];
+          long multiplicity = operator.distinctWalks ? 1 : multiplicities[i];
           for (long copy = 0; copy < multiplicity; copy++) {
             if (!emitter.append(
                 runtime.sourceTableId(), runtime.sourceOffset(), tableId, offset, level)) {
@@ -1081,12 +1144,12 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
 
     /** The one-row source chunk: an ID, then the multiplicity when the run tracks it. */
     private static DataChunk sourceChunk(
-        MemoryGovernor governor, MemoryScope scope, boolean recording) {
+        MemoryGovernor governor, MemoryScope scope, boolean withoutMultiplicity) {
       DataChunk chunk = DataChunk.create(1, governor, scope);
       chunk.setVector(
           0,
           ValueVector.allocate(VectorLayout.internalId(false), 1, chunk.state(), governor, scope));
-      if (!recording) {
+      if (!withoutMultiplicity) {
         chunk.setVector(
             1,
             ValueVector.allocate(
@@ -1095,10 +1158,10 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       return chunk;
     }
 
-    private void fillSource(DataChunk source, int table, long offset, boolean recording) {
+    private void fillSource(DataChunk source, int table, long offset, boolean withoutMultiplicity) {
       source.reset(1);
       source.vector(0).openWriteView(0, 1).setId(0, nodeTableIds[table], offset);
-      if (!recording) {
+      if (!withoutMultiplicity) {
         source.vector(1).openWriteView(0, 1).setLong(0, 1);
       }
     }

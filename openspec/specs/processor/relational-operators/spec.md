@@ -324,3 +324,10 @@ A path value or graph list SHALL be carried through ORDER BY, top-k, SKIP, and L
 #### Scenario: Quantifier filter
 - **WHEN** `MATCH p = (a:P)-[:KNOWS*1..3]->(b:P) WHERE a.id = 0 AND all(r IN rels(p) WHERE r.w > 2) RETURN b.id, length(p)` runs
 - **THEN** the result equals enumerating every walk and keeping those whose relationships all have `w > 2`, and the profile reports more enumerated than emitted paths when some fail
+
+### Requirement: Distinct walks of a recursive extend
+A `RECURSIVE_EXTEND` mapped from an extend marked with distinct walks SHALL emit each (source, destination, length) of its walk multiset at or above the lower bound exactly once, run its frontier without walk multiplicities, and print `distinct-walks` in its description; a recording, time-respecting or shortest-path extend MUST NOT carry the mark.
+
+#### Scenario: Each level entry once
+- **WHEN** a distinct-walks extend over a graph with cycles, parallel edges and self loops runs with bounds 0..2, 1..1, 1..3 and 2..3
+- **THEN** its rows are exactly the distinct (source, destination, length) triples of the multiplicity walk's rows, each once

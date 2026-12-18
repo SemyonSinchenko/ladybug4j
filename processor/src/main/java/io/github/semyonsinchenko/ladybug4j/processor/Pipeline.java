@@ -34,10 +34,13 @@ public final class Pipeline {
 
   /**
    * The divisor of {@code rowsPerWorker} for a pipeline that may expand: the default 16,384 rows
-   * become 2,048, one aligned node-scan morsel, so a small source that fans out still feeds a
-   * worker per morsel.
+   * become 128, so a source of a few thousand rows that fans out (LSQB q3: 1,343 cities, 1.08
+   * million joined rows) runs on every thread; its source splits its morsels to match.
    */
-  static final int EXPANDING_WORK_DIVISOR = 8;
+  static final int EXPANDING_WORK_DIVISOR = 128;
+
+  /** The pieces per worker a small source of an expanding pipeline splits its morsels into. */
+  static final int SLICES_PER_WORKER = 4;
 
   Pipeline(
       int id,
@@ -169,9 +172,10 @@ public final class Pipeline {
    * The number of workers a task of this pipeline starts once its source's shared state exists:
    * with {@code work}, the rows the source's morsels cover, {@code ceil(work / W)} capped by {@link
    * #workerCount(ExecutionOptions)}, at least one; a negative {@code work}, a source that cannot
-   * tell, keeps the bound. {@code W} is {@code rowsPerWorker}, and an eighth of it for a pipeline
-   * with an operator that may emit more rows than it reads, whose work grows with the fan-out
-   * rather than the source rows (LSQB q6: 11,000 source persons, 1.67 billion rows).
+   * tell, keeps the bound. {@code W} is {@code rowsPerWorker}, and {@code 1/}{@value
+   * #EXPANDING_WORK_DIVISOR} of it for a pipeline with an operator that may emit more rows than it
+   * reads, whose work grows with the fan-out rather than the source rows (LSQB q6: 11,000 source
+   * persons, 1.67 billion rows).
    */
   int workerCount(ExecutionOptions options, long work) {
     int bound = workerCount(options);
@@ -184,6 +188,22 @@ public final class Pipeline {
             : options.rowsPerWorker();
     long needed = work / rowsPerWorker + (work % rowsPerWorker == 0 ? 0 : 1);
     return (int) Math.max(1, Math.min(bound, needed));
+  }
+
+  /**
+   * Lets the source of a pipeline that may expand split its morsels for {@code workers} workers
+   * (see {@link PhysicalOperator#splitMorsels}); a piece holds at least half the expanding rows per
+   * worker. Returns the workers to start: {@code workers}, capped by the morsels the source hands
+   * out afterwards, at least one. Called after the source's shared state is installed, before any
+   * worker starts.
+   */
+  int splitSourceMorsels(ExecutionContext context, int workers) {
+    if (!expands || workers <= 1) {
+      return workers;
+    }
+    int minimumRows = Math.max(1, context.options().rowsPerWorker() / EXPANDING_WORK_DIVISOR / 2);
+    int morsels = source().splitMorsels(context, workers, minimumRows);
+    return Math.max(1, Math.min(workers, morsels));
   }
 
   /** Whether an operator after the source may emit more rows than it reads. */

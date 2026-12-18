@@ -251,6 +251,41 @@ class RecursiveExtendTest {
     }
   }
 
+  /**
+   * A distinct-walks extend emits every (source, destination, length) of the walk multiset once,
+   * and reaches every level entry the multiplicity walk reaches.
+   */
+  @Test
+  void distinctWalksEmitEachLevelEntryOnce() throws Exception {
+    try (InMemoryTables tables = cyclicGraph().build()) {
+      for (int[] bounds : new int[][] {{0, 2}, {1, 1}, {1, 3}, {2, 3}}) {
+        Map<String, Long> walks =
+            counts(rows(tables, bounds[0], bounds[1], false, false, PathSemantic.WALK));
+        Map<String, Long> once = new TreeMap<>();
+        for (String entry : walks.keySet()) {
+          once.put(entry, 1L);
+        }
+        try (Run run =
+            run(
+                tables,
+                bounds[0],
+                bounds[1],
+                false,
+                false,
+                PathSemantic.WALK,
+                Long.MAX_VALUE,
+                false,
+                null,
+                null,
+                null,
+                null,
+                true)) {
+          assertEquals(once, counts(run.rows), "distinct walks " + Arrays.toString(bounds));
+        }
+      }
+    }
+  }
+
   @Test
   void trailAndAcyclicMatchReference() throws Exception {
     try (InMemoryTables tables = cyclicGraph().build()) {
@@ -508,6 +543,36 @@ class RecursiveExtendTest {
       long[] outputMask,
       long[] pathMask,
       ExpressionDescription predicate) {
+    return run(
+        tables,
+        lowerBound,
+        upperBound,
+        recording,
+        forceEnumeration,
+        semantic,
+        limit,
+        emptyPattern,
+        inputMask,
+        outputMask,
+        pathMask,
+        predicate,
+        false);
+  }
+
+  private static Run run(
+      InMemoryTables tables,
+      int lowerBound,
+      int upperBound,
+      boolean recording,
+      boolean forceEnumeration,
+      PathSemantic semantic,
+      long limit,
+      boolean emptyPattern,
+      long[] inputMask,
+      long[] outputMask,
+      long[] pathMask,
+      ExpressionDescription predicate,
+      boolean distinctWalks) {
     NodeTableSource node = tables.nodeTable("N");
     int nodeCount = Math.toIntExact(node.cardinality());
     List<Integer> columns = new ArrayList<>();
@@ -538,11 +603,16 @@ class RecursiveExtendTest {
             inputMask != null,
             outputMask != null,
             emptyPattern,
+            false,
+            false,
             semantic,
             predicates,
             NAMES,
             LAYOUTS,
-            "test recursive extend");
+            "test recursive extend",
+            null,
+            null,
+            distinctWalks);
     List<Pipeline> pipelines = new ArrayList<>();
     List<PhysicalOperator> operators = new ArrayList<>();
     operators.add(recursive);
