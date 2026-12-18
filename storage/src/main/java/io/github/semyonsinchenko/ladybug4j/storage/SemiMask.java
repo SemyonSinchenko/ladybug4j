@@ -249,6 +249,33 @@ public final class SemiMask implements AutoCloseable {
   }
 
   /**
+   * The first masked offset inside {@code [start, end)}, or {@code -1}; word at a time, with no
+   * allocation, so a scan can jump over a sparse mask's empty windows.
+   */
+  public long nextMasked(long start, long end) {
+    long from = Math.max(0, start);
+    long to = Math.min(end, maxOffset + 1);
+    if (from >= to) {
+      return -1;
+    }
+    int firstWord = (int) (from >>> 6);
+    int lastWord = (int) ((to - 1) >>> 6);
+    for (int word = firstWord; word <= lastWord; word++) {
+      long bits = word(word);
+      if (word == firstWord) {
+        bits &= -1L << (from & 63);
+      }
+      if (word == lastWord) {
+        bits &= -1L >>> (63 - ((to - 1) & 63));
+      }
+      if (bits != 0) {
+        return ((long) word << 6) + Long.numberOfTrailingZeros(bits);
+      }
+    }
+    return -1;
+  }
+
+  /**
    * Whether any offset inside {@code [start, end)} is masked; a word-at-a-time range test with no
    * allocation, for the scan-side morsel pre-check.
    */

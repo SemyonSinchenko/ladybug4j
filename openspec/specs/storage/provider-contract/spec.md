@@ -41,7 +41,7 @@ Node and relationship scans SHALL apply checkpointed committed visibility (per-v
 - **THEN** it fails with the stable unsupported-feature diagnostic before any read
 
 ### Requirement: Selection and semi-mask intersection
-A node scan SHALL accept pushed column predicates and an enabled semi mask, intersect them with committed visibility, and use chunked-group merged statistics (zone maps) to skip whole chunked groups before any page read. A range whose mask holds no masked offset MUST be skipped without column I/O, and predicate-driven scans MUST agree with native results.
+A node scan SHALL accept pushed column predicates and an enabled semi mask, intersect them with committed visibility, and use chunked-group merged statistics (zone maps) to skip whole chunked groups before any page read. A range whose mask holds no masked offset MUST be skipped without column I/O, the scan moving from it straight to the next masked offset, and predicate-driven scans MUST agree with native results.
 
 #### Scenario: Zone-map skip avoids decoding
 - **WHEN** a scan carries a pushed predicate proven false by a chunked group's merged statistics
@@ -50,6 +50,10 @@ A node scan SHALL accept pushed column predicates and an enabled semi mask, inte
 #### Scenario: Semi-mask restricts output
 - **WHEN** a scan runs with an enabled semi mask covering a subset of offsets, and a morsel range contains no masked offset
 - **THEN** only masked rows are emitted, matching native output for the same predicate set, and no column page is read for the empty range, with the skip counted
+
+#### Scenario: A sparse mask is jumped over
+- **WHEN** a scan of 9,000 rows runs with a semi mask of one to four offsets, at window edges, anywhere, and at the last row
+- **THEN** it emits exactly the masked rows, each once and in offset order
 
 ### Requirement: Scan accounting
 Every node and relationship scan SHALL count its I/O and copies (pages read and skipped with reason, chunked groups and segments skipped, bytes read, decompressed, and copied with a stable copy reason, values decoded, morsels or batches emitted, rows dropped by visibility, selection, masks, or predicates) and expose the counters per scan and in inspection reports. Repeated identical scans MUST report identical counters, and no copy SHALL go uncounted.

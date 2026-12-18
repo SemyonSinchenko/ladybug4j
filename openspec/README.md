@@ -174,7 +174,7 @@ Changes run strictly one at a time, in the order of this table (ordered on 2026-
 | 043 | `043-cut-one-row-batch-decode-and-view-costs` (archived 2026-12-18) | G1 parity (placed 2026-12-17) |
 | 044 | `044-deduplicate-and-parallelize-recursive-expansion` (archived 2026-12-18) | G1 parity (placed 2026-12-17) |
 | 045 | `045-scale-intersection-plans-across-workers` (archived 2026-12-18) | G1/G2 plans (placed 2026-12-17) |
-| 046 | `046-cost-lookup-joins-with-index-access` | G1/G2 plans (placed 2026-12-18) |
+| 046 | `046-cost-lookup-joins-with-index-access` (archived 2026-12-18) | G1/G2 plans (placed 2026-12-18) |
 | 047 | `047-group-by-node-id-before-join-order` | G1/G2 plans (placed 2026-12-18) |
 | 048 | `048-implement-count-rel-table` | G1/G2 plans (placed 2026-12-18) |
 | 049 | `049-aggregate-small-key-domains-without-hashing` | G1/G2 plans (placed 2026-12-18) |
@@ -220,7 +220,7 @@ Changes run strictly one at a time, in the order of this table (ordered on 2026-
 
 Each draft lists the revisit candidates the 2026-12 audit found for its area: decisions rejected on parity grounds or on narrow measurements, and follow-ups that earlier changes left as free text.
 
-Unplaced drafts (split from changes 002 and 003 on 2026-12-13; the maintainer places them in the order table): `031-slim-native-fixtures`, `032-consolidate-query-test-harnesses`, `033-split-large-classes-and-hot-method-rules`; from changes 005 and 006 (2026-12-14): `035-complete-benchmark-matrix-coverage`, `036-extend-scenario-workloads`. Drafts 046-071 were placed after 045 and before 014 on 2026-12-18 (maintainer: execution and memory-model work runs before the public-API refactoring).
+Unplaced drafts (split from changes 002 and 003 on 2026-12-13; the maintainer places them in the order table): `031-slim-native-fixtures`, `032-consolidate-query-test-harnesses`, `033-split-large-classes-and-hot-method-rules`; from changes 005 and 006 (2026-12-14): `035-complete-benchmark-matrix-coverage`, `036-extend-scenario-workloads`. Drafts 046-071 were placed after 045 and before 014 on 2026-12-18 (maintainer: execution and memory-model work runs before the public-API refactoring). From change 046 (2026-12-18): `072-look-up-a-small-build-side-instead-of-hashing`.
 
 Removed on 2026-12-11: `143-add-planning-time-budget` (its measured problem, cold prepare, moved to 029), `155-measure-ldbc-parity-gate` (parity gate retired; per-query attribution moved to 005), `159-plan-relation-predicates-across-groups` (candidate C3 of 013-4), `200`-`204` (graph-algorithm framework, projected graphs, PageRank/WCC, SCC/k-core/Louvain, layout view).
 

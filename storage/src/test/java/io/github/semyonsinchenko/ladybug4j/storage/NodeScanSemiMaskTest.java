@@ -102,6 +102,64 @@ class NodeScanSemiMaskTest {
     }
   }
 
+  /**
+   * A sparse mask's empty windows are jumped over to the next masked offset: every masked row is
+   * still emitted exactly once, in order, for masks of a few offsets anywhere in the table, at
+   * window edges, and at the table's last row.
+   */
+  @Test
+  void sparseMasksEmitEveryMaskedRowOnceInOrder() {
+    int rows = 9000;
+    long[] values = new long[rows];
+    for (int i = 0; i < rows; i++) {
+      values[i] = i;
+    }
+    SyntheticScanTable.Opened opened =
+        SyntheticScanTable.named("sparse")
+            .column(
+                "v",
+                SyntheticScanTable.INT64_TYPE,
+                values,
+                null,
+                SyntheticScanTable.SegmentCodec.BITPACKED)
+            .build(tempDir);
+    java.util.Random random = new java.util.Random(20_261_218L);
+    try (PageFile file = opened.file();
+        opened) {
+      NodeTable table = opened.table();
+      for (int round = 0; round < 12; round++) {
+        SemiMask mask = TestSemiMasks.create(table.cardinality() - 1);
+        java.util.TreeSet<Long> expected = new java.util.TreeSet<>();
+        long[] edges = {0, 2047, 2048, 4095, 4096, 8191, 8192, rows - 1};
+        expected.add(edges[round % edges.length]);
+        for (int i = 0; i < round % 4; i++) {
+          expected.add((long) random.nextInt(rows));
+        }
+        for (long offset : expected) {
+          mask.mask(offset);
+        }
+        mask.enable();
+        try (NodeTableScanState scan =
+            TestReads.scan(
+                table, List.of(0, NodeTable.INTERNAL_ID_COLUMN_ID), new HashMap<>(), mask)) {
+          DataChunk chunk = chunkFor(scan);
+          try {
+            List<Long> emitted = new java.util.ArrayList<>();
+            while (scan.next(chunk)) {
+              for (int i = 0; i < chunk.rowCount(); i++) {
+                emitted.add(chunk.vector(1).getId(i).offset());
+                assertEquals(chunk.vector(1).getId(i).offset(), chunk.vector(0).getLong(i));
+              }
+            }
+            assertEquals(List.copyOf(expected), emitted, "round " + round);
+          } finally {
+            chunk.close();
+          }
+        }
+      }
+    }
+  }
+
   @Test
   void emptyMaskRangeSkipsPagesWithCountedSkips() {
     int rows = 5000;

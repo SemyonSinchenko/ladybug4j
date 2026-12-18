@@ -2437,3 +2437,18 @@ Scope: AWS c7i.4xlarge, C1E and C6 disabled, warm, interpreted; LSQB SF1 on host
 | LSQB q6 | 121.7 | 120.9 | 257.1 | 70.5 | 47.6 | 133.3 |
 
 LSQB geomean head/base 0.895 (t4) / 0.815 (t8), head/native 1.080 / 0.981, noise 0.995. LDBC SF1 regression set head/base 0.984 / 0.990 (noise 1.049; q30 0.827 at t8). First version (slices under sampled scan predicates): LDBC q06 wrong rows at t8 (6 of 100,000 executions) and q06/q15/q22 1.4-2.0x slower at t8; counting a semi mask's offsets as exact work: LDBC q04 1.40x at t4 (4 workers -> 1).
+
+### 046 — lookup join over a filtered inner (prototype, not kept); semi-masked scan jumps (2026-12-18)
+Scope: AWS c7i.4xlarge host A, C1E and C6 disabled, LDBC SF1, warm (8 s warm-up, 8 s measured, median per run), 2 interleaved rounds, ms; base = the 045 tree.
+
+| query | t1 base | t1 lookup | t8 base | t8 lookup | real probes |
+|---|---|---|---|---|---|
+| q04 | 0.247 | 0.098 | 0.204 | 0.114 | 28 |
+| q29 | 0.166 | 0.109 | 0.213 | 0.114 | 17 |
+| q25 | 0.251 | 0.220 | 0.290 | 0.230 | 99 |
+| q08 | 0.425 | 0.767 | 0.420 | 0.386 | 732 |
+| q02 | 0.430 | 2.264 | 0.369 | 2.375 | 2,364 |
+| q12 | 3.828 | 5.435 | 1.173 | 5.791 | 3,229 |
+| s-ic03 | 535.6 | 445.6 | 228.5 | 261.4 | 280,824 |
+
+Kept jump, matrix, 2 interleaved rounds, head/045 geomean: LDBC SF1 regression set (host A) 0.995 / 0.983 at 1 / 8 workers, noise 0.978; LSQB SF1 (host C) 1.005 / 1.002, noise 0.991, head/native 1.251 / 0.977.

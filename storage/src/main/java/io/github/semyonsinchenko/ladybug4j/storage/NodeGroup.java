@@ -122,6 +122,25 @@ public final class NodeGroup {
   }
 
   /**
+   * Moves the row cursor past the window it holds, which has no masked offset, to the next masked
+   * offset of the chunked group ending at row {@code chunkEnd}, or to the group's end: a sparse
+   * mask's empty windows cost one word scan instead of one metadata pass each. The skipped windows
+   * count their projected pages, one batch at a time, as if each had been checked.
+   *
+   * @param groupBase the absolute node offset of this node group's row 0
+   */
+  private static void skipToNextMasked(
+      NodeGroupScanState state, SemiMask mask, long groupBase, long chunkEnd) {
+    long end = Math.min(chunkEnd, state.scanEndRow);
+    long next = mask.nextMasked(groupBase + state.nextRowToScan, groupBase + end);
+    long target = next < 0 ? end : next - groupBase;
+    long batches = (target - state.nextRowToScan + state.batchCapacity - 1) / state.batchCapacity;
+    state.metrics.recordPagesSkipped(
+        ScanMetrics.SkipReason.SEMI_MASK_EMPTY, batches * state.projectedPageCount());
+    state.nextRowToScan = target;
+  }
+
+  /**
    * Scans the next morsel of at most {@code state.batchCapacity} rows, native {@code
    * DEFAULT_VECTOR_CAPACITY}, into {@code output} as one dense batch and returns its row count, or
    * {@code -1} when the node group is exhausted. Advances the state's chunked-group and row
@@ -156,9 +175,7 @@ public final class NodeGroup {
       if (mask != null) {
         long morselStart = startNodeOffset + rowIdxInChunk;
         if (!mask.anyMasked(morselStart, morselStart + numRowsToScan)) {
-          state.metrics.recordPagesSkipped(
-              ScanMetrics.SkipReason.SEMI_MASK_EMPTY, state.projectedPageCount());
-          state.nextRowToScan += numRowsToScan;
+          skipToNextMasked(state, mask, morselStart - state.nextRowToScan, chunkEnd);
           continue;
         }
       }
