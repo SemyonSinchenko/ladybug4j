@@ -2403,6 +2403,14 @@
     },
     {
       "area": "optimizer",
+      "contract": "UniqueKeysByMultiplicity",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-optimizer-rule-unique-keys-by-multiplicity",
+      "ownership": [],
+      "supportedScope": "opt-in rule, off by default, before FactorizationRewriter: a hash join whose node-ID build key comes from an extension over one relationship table declared ONE on its bound side, out of unique bound nodes, keeps its probe key unflat and puts every build column in the probe key's group; the build verifies the claim and fails on data that breaks the declaration; preserves results"
+    },
+    {
+      "area": "optimizer",
       "contract": "OptimizerRules",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-optimizer-rules",
@@ -3164,10 +3172,10 @@
     {
       "area": "processor",
       "contract": "CountRelTable",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-count-rel-table",
-      "ownership": [],
-      "supportedScope": ""
+      "ownership": ["EXECUTION_GLOBAL", "IMMUTABLE_PLAN"],
+      "supportedScope": "keyless COUNT(*) or COUNT(rel._ID) of one unfiltered extension from a property-free node scan: the sum of the bound nodes' visible degrees over the relationship tables whose ends the pattern binds, read from CSR list lengths, parallel by bound offsets; a count outside INT64 fails"
     },
     {
       "area": "processor",

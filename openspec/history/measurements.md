@@ -2452,3 +2452,64 @@ Scope: AWS c7i.4xlarge host A, C1E and C6 disabled, LDBC SF1, warm (8 s warm-up,
 | s-ic03 | 535.6 | 445.6 | 228.5 | 261.4 | 280,824 |
 
 Kept jump, matrix, 2 interleaved rounds, head/045 geomean: LDBC SF1 regression set (host A) 0.995 / 0.983 at 1 / 8 workers, noise 0.978; LSQB SF1 (host C) 1.005 / 1.002, noise 0.991, head/native 1.251 / 0.977.
+
+### 047 — aggregate keys withheld from join order (2026-12-19)
+Scope: AWS c7i.4xlarge host A, C1E and C6 disabled, LDBC SNB SF1, warm, interpreted, 2 interleaved rounds, medians of per-fork medians in ms; 1 worker on CPUs 2,3, 8 workers on 0-15. Head = 047 with `AggregateKeysByNodeId`; base = the 046 tree with the rule; off = 047 without the rule. Noise twin geomean 1.00.
+
+| query | workers | native | off | base | head | head/base |
+|---|---|---|---|---|---|---|
+| bi04 | 1 | 1,464 | 3,229 | 2,138 | 1,530 | 0.72 |
+| bi04 | 8 | 235 | 632 | 420 | 222 | 0.53 |
+| bi02 | 1 | 77.0 | 156 | 84.0 | 83.8 | 1.00 |
+| bi02 | 8 | 14.3 | 26.8 | 18.0 | 17.9 | 1.00 |
+| ic04 | 1 | 28.5 | 70.8 | 20.9 | 20.8 | 0.99 |
+| ic04 | 8 | 13.8 | 29.3 | 15.8 | 15.9 | 1.00 |
+| q19 | 1 | 2.16 | 2.54 | 2.29 | 2.32 | 1.01 |
+| q19 | 8 | 2.17 | 1.73 | 1.48 | 1.49 | 1.01 |
+
+### 048 — direct relationship count (2026-12-19)
+Scope: AWS c7i.4xlarge host B, C1E and C6 disabled, LSQB SF1, warm, interpreted, 2 forks (10 s warm-up, at least 5 s of runs); 1 worker on CPUs 2,3, 8 workers on 0-15; median ms per fork.
+
+| query | 048 t1 | 048 t8 | native |
+|---|---|---|---|
+| `(:Tag)<-[:Message_hasTag_Tag]-(m:Message)` count | 0.136 / 0.136 | 0.145 / 0.148 | 0.012-0.013 |
+| `(:Person)-[:Person_knows_Person]->(:Person)` count | 0.117 / 0.129 | 0.138 / 0.139 | 0.009 |
+| floor `RETURN 1` | 0.050 | 0.053 | |
+| node count `MATCH (t:Tag) RETURN count(*)` | 0.071 | 0.073 | |
+
+### 049 — small key domains skip hashing (2026-12-19)
+Scope: AWS c7i.4xlarge host C, C1E and C6 disabled, warm, interpreted, 4 interleaved rounds, medians of per-fork medians in ms; 1 worker on CPUs 2,3, 8 workers on 0-15; base = the 048 tree; noise twin 0.99 (LDBC shapes) / 1.01 (scenario).
+
+| query | native t1 | base t1 | head t1 | native t8 | base t8 | head t8 |
+|---|---|---|---|---|---|---|
+| edge-group-channel (`INT8`, 4 groups) | 822 | 1,732 | 1,341 | 156 | 245 | 187 |
+| edge-group-city | 478 | 616 | 606 | 61.6 | 84.8 | 86.2 |
+| edge-deep-int | 1,486 | 584 | 584 | 191 | 141 | 141 |
+| bi04 | 1,504 | 3,290 | 3,221 | 243 | 672 | 708 |
+| bi05 | 142 | 56.6 | 56.9 | 30.5 | 9.37 | 9.37 |
+
+A/B per key (same host, two rounds, head/base at 1 / 8 workers): 2 groups 0.82 / 0.82, 16 groups 0.84 / 0.82, 64 groups 0.85 / 0.81, 256 groups 0.84 / 0.85, with nulls 0.81 / 0.77, under a selection 0.80 / 0.85.
+
+### 050 — unique keys by multiplicity, opt-in (2026-12-19)
+Scope: AWS c7i.4xlarge host B, C1E and C6 disabled, LDBC SNB SF1 and shape queries, warm, interpreted, 4 interleaved rounds, medians of per-fork medians in ms; 1 worker on CPUs 2,3, 8 workers on 0-15; on and off in one tree.
+
+| query | native t1 | off t1 | on t1 | native t8 | off t8 | on t8 |
+|---|---|---|---|---|---|---|
+| bi04 | 1,320 | 2,446 | 965 | 224 | 542 | 242 |
+| bi06 | 630 | 759 | 783 | 101 | 108 | 113 |
+| q12 | 9.25 | 3.79 | 3.33 | 2.31 | 1.20 | 1.11 |
+| q02 | 0.493 | 0.511 | 0.564 | 0.321 | 0.390 | 0.410 |
+| q16 | 0.195 | 0.323 | 0.345 | 0.319 | 0.312 | 0.324 |
+
+### 051 — hub lists split across workers (2026-12-20)
+Scope: AWS c7i.4xlarge host A, C1E and C6 disabled, scenario-medium, warm, interpreted, 4 interleaved rounds, medians of per-fork medians in ms; 1 worker on CPUs 2,3, 4 and 8 workers on 0-15; base = the 050 tree; noise 1.00. Earlier designs: per-worker replicas of whole ranges (q19 2.00 against 1.61 ms on host R), replicas by stored-row share (d01 20.1 against 38.9 ms at 8 workers, unchanged at 4).
+
+| query | base t4 | head t4 | native t8 | base t8 | head t8 |
+|---|---|---|---|---|---|
+| hub-sparse-1e-1-d01 | 38.2 | 11.3 | 19.1 | 38.4 | 6.13 |
+| hub-sparse-1e-1-d04 | 65.8 | 17.7 | 45.9 | 64.6 | 8.95 |
+| hub-sparse-1e-1-d16 | 152 | 39.8 | 204 | 153 | 20.8 |
+| hub-topk | 303 | 199 | 427 | 227 | 112 |
+| hub-sparse-1e-3-d04 | 2.92 | 2.93 | 43.5 | 2.92 | 2.93 |
+
+No-harm at 8 workers, host C, 2 rounds, head/base geomean: LDBC SF1 regression set 1.001, LSQB SF1 1.000.

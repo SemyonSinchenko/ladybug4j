@@ -307,6 +307,16 @@ public final class OptimizerContracts {
                 + " preserves results"),
         implemented(
             "optimizer",
+            "UniqueKeysByMultiplicity",
+            "LBJ-optimizer-rule-unique-keys-by-multiplicity",
+            Set.of(),
+            "opt-in rule, off by default, before FactorizationRewriter: a hash join whose node-ID"
+                + " build key comes from an extension over one relationship table declared ONE on"
+                + " its bound side, out of unique bound nodes, keeps its probe key unflat and puts"
+                + " every build column in the probe key's group; the build verifies the claim and"
+                + " fails on data that breaks the declaration; preserves results"),
+        implemented(
+            "optimizer",
             "BatchFlatMatches",
             "LBJ-optimizer-rule-batch-flat-matches",
             Set.of(),

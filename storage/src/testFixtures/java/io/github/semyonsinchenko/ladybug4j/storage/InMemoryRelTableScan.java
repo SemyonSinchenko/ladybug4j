@@ -52,6 +52,9 @@ final class InMemoryRelTableScan implements RelTableScan {
   private int parentDomain;
   private int parentCursor;
   private long resumeRow = -1;
+  private int listSlice;
+  private int listSlices = 1;
+  private long listSliceRows = Long.MAX_VALUE;
 
   private int[] servedParents = new int[Limits.DEFAULT_VECTOR_CAPACITY];
   private long[] prefixOffsets = new long[Limits.DEFAULT_VECTOR_CAPACITY + 1];
@@ -313,6 +316,13 @@ final class InMemoryRelTableScan implements RelTableScan {
       }
       long start = adjacency.listStart[(int) boundOffset];
       long length = adjacency.listStart[(int) boundOffset + 1] - start;
+      if (listSlices > 1) {
+        int slices = RelTableScan.listSlices(length, listSlices, listSliceRows);
+        long from = listSlice >= slices ? length : length * listSlice / slices;
+        long to = listSlice + 1 >= slices ? length : length * (listSlice + 1) / slices;
+        start += from;
+        length = to - from;
+      }
       if (resumeRow < 0) {
         if (length == 0 || (window != null && beginRange(boundOffset, start, length) == 0)) {
           parentCursor++;
@@ -365,6 +375,21 @@ final class InMemoryRelTableScan implements RelTableScan {
     rangeCursor = 0;
     rangeCount = inRange;
     return inRange;
+  }
+
+  @Override
+  public void sliceLists(int slice, int maxSlices, long sliceRows) {
+    if (maxSlices < 1 || slice < 0 || slice >= maxSlices || sliceRows <= 0) {
+      throw new IllegalArgumentException(
+          "list slice " + slice + " of at most " + maxSlices + " by " + sliceRows + " rows");
+    }
+    if (window != null && maxSlices > 1) {
+      throw new IllegalStateException(
+          table.tableName() + ": a scan through a temporal adjacency window is never sliced");
+    }
+    listSlice = slice;
+    listSlices = maxSlices;
+    listSliceRows = sliceRows;
   }
 
   @Override

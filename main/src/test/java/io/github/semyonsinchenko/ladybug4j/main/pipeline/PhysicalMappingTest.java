@@ -110,7 +110,7 @@ class PhysicalMappingTest {
           Map.entry("DISTINCT", "implemented"),
           Map.entry("ORDER_BY", "implemented"),
           Map.entry("ORDER_BY(TOP_K)", "implemented"),
-          Map.entry("COUNT_REL_TABLE", "LBJ-processor-count-rel-table"));
+          Map.entry("COUNT_REL_TABLE", "implemented"));
 
   private static PipelineFixture fixture;
 

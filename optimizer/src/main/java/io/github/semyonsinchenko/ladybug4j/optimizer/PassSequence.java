@@ -85,7 +85,11 @@ public final class PassSequence {
    * with planning cardinality and cost, as reason lines.
    */
   public PassSequence withJoinOrderSubplanTrace() {
-    return replace("JoinOrder", new JoinOrderStep(true));
+    return replace(
+        "JoinOrder",
+        named("JoinOrder") instanceof JoinOrderStep step
+            ? step.withSubplanTrace()
+            : new JoinOrderStep(true, false));
   }
 
   /**
@@ -179,6 +183,11 @@ public final class PassSequence {
     checkpoints.add(index, checkpoints.get(index - 1));
     checkpoints.set(index - 1, null);
     return new PassSequence(inserted, checkpoints);
+  }
+
+  /** The first pass named {@code name}. */
+  OptimizerPass named(String name) {
+    return passes.get(indexOf(name, 0));
   }
 
   private int indexOf(String name, int occurrence) {

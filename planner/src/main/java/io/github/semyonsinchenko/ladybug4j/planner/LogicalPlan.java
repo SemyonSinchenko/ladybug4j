@@ -112,6 +112,18 @@ public final class LogicalPlan {
     return ids[0];
   }
 
+  /**
+   * The estimated cardinality of {@code operator}, or {@code -1} when this plan has no estimates or
+   * the operator does not occupy exactly one position of it.
+   */
+  public long estimatedCardinality(LogicalOperator operator) {
+    int[] ids = positions.get(operator);
+    if (estimates == null || ids == null || ids.length != 1) {
+      return -1;
+    }
+    return estimates.cardinality(ids[0]);
+  }
+
   /** The estimates attached to this plan instance, if any. */
   public Optional<PlanEstimates> estimates() {
     return Optional.ofNullable(estimates);

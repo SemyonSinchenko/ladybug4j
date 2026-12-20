@@ -205,7 +205,7 @@ Hash aggregation and distinct SHALL store a node or relationship value as a payl
 - **THEN** every payload buffer is released and the memory counters return to baseline
 
 ### Requirement: Aggregate profile counters
-Per aggregate and distinct operator, the profile SHALL report input rows, groups emitted, entries stored, directory resets, entries merged at the result source, distinct entries, state bytes by component with the derived state bytes per distinct entry, duplicates merged, workers stopped early at the cap (distinct), and sub-partition passes, plus the spill counters of processor/pipeline-runtime "Operator spill contract".
+Per aggregate and distinct operator, the profile SHALL report input rows, groups emitted, entries stored, directory resets, entries merged at the result source, distinct entries, state bytes by component with the derived state bytes per distinct entry, duplicates merged, workers stopped early at the cap (distinct), batches whose group handles came from a small key domain ("Small key domains skip hashing"), and sub-partition passes, plus the spill counters of processor/pipeline-runtime "Operator spill contract".
 
 #### Scenario: Counters match work
 - **WHEN** a grouped `COUNT(*)` over 1 000 rows in 10 groups, and an uncapped distinct over 1 000 rows with 10 distinct keys, run with one worker and no resets
@@ -251,3 +251,14 @@ When a partition's measured run bytes exceed the result source's room (the opera
 #### Scenario: Depth limit
 - **WHEN** a pass at the deepest level exceeds the room
 - **THEN** the query fails with `LBJ-processor-memory-limit` naming the depth, and no leak or spill file remains
+
+### Requirement: Small key domains skip hashing
+A grouped aggregate with exactly one key whose type bounds it to at most 256 values (`BOOL`, `INT8`, `UINT8`), no payload columns and no `DISTINCT` aggregate SHALL keep, per worker, the group handle of each key value and of the null key as its directory returned it. A batch whose every key already has a handle SHALL take its handles from that table without hashing or probing the directory; any other batch SHALL take the hash path and record its handles. Every handle SHALL be dropped when the worker's directory resets, and a batch during which the directory reset SHALL record none. Results, entries stored, resets and spill behaviour SHALL equal those of the hash path, and the profile SHALL count the batches served from the domain. Domains bounded by planner statistics rather than by the key type are not covered.
+
+#### Scenario: Small typed keys equal their widened keys
+- **WHEN** rows grouped by an `INT8` key holding every value and nulls, by a `UINT8` key, by a nullable `BOOL` key, by a non-null `BOOL` expression, and by a source-node key that is flat over its neighbours run with filters, with 1 worker, 4 workers at one row per worker, and 2 workers with a 16-slot directory
+- **THEN** each result equals the same query grouped by the key cast to `INT64`, which hashes, and every run with the default directory counts batches served from the domain, while the cast queries count none
+
+#### Scenario: Domain batches allocate nothing
+- **WHEN** an aggregate over an `INT8` key with nulls, a `BOOL` key and a flat `INT8` key runs over a short and a long run of batches
+- **THEN** per-thread heap growth per extra batch stays within the allocation budget

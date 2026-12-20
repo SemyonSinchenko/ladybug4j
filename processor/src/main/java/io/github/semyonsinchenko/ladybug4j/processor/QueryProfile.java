@@ -145,6 +145,11 @@ public final class QueryProfile {
     AGGREGATE_GROUPS,
     /** Workers of a capped distinct sink that stopped pulling their input at the cap. */
     AGGREGATE_LIMIT_STOPS,
+    /**
+     * Batches of an aggregate sink whose group handles came from its small key domain ({@link
+     * KeyDomainHandles}) without hashing or probing the directory.
+     */
+    AGGREGATE_KEY_DOMAIN_BATCHES,
     /** Memory bytes of an operator's runs written to spill files. */
     SPILLED_BYTES,
     /** Runs of an operator written to spill files. */

@@ -141,14 +141,11 @@ class PhysicalMappingSideEffectsTest {
     assertNotNull(other);
     // A cross product maps.
     assertNotNull(fixture.mapFragment(new LogicalOperator.CrossProduct(scan, other)));
+    // A direct relationship-table count maps.
     LogicalPlan count = fixture.optimize("MATCH (a:Person)-[:knows]->(b:Person) RETURN count(*)");
-    LogicalOperator countRel =
-        find(count.root(), operator -> operator.type() == LogicalOperatorType.COUNT_REL_TABLE);
-    if (countRel != null) {
-      assertRejectedWithoutSideEffects(countRel, "LBJ-processor-count-rel-table");
-    } else {
-      assertNotNull(fixture.mapFragment(count.root()));
-    }
+    assertNotNull(
+        find(count.root(), operator -> operator.type() == LogicalOperatorType.COUNT_REL_TABLE));
+    assertNotNull(fixture.mapFragment(count.root()));
   }
 
   @Test

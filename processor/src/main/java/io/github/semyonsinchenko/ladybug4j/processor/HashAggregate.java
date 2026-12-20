@@ -306,6 +306,16 @@ final class HashAggregate implements PhysicalOperator {
       this.spill = spill;
     }
 
+    /** Whether an aggregate is DISTINCT: {@link #distinct} holds a table at its position. */
+    boolean anyDistinct() {
+      for (HashTable table : distinct) {
+        if (table != null) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     /** The finished workers' runs move to one archive consumer. */
     @Override
     public void passEnded() {
@@ -408,6 +418,8 @@ final class HashAggregate implements PhysicalOperator {
     private HashTable.WorkerPartitions partitions;
     // The worker's spillable consumer while the sink runs; null without spilling.
     private HashTableConsumer consumer;
+    // The group handles of a single small-domain key without payloads or DISTINCT aggregates.
+    private final KeyDomainHandles domain;
 
     LocalState(WorkerContext worker, OperatorLocalState input) {
       this.worker = worker;
@@ -474,6 +486,10 @@ final class HashAggregate implements PhysicalOperator {
       }
       this.aggregate = created;
       this.cap = distinctLimit.orElse(Long.MAX_VALUE);
+      this.domain =
+          keys.size() == 1 && payloads.isEmpty() && !tables.anyDistinct()
+              ? KeyDomainHandles.of(tables.main.keyType(0))
+              : null;
     }
 
     private boolean flat(int chunkPosition) {
@@ -511,12 +527,12 @@ final class HashAggregate implements PhysicalOperator {
 
     /** One batch; {@code stage}'s parts hash when bound, else the interpreted path. */
     private void consume(AggregateStage stage) {
-      int count = aggregate.prepare(stage == null ? null : stage.groupKeys());
+      int count = aggregate.prepareTuples();
       if (count == 0) {
         return;
       }
       if (consumer != null) {
-        // Preparing hashes the keys into worker scratch; the state grows only after this check.
+        // Preparing reads the keys into worker scratch; the state grows only after this check.
         consumer.checkGrant(count);
       }
       if (stage != null) {
@@ -531,15 +547,38 @@ final class HashAggregate implements PhysicalOperator {
                 ? -1
                 : payloadChunks[c].state().selection().lastPosition();
       }
-      partitions.findOrAppend(
-          aggregate.keyViews,
-          aggregate.keyFlat,
-          aggregate.groupHashes(),
-          payloadViews,
-          payloadFlat,
-          aggregate.tuples,
-          count,
-          handles);
+      long resets = partitions.resets();
+      if (domain == null
+          || !domain.lookUp(
+              resets,
+              aggregate.keyViews[0],
+              aggregate.keyFlat[0],
+              aggregate.tuples,
+              count,
+              handles)) {
+        aggregate.hashPrepared(stage == null ? null : stage.groupKeys(), count);
+        partitions.findOrAppend(
+            aggregate.keyViews,
+            aggregate.keyFlat,
+            aggregate.groupHashes(),
+            payloadViews,
+            payloadFlat,
+            aggregate.tuples,
+            count,
+            handles);
+        if (domain != null) {
+          domain.record(
+              resets,
+              partitions.resets(),
+              aggregate.keyViews[0],
+              aggregate.keyFlat[0],
+              aggregate.tuples,
+              count,
+              handles);
+        }
+      } else {
+        profile.add(QueryProfile.Metric.AGGREGATE_KEY_DOMAIN_BATCHES, id, 1);
+      }
       partitions.locateAll(handles, count, aggregate.entries);
       aggregate.update(count, stage);
       aggregate.insertDistinct(count, stage);

@@ -408,6 +408,11 @@ class AbsentPropertyScanTest {
     }
 
     @Override
+    public void sliceLists(int slice, int maxSlices, long sliceRows) {
+      scan.sliceLists(slice, maxSlices, sliceRows);
+    }
+
+    @Override
     public int servedParentCount() {
       return scan.servedParentCount();
     }
@@ -516,6 +521,27 @@ class AbsentPropertyScanTest {
     @Override
     public long boundRowCount(RelDirection direction) {
       return table.boundRowCount(direction);
+    }
+
+    @Override
+    public long storedListRows(
+        ReadSnapshot snapshot,
+        MemoryGovernor governor,
+        RelDirection direction,
+        long start,
+        long endExclusive) {
+      return table.storedListRows(snapshot, governor, direction, start, endExclusive);
+    }
+
+    @Override
+    public long[] longLists(
+        ReadSnapshot snapshot,
+        MemoryGovernor governor,
+        RelDirection direction,
+        long start,
+        long endExclusive,
+        long minLength) {
+      return table.longLists(snapshot, governor, direction, start, endExclusive, minLength);
     }
 
     @Override

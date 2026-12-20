@@ -35,9 +35,11 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.TableFunctionCall;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
+import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -124,9 +126,23 @@ public final class JoinOrderEnumerator {
       BoundStatement statement,
       SubgraphPlanRetention retention,
       LookupJoinEstimates lookupEstimates) {
+    return enumerate(statement, retention, lookupEstimates, Set.of());
+  }
+
+  /**
+   * {@link #enumerate(BoundStatement, SubgraphPlanRetention, LookupJoinEstimates)} with the
+   * properties named in {@code withheld} (unique names) left out of every scan: the caller joins
+   * them in above the chosen plans.
+   */
+  public static List<EnumeratedPlans> enumerate(
+      BoundStatement statement,
+      SubgraphPlanRetention retention,
+      LookupJoinEstimates lookupEstimates,
+      Set<String> withheld) {
     List<EnumeratedPlans> result = new ArrayList<>();
     for (NormalizedSingleQuery single : Planner.supportedQuery(statement).singleQueries()) {
-      Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(single);
+      Map<String, List<PropertyExpression>> properties =
+          withhold(PropertyCollector.collect(single), withheld);
       for (Planner.MatchPlanning match : Planner.matchPlannings(single)) {
         for (PlanBuilder graphBuilder :
             Planner.graphBuilders(match, properties, PropertyCollector.valueNodes(single))) {
@@ -174,14 +190,47 @@ public final class JoinOrderEnumerator {
       int clauseIndex,
       SubgraphPlanRetention retention,
       LookupJoinEstimates lookupEstimates) {
+    return enumerateClause(statement, clauseIndex, retention, lookupEstimates, Set.of());
+  }
+
+  /**
+   * {@link #enumerateClause(BoundStatement, int, SubgraphPlanRetention, LookupJoinEstimates)} with
+   * the properties named in {@code withheld} left out of every scan.
+   */
+  public static List<EnumeratedPlans> enumerateClause(
+      BoundStatement statement,
+      int clauseIndex,
+      SubgraphPlanRetention retention,
+      LookupJoinEstimates lookupEstimates,
+      Set<String> withheld) {
     NormalizedSingleQuery single = Planner.supportedQuery(statement).singleQueries().getFirst();
-    Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(single);
+    Map<String, List<PropertyExpression>> properties =
+        withhold(PropertyCollector.collect(single), withheld);
     Planner.MatchPlanning match = Planner.matchPlannings(single).get(clauseIndex);
     List<EnumeratedPlans> result = new ArrayList<>();
     for (PlanBuilder graphBuilder :
         Planner.graphBuilders(match, properties, PropertyCollector.valueNodes(single))) {
       result.add(new JoinOrderEnumerator(graphBuilder, retention, lookupEstimates).run());
     }
+    return result;
+  }
+
+  private static Map<String, List<PropertyExpression>> withhold(
+      Map<String, List<PropertyExpression>> properties, Set<String> withheld) {
+    if (withheld.isEmpty()) {
+      return properties;
+    }
+    Map<String, List<PropertyExpression>> result = new LinkedHashMap<>();
+    properties.forEach(
+        (variable, read) -> {
+          List<PropertyExpression> kept = new ArrayList<>();
+          for (PropertyExpression property : read) {
+            if (!withheld.contains(property.uniqueName())) {
+              kept.add(property);
+            }
+          }
+          result.put(variable, List.copyOf(kept));
+        });
     return result;
   }
 

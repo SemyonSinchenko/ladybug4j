@@ -157,6 +157,62 @@ final class CountChainRuntime {
   }
 
   /**
+   * The number of visible rows of every hop: the sum, over each hop's from-table offsets, of their
+   * visible degrees, read from list lengths without decoding neighbours, by morsels of from-table
+   * offsets. Each worker sums its own morsels; the coordinator adds the worker sums.
+   */
+  long degreeSum(List<Hop> hops) {
+    long total = 0;
+    for (Hop hop : hops) {
+      long fromSize = hop.from().cardinality();
+      long morsels = (fromSize + capacity - 1) / capacity;
+      if (morsels == 0) {
+        continue;
+      }
+      int jobs = (int) Math.min(runner.slots(), morsels);
+      AtomicLong cursor = new AtomicLong();
+      long[] totals = new long[jobs];
+      run(
+          morsels,
+          jobs,
+          slot -> totals[slot] = degreeSumMorsels(slot, hop, cursor, morsels, fromSize));
+      checkStop();
+      for (long partial : totals) {
+        total = add(total, partial);
+      }
+    }
+    return total;
+  }
+
+  private long degreeSumMorsels(int slot, Hop hop, AtomicLong cursor, long morsels, long fromSize) {
+    SlotScan scan = slotScan(slot, hop);
+    // A degree read binds no batch, so the bound offsets buffer holds the morsel's degrees.
+    final MemorySegment degrees = scan.boundOffsets;
+    long total = 0;
+    long morsel;
+    while ((morsel = cursor.getAndIncrement()) < morsels) {
+      if (runner.control(slot).stopRequested()) {
+        return total;
+      }
+      long start = morsel * capacity;
+      int count = (int) Math.min(capacity, fromSize - start);
+      scan.scan.degrees(start, count, degrees);
+      // Degrees and partial sums are non-negative, so one that wraps shows in the sign word.
+      long sum = 0;
+      long sign = 0;
+      for (int i = 0; i < count; i++) {
+        sum += degrees.getAtIndex(LE_LONG, i);
+        sign |= sum;
+      }
+      if (sign < 0) {
+        throw new AggregateOverflowException("count overflow in " + hop.table().tableName());
+      }
+      total = add(total, sum);
+    }
+    return total;
+  }
+
+  /**
    * A hop into a leaf: {@code product[v]} becomes the visible degree of {@code v}, or is multiplied
    * by it when {@code multiply}, read from list lengths by morsels of from-table offsets.
    */

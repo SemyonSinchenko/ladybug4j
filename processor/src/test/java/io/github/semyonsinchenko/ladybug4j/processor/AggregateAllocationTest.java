@@ -219,6 +219,28 @@ class AggregateAllocationTest {
         List.of(
             Agg.of(AggregateKind.MIN, 0, 1, LogicalTypeId.INTERVAL),
             Agg.of(AggregateKind.MAX, 0, 1, LogicalTypeId.INTERVAL)));
+    // A small-domain key reuses its worker's group handles instead of hashing.
+    assertSinkBudget(
+        "INT8 key with nulls",
+        List.of(ChunkSpec.unflat(LogicalTypeId.INT8, INT64)),
+        Batch.of(rows(i -> row(i % 31 == 0 ? null : (long) (i % 256 - 128), (long) i))),
+        List.of(KEY),
+        List.of(
+            Agg.countStar(),
+            Agg.of(AggregateKind.SUM, 0, 1, INT64),
+            Agg.of(AggregateKind.MAX, 0, 1, INT64)));
+    assertSinkBudget(
+        "BOOL key",
+        List.of(ChunkSpec.unflat(LogicalTypeId.BOOL, INT64)),
+        Batch.of(rows(i -> row(i % 3 == 0, (long) i))),
+        List.of(KEY),
+        List.of(Agg.countStar(), Agg.of(AggregateKind.SUM, 0, 1, INT64)));
+    assertSinkBudget(
+        "flat INT8 key",
+        List.of(ChunkSpec.flat(LogicalTypeId.INT8), ChunkSpec.unflat(INT64)),
+        Batch.of(rows(i -> row((long) (i % 3))), rows(i -> row((long) i))).flatAt(1, -1),
+        List.of(KEY),
+        List.of(Agg.countStar(), Agg.of(AggregateKind.SUM, 1, 0, INT64)));
     assertSinkBudget(
         "ungrouped",
         List.of(ChunkSpec.unflat(INT64, STRING)),

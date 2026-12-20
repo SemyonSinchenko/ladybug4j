@@ -143,6 +143,7 @@ class OptimizerRulesTest {
             "AggregateKeysByNodeId",
             "CountExtendTrees",
             "AdaptiveConjunctOrder",
+            "UniqueKeysByMultiplicity",
             "BatchFlatMatches",
             "DistinctRecursiveWalks"),
         OptimizerRules.builtInOptInNames());
@@ -157,6 +158,7 @@ class OptimizerRulesTest {
             OptimizerRule.Placement.before("RemoveUnnecessaryJoinOptimizer"),
             OptimizerRule.Placement.before("ForeignJoinPushDownOptimizer"),
             OptimizerRule.Placement.after("TimeRespectingResultForm"),
+            OptimizerRule.Placement.before("FactorizationRewriter"),
             OptimizerRule.Placement.before("FactorizationRewriter"),
             OptimizerRule.Placement.before("FactorizationRewriter")),
         placements);
@@ -382,7 +384,8 @@ class OptimizerRulesTest {
     assertEquals(
         "unknown opt-in optimizer rule 'NoSuchRule'; the opt-in rules are"
             + " TimeRespectingOrderedSteps, GeneratedTopK, AggregateKeysByNodeId,"
-            + " CountExtendTrees, AdaptiveConjunctOrder, BatchFlatMatches,"
+            + " CountExtendTrees, AdaptiveConjunctOrder, UniqueKeysByMultiplicity,"
+            + " BatchFlatMatches,"
             + " DistinctRecursiveWalks",
         invalid(OptimizerRules.of(List.of("NoSuchRule"), List.of())));
     assertEquals(

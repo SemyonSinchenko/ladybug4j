@@ -134,6 +134,30 @@ Each record states:
   64, any run with a whole chunk), judged on whole pages only, made the 1 % dense hub filter 1.11-1.32x slower
   end to end (change 009 design D10).
 
+## Group handles of small key domains (change 049)
+
+- **Kernel**: `KeyDomainHandles.lookUp`, used by the `HashAggregate` sink for one `BOOL`, `INT8` or
+  `UINT8` key without payloads or `DISTINCT` aggregates: one primitive loop per batch writes each
+  tuple's group handle from a 257-entry per-worker table (256 values and null), replacing key hashing
+  and `WorkerPartitions.findOrAppend`; a batch with a value not seen since the last directory reset
+  takes the hash path and records its handles. Four flavors, chosen once per batch from exact facts:
+  flat key, nullable key, `BOOL`, byte keys. Plain Java; no Vector API.
+- **Baseline**: the hash path alone (the tree before the change: `base.jar`).
+- **Machine**: AWS `c7i.4xlarge` host C (Xeon Platinum 8488C), C1E and C6 disabled, Temurin JDK
+  25.0.4.1, 2026-12-19.
+- **JMH configuration**: none; end to end, a plain JVM over each bench jar on scenario-medium
+  (2M accounts), 10 s warm-up and 10 s of measured executions, median, the two trees
+  alternating per query, two rounds.
+- **Grid**: `t.channel` (`INT8`, 4 groups), an `INT8` key of 2, 16, 64 and 256 groups
+  (`CAST(t.u % n AS INT8)`), 4 groups and a null group of a tenth of the rows, 4 groups under a
+  filter keeping a third of the rows (an indexed selection); 1 and 8 workers.
+- **Result**: medians head / base, mean of two rounds: 4 groups 0.774 / 0.748 (1 / 8 workers); 2
+  groups 0.819 / 0.819; 16 0.840 / 0.818; 64 0.851 / 0.813; 256 0.842 / 0.848; null group 0.805 /
+  0.774; selection 0.803 / 0.848. Rounds agreed within 2 %.
+- **Decision**: keep, on for every admitted key (2026-12-19). The table is filled by the hash path,
+  so a directory reset per batch (16-slot directories in tests) costs only the failed lookup; the
+  end-to-end gate is change 049 design TIMING-049.
+
 ## Opt-in rules: losing mechanisms kept off by default
 
 A generated kernel or stage that loses its record is removed, unless the maintainer keeps it behind

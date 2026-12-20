@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicateSet;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
+import io.github.semyonsinchenko.ladybug4j.storage.RelTableScan;
 import io.github.semyonsinchenko.ladybug4j.storage.ScanMetrics;
 import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
 import java.util.ArrayList;
@@ -139,6 +140,99 @@ public final class ScanNodeTable implements PredicateScan {
   }
 
   /**
+   * Replicates the heavy ranges of this scan for the list slices of {@code extend}, the first
+   * operator after it that expands (see {@link NodeScanMorsels#sliceLists}), and returns the
+   * morsels handed out. A range is heavy by the stored list rows of {@code extend}'s scans bound to
+   * its table, from two list offsets per range; only a heavy range's list lengths are read, to find
+   * its long lists and mark them in the replicas' mask. No list is decoded.
+   */
+  int sliceLists(ExecutionContext context, int workers, ScanRelTable extend) {
+    NodeScanMorsels morsels = (NodeScanMorsels) context.sharedState(id);
+    if (!morsels.maySliceLists(workers)) {
+      return morsels.morselCount();
+    }
+    int count = morsels.morselCount();
+    long[] listRows = new long[count];
+    long total = 0;
+    for (int m = 0; m < count; m++) {
+      long tableId = tables.get(morsels.tableIndex(m)).table().tableId();
+      for (ScanRelTable.RelScan scan : extend.relScans()) {
+        if (scan.boundTableId() == tableId) {
+          listRows[m] +=
+              scan.table()
+                  .storedListRows(
+                      context.snapshot(),
+                      context.governor(),
+                      scan.direction(),
+                      morsels.start(m),
+                      Math.min(morsels.end(m), scan.table().boundRowCount(scan.direction())));
+        }
+      }
+      total = Math.addExact(total, listRows[m]);
+    }
+    int[] rangeSlices = new int[count];
+    SemiMask[] replicaMasks = new SemiMask[tables.size()];
+    long sliceRows = NodeScanMorsels.LIST_SLICE_ROWS;
+    try {
+      for (int m = 0; m < count; m++) {
+        rangeSlices[m] = 1;
+        if (!NodeScanMorsels.heavy(listRows[m], total, workers)) {
+          continue;
+        }
+        int t = morsels.tableIndex(m);
+        long tableId = tables.get(t).table().tableId();
+        SemiMask tableMask = morsels.masks().mask(t);
+        for (ScanRelTable.RelScan scan : extend.relScans()) {
+          if (scan.boundTableId() != tableId) {
+            continue;
+          }
+          long[] pairs =
+              scan.table()
+                  .longLists(
+                      context.snapshot(),
+                      context.governor(),
+                      scan.direction(),
+                      morsels.start(m),
+                      Math.min(morsels.end(m), scan.table().boundRowCount(scan.direction())),
+                      sliceRows);
+          for (int k = 0; k < pairs.length; k += 2) {
+            long node = pairs[k];
+            if (tableMask != null && tableMask.isEnabled() && !tableMask.isMasked(node)) {
+              continue;
+            }
+            int slices = RelTableScan.listSlices(pairs[k + 1], workers, sliceRows);
+            rangeSlices[m] = Math.max(rangeSlices[m], slices);
+            if (replicaMasks[t] == null) {
+              replicaMasks[t] =
+                  SemiMask.create(
+                      morsels.tableEnd(t) - 1, context.governor(), context.queryScope());
+            }
+            replicaMasks[t].mask(node);
+          }
+        }
+      }
+      for (SemiMask mask : replicaMasks) {
+        if (mask != null) {
+          mask.enable();
+        }
+      }
+      morsels.sliceLists(workers, sliceRows, rangeSlices, replicaMasks);
+    } catch (RuntimeException failure) {
+      for (SemiMask mask : replicaMasks) {
+        if (mask != null) {
+          try {
+            mask.close();
+          } catch (RuntimeException closeFailure) {
+            failure.addSuppressed(closeFailure);
+          }
+        }
+      }
+      throw failure;
+    }
+    return morsels.morselCount();
+  }
+
+  /**
    * Whether this scan has no scan predicate and no pushed predicate. Only such a scan is sliced:
    * each slice decodes its range again, which the fan-out of the rows it emits repays only when it
    * emits the rows it decodes (a semi mask is applied before decoding); and sampled scan predicates
@@ -263,7 +357,8 @@ public final class ScanNodeTable implements PredicateScan {
       super(id, worker);
       this.chunk = worker.chunk(chunkPosition);
       this.morsels = (NodeScanMorsels) worker.execution().sharedState(id);
-      this.scans = new NodeTableScan[tables.size()];
+      // A table's scan at its index, its replicas' scan (through the replica mask) after them.
+      this.scans = new NodeTableScan[2 * tables.size()];
       this.layouts = ScanNodeTable.this.layouts;
       VectorLayouts.install(chunk, layouts, worker);
       this.predicateFilter = scanPredicates.newFilter(owned, -1);
@@ -272,8 +367,9 @@ public final class ScanNodeTable implements PredicateScan {
       }
     }
 
-    private NodeTableScan open(int tableIndex) {
-      NodeTableScan scan = scans[tableIndex];
+    private NodeTableScan open(int tableIndex, boolean replica) {
+      int scanIndex = replica ? tables.size() + tableIndex : tableIndex;
+      NodeTableScan scan = scans[scanIndex];
       if (scan == null) {
         TableScan table = tables.get(tableIndex);
         scan =
@@ -283,11 +379,11 @@ public final class ScanNodeTable implements PredicateScan {
                     worker.snapshot(),
                     table.columnIds(),
                     table.predicates(),
-                    morsels.masks().mask(tableIndex),
+                    replica ? morsels.replicaMask(tableIndex) : morsels.masks().mask(tableIndex),
                     predicateFilter,
                     worker.governor(),
                     worker.scope());
-        scans[tableIndex] = scan;
+        scans[scanIndex] = scan;
         requireSharedLayouts(table, scan.vectorLayouts(), layouts);
       }
       return scan;
@@ -329,15 +425,22 @@ public final class ScanNodeTable implements PredicateScan {
         long end = morsels.end(morsel);
         slice = morsels.slice(morsel);
         sliceCount = morsels.sliceCount(morsel);
+        int listSlice = morsels.listSlice(morsel);
+        worker
+            .morsels()
+            .listSlice(listSlice, morsels.listSliceCount(morsel), morsels.listSliceRows());
         profile.add(QueryProfile.Metric.MORSELS, operatorId, 1);
-        SemiMask mask = morsels.masks().mask(tableIndex);
+        // A replica scans only the range's long lists' nodes, through the replica mask.
+        boolean replica = listSlice > 0;
+        SemiMask mask =
+            replica ? morsels.replicaMask(tableIndex) : morsels.masks().mask(tableIndex);
         if (mask != null && !mask.anyMasked(start, end)) {
           current = null;
           worker.morsels().morselClaimed(operatorId, start, end, null);
           profile.add(QueryProfile.Metric.MASK_GROUPS_SKIPPED, operatorId, 1);
           continue;
         }
-        current = open(tableIndex);
+        current = open(tableIndex, replica);
         worker.morsels().morselClaimed(operatorId, start, end, current.metrics());
         current.openRange(start, end);
       }

@@ -5,6 +5,8 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunct
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
@@ -19,7 +21,9 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryK
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.SemiMaskCandidate;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
+import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -185,6 +189,50 @@ final class AggregateKeysByNodeId implements OptimizerRule {
     context.reason(
         Describe.operator(aggregate) + ": grouped by the internal IDs of " + nodes.keySet());
     return new Projection(outputs, merged);
+  }
+
+  /**
+   * The keys this rule will replace that the query reads only as aggregate keys, per node: the
+   * join-order step plans without them, so join order is chosen for the internal IDs the rule
+   * groups by, and fetches them above its chosen plan until this rule moves the fetch above the
+   * aggregate. The conditions are the rule's own, read from the bound projection; a primary-key
+   * lookup cannot supply such a key, because no scan reads it during join order.
+   */
+  static Map<NodeExpression, List<PropertyExpression>> withheldKeys(BoundStatement statement) {
+    Map<BoundProjectionBody, List<Planner.AggregateOnlyKey>> byBody = new IdentityHashMap<>();
+    List<BoundProjectionBody> bodies = new ArrayList<>();
+    for (Planner.AggregateOnlyKey key : Planner.aggregateOnlyKeys(statement)) {
+      if (!key.node().optional()
+          && !key.property().optionalVariable()
+          && key.property().infos().size() == 1
+          && key.property().infos().getFirst().exists()
+          && key.property().type().id() == LogicalTypeId.STRING) {
+        if (!byBody.containsKey(key.body())) {
+          bodies.add(key.body());
+        }
+        byBody.computeIfAbsent(key.body(), ignored -> new ArrayList<>()).add(key);
+      }
+    }
+    Map<NodeExpression, List<PropertyExpression>> result = new LinkedHashMap<>();
+    for (BoundProjectionBody body : bodies) {
+      List<Planner.AggregateOnlyKey> keys = byBody.get(body);
+      boolean sameGroups = true;
+      for (Planner.AggregateOnlyKey key : keys) {
+        sameGroups &= key.property().infos().getFirst().primaryKey();
+      }
+      boolean mergeable = true;
+      for (BoundExpression aggregate : body.aggregateExpressions()) {
+        mergeable &=
+            aggregate instanceof AggregateFunctionExpression function && mergeable(function);
+      }
+      if (!sameGroups && !mergeable) {
+        continue;
+      }
+      for (Planner.AggregateOnlyKey key : keys) {
+        result.computeIfAbsent(key.node(), ignored -> new ArrayList<>()).add(key.property());
+      }
+    }
+    return result;
   }
 
   /** The aggregates whose partial results merge without changing the result. */

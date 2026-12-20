@@ -221,6 +221,61 @@ final class InMemoryRelTable implements RelTableSource {
   }
 
   @Override
+  public long storedListRows(
+      ReadSnapshot snapshot,
+      MemoryGovernor governor,
+      RelDirection direction,
+      long start,
+      long endExclusive) {
+    if (governor == null || snapshot == null) {
+      throw new IllegalArgumentException("snapshot and governor are required");
+    }
+    if (endExclusive < start
+        || (endExclusive > start
+            && start / NativeFormat.NODE_GROUP_SIZE
+                != (endExclusive - 1) / NativeFormat.NODE_GROUP_SIZE)) {
+      throw new IllegalArgumentException(
+          "stored rows of [" + start + ", " + endExclusive + ") need one node group");
+    }
+    Adjacency adjacency = requireDirection(direction);
+    long first = Math.min(start, adjacency.boundRows);
+    long last = Math.min(endExclusive, adjacency.boundRows);
+    return adjacency.listStart[(int) last] - adjacency.listStart[(int) first];
+  }
+
+  @Override
+  public long[] longLists(
+      ReadSnapshot snapshot,
+      MemoryGovernor governor,
+      RelDirection direction,
+      long start,
+      long endExclusive,
+      long minLength) {
+    if (governor == null || snapshot == null) {
+      throw new IllegalArgumentException("snapshot and governor are required");
+    }
+    if (endExclusive < start
+        || (endExclusive > start
+            && start / NativeFormat.NODE_GROUP_SIZE
+                != (endExclusive - 1) / NativeFormat.NODE_GROUP_SIZE)) {
+      throw new IllegalArgumentException(
+          "long lists of [" + start + ", " + endExclusive + ") need one node group");
+    }
+    Adjacency adjacency = requireDirection(direction);
+    long last = Math.min(endExclusive, adjacency.boundRows);
+    long[] pairs = new long[0];
+    for (long node = start; node < last; node++) {
+      long length = adjacency.listStart[(int) node + 1] - adjacency.listStart[(int) node];
+      if (length > minLength) {
+        pairs = java.util.Arrays.copyOf(pairs, pairs.length + 2);
+        pairs[pairs.length - 2] = node;
+        pairs[pairs.length - 1] = length;
+      }
+    }
+    return pairs;
+  }
+
+  @Override
   public long boundRowCount(RelDirection direction) {
     return requireDirection(direction).boundRows;
   }

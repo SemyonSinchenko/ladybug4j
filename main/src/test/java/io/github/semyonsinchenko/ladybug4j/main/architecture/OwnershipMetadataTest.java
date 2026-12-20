@@ -220,6 +220,7 @@ class OwnershipMetadataTest {
           owns("LBJ-processor-path-property-probe", IMMUTABLE_PLAN, WORKER_LOCAL),
           owns("LBJ-processor-count-extend-chain", IMMUTABLE_PLAN, EXECUTION_GLOBAL),
           owns("LBJ-processor-count-anti-edge-chain", IMMUTABLE_PLAN, EXECUTION_GLOBAL),
+          owns("LBJ-processor-count-rel-table", IMMUTABLE_PLAN, EXECUTION_GLOBAL),
           owns("LBJ-processor-hash-join", IMMUTABLE_PLAN, EXECUTION_GLOBAL, WORKER_LOCAL),
           owns("LBJ-processor-hash-table", EXECUTION_GLOBAL, WORKER_LOCAL),
           owns("LBJ-processor-intersect", IMMUTABLE_PLAN, EXECUTION_GLOBAL, WORKER_LOCAL),

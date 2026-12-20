@@ -204,6 +204,8 @@ class PerTypeDispatchSitesTest {
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/HashTable.java:wordsOf"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/KeyDomainHandles.java:of"
+              + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/OrderKeys.java:encode"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/OrderKeys.java:firstKeyPrefilters"

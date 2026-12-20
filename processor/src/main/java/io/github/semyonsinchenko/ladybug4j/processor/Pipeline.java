@@ -24,6 +24,8 @@ public final class Pipeline {
   private final List<ExpressionStageRegion> expressionStages;
   private final boolean boundNodeBatches;
   private final boolean expands;
+  // The extend that expands list slices of the source's replicated heavy ranges, or null.
+  private final ScanRelTable listSplitExtend;
 
   /**
    * The vector capacity of a pipeline that serves bound nodes from an extend or a point lookup:
@@ -69,9 +71,43 @@ public final class Pipeline {
       filtering |= operator instanceof ScanRelTable extend && extend.ownsPredicates();
     }
     this.expands = expanding;
+    this.listSplitExtend = listSplitExtend(operators);
     // An extend that owns predicates decodes and filters long edge lists per bound batch and does
     // not gain from smaller batches (gate: temporal class A 1.06 at 1,024).
     this.boundNodeBatches = bound && !filtering;
+  }
+
+  /**
+   * The extend that expands list slices of this pipeline's node-scan morsels: the first operator
+   * after a node-scan source that may expand, if it is an extend that {@linkplain
+   * ScanRelTable#splitsLists splits lists} and only filters, projections and flattens precede it;
+   * else null. Those keep every replica's bound nodes the same, so the replicas' slices partition
+   * every list the source binds.
+   */
+  private static ScanRelTable listSplitExtend(List<PhysicalOperator> operators) {
+    if (!(operators.getFirst() instanceof ScanNodeTable)) {
+      return null;
+    }
+    for (PhysicalOperator operator : operators.subList(1, operators.size())) {
+      if (operator instanceof ScanRelTable extend) {
+        return extend.splitsLists() ? extend : null;
+      }
+      if (!(operator instanceof Filter
+          || operator instanceof NodeLabelFilter
+          || operator instanceof Projection
+          || operator instanceof Flatten)) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Whether {@code extend} is the extend that expands list slices of this pipeline's morsels; any
+   * other extend of the pipeline expands whole lists.
+   */
+  boolean slicesListsOf(ScanRelTable extend) {
+    return listSplitExtend == extend;
   }
 
   /** Whether an operator of {@code type} serves bound nodes: an extend or a point lookup. */
@@ -203,6 +239,9 @@ public final class Pipeline {
     }
     int minimumRows = Math.max(1, context.options().rowsPerWorker() / EXPANDING_WORK_DIVISOR / 2);
     int morsels = source().splitMorsels(context, workers, minimumRows);
+    if (listSplitExtend != null) {
+      morsels = ((ScanNodeTable) source()).sliceLists(context, workers, listSplitExtend);
+    }
     return Math.max(1, Math.min(workers, morsels));
   }
 

@@ -172,6 +172,94 @@ public final class Planner {
     return new Planner(graphPlans).planRegularQuery(query, statement);
   }
 
+  /**
+   * A group-by property of an aggregating projection that the query reads nowhere else: not in a
+   * predicate, another expression, another part, or a whole node value. {@code node} is the match
+   * node it belongs to and {@code body} the aggregating projection.
+   */
+  public record AggregateOnlyKey(
+      NodeExpression node, PropertyExpression property, BoundProjectionBody body) {}
+
+  /**
+   * The {@link AggregateOnlyKey}s of {@code statement}, in part and key order; empty for a union.
+   * Planning the query graphs without these properties and joining them in above the graph plans
+   * changes no row.
+   */
+  public static List<AggregateOnlyKey> aggregateOnlyKeys(BoundStatement statement) {
+    BoundRegularQuery query = supportedQuery(statement);
+    if (query.singleQueries().size() != 1) {
+      return List.of();
+    }
+    NormalizedSingleQuery single = query.singleQueries().getFirst();
+    Set<String> valueNodes = PropertyCollector.valueNodes(single);
+    List<AggregateOnlyKey> result = new ArrayList<>();
+    for (int part = 0; part < single.queryParts().size(); part++) {
+      BoundProjectionBody body = single.queryParts().get(part).projectionBody();
+      if (!body.hasAggregates()) {
+        continue;
+      }
+      Set<String> keys = new HashSet<>();
+      for (BoundExpression key : body.groupByExpressions()) {
+        if (key instanceof PropertyExpression property && !property.isInternalId()) {
+          keys.add(property.uniqueName());
+        }
+      }
+      if (keys.isEmpty()) {
+        continue;
+      }
+      Map<String, List<PropertyExpression>> elsewhere =
+          PropertyCollector.collectOutsideKeys(single, part, keys);
+      Set<String> added = new HashSet<>();
+      for (BoundExpression key : body.groupByExpressions()) {
+        if (!(key instanceof PropertyExpression property)
+            || !keys.contains(property.uniqueName())
+            || !added.add(property.uniqueName())
+            || valueNodes.contains(property.variableUniqueName())
+            || readsProperty(elsewhere, property)) {
+          continue;
+        }
+        NodeExpression node = matchNode(single, part, property.variableUniqueName());
+        if (node != null) {
+          result.add(new AggregateOnlyKey(node, property, body));
+        }
+      }
+    }
+    return List.copyOf(result);
+  }
+
+  private static boolean readsProperty(
+      Map<String, List<PropertyExpression>> properties, PropertyExpression property) {
+    for (PropertyExpression read :
+        properties.getOrDefault(property.variableUniqueName(), List.of())) {
+      if (read.uniqueName().equals(property.uniqueName())) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * The node named {@code uniqueName} of a match clause of parts up to {@code lastPart}, or null.
+   */
+  private static NodeExpression matchNode(
+      NormalizedSingleQuery single, int lastPart, String uniqueName) {
+    for (int part = 0; part <= lastPart; part++) {
+      for (BoundReadingClause reading : single.queryParts().get(part).readingClauses()) {
+        if (!(reading instanceof BoundMatchClause match)) {
+          continue;
+        }
+        for (QueryGraph graph : match.collection().graphs()) {
+          for (NodeExpression node : graph.nodes()) {
+            if (node.uniqueName().equals(uniqueName)) {
+              return node;
+            }
+          }
+        }
+      }
+    }
+    return null;
+  }
+
   /** The regular query of {@code statement}. */
   static BoundRegularQuery supportedQuery(BoundStatement statement) {
     return switch (statement) {

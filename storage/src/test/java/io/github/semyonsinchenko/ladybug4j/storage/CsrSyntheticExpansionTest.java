@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -23,7 +24,8 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * One-parent expansion over synthetic CSR groups: contiguous list ranges, zero-child omission,
  * cursor resume inside a list, a data region larger than the {@code NODE_GROUP_SIZE} header cap,
- * and windows of adjacent short lists served through one neighbor run.
+ * windows of adjacent short lists served through one neighbor run, and list slices that partition
+ * every list.
  */
 class CsrSyntheticExpansionTest {
 
@@ -250,6 +252,136 @@ class CsrSyntheticExpansionTest {
           assertTrue(
               scan.metrics().pagePins() < served / 4,
               scan.metrics().pagePins() + " pins for " + served + " served lists");
+        }
+      } finally {
+        boundChunk.close();
+        out.close();
+      }
+    }
+  }
+
+  @Test
+  void listSlicesPartitionEveryListOnce(@TempDir Path tempDir) {
+    int nodes = 3000;
+    int dst = 97;
+    long[][] fwd = new long[nodes][];
+    long children = 0;
+    for (int node = 0; node < nodes; node++) {
+      // Short adjacent lists, and two lists that resume across batches.
+      int length = node == 7 ? 5000 : node == 2900 ? 2049 : node % 5;
+      fwd[node] = new long[length];
+      for (int j = 0; j < length; j++) {
+        fwd[node][j] = (node * 7L + j) % dst;
+      }
+      children += length;
+    }
+    List<String> expected = new ArrayList<>();
+    for (int node = 0; node < nodes; node++) {
+      for (long neighbor : fwd[node]) {
+        expected.add(node + " " + neighbor);
+      }
+    }
+    expected.sort(null);
+    try (MemoryScope scope = MemoryScope.create("csr-slices", ScopeRole.QUERY);
+        SyntheticCsrTable.Built built =
+            SyntheticCsrTable.relationship("slices", 203, 2, 3)
+                .rows(nodes, dst)
+                .direction(RelDirection.FWD, fwd)
+                .nextRelOffset(children)
+                .build(tempDir)) {
+      MemoryGovernor governor = new MemoryGovernor(128L * 1024 * 1024, new MemoryMetrics());
+      RelTable table = built.open().tables().get(0);
+      ReadSnapshot snapshot = TestReads.snapshot(table);
+      assertEquals(children, table.storedListRows(snapshot, governor, RelDirection.FWD, 0, nodes));
+      assertEquals(5000, table.storedListRows(snapshot, governor, RelDirection.FWD, 7, 8));
+      assertEquals(
+          fwd[0].length + fwd[1].length + fwd[2].length,
+          table.storedListRows(snapshot, governor, RelDirection.FWD, 0, 3));
+      long tail = 0;
+      for (int node = 2900; node < nodes; node++) {
+        tail += fwd[node].length;
+      }
+      assertEquals(tail, table.storedListRows(snapshot, governor, RelDirection.FWD, 2900, 3000));
+      assertEquals(0, table.storedListRows(snapshot, governor, RelDirection.FWD, 5, 5));
+      assertArrayEquals(
+          new long[] {7, 5000, 2900, 2049},
+          table.longLists(snapshot, governor, RelDirection.FWD, 0, nodes, 2048));
+      assertArrayEquals(
+          new long[] {7, 5000}, table.longLists(snapshot, governor, RelDirection.FWD, 0, 2900, 4));
+      assertArrayEquals(
+          new long[0], table.longLists(snapshot, governor, RelDirection.FWD, 0, nodes, 5000));
+      DataChunk out = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      DataChunk boundChunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      try {
+        ValueVector ids =
+            ValueVector.allocate(
+                VectorLayout.internalId(),
+                boundChunk.capacity(),
+                boundChunk.state(),
+                governor,
+                scope);
+        boundChunk.setVector(0, ids);
+        for (int slot = 0; slot < 2; slot++) {
+          out.setVector(
+              slot,
+              ValueVector.allocate(
+                  VectorLayout.internalId(), out.capacity(), out.state(), governor, scope));
+        }
+        try (RelTableScanState scan =
+            table.scan(
+                TestReads.snapshot(table), RelDirection.FWD, List.of(0, 1), governor, scope)) {
+          // At most 1, 2, 3 or 7 slices per list, one per 1,000 rows begun: the 5,000-row list
+          // is cut into up to 5, the 2,049-row list into up to 3, short lists stay whole in slice
+          // 0.
+          for (int slices : new int[] {1, 2, 3, 7}) {
+            List<String> actual = new ArrayList<>();
+            for (int slice = 0; slice < slices; slice++) {
+              scan.sliceLists(slice, slices, 1000);
+              long sliceRows = 0;
+              for (int first = 0; first < nodes; first += boundChunk.capacity()) {
+                int count = Math.min(boundChunk.capacity(), nodes - first);
+                boundChunk.reset(count);
+                for (int i = 0; i < count; i++) {
+                  ids.setId(i, new InternalId(2, first + i));
+                }
+                scan.init(ids);
+                while (true) {
+                  int rows = scan.next(out);
+                  if (rows < 0) {
+                    break;
+                  }
+                  sliceRows += rows;
+                  PackedChildSlices packed = out.state().packedSlices();
+                  for (int parent = 0; parent < packed.parentCount(); parent++) {
+                    int start = (int) packed.parentChildStart(parent);
+                    int node = first + packed.parentPosition(parent);
+                    for (int child = start;
+                        child < start + packed.parentChildCount(parent);
+                        child++) {
+                      actual.add(node + " " + out.vector(0).getId(child).offset());
+                    }
+                  }
+                }
+              }
+              // Slice 0 keeps every short list; a later slice keeps only slices of long lists.
+              long shortRows = children - 5000 - 2049;
+              long longRows =
+                  slice < RelTableScan.listSlices(5000, slices, 1000)
+                      ? (slice + 1) * 5000L / RelTableScan.listSlices(5000, slices, 1000)
+                          - slice * 5000L / RelTableScan.listSlices(5000, slices, 1000)
+                      : 0;
+              longRows +=
+                  slice < RelTableScan.listSlices(2049, slices, 1000)
+                      ? (slice + 1) * 2049L / RelTableScan.listSlices(2049, slices, 1000)
+                          - slice * 2049L / RelTableScan.listSlices(2049, slices, 1000)
+                      : 0;
+              assertEquals(
+                  longRows + (slice == 0 ? shortRows : 0), sliceRows, slices + "/" + slice);
+            }
+            actual.sort(null);
+            assertEquals(expected, actual, slices + " slices");
+          }
+          scan.sliceLists(0, 1, 1000);
         }
       } finally {
         boundChunk.close();

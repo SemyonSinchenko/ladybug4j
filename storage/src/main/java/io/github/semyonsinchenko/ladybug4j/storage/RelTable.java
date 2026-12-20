@@ -638,6 +638,77 @@ public final class RelTable implements RelTableSource {
   }
 
   @Override
+  public long storedListRows(
+      ReadSnapshot snapshot,
+      MemoryGovernor governor,
+      RelDirection direction,
+      long start,
+      long endExclusive) {
+    if (governor == null) {
+      throw new IllegalArgumentException("governor is required");
+    }
+    requireSnapshot(snapshot);
+    RelTableData data = requireDirection(direction);
+    CsrGroup group = data.groupFor(start);
+    if (start >= endExclusive || group == null || group.isEmpty()) {
+      return 0;
+    }
+    try (MemoryScope scope = MemoryScope.create(tableName + "-list-rows", ScopeRole.WORKER);
+        RelTableScanState state =
+            new RelTableScanState(
+                this,
+                data,
+                new int[] {0},
+                null,
+                null,
+                null,
+                cache,
+                boundRowCount(data),
+                neighborRowCount(data),
+                data.nextRelOffset(),
+                governor,
+                scope)) {
+      return state.storedRows(start, endExclusive);
+    }
+  }
+
+  @Override
+  public long[] longLists(
+      ReadSnapshot snapshot,
+      MemoryGovernor governor,
+      RelDirection direction,
+      long start,
+      long endExclusive,
+      long minLength) {
+    if (governor == null) {
+      throw new IllegalArgumentException("governor is required");
+    }
+    requireSnapshot(snapshot);
+    RelTableData data = requireDirection(direction);
+    CsrGroup group = data.groupFor(start);
+    if (start >= endExclusive || group == null || group.isEmpty()) {
+      return new long[0];
+    }
+    try (MemoryScope scope = MemoryScope.create(tableName + "-long-lists", ScopeRole.WORKER);
+        RelTableScanState state =
+            new RelTableScanState(
+                this,
+                data,
+                new int[] {0},
+                null,
+                null,
+                null,
+                cache,
+                boundRowCount(data),
+                neighborRowCount(data),
+                data.nextRelOffset(),
+                governor,
+                scope)) {
+      return state.longLists(start, endExclusive, minLength);
+    }
+  }
+
+  @Override
   public long boundRowCount(RelDirection direction) {
     return boundRowCount(requireDirection(direction));
   }

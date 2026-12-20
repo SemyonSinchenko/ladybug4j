@@ -1,22 +1,96 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
-import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
-import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import java.util.List;
 
 /**
- * The located physical contract of a relationship-table count: native {@code CountRelTable} ({@code
- * src/processor/operator/scan/count_rel_table.cpp}). Not implemented yet: the mapper rejects a plan
- * containing it with this contract's stable diagnostic, before a snapshot is acquired, a buffer is
- * allocated, or a task is scheduled.
+ * Native {@code CountRelTable} ({@code src/processor/operator/scan/count_rel_table.cpp}): the
+ * keyless {@code COUNT(*)} of one unfiltered extension from a property-free node scan, counted as
+ * the sum of the bound nodes' visible degrees over the operator's relationship tables instead of
+ * enumerated. Degrees come from CSR list lengths through {@link CountChainRuntime#degreeSum},
+ * parallel by morsels of bound offsets, where native scans the tables on one thread. The result is
+ * one non-null row, {@code 0} for empty tables.
  *
- * <p>Lifetime: no instances; mapping-time diagnostic only.
+ * <p>It is an {@link IterativeSink}: the coordinator drives one level per relationship table, then
+ * writes the count into a {@link CountRow} that a {@link FactorizedTableScan} feeds to the next
+ * pipeline, as {@link CountExtendChain} does.
+ *
+ * <p>Lifetime: immutable plan prototype ({@code IMMUTABLE_PLAN}); the count row is per execution.
  */
-public final class CountRelTable {
+public final class CountRelTable implements IterativeSink, RowBufferSource {
 
-  private CountRelTable() {}
+  private final int id;
+  private final List<CountChainRuntime.Hop> hops;
+  private final List<VectorLayout> layouts;
+  private final List<String> names;
+  private final String description;
+  private final int hash;
 
-  /** The stable unsupported-feature failure, with {@code detail} naming the plan operator. */
-  public static UnsupportedFeatureException reject(String detail) {
-    return Placeholder.fail(ProcessorContracts.COUNT_REL_TABLE, detail);
+  CountRelTable(
+      int id,
+      List<CountChainRuntime.Hop> hops,
+      VectorLayout countLayout,
+      String countName,
+      String description) {
+    this.id = id;
+    this.hops = List.copyOf(hops);
+    this.layouts = List.of(countLayout);
+    this.names = List.of(countName);
+    this.description = description;
+    this.hash = 31 * id + PhysicalOperatorType.COUNT_REL_TABLE.stableCode();
+  }
+
+  @Override
+  public int id() {
+    return id;
+  }
+
+  @Override
+  public PhysicalOperatorType type() {
+    return PhysicalOperatorType.COUNT_REL_TABLE;
+  }
+
+  @Override
+  public String describe() {
+    return description;
+  }
+
+  @Override
+  public OperatorSharedState createSharedState(ExecutionContext context) {
+    return new CountRow(this, layouts, names, context);
+  }
+
+  @Override
+  public void iterate(LevelRunner runner) {
+    CountRow row = (CountRow) runner.execution().sharedState(id);
+    long count = new CountChainRuntime(runner).degreeSum(hops);
+    WorkerContext coordinator = runner.worker(0);
+    row.write(count, coordinator.governor(), coordinator.scope());
+    runner.execution().profile().add(QueryProfile.Metric.OUTPUT_ROWS, id, 1);
+  }
+
+  @Override
+  public PhysicalOperator producer() {
+    return this;
+  }
+
+  @Override
+  public List<VectorLayout> layouts() {
+    return layouts;
+  }
+
+  @Override
+  public List<String> names() {
+    return names;
+  }
+
+  @Override
+  public int hashCode() {
+    return hash;
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return this == other;
   }
 }

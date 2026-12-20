@@ -73,11 +73,6 @@ class ProposalPlaceholderAuditTest {
         "LBJ-processor-semi-masker",
         () -> io.github.semyonsinchenko.ladybug4j.processor.SemiMasker.reject("audit")),
     new Row(
-        "relationship-table count",
-        "processor",
-        "LBJ-processor-count-rel-table",
-        () -> io.github.semyonsinchenko.ladybug4j.processor.CountRelTable.reject("audit")),
-    new Row(
         "factorized accumulate",
         "processor",
         "LBJ-processor-accumulate-factorized",

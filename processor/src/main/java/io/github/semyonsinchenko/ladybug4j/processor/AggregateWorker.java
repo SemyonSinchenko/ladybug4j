@@ -298,6 +298,18 @@ final class AggregateWorker implements AutoCloseable {
    * tuple.
    */
   int prepare(KeyHashStage stage) {
+    int count = prepareTuples();
+    if (count > 0) {
+      hashPrepared(stage, count);
+    }
+    return count;
+  }
+
+  /**
+   * {@link #prepare} without hashing: reads the batch's keys and tuples; returns the tuple count,
+   * or 0 when an unflat input chunk selects nothing. {@link #hashPrepared} hashes them later.
+   */
+  int prepareTuples() {
     for (DataChunk chunk : unflatInputChunks) {
       if (chunk.state().selection().selectedCount() == 0) {
         return 0;
@@ -320,6 +332,13 @@ final class AggregateWorker implements AutoCloseable {
       entries.ensure(selected);
       count = SelectionCursor.fillPositions(selection, tuples);
     }
+    return count;
+  }
+
+  /**
+   * Hashes the {@code count} tuples {@link #prepareTuples} read, through {@code stage} if bound.
+   */
+  void hashPrepared(KeyHashStage stage, int count) {
     if (keyViews.length > 0) {
       if (stage != null) {
         stage.hashKeys(keyViews, keyFlat, tuples, count, groupHashes.view());
@@ -327,7 +346,6 @@ final class AggregateWorker implements AutoCloseable {
         hashKeys(count);
       }
     }
-    return count;
   }
 
   /** The group hashes, at each tuple's position. */

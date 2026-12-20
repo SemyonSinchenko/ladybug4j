@@ -46,6 +46,9 @@ final class MorselTracker {
   private final long[] scan;
   private MorselEvent open;
   private ScanMetrics openScan;
+  private int listSlice;
+  private int listSlices = 1;
+  private long listSliceRows = Long.MAX_VALUE;
 
   MorselTracker(
       boolean enabled,
@@ -122,6 +125,33 @@ final class MorselTracker {
       }
     }
     event.begin();
+  }
+
+  /**
+   * Sets the list slice of the morsel just claimed: the pipeline's list-splitting extend expands
+   * slice {@code slice} of every bound node's list cut into at most {@code slices} slices of {@code
+   * sliceRows} rows (see {@code RelTableScan.sliceLists}); {@code (0, 1, any)} for whole lists.
+   * Sources that split lists call it on every claim.
+   */
+  void listSlice(int slice, int slices, long sliceRows) {
+    listSlice = slice;
+    listSlices = slices;
+    listSliceRows = sliceRows;
+  }
+
+  /** The list slice of the current morsel. */
+  int listSlice() {
+    return listSlice;
+  }
+
+  /** The most list slices of the current morsel, 1 for whole lists. */
+  int listSlices() {
+    return listSlices;
+  }
+
+  /** The rows per list slice of the current morsel. */
+  long listSliceRows() {
+    return listSliceRows;
   }
 
   /** The morsels this worker claimed; worker-local, with no synchronization. */

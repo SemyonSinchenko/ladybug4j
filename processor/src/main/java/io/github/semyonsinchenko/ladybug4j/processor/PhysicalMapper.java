@@ -204,8 +204,7 @@ public final class PhysicalMapper {
       case LogicalOperator.Aggregate aggregate -> requireAggregate(aggregate);
       case LogicalOperator.Distinct distinct -> requireDistinct(distinct);
       case LogicalOperator.OrderBy orderBy -> requireOrderBy(orderBy);
-      case LogicalOperator.CountRelTable count ->
-          throw CountRelTable.reject("COUNT_REL_TABLE " + count.rel().render());
+      case LogicalOperator.CountRelTable count -> preparedHops.put(count, relTableHops(count));
       case LogicalOperator.CountExtendChain chain ->
           preparedHops.put(
               chain, physicalHops(chain.hops(), ProcessorContracts.COUNT_EXTEND_CHAIN));
@@ -486,6 +485,9 @@ public final class PhysicalMapper {
       List<BoundExpression> flat = new ArrayList<>();
       List<BoundExpression> other = new ArrayList<>();
       Map<Integer, List<BoundExpression>> lists = new java.util.TreeMap<>();
+      // Over a unique build key the join schema puts every build column into the probe key's group
+      // (planner OperatorSchemas.hashJoin), as payloads of the key's entry.
+      boolean uniqueKey = !mark && !join.buildKeysMayRepeat();
       // A mark join materializes no build column (native getExpressionsToMaterialize).
       for (BoundExpression payload :
           mark ? List.<BoundExpression>of() : build.expressionsInScope()) {
@@ -494,7 +496,8 @@ public final class PhysicalMapper {
         }
         int group = build.groupPos(payload);
         FactorizationGroup factorization = build.group(group);
-        if (keyGroups.contains(group)) {
+        if (keyGroups.contains(group)
+            || (uniqueKey && (factorization.flat() || factorization.singleState()))) {
           flat.add(payload);
         } else if (factorization.flat() || factorization.singleState()) {
           flat.add(payload);
@@ -1404,9 +1407,7 @@ public final class PhysicalMapper {
       case LogicalOperator.CountAntiEdgeChain chain -> countAntiEdgeChain(chain, layout);
       case LogicalOperator.Intersect intersect -> intersect(intersect, layout);
       case LogicalOperator.CrossProduct cross -> crossProduct(cross, layout);
-      case LogicalOperator.CountRelTable _ ->
-          throw new PlannerInvariantException(
-              logical.type() + " reached physical construction after validation");
+      case LogicalOperator.CountRelTable count -> countRelTable(count, layout);
     };
   }
 
@@ -1566,6 +1567,10 @@ public final class PhysicalMapper {
     }
     List<ScanPredicates.Candidate> candidates = scanPredicates.getOrDefault(extend, List.of());
     scans = withTemporalAdjacency(extend, scans, candidates);
+    boolean splitsLists =
+        plan != null
+            && plan.estimatedCardinality(extend) >= LIST_SPLIT_MIN_ESTIMATE
+            && scans.stream().allMatch(scan -> scan.adjacency() == null);
     ScanRelTable physical =
         register(
             new ScanRelTable(
@@ -1580,13 +1585,21 @@ public final class PhysicalMapper {
                 candidates,
                 flattensBound,
                 layout.flatChunks(extend.schema()),
-                storage.temporalAdjacency()));
+                storage.temporalAdjacency(),
+                splitsLists));
     for (ScanPredicates.Candidate owned : physical.scanPredicates().ordered()) {
       ownedFilters.add(candidateFilters.get(owned));
     }
     mappedTargets.put(extend, physical);
     return physical;
   }
+
+  /**
+   * The smallest estimated output of an extend that may expand list slices of heavy node-scan
+   * ranges ({@link ScanRelTable#splitsLists}): below it the pre-pass over heavy ranges' list
+   * lengths and the replicas' morsels cost more than the expansion they could spread.
+   */
+  static final long LIST_SPLIT_MIN_ESTIMATE = 1L << 15;
 
   /**
    * The largest estimated pass fraction of an owned window that plans a temporal adjacency,
@@ -1993,6 +2006,45 @@ public final class PhysicalMapper {
                 chain.countExpression().uniqueName(),
                 description.toString()));
     return countScan(physical, chain, chain.countExpression(), layout);
+  }
+
+  /**
+   * The storage of a relationship-table count, checked before anything is constructed: per
+   * relationship table, a hop from its bound-side node table in the count's direction.
+   */
+  private List<CountChainRuntime.Hop> relTableHops(LogicalOperator.CountRelTable count) {
+    SupportEntry contract = ProcessorContracts.COUNT_REL_TABLE;
+    boolean forward = count.direction() == ExtendDirection.FWD;
+    RelDirection direction = forward ? RelDirection.FWD : RelDirection.BWD;
+    List<CountChainRuntime.Hop> result = new ArrayList<>();
+    for (long relTableId : count.relTableIds()) {
+      RelTableSource table = relTable(relTableId, contract);
+      requireDirection(table, direction, contract);
+      long from = forward ? table.srcTableId() : table.dstTableId();
+      long to = forward ? table.dstTableId() : table.srcTableId();
+      result.add(
+          new CountChainRuntime.Hop(
+              table, direction, nodeTable(from, contract), nodeTable(to, contract)));
+    }
+    return List.copyOf(result);
+  }
+
+  /**
+   * Native {@code mapCountRelTable}: the count as an iterative sink in a pipeline of its own, and a
+   * factorized-table scan of its one row as the next pipeline's source, as {@link
+   * #countExtendChain} wires it.
+   */
+  private PhysicalOperator countRelTable(
+      LogicalOperator.CountRelTable count, PipelineLayout layout) {
+    CountRelTable physical =
+        register(
+            new CountRelTable(
+                nextId(),
+                preparedHops.get(count),
+                VectorLayouts.of(count.countExpression()),
+                count.countExpression().uniqueName(),
+                "count rel table Tables: " + count.rel().render()));
+    return countScan(physical, count, count.countExpression(), layout);
   }
 
   /** Native {@code mapCountAntiEdgeChain}, wired as {@link #countExtendChain}. */

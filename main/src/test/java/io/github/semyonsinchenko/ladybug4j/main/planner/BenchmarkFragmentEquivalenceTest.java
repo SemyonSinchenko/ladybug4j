@@ -258,6 +258,52 @@ public class BenchmarkFragmentEquivalenceTest {
     assertTrue(batched > 0, "no fragment batches flat matches");
   }
 
+  /**
+   * With the opt-in rules {@code UniqueKeysByMultiplicity} and {@code BatchFlatMatches} (optimizer
+   * rules spec "Unique keys by multiplicity rule"), every fragment still equals the reference
+   * interpreter, and some hash join's build key is unique by declared multiplicity.
+   */
+  @Test
+  void uniqueKeysByMultiplicityKeepEveryFragmentEqualToTheReferenceInterpreter() {
+    PassSequence rules =
+        OptimizerRules.of(List.of("UniqueKeysByMultiplicity", "BatchFlatMatches"), List.of())
+            .sequence();
+    int unique = 0;
+    for (int query = 1; query <= 30; query++) {
+      for (Fragment fragment :
+          fragments(
+              fixture,
+              query,
+              "q%02d".formatted(query),
+              PipelineFixture.benchmarkQuery(query),
+              rules)) {
+        if (uniqueByMultiplicity(fragment.root())) {
+          unique++;
+        }
+        PhysicalPlan plan = fixture.mapFragment(fragment.root());
+        List<String> expected = reference(fragment.root());
+        for (int threads : new int[] {1, 4}) {
+          PipelineFixture.Run run =
+              fixture.executeInAllModes(plan, ExecutionOptions.withThreads(threads));
+          assertEquals(expected, rendered(run), fragment.label() + " with " + threads + " workers");
+        }
+      }
+    }
+    assertTrue(unique > 0, "no fragment has a build key unique by multiplicity");
+  }
+
+  private static boolean uniqueByMultiplicity(LogicalOperator operator) {
+    if (operator instanceof LogicalOperator.HashJoin join && join.uniqueByMultiplicity()) {
+      return true;
+    }
+    for (LogicalOperator child : operator.children()) {
+      if (uniqueByMultiplicity(child)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   @Test
   void theFragmentGoldensDetectAChangedFragment() throws IOException {
     String golden = Files.readString(GOLDENS.resolve("benchmark-fragments.txt"));

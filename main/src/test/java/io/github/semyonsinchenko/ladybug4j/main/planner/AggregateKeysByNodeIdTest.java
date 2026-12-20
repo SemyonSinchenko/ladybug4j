@@ -132,6 +132,20 @@ class AggregateKeysByNodeIdTest {
     throw new AssertionError("the rule is not in the trace:\n" + optimized.trace().render());
   }
 
+  private static List<String> joinOrderReasons(OptimizedPlan optimized) {
+    for (OptimizerTrace.Entry entry : optimized.trace().entries()) {
+      if (entry.name().equals("JoinOrder")) {
+        return entry.reasons();
+      }
+    }
+    throw new AssertionError("no join order in the trace:\n" + optimized.trace().render());
+  }
+
+  private static boolean withheld(OptimizedPlan optimized) {
+    return joinOrderReasons(optimized).stream()
+        .anyMatch(reason -> reason.startsWith("aggregate keys withheld from join order"));
+  }
+
   private static List<List<Object>> rows(String query, PassSequence sequence, int threads) {
     List<List<Object>> rows =
         new ArrayList<>(
@@ -188,6 +202,45 @@ class AggregateKeysByNodeIdTest {
       // The floating sum adds the same values in the same group, possibly in another order.
       assertEquals((Double) want.get(2), (Double) got.get(2), 1e-9);
       assertEquals(want.get(3), got.get(3));
+    }
+  }
+
+  @Test
+  void keysReadOnlyByTheAggregateAreWithheldFromJoinOrder() {
+    List<String> withheld =
+        List.of(
+            "MATCH (p:Person)-[:Likes]->(m:Post) RETURN p.name, count(*), max(m.id)",
+            // Two nodes, one key a primary key: the groups still need merging.
+            "MATCH (p:Person)-[:Likes]->(m:Post)-[:HasTag]->(t:Tag) RETURN p.name, t.name,"
+                + " count(*) AS n ORDER BY n DESC, p.name, t.name LIMIT 7",
+            // The aggregate of a second part over a node bound there.
+            "MATCH (p:Person)-[:Likes]->(m:Post) WITH m, count(*) AS likes"
+                + " MATCH (m)-[:HasTag]->(t:Tag) RETURN t.name, count(*), min(likes)");
+    for (String query : withheld) {
+      OptimizedPlan optimized = optimize(query);
+      assertTrue(withheld(optimized), () -> query + "\n" + optimized.trace().render());
+      assertTrue(ruleEntry(optimized).changed(), query);
+      assertSameRows(query);
+    }
+  }
+
+  @Test
+  void keysReadElsewhereStayInTheScans() {
+    List<String> kept =
+        List.of(
+            // Filtered on the key.
+            "MATCH (p:Person)-[:Likes]->(m:Post) WHERE p.name <> 'person name 3'"
+                + " RETURN p.name, count(*)",
+            // Projected again after the aggregate's part.
+            "MATCH (p:Person)-[:Likes]->(m:Post) WITH p, count(*) AS n RETURN p.name, sum(n)",
+            // An aggregate the rule cannot merge.
+            "MATCH (p:Person)-[:Likes]->(m:Post) RETURN p.name, count(DISTINCT m.score)",
+            // A key of an optional node may be null without its node.
+            "MATCH (m:Post) OPTIONAL MATCH (p:Person)-[:Likes]->(m) RETURN p.name, count(*)");
+    for (String query : kept) {
+      OptimizedPlan optimized = optimize(query);
+      assertFalse(withheld(optimized), () -> query + "\n" + optimized.trace().render());
+      assertSameRows(query);
     }
   }
 

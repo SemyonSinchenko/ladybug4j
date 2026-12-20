@@ -27,6 +27,7 @@ public final class OptimizerRules {
           new AggregateKeysByNodeId(),
           new CountExtendTrees(),
           new AdaptiveConjunctOrder(),
+          new UniqueKeysByMultiplicity(),
           new BatchFlatMatches(),
           new DistinctRecursiveWalks());
 
@@ -150,6 +151,11 @@ public final class OptimizerRules {
                 + ", which is not a pass of the optimizer");
       }
       sequence = sequence.withRule(rule);
+    }
+    if (used.contains("AggregateKeysByNodeId")
+        && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
+      // The rule's keys are withheld from join order, so it is chosen for the IDs it groups by.
+      sequence = sequence.replace("JoinOrder", step.withheldAggregateKeys());
     }
     return sequence;
   }

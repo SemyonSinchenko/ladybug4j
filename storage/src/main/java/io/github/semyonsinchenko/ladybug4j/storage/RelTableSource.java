@@ -106,6 +106,36 @@ public interface RelTableSource {
   /** The number of rows of {@code direction}'s bound node table: the nodes a scan may bind. */
   long boundRowCount(RelDirection direction);
 
+  /**
+   * The stored list rows of {@code direction}'s bound nodes {@code [start, endExclusive)}, which
+   * lie in one node group, from two list offsets without decoding a list: an upper bound on their
+   * edges (rows hidden by visibility and the gap rows of a CSR group included), {@code 0} where the
+   * group has no lists.
+   *
+   * @throws IllegalArgumentException if the range is reversed or spans node groups
+   */
+  long storedListRows(
+      ReadSnapshot snapshot,
+      MemoryGovernor governor,
+      RelDirection direction,
+      long start,
+      long endExclusive);
+
+  /**
+   * The bound nodes of {@code direction} in {@code [start, endExclusive)}, which lie in one node
+   * group, whose stored list length exceeds {@code minLength}: {@code (offset, length)} pairs in
+   * offset order, the length being the one {@link RelTableScan#sliceLists} cuts.
+   *
+   * @throws IllegalArgumentException if the range is reversed or spans node groups
+   */
+  long[] longLists(
+      ReadSnapshot snapshot,
+      MemoryGovernor governor,
+      RelDirection direction,
+      long start,
+      long endExclusive,
+      long minLength);
+
   /** The exact visible degree of bound node {@code nodeOffset} in {@code direction}. */
   long degree(
       ReadSnapshot snapshot, MemoryGovernor governor, RelDirection direction, long nodeOffset);

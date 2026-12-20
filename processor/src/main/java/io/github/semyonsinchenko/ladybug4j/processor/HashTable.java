@@ -354,6 +354,11 @@ public final class HashTable implements OperatorSharedState {
     return partitionMask;
   }
 
+  /** The key type of key {@code key}, or {@code null} for a nested key. */
+  KeyType keyType(int key) {
+    return keyTypes[key];
+  }
+
   int keyCount() {
     return keyTypes.length;
   }

@@ -64,6 +64,35 @@ public interface RelTableScan extends AutoCloseable {
   void degrees(long start, int count, MemorySegment out);
 
   /**
+   * Narrows every bound node's list, from the next {@link #init} on, to its list slice {@code
+   * slice}: a list of {@code d} stored rows is cut into {@code n = listSlices(d, maxSlices,
+   * sliceRows)} slices, and slice {@code slice} keeps positions {@code [d * slice / n, d * (slice +
+   * 1) / n)}, none when {@code slice >= n}; visibility and filters apply as before. The slices of
+   * one list partition its rows, so scans of the same bound nodes with every slice {@code 0 <=
+   * slice < maxSlices} expand every edge exactly once, and slice 0 alone expands every list of at
+   * most {@code sliceRows} rows whole. {@code (0, 1, any)}, the initial setting, keeps whole lists.
+   * Called between bound batches only.
+   *
+   * @throws IllegalArgumentException unless {@code 0 <= slice < maxSlices} and {@code sliceRows >
+   *     0}
+   * @throws IllegalStateException for a scan through a temporal adjacency window, whose lists are
+   *     never sliced
+   */
+  void sliceLists(int slice, int maxSlices, long sliceRows);
+
+  /**
+   * The slices a list of {@code length} stored rows is cut into by {@link #sliceLists}: one up to
+   * {@code sliceRows} rows, else one per {@code sliceRows} rows begun, at most {@code maxSlices}.
+   */
+  static int listSlices(long length, int maxSlices, long sliceRows) {
+    if (length <= sliceRows) {
+      return 1;
+    }
+    long slices = length / sliceRows + (length % sliceRows == 0 ? 0 : 1);
+    return (int) Math.min(maxSlices, slices);
+  }
+
+  /**
    * Expands the next batch into {@code output} and returns its child count, or {@code -1} when the
    * bound batch is exhausted. Output vectors are dense {@code [0, childCount)} child rows.
    */

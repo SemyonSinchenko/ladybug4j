@@ -424,7 +424,7 @@ An optimizer rule SHALL have a unique name, a placement and a rewrite from plan 
 
 #### Scenario: Opt-in rules are listed
 - **WHEN** the built-in opt-in rules are listed
-- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, each with its placement, and no pass of the default sequence appears in it
+- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `UniqueKeysByMultiplicity`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, each with its placement, and no pass of the default sequence appears in it
 
 #### Scenario: A rule cannot reach storage
 - **WHEN** the rule context type is inspected by the architecture test
@@ -475,7 +475,7 @@ The built-in opt-in rule `GeneratedTopK`, placed after `TimeRespectingResultForm
 - **THEN** the trace lists the rule as changed with a reason line for the order-by, the sink's explain line ends with `generatedStage`, and the rows equal those without the rule
 
 ### Requirement: Aggregate keys by node ID rule
-The built-in opt-in rule `AggregateKeysByNodeId`, placed before `RemoveUnnecessaryJoinOptimizer`, SHALL rewrite a grouped aggregate without payloads over a projection whose keys include `STRING` properties of a single-table node that is never null and that no primary-key lookup join supplies: it groups by the node's internal ID instead and joins the node table once per group for those keys. Rows SHALL equal those without the rule; the trace SHALL name the nodes.
+The built-in opt-in rule `AggregateKeysByNodeId`, placed before `RemoveUnnecessaryJoinOptimizer`, SHALL rewrite a grouped aggregate without payloads over a projection whose keys include `STRING` properties of a single-table node that is never null and that no primary-key lookup join supplies: it groups by the node's internal ID instead and joins the node table once per group for those keys. Rows SHALL equal those without the rule; the trace SHALL name the nodes. With the rule enabled, the join-order step SHALL enumerate every query graph without the keys the rule replaces that the query reads only as keys of that aggregate (no predicate, other expression, other part or whole node value reads them), join their node tables for them above the chosen graph plan, and list them in its trace with a reason line beginning `aggregate keys withheld from join order`; the rule then moves that fetch above the aggregate.
 
 #### Scenario: A repeated name is regrouped
 - **WHEN** `MATCH (p:Person)-[:Likes]->(m:Post) RETURN p.name, count(*), count(m.score), sum(m.score), min(m.score), max(m.id)` runs with the rule enabled over people whose names repeat and are sometimes null, at 1 and 4 workers
@@ -484,6 +484,14 @@ The built-in opt-in rule `AggregateKeysByNodeId`, placed before `RemoveUnnecessa
 #### Scenario: Other keys and aggregates are left alone
 - **WHEN** a query is grouped by an `INT64` property, or by a `STRING` property that is not a primary key with a distinct count or a floating sum
 - **THEN** the trace lists the rule as unchanged
+
+#### Scenario: Keys read only by the aggregate are withheld from join order
+- **WHEN** a query grouped by a non-key name, by a name and a primary-key name of two nodes with an ordered limit, or by a primary-key name in the second part of a multi-part query runs with the rule enabled, at 1 and 4 workers
+- **THEN** the join-order trace has the withheld reason line, the rule is listed as changed, and the rows equal those without the rule
+
+#### Scenario: Keys read elsewhere stay in the scans
+- **WHEN** the key is also filtered on, its node is projected whole into a later part, an aggregate cannot be merged, or the node is bound by an `OPTIONAL MATCH`
+- **THEN** the join-order trace has no withheld reason line, and the rows equal those without the rule
 
 ### Requirement: Aggregate keys by node ID merges
 When every key the rule replaces is its node's primary key, the aggregates SHALL stay as they are. Otherwise the rule SHALL apply only when every aggregate is `COUNT_STAR`, a non-distinct `COUNT`, a non-distinct integer `SUM`, `MIN` or `MAX`, and SHALL aggregate again by the original keys: counts and sums summed, minima and maxima merged, counts cast back to `INT64`.
@@ -558,3 +566,18 @@ The built-in opt-in rule `DistinctRecursiveWalks`, placed before `FactorizationR
 #### Scenario: Row-counting consumers keep every walk
 - **WHEN** the same pattern returns `count(*)` per forum, `sum(f.id)`, the plain rows, or a distinct count behind a `LIMIT`, or uses a `TRAIL` pattern
 - **THEN** the extend is not marked and emits as many rows as the default sequence's
+
+### Requirement: Unique keys by multiplicity rule
+The built-in opt-in rule `UniqueKeysByMultiplicity`, placed before `FactorizationRewriter` and running before `BatchFlatMatches`, SHALL mark every non-`MARK` hash join whose single node-ID build key the native uniqueness analysis cannot prove unique but which is the neighbour of an extension over one relationship table, in one direction, whose declared multiplicity is `ONE` on the extension's bound side (a `MANY_ONE` table extended from its destination, a `ONE_MANY` table from its source), out of bound nodes that are themselves unique by the same analysis. A marked join's build key SHALL count as unique: its probe keys may stay unflat and every build expression it adds SHALL lie in the probe key group. Join order SHALL NOT change; the trace SHALL give a reason line per marked join. The build SHALL verify the unique-key claim against the data, and data that breaks the declared multiplicity SHALL fail the query with the hash join's duplicate-key error rather than return different rows.
+
+#### Scenario: A creator's comments are joined as unique keys
+- **WHEN** persons filtered by name are joined to the comments they created over a `MANY_ONE` relationship, the comment side filtered by content, with the rule enabled at 1 and 4 workers
+- **THEN** the trace lists the rule as changed with the reason line `HASH_JOIN[c._ID]: build key unique by multiplicity`, the plan's hash joins have the default sequence's keys and sides, and the rows equal the default sequence's
+
+#### Scenario: Data that breaks the declaration fails
+- **WHEN** the same query runs over data in which one comment has two creators of the filtered name
+- **THEN** the default sequence returns both rows, and with the rule enabled the query fails with the diagnostic `LBJ-processor-hash-join-duplicate-key` at 1 and 4 workers
+
+#### Scenario: Benchmark fragments keep their results
+- **WHEN** every fragment of the 30 optimized benchmark plans runs with `UniqueKeysByMultiplicity` and `BatchFlatMatches` enabled, at 1 and 4 workers in every execution mode
+- **THEN** each result equals the reference interpreter's, and at least one fragment has a marked join

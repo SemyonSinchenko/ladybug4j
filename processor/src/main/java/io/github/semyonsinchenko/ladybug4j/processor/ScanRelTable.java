@@ -157,6 +157,7 @@ public final class ScanRelTable implements PredicateScan {
   private final boolean flattensBound;
   private final Set<Integer> flatChunks;
   private final TemporalAdjacencyStore adjacencyStore;
+  private final boolean splitsLists;
   private final int hash;
 
   ScanRelTable(
@@ -235,8 +236,8 @@ public final class ScanRelTable implements PredicateScan {
   }
 
   /**
-   * An extend whose scans with an {@link AdjacencyPlan} read through {@code adjacencyStore}, the
-   * database's temporal adjacencies; the store may be {@code null} only when no scan plans one.
+   * An extend whose scans with an {@link AdjacencyPlan} read through {@code adjacencyStore}; it
+   * expands whole lists.
    */
   ScanRelTable(
       int id,
@@ -251,12 +252,54 @@ public final class ScanRelTable implements PredicateScan {
       boolean flattensBound,
       Set<Integer> flatChunks,
       TemporalAdjacencyStore adjacencyStore) {
+    this(
+        id,
+        child,
+        relName,
+        direction,
+        scans,
+        bound,
+        chunkPosition,
+        outputScope,
+        scanPredicates,
+        flattensBound,
+        flatChunks,
+        adjacencyStore,
+        false);
+  }
+
+  /**
+   * An extend whose scans with an {@link AdjacencyPlan} read through {@code adjacencyStore}, the
+   * database's temporal adjacencies; the store may be {@code null} only when no scan plans one.
+   * With {@code splitsLists}, as the first expanding operator of its pipeline after a node scan, it
+   * expands the list slice of each morsel the scan hands out (see {@link #splitsLists}); no scan of
+   * it may plan a temporal adjacency then.
+   */
+  ScanRelTable(
+      int id,
+      PhysicalOperator child,
+      String relName,
+      String direction,
+      List<RelScan> scans,
+      DataPos bound,
+      int chunkPosition,
+      int[] outputScope,
+      List<ScanPredicates.Candidate> scanPredicates,
+      boolean flattensBound,
+      Set<Integer> flatChunks,
+      TemporalAdjacencyStore adjacencyStore,
+      boolean splitsLists) {
     for (RelScan scan : scans) {
       if (scan.adjacency() != null && adjacencyStore == null) {
         throw new IllegalArgumentException(
             "extend " + relName + " plans a temporal adjacency without a store");
       }
+      if (scan.adjacency() != null && splitsLists) {
+        throw new IllegalArgumentException(
+            "extend " + relName + " splits lists and plans a temporal adjacency");
+      }
     }
+    this.splitsLists = splitsLists;
     this.adjacencyStore = adjacencyStore;
     this.id = id;
     this.flatChunks = Set.copyOf(flatChunks);
@@ -354,6 +397,22 @@ public final class ScanRelTable implements PredicateScan {
     return candidates.isEmpty()
         ? List.of()
         : ScanPredicates.of(candidates, planLayouts(scans)).ordered();
+  }
+
+  /**
+   * Whether this extend may expand list slices: as the first operator after a node scan that
+   * expands, separated from it only by operators that keep or drop rows, it lets the scan replicate
+   * heavy ranges for their long lists (see {@link NodeScanMorsels#sliceLists}), and expands list
+   * slice {@code j} of every bound node's list in replica {@code j}, slice 0 in the range's own
+   * morsel. Decided at mapping from the extend's estimated output.
+   */
+  boolean splitsLists() {
+    return splitsLists;
+  }
+
+  /** The scanned (relationship table, direction) pairs. */
+  List<RelScan> relScans() {
+    return scans;
   }
 
   /** Whether this extend flattens its bound group in place, for tests. */
@@ -466,6 +525,13 @@ public final class ScanRelTable implements PredicateScan {
     private int windowIndex;
     private boolean batchOpen;
 
+    // The list slice the scans expand, that of the current morsel, when this is the pipeline's
+    // list-splitting extend (slicesLists); whole lists otherwise.
+    private final boolean slicesLists;
+    private int listSlice;
+    private int listSlices = 1;
+    private long listSliceRows = Long.MAX_VALUE;
+
     LocalState(WorkerContext worker, OperatorLocalState input) {
       super(id, worker);
       this.input = input;
@@ -480,6 +546,7 @@ public final class ScanRelTable implements PredicateScan {
       this.active = new boolean[scans.size()];
       this.current = scans.size();
       this.windowed = flattensBound && scans.size() == 1;
+      this.slicesLists = splitsLists && worker.pipeline().slicesListsOf(ScanRelTable.this);
       this.savedBound = flattensBound ? new SavedSelection(boundChunk.capacity()) : null;
       if (flattensBound) {
         // Operators above are created after this point and bind the bound group as flat.
@@ -583,6 +650,7 @@ public final class ScanRelTable implements PredicateScan {
         }
         profile.add(QueryProfile.Metric.FLATTENED_ROWS, operatorId, boundSize);
         refreshWindow(0);
+        applyListSlice();
         scan.init(boundIds, BoundCapture.MATCHING_NON_NULL);
         batchOpen = true;
         windowParents = 0;
@@ -676,6 +744,7 @@ public final class ScanRelTable implements PredicateScan {
           continue;
         }
         long boundTable = boundIds.tableIdAt(boundPosition);
+        applyListSlice();
         for (int i = 0; i < states.length; i++) {
           active[i] = scans.get(i).boundTableId() == boundTable;
           if (active[i]) {
@@ -684,6 +753,25 @@ public final class ScanRelTable implements PredicateScan {
           }
         }
         current = 0;
+      }
+    }
+
+    /** Before a bound capture: narrows every scan to the current morsel's list slice. */
+    private void applyListSlice() {
+      if (!slicesLists) {
+        return;
+      }
+      MorselTracker morsels = worker.morsels();
+      int slice = morsels.listSlice();
+      int slices = morsels.listSlices();
+      long sliceRows = morsels.listSliceRows();
+      if (slice != listSlice || slices != listSlices || sliceRows != listSliceRows) {
+        for (RelTableScan state : states) {
+          state.sliceLists(slice, slices, sliceRows);
+        }
+        listSlice = slice;
+        listSlices = slices;
+        listSliceRows = sliceRows;
       }
     }
 

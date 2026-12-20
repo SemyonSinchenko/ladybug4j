@@ -1316,7 +1316,9 @@ public sealed interface LogicalOperator {
    * {@code BOOL} column it produces; every other join carries none. With {@link #batchFlatMatches}
    * an inner join whose build keys may repeat puts its new build expressions into one new unflat
    * group when its probe keys are flat (beyond native, set only after join ordering); see {@link
-   * OperatorSchemas#hashJoin}.
+   * OperatorSchemas#hashJoin}. With {@link #uniqueByMultiplicity} a build key reached over a
+   * relationship whose declared multiplicity is {@code ONE} on the bound side also counts as unique
+   * (beyond native, set only after join ordering); see {@link OperatorSchemas#buildKeysMayRepeat}.
    */
   record HashJoin(
       List<PropertyExpression> joinNodeIds,
@@ -1328,6 +1330,7 @@ public sealed interface LogicalOperator {
       LogicalOperator build,
       List<PhysicalAlternative> alternatives,
       boolean batchFlatMatches,
+      boolean uniqueByMultiplicity,
       Schema schema)
       implements LogicalOperator {
 
@@ -1361,7 +1364,16 @@ public sealed interface LogicalOperator {
                   mark,
                   batchFlatMatches
                       && OperatorSchemas.buildKeysMayRepeat(
-                          conditions(joinNodeIds, valueConditions), build, joinNodeIds)),
+                          conditions(joinNodeIds, valueConditions),
+                          build,
+                          joinNodeIds,
+                          uniqueByMultiplicity),
+                  joinType != JoinType.MARK
+                      && !OperatorSchemas.buildKeysMayRepeat(
+                          conditions(joinNodeIds, valueConditions),
+                          build,
+                          joinNodeIds,
+                          uniqueByMultiplicity)),
               LogicalOperatorType.HASH_JOIN);
     }
 
@@ -1385,6 +1397,7 @@ public sealed interface LogicalOperator {
           probe,
           build,
           alternatives,
+          false,
           false,
           schema);
     }
@@ -1449,7 +1462,16 @@ public sealed interface LogicalOperator {
      * key not provably unique on the build side.
      */
     public boolean buildKeysMayRepeat() {
-      return OperatorSchemas.buildKeysMayRepeat(conditions(), build, joinNodeIds);
+      return OperatorSchemas.buildKeysMayRepeat(
+          conditions(), build, joinNodeIds, uniqueByMultiplicity);
+    }
+
+    /**
+     * Whether a probe key may match several build tuples under the native analysis alone, ignoring
+     * {@link #uniqueByMultiplicity}.
+     */
+    public boolean buildKeysMayRepeatNatively() {
+      return OperatorSchemas.buildKeysMayRepeat(conditions(), build, joinNodeIds, false);
     }
 
     private static List<JoinCondition> conditions(
@@ -1473,6 +1495,7 @@ public sealed interface LogicalOperator {
           build,
           alternatives,
           batchFlatMatches,
+          uniqueByMultiplicity,
           null);
     }
 
@@ -1490,6 +1513,27 @@ public sealed interface LogicalOperator {
               build,
               alternatives,
               true,
+              uniqueByMultiplicity,
+              null);
+    }
+
+    /**
+     * This join with its build keys also judged unique through declared relationship multiplicity.
+     */
+    public HashJoin withUniqueByMultiplicity() {
+      return uniqueByMultiplicity
+          ? this
+          : new HashJoin(
+              joinNodeIds,
+              valueConditions,
+              joinType,
+              mark,
+              sipInfo,
+              probe,
+              build,
+              alternatives,
+              batchFlatMatches,
+              true,
               null);
     }
 
@@ -1506,6 +1550,7 @@ public sealed interface LogicalOperator {
           newBuild,
           alternatives,
           batchFlatMatches,
+          uniqueByMultiplicity,
           null);
     }
 

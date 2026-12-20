@@ -21,6 +21,15 @@ import java.util.concurrent.atomic.AtomicInteger;
  * selected ones. Only a scan without scan predicates or pushed predicates is split: its selection
  * is the visibility of one snapshot and its semi masks, fixed before workers start and the same for
  * every slice, so every selected row belongs to exactly one slice.
+ *
+ * <p>A pipeline whose first extend {@linkplain ScanRelTable#splitsLists splits lists} instead
+ * {@linkplain #sliceLists replicates} each heavy range, one whose stored list rows exceed a
+ * worker's share, once per further list slice of its longest list: the range's own morsel scans the
+ * whole range and its extend expands slice 0 of every list (short lists whole), and replica {@code
+ * j} scans only the range's long lists' nodes, through the replica mask, and expands their slice
+ * {@code j}, so every edge belongs to exactly one morsel whatever the scan selects (a hub's list is
+ * split however its node was filtered, and a filter that drops the hubs costs the replicas a masked
+ * scan of the hubs only).
  */
 final class NodeScanMorsels implements OperatorSharedState {
 
@@ -37,6 +46,10 @@ final class NodeScanMorsels implements OperatorSharedState {
   private long[] ends;
   private int[] slices;
   private int[] sliceCounts;
+  private int[] listSlices;
+  private int[] listSliceCounts;
+  private long listSliceRows = Long.MAX_VALUE;
+  private SemiMask[] replicaMasks = new SemiMask[0];
   private final AtomicInteger cursor = new AtomicInteger();
   private MaskBindings masks = MaskBindings.NONE;
 
@@ -139,6 +152,96 @@ final class NodeScanMorsels implements OperatorSharedState {
     sliceCounts = newCounts;
   }
 
+  /**
+   * The fewest stored list rows a range must hold to be split into list slices: below it a replica
+   * per worker costs more in repeated range scans than it spreads.
+   */
+  static final long LIST_SPLIT_MIN_ROWS = 1L << 18;
+
+  /**
+   * The rows of one list slice: a list longer than this is cut into one slice per this many rows
+   * begun, at most one per worker (see {@code RelTableScan.listSlices}).
+   */
+  static final long LIST_SLICE_ROWS = 1L << 13;
+
+  /**
+   * Whether a range of {@code rows} stored list rows out of {@code total} is heavy for {@code
+   * workers}: its rows reach {@link #LIST_SPLIT_MIN_ROWS} and exceed one worker's share.
+   */
+  static boolean heavy(long rows, long total, int workers) {
+    return rows >= LIST_SPLIT_MIN_ROWS && rows > total / workers;
+  }
+
+  /** Whether {@link #sliceLists} may still replicate ranges: neither split nor sliced yet. */
+  boolean maySliceLists(int workers) {
+    return workers > 1 && slices == null && listSlices == null;
+  }
+
+  /**
+   * Replicates range {@code m} {@code rangeSlices[m] - 1} times for list slices of {@code
+   * sliceRows} rows, at most {@code workers} per list: the range's own morsel keeps list slice 0
+   * and replica {@code j} list slice {@code j}, which scans through {@code replicaMasks[t]}, the
+   * long lists' nodes of table {@code t}. Takes ownership of the masks. Called once, before any
+   * worker starts, and only when {@link #maySliceLists}.
+   */
+  void sliceLists(int workers, long sliceRows, int[] rangeSlices, SemiMask[] replicaMasks) {
+    int count = starts.length;
+    if (rangeSlices.length != count) {
+      throw new IllegalArgumentException("range slices for " + rangeSlices.length + " ranges");
+    }
+    this.replicaMasks = replicaMasks;
+    this.listSliceRows = sliceRows;
+    int size = 0;
+    for (int slicesOfRange : rangeSlices) {
+      size = Math.addExact(size, slicesOfRange);
+    }
+    if (size == count) {
+      return;
+    }
+    int[] newTables = new int[size];
+    long[] newStarts = new long[size];
+    long[] newEnds = new long[size];
+    int[] newSlices = new int[size];
+    int[] newCounts = new int[size];
+    int next = 0;
+    for (int m = 0; m < count; m++) {
+      for (int j = 0; j < rangeSlices[m]; j++) {
+        newTables[next] = tableIndexes[m];
+        newStarts[next] = starts[m];
+        newEnds[next] = ends[m];
+        newSlices[next] = j;
+        newCounts[next] = rangeSlices[m] > 1 ? workers : 1;
+        next++;
+      }
+    }
+    tableIndexes = newTables;
+    starts = newStarts;
+    ends = newEnds;
+    listSlices = newSlices;
+    listSliceCounts = newCounts;
+  }
+
+  /** The replicas' mask of table {@code tableIndex}: its long lists' nodes; null without any. */
+  SemiMask replicaMask(int tableIndex) {
+    return tableIndex < replicaMasks.length ? replicaMasks[tableIndex] : null;
+  }
+
+  /** The rows per list slice of the replicated ranges. */
+  long listSliceRows() {
+    return listSliceRows;
+  }
+
+  /** The end of table {@code tableIndex}'s last range: its node count. */
+  long tableEnd(int tableIndex) {
+    long end = 0;
+    for (int m = 0; m < starts.length; m++) {
+      if (tableIndexes[m] == tableIndex) {
+        end = Math.max(end, ends[m]);
+      }
+    }
+    return end;
+  }
+
   /** Attaches the semi masks of the scan's tables; set once, before any worker starts. */
   void bindMasks(MaskBindings masks) {
     this.masks = masks;
@@ -151,7 +254,24 @@ final class NodeScanMorsels implements OperatorSharedState {
 
   @Override
   public void close() {
-    masks.close();
+    RuntimeException failure = null;
+    for (SemiMask mask : replicaMasks) {
+      if (mask != null) {
+        try {
+          mask.close();
+        } catch (RuntimeException closeFailure) {
+          failure = Cleanup.attach(failure, closeFailure);
+        }
+      }
+    }
+    try {
+      masks.close();
+    } catch (RuntimeException closeFailure) {
+      failure = Cleanup.attach(failure, closeFailure);
+    }
+    if (failure != null) {
+      throw failure;
+    }
   }
 
   /** The next morsel's index, or -1 when every morsel was handed out. */
@@ -171,7 +291,7 @@ final class NodeScanMorsels implements OperatorSharedState {
   long rows() {
     long rows = 0;
     for (int m = 0; m < starts.length; m++) {
-      if (slice(m) == 0) {
+      if (slice(m) == 0 && listSlice(m) == 0) {
         rows += ends[m] - starts[m];
       }
     }
@@ -186,6 +306,16 @@ final class NodeScanMorsels implements OperatorSharedState {
   /** The slices morsel {@code morsel}'s range is split into, 1 for an unsplit range. */
   int sliceCount(int morsel) {
     return sliceCounts == null ? 1 : sliceCounts[morsel];
+  }
+
+  /** The list slice morsel {@code morsel}'s extend expands, 0 for whole lists. */
+  int listSlice(int morsel) {
+    return listSlices == null ? 0 : listSlices[morsel];
+  }
+
+  /** The most list slices of morsel {@code morsel}'s lists, 1 for whole lists. */
+  int listSliceCount(int morsel) {
+    return listSliceCounts == null ? 1 : listSliceCounts[morsel];
   }
 
   int tableIndex(int morsel) {

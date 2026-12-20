@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import java.lang.foreign.MemorySegment;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -108,6 +109,12 @@ public final class RelTableScanState implements RelTableScan {
   private int boundCount;
   private int parentCursor;
   private long resumeRow = -1;
+  // The list slice of every bound node's list (RelTableScan.sliceLists): of a list of d rows cut
+  // into n = listSlices(d, listSlices, listSliceRows) slices, positions [d * listSlice / n,
+  // d * (listSlice + 1) / n), none when listSlice >= n; listSlices == 1 keeps whole lists.
+  private int listSlice;
+  private int listSlices = 1;
+  private long listSliceRows = Long.MAX_VALUE;
 
   private int[] servedParents = HeapScratch.emptyInts();
   private long[] prefixOffsets = new long[1];
@@ -636,6 +643,12 @@ public final class RelTableScanState implements RelTableScan {
       }
       long start = parentStart[parentCursor - headerFrom];
       long length = parentLength[parentCursor - headerFrom];
+      if (listSlices > 1) {
+        long from = sliceFrom(length, listSlice);
+        long to = sliceFrom(length, listSlice + 1);
+        start += from;
+        length = to - from;
+      }
       if (resumeRow < 0) {
         if (length == 0 || (window != null && beginRange(boundOffset, start, length) == 0)) {
           parentCursor++;
@@ -649,7 +662,7 @@ public final class RelTableScanState implements RelTableScan {
         listDone = expandRange(group, neighbors);
       } else {
         long listEnd = start + length;
-        if (resumeRow == start && keepsEveryRow(group)) {
+        if (resumeRow == start && listSlices == 1 && keepsEveryRow(group)) {
           int last = adjacentParents(start, listEnd);
           if (last > parentCursor) {
             expandAdjacent(group, neighbors, start, last);
@@ -1334,6 +1347,113 @@ public final class RelTableScanState implements RelTableScan {
   }
 
   /**
+   * The stored list rows of bound nodes {@code [start, endExclusive)} of one node group: the span
+   * of their list offsets, gap rows and hidden rows included. Reads two offsets.
+   *
+   * @throws IllegalArgumentException if the range is reversed or spans node groups
+   */
+  long storedRows(long start, long endExclusive) {
+    requireOpen();
+    if (endExclusive < start
+        || (endExclusive > start
+            && start / NativeFormat.NODE_GROUP_SIZE
+                != (endExclusive - 1) / NativeFormat.NODE_GROUP_SIZE)) {
+      throw new IllegalArgumentException(
+          "stored rows of [" + start + ", " + endExclusive + ") need one node group");
+    }
+    if (start < 0 || endExclusive > boundRowCount) {
+      throw new FormatException(
+          table.tableName()
+              + " "
+              + data.direction().lowerName()
+              + ": range ["
+              + start
+              + ", "
+              + endExclusive
+              + ") leaves the bound table's "
+              + boundRowCount
+              + " rows");
+    }
+    CsrGroup group = data.groupFor(start);
+    if (start == endExclusive || group == null || group.isEmpty()) {
+      return 0;
+    }
+    try {
+      openHeaderColumns(group);
+      int from = (int) (start % NativeFormat.NODE_GROUP_SIZE);
+      int to = Math.min((int) ((endExclusive - 1) % NativeFormat.NODE_GROUP_SIZE) + 1, headerCount);
+      if (from >= to) {
+        return 0;
+      }
+      long first = from == 0 ? 0 : offsetColumn.valueAt(from - 1L);
+      long last = offsetColumn.valueAt(to - 1L);
+      return Math.max(0, last - first);
+    } finally {
+      frames.endWindow();
+    }
+  }
+
+  /**
+   * The bound nodes of {@code [start, endExclusive)}, which lie in one node group, whose stored
+   * list length exceeds {@code minLength}, as {@code (offset, length)} pairs in offset order. Reads
+   * the length column only; a length is validated against its offsets when the list is expanded.
+   */
+  long[] longLists(long start, long endExclusive, long minLength) {
+    requireOpen();
+    if (endExclusive < start
+        || (endExclusive > start
+            && start / NativeFormat.NODE_GROUP_SIZE
+                != (endExclusive - 1) / NativeFormat.NODE_GROUP_SIZE)) {
+      throw new IllegalArgumentException(
+          "long lists of [" + start + ", " + endExclusive + ") need one node group");
+    }
+    if (start < 0 || endExclusive > boundRowCount) {
+      throw new FormatException(
+          table.tableName()
+              + " "
+              + data.direction().lowerName()
+              + ": range ["
+              + start
+              + ", "
+              + endExclusive
+              + ") leaves the bound table's "
+              + boundRowCount
+              + " rows");
+    }
+    CsrGroup group = data.groupFor(start);
+    if (start == endExclusive || group == null || group.isEmpty()) {
+      return new long[0];
+    }
+    try {
+      openHeaderColumns(group);
+      int from = (int) (start % NativeFormat.NODE_GROUP_SIZE);
+      int to = Math.min((int) ((endExclusive - 1) % NativeFormat.NODE_GROUP_SIZE) + 1, headerCount);
+      long groupBase = start - from;
+      MemorySegment lengths =
+          scratch.segment(DecodeScratch.HEADER_LENGTHS, (long) DECODE_WINDOW * 8);
+      long[] pairs = new long[16];
+      int count = 0;
+      for (int window = from; window < to; window += DECODE_WINDOW) {
+        int nodes = Math.min(DECODE_WINDOW, to - window);
+        lengthColumn.decodeTo(window, nodes, lengths, 0, 8);
+        for (int k = 0; k < nodes; k++) {
+          long length = lengths.get(NativeLayouts.LE_LONG, (long) k * 8);
+          if (length > minLength) {
+            if (count == pairs.length) {
+              pairs = Arrays.copyOf(pairs, count * 2);
+            }
+            pairs[count++] = groupBase + window + k;
+            pairs[count++] = length;
+          }
+        }
+      }
+      return Arrays.copyOf(pairs, count);
+    } finally {
+      frames.endWindow();
+    }
+  }
+
+  /**
    * The exact visible degree summed over bound nodes {@code [start, endExclusive)}, honoring this
    * scan's neighbor mask. Header lengths are summed directly, reading only header pages, when a
    * group's visibility tracks no hidden row and no mask is enabled; otherwise each list is walked
@@ -1448,6 +1568,30 @@ public final class RelTableScanState implements RelTableScan {
       node = groupEnd;
     }
     return total;
+  }
+
+  @Override
+  public void sliceLists(int slice, int maxSlices, long sliceRows) {
+    if (maxSlices < 1 || slice < 0 || slice >= maxSlices || sliceRows <= 0) {
+      throw new IllegalArgumentException(
+          "list slice " + slice + " of at most " + maxSlices + " by " + sliceRows + " rows");
+    }
+    if (window != null && maxSlices > 1) {
+      throw new IllegalStateException(
+          table.tableName() + ": a scan through a temporal adjacency window is never sliced");
+    }
+    listSlice = slice;
+    listSlices = maxSlices;
+    listSliceRows = sliceRows;
+  }
+
+  /**
+   * The first position, relative to its list, of list slice {@code slice} of a list of {@code
+   * length} rows; the list's length for a slice past its last.
+   */
+  private long sliceFrom(long length, int slice) {
+    int slices = RelTableScan.listSlices(length, listSlices, listSliceRows);
+    return slice >= slices ? length : length * slice / slices;
   }
 
   @Override

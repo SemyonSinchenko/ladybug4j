@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunct
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -112,32 +113,46 @@ final class OperatorSchemas {
   static boolean requireFlatProbeKeys(LogicalOperator.HashJoin join) {
     return join.joinType() == JoinType.LEFT
         || join.joinType() == JoinType.COUNT
-        || buildKeysMayRepeat(join.conditions(), join.build(), join.joinNodeIds());
+        || join.buildKeysMayRepeat();
   }
 
   /**
    * Whether a probe key may match several build tuples: several keys, a value key, or a node-ID key
-   * that {@link #isUnique} cannot prove unique on the build side.
+   * that {@link #isUnique} cannot prove unique on the build side; with {@code byMultiplicity} also
+   * through extensions over relationships of declared multiplicity {@code ONE} on the bound side.
    */
   static boolean buildKeysMayRepeat(
-      List<JoinCondition> conditions, LogicalOperator build, List<PropertyExpression> joinNodeIds) {
+      List<JoinCondition> conditions,
+      LogicalOperator build,
+      List<PropertyExpression> joinNodeIds,
+      boolean byMultiplicity) {
     return conditions.size() > 1
         || !conditions.getFirst().isNodeId()
         || joinNodeIds.isEmpty()
-        || !isUnique(build, joinNodeIds.getFirst());
+        || !isUnique(build, joinNodeIds.getFirst(), byMultiplicity);
   }
 
-  /** Native {@code JoinNodeIDUniquenessAnalyzer::isUnique}. */
-  private static boolean isUnique(LogicalOperator operator, PropertyExpression nodeId) {
+  /**
+   * Native {@code JoinNodeIDUniquenessAnalyzer::isUnique}; with {@code byMultiplicity}, beyond
+   * native, also an extension's neighbour that {@link #reachesEachNeighbourOnce} from unique bound
+   * nodes.
+   */
+  private static boolean isUnique(
+      LogicalOperator operator, PropertyExpression nodeId, boolean byMultiplicity) {
     return switch (operator) {
-      case LogicalOperator.Filter filter -> isUnique(filter.child(), nodeId);
-      case LogicalOperator.Flatten flatten -> isUnique(flatten.child(), nodeId);
-      case LogicalOperator.Limit limit -> isUnique(limit.child(), nodeId);
-      case LogicalOperator.Projection projection -> isUnique(projection.child(), nodeId);
-      case LogicalOperator.SemiMasker masker -> isUnique(masker.child(), nodeId);
+      case LogicalOperator.Filter filter -> isUnique(filter.child(), nodeId, byMultiplicity);
+      case LogicalOperator.Flatten flatten -> isUnique(flatten.child(), nodeId, byMultiplicity);
+      case LogicalOperator.Limit limit -> isUnique(limit.child(), nodeId, byMultiplicity);
+      case LogicalOperator.Projection projection ->
+          isUnique(projection.child(), nodeId, byMultiplicity);
+      case LogicalOperator.SemiMasker masker -> isUnique(masker.child(), nodeId, byMultiplicity);
       case LogicalOperator.ScanNodeTable scan -> scan.node().internalId().equals(nodeId);
-      case LogicalOperator.Extend _,
-          LogicalOperator.Unwind _,
+      case LogicalOperator.Extend extend ->
+          byMultiplicity
+              && extend.nbrNode().internalId().equals(nodeId)
+              && reachesEachNeighbourOnce(extend)
+              && isUnique(extend.child(), extend.boundNode().internalId(), true);
+      case LogicalOperator.Unwind _,
           LogicalOperator.NodeLabelFilter _,
           LogicalOperator.Aggregate _,
           LogicalOperator.Distinct _,
@@ -160,6 +175,30 @@ final class OperatorSchemas {
           LogicalOperator.EmptyResult _ ->
           false;
     };
+  }
+
+  // Native RelMultiplicity::ONE (MANY is 0), as decoded into CatalogEntry.RelTableInfo.
+  private static final int ONE_MULTIPLICITY = 1;
+
+  /**
+   * Whether every neighbour of {@code extend} lies on at most one bound node's list, so unique
+   * bound nodes give unique neighbours. That holds for one relationship table whose declared
+   * multiplicity is {@code ONE} on the bound side: a {@code MANY_ONE} table extended from its
+   * destination, a {@code ONE_MANY} table from its source. The declaration is a native write-time
+   * constraint; the hash-join build still verifies the resulting unique-key claim against the data.
+   */
+  private static boolean reachesEachNeighbourOnce(LogicalOperator.Extend extend) {
+    if (extend.direction() == ExtendDirection.BOTH
+        || extend.rel().entries().size() != 1
+        || !(extend.rel().entries().getFirst().payload()
+            instanceof CatalogEntry.RelGroupPayload group)
+        || group.relTableInfos().size() != 1) {
+      return false;
+    }
+    CatalogEntry.RelTableInfo info = group.relTableInfos().getFirst();
+    int boundSide =
+        extend.extendFromSource() ? info.srcMultiplicityCode() : info.dstMultiplicityCode();
+    return boundSide == ONE_MULTIPLICITY;
   }
 
   static SortedSet<Integer> keyGroupFlattens(Schema schema, List<PropertyExpression> keys) {
@@ -375,9 +414,10 @@ final class OperatorSchemas {
    * into the probe's key group, the rest are materialized like a sink's payloads. A key missing on
    * either side maps no group; validation reports it.
    *
-   * <p>Beyond native, when {@code buildKeysMayRepeat} and {@link #batchesFlatMatches} holds, every
-   * new build expression goes to one new unflat group instead, so the matches of a flat probe tuple
-   * leave the probe several per batch rather than one.
+   * <p>Beyond native, when {@code batchedMatches} and {@link #batchesFlatMatches} holds, every new
+   * build expression goes to one new unflat group instead, so the matches of a flat probe tuple
+   * leave the probe several per batch rather than one. When {@code uniqueBuildKey}, every build
+   * expression joins the probe key's group, since the key determines it.
    */
   static Schema hashJoin(
       Schema probe,
@@ -385,7 +425,8 @@ final class OperatorSchemas {
       List<JoinCondition> conditions,
       JoinType joinType,
       BoundExpression mark,
-      boolean buildKeysMayRepeat) {
+      boolean batchedMatches,
+      boolean uniqueBuildKey) {
     if (conditions.isEmpty()) {
       throw new PlannerInvariantException("HASH_JOIN without join keys");
     }
@@ -401,12 +442,16 @@ final class OperatorSchemas {
         buildToProbeKeyGroup.putIfAbsent(buildPos, probePos);
       }
     }
-    if (buildKeysMayRepeat && batchesFlatMatches(probe, build, conditions, joinType)) {
+    if (batchedMatches && batchesFlatMatches(probe, build, conditions, joinType)) {
       return batchedFlatMatches(probe, build, buildToProbeKeyGroup, schema);
     }
+    Integer uniqueKeyGroup =
+        uniqueBuildKey ? buildToProbeKeyGroup.values().stream().findFirst().orElse(null) : null;
     List<BoundExpression> toMaterialize = new ArrayList<>();
     for (int buildPos = 0; buildPos < build.groups().size(); buildPos++) {
-      Integer probePos = buildToProbeKeyGroup.get(buildPos);
+      // A unique build key determines every build column, so each joins the probe key's group.
+      Integer probePos =
+          uniqueKeyGroup != null ? uniqueKeyGroup : buildToProbeKeyGroup.get(buildPos);
       for (BoundExpression expression : build.expressionsInScope(buildPos)) {
         if (probePos != null) {
           schema.insertToGroupAndScopeMayRepeat(expression, probePos);

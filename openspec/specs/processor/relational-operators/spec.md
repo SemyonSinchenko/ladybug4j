@@ -177,7 +177,7 @@ A secondary index scan SHALL evaluate its key once per execution, look up every 
 - **THEN** it emits exactly those rows, in ascending offset order, with the same values as the scan and filter it replaces
 
 ### Requirement: Unmapped operators fail before side effects
-A hash join on keys other than node internal IDs (including optional legs and subqueries correlated through a property) and a direct relationship-table count SHALL each have a located physical contract, and mapping a plan containing one SHALL fail with that contract's stable unsupported-feature diagnostic (`LBJ-processor-hash-join`, `LBJ-processor-count-rel-table`) before a snapshot is acquired, a buffer is allocated, or a task is scheduled.
+A hash join on keys other than node internal IDs (including optional legs and subqueries correlated through a property) SHALL have a located physical contract, and mapping a plan containing one SHALL fail with that contract's stable unsupported-feature diagnostic (`LBJ-processor-hash-join`) before a snapshot is acquired, a buffer is allocated, or a task is scheduled.
 
 #### Scenario: Hash join plan rejected
 - **WHEN** a plan containing an inner, mark, or count hash join on a non-ID key is mapped, or `MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b:Person) WHERE b.ID > a.ID } RETURN a.ID` runs through `Connection`

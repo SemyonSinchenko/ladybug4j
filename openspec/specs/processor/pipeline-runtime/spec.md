@@ -21,7 +21,7 @@ The physical mapper SHALL translate every operator of an optimized logical plan 
 - **THEN** both executions produce equal results and neither observes state left by the other
 
 ### Requirement: Mapped operator coverage
-Every processor operator that `support-matrix.json` lists as implemented or partial SHALL map and execute within its supported scope, including scans with pushed predicates and semi masks, primary-key scans, extends in every direction (a null bound node has no neighbours), recursive extends and count chains as iterative pipelines, ID-keyed hash joins, intersects, primary-key lookup joins, semi maskers, aggregates, distinct, order-by, top-k, and the result collector.
+Every processor operator that `support-matrix.json` lists as implemented or partial SHALL map and execute within its supported scope, including scans with pushed predicates and semi masks, primary-key scans, extends in every direction (a null bound node has no neighbours), recursive extends, count chains and direct relationship-table counts as iterative pipelines, ID-keyed hash joins, intersects, primary-key lookup joins, semi maskers, aggregates, distinct, order-by, top-k, and the result collector.
 
 #### Scenario: Streaming operators execute
 - **WHEN** plans of scans, extends, filters, projections, an ID-keyed inner hash join with a semi masker, grouped and ungrouped aggregates, distinct (also over a grouped aggregate), full sort, top-k (also over a grouped aggregate), and the result collector run against the benchmark fixture database
@@ -42,6 +42,10 @@ Every processor operator that `support-matrix.json` lists as implemented or part
 #### Scenario: Count chains execute
 - **WHEN** a plan whose keyless `COUNT(*)` the optimizer rewrote to `COUNT_EXTEND_CHAIN` or `COUNT_ANTI_EDGE_CHAIN` runs over an in-memory graph with one and with three workers
 - **THEN** it returns the count of the same query planned without the rewrite, a factorized-table scan reads the one count row, and no lease is left outstanding
+
+#### Scenario: A direct relationship count executes
+- **WHEN** a keyless `COUNT(*)` or relationship count of one hop, which the optimizer rewrote to `COUNT_REL_TABLE`, runs over an in-memory graph with deleted edges, multi-edges, self-loops and bound tables of several morsels, over an empty relationship table, and over the benchmark fixture database, with one and with four workers
+- **THEN** it returns the count of the same query planned without the rewrite (zero for the empty table), the count reads CSR list lengths without decoding neighbours, and a factorized-table scan reads the one count row
 
 ### Requirement: Sink-separated pipelines
 A pipeline SHALL consist of one source, zero or more streaming operators, and one sink, cut exactly at sinks; a sink's materialized output SHALL become the source of a dependent pipeline, with the dependency explicit in the physical plan. A pipeline SHALL start only after every pipeline it depends on finished: every worker combines its local sink state into the shared state, which is finalized exactly once before any dependent pipeline starts.
@@ -100,7 +104,7 @@ A hash join's build pipeline SHALL be a dependency of the pipeline holding its p
 - **THEN** the pipeline ending in the probe side's accumulate finishes first, the build pipeline starting at the expressions scan depends on it, and the probe pipeline starting at the accumulate's scan depends on both
 
 ### Requirement: Source-owned morsels and worker count
-Sources SHALL hand out coarse morsels (node-group or aligned sub-group ranges for node scans, one per primary-key scan, row ranges for accumulated-table scans), each source row in exactly one morsel; a worker ends a morsel before taking another. A source reporting exact work SHALL run `min(threads, ceil(work / W))` workers, at least one, `W` being the rows per worker, a 128th of it when an operator after the source may emit more rows than it reads; else `min(threads, source parallelism)`.
+Sources SHALL hand out coarse morsels (node-group or aligned sub-group ranges for node scans, one per primary-key scan, row ranges for accumulated-table scans), each source row in exactly one morsel, except the replicas of a heavy range that a node scan hands out for an extend's list slices (requirement "Hub lists split across workers"), whose expansions partition the range's edges instead; a worker ends a morsel before taking another. A source reporting exact work SHALL run `min(threads, ceil(work / W))` workers, at least one, `W` being the rows per worker, a 128th of it when an operator after the source may emit more rows than it reads; else `min(threads, source parallelism)`.
 
 #### Scenario: Exact-once coverage
 - **WHEN** a node scan over several node groups and a partial final group, over a table with fewer node groups than workers, and over several node tables runs with one, two, and many workers
@@ -746,3 +750,22 @@ A node scan under a semi mask SHALL report as its exact work the rows of its ran
 #### Scenario: Masked offsets size the slices, rows the work
 - **WHEN** a node scan of one 1,343-row range under a semi mask of 100 offsets, and one under a mask of 640 offsets, are split for eight workers with slices of at least 64 rows
 - **THEN** the first range stays one morsel, the second becomes 10 slices, and the exact work of each is 1,343 rows
+
+### Requirement: Hub lists split across workers
+An extend SHALL be marked at mapping to split lists when its estimated output reaches 32,768 rows and no scan of it reads through a temporal adjacency. When such an extend is the first operator of its pipeline that may expand, the source is a node scan, and only filters, node-label filters, projections and flattens lie between them, then before any worker starts, and only where no range was sliced by rows, the scan SHALL find its heavy ranges: those whose bound nodes' stored list rows in the extend's relationship tables (two list offsets per range and table) reach 262,144 and exceed one worker's share of all ranges' stored rows. Of a heavy range it SHALL read the list lengths, no list decoded, and mark every bound node whose list exceeds 8,192 rows, and that the table's semi mask keeps, in a replica mask. A list of `d` rows SHALL be cut into `n = min(workers, ceil(d / 8,192))` slices (one slice up to 8,192 rows), slice `j` keeping positions `[d·j/n, d·(j+1)/n)` and none when `j ≥ n`. A heavy range SHALL be handed out once as its own morsel, whose extend expands slice 0 of every list, and once more for each further slice of its longest marked list, as replicas that scan only the nodes of the replica mask, filters and owned predicates applied as before, and expand slice `j`; so every edge is expanded exactly once. The scan's exact work SHALL count each range once.
+
+#### Scenario: A hub range is replicated per worker
+- **WHEN** 16 hubs at node offsets 0-15 of 4,096 accounts own lists of about 25,000 of the transfers each, and `MATCH (h:Account)-[t:Transfer]->(b:Account) WHERE h.hub AND t.u < 900 RETURN count(*), sum(t.cents)`, a grouped variant reading `b.id`, a variant returning rows, and a two-hop variant run with 1, 2 and 4 workers
+- **THEN** the scan feeding the extend hands out its two ranges plus one replica of the first range per extra worker (2 and 4 slices of each hub list), and the rows and the extend's expansions equal those of one worker
+
+#### Scenario: A filter that keeps some hubs
+- **WHEN** the same pattern with `WHERE h.hub AND h.id % 2 = 0 AND t.u < 900` runs with 1, 2 and 4 workers
+- **THEN** the rows and the extend's expansions equal those of one worker
+
+#### Scenario: A selective scan keeps its ranges whole
+- **WHEN** the same pattern with `WHERE h.id < 5` runs with four workers
+- **THEN** the extend's estimate stays below the threshold, the scan hands out its two ranges unreplicated, and the rows equal those of one worker
+
+#### Scenario: List slices partition every list
+- **WHEN** a storage scan over lists of 0-4 rows, of 2,049 rows and of 5,000 rows expands every bound node with at most 1, 2, 3 and 7 slices of 1,000 rows, one slice after another
+- **THEN** the slices of each count together emit every edge exactly once, slice 0 alone emits every list of at most 1,000 rows, the stored list rows of a node range equal the sum of its list lengths, and the long lists of a range are its nodes with more than the given rows, with their lengths

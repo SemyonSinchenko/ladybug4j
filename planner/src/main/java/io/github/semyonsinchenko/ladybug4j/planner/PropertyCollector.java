@@ -59,6 +59,41 @@ final class PropertyCollector {
     return Set.copyOf(collector.valueNodes);
   }
 
+  /**
+   * {@link #collect} without the reads of {@code keys} as whole projection or order expressions of
+   * part {@code partIndex}: after that part's aggregate, such a read is the aggregate's output, not
+   * a column of the match below it.
+   */
+  static Map<String, List<PropertyExpression>> collectOutsideKeys(
+      NormalizedSingleQuery single, int partIndex, Set<String> keys) {
+    PropertyCollector collector = new PropertyCollector();
+    for (int i = 0; i < single.queryParts().size(); i++) {
+      NormalizedQueryPart part = single.queryParts().get(i);
+      if (i != partIndex) {
+        collector.visitPart(part);
+        continue;
+      }
+      for (BoundReadingClause reading : part.readingClauses()) {
+        collector.visitReading(reading);
+      }
+      BoundProjectionBody body = part.projectionBody();
+      for (BoundExpression expression : body.projectionExpressions()) {
+        if (!keys.contains(expression.uniqueName())) {
+          collector.visit(expression);
+        }
+      }
+      for (BoundExpression expression : body.orderByExpressions()) {
+        if (!keys.contains(expression.uniqueName())) {
+          collector.visit(expression);
+        }
+      }
+      part.projectionBodyPredicate().ifPresent(collector::visit);
+    }
+    Map<String, List<PropertyExpression>> result = new LinkedHashMap<>();
+    collector.byVariable.forEach((name, properties) -> result.put(name, List.copyOf(properties)));
+    return result;
+  }
+
   /** The properties {@code subquery} reads inside itself, grouped as {@link #collect} does. */
   static Map<String, List<PropertyExpression>> collect(
       BoundExpression.SubqueryExpression subquery) {
@@ -78,12 +113,7 @@ final class PropertyCollector {
 
   private void visitPart(NormalizedQueryPart part) {
     for (BoundReadingClause reading : part.readingClauses()) {
-      switch (reading) {
-        case BoundMatchClause clause -> clause.predicate().ifPresent(this::visit);
-        // Native PropertyCollector::visitUnwind collects the unwound expression.
-        case BoundUnwindClause unwind -> visit(unwind.inExpression());
-        case BoundCallClause call -> call.predicate().ifPresent(this::visit);
-      }
+      visitReading(reading);
     }
     BoundProjectionBody body = part.projectionBody();
     for (BoundExpression expression : body.projectionExpressions()) {
@@ -93,6 +123,15 @@ final class PropertyCollector {
       visit(expression);
     }
     part.projectionBodyPredicate().ifPresent(this::visit);
+  }
+
+  private void visitReading(BoundReadingClause reading) {
+    switch (reading) {
+      case BoundMatchClause clause -> clause.predicate().ifPresent(this::visit);
+      // Native PropertyCollector::visitUnwind collects the unwound expression.
+      case BoundUnwindClause unwind -> visit(unwind.inExpression());
+      case BoundCallClause call -> call.predicate().ifPresent(this::visit);
+    }
   }
 
   private void visit(BoundExpression expression) {

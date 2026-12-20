@@ -2,7 +2,6 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.implemented;
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.partial;
-import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.placeholder;
 
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
@@ -939,9 +938,17 @@ public final class ProcessorContracts {
               + " chain: native's T - S - A arithmetic over leased CSR copies, without native's"
               + " double subtraction at self-loops; a count outside INT64 fails");
 
-  /** Deferred physical contract CountRelTable. */
+  /** CountRelTable: native's direct relationship-table count. */
   public static final SupportEntry COUNT_REL_TABLE =
-      placeholder("processor", "CountRelTable", "LBJ-processor-count-rel-table");
+      implemented(
+          "processor",
+          "CountRelTable",
+          "LBJ-processor-count-rel-table",
+          Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.EXECUTION_GLOBAL),
+          "keyless COUNT(*) or COUNT(rel._ID) of one unfiltered extension from a property-free"
+              + " node scan: the sum of the bound nodes' visible degrees over the relationship"
+              + " tables whose ends the pattern binds, read from CSR list lengths, parallel by"
+              + " bound offsets; a count outside INT64 fails");
 
   /** The named physical-operator vocabulary with explicit stable codes. */
   public static final SupportEntry PHYSICAL_OPERATOR_KIND =

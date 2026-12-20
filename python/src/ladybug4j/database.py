@@ -38,7 +38,10 @@ class Database:
     combination. ``["AdaptiveConjunctOrder"]`` checks the conditions of a ``WHERE`` clause that
     compare values of two different relationships or nodes in the order that drops rows
     fastest, as observed while the query runs; it pays when a narrow condition, such as a short
-    time window, would otherwise be checked last. ``["BatchFlatMatches"]`` passes on the many
+    time window, would otherwise be checked last. ``["UniqueKeysByMultiplicity"]`` trusts a
+    relationship declared ``MANY_ONE`` or ``ONE_MANY``: messages reached from their creators
+    then appear once each, because a message has one creator, so a join on them does less work.
+    A query fails if the data breaks the declaration. ``["BatchFlatMatches"]`` passes on the many
     matches of one row in a join together instead of one at a time, which pays when a row
     matches many others, such as a person with many comments. ``["DistinctRecursiveWalks"]``
     lets a pattern such as ``-[:knows*1..2]-`` return each reached node once per length instead

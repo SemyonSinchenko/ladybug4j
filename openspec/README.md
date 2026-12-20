@@ -175,11 +175,11 @@ Changes run strictly one at a time, in the order of this table (ordered on 2026-
 | 044 | `044-deduplicate-and-parallelize-recursive-expansion` (archived 2026-12-18) | G1 parity (placed 2026-12-17) |
 | 045 | `045-scale-intersection-plans-across-workers` (archived 2026-12-18) | G1/G2 plans (placed 2026-12-17) |
 | 046 | `046-cost-lookup-joins-with-index-access` (archived 2026-12-18) | G1/G2 plans (placed 2026-12-18) |
-| 047 | `047-group-by-node-id-before-join-order` | G1/G2 plans (placed 2026-12-18) |
-| 048 | `048-implement-count-rel-table` | G1/G2 plans (placed 2026-12-18) |
-| 049 | `049-aggregate-small-key-domains-without-hashing` | G1/G2 plans (placed 2026-12-18) |
-| 050 | `050-batch-aggregate-and-distinct-input` | G1/G2 plans (placed 2026-12-18) |
-| 051 | `051-split-hub-adjacency-lists-across-workers` | G2 plans (placed 2026-12-18) |
+| 047 | `047-group-by-node-id-before-join-order` (archived 2026-12-19) | G1/G2 plans (placed 2026-12-18) |
+| 048 | `048-implement-count-rel-table` (archived 2026-12-19) | G1/G2 plans (placed 2026-12-18) |
+| 049 | `049-aggregate-small-key-domains-without-hashing` (archived 2026-12-19) | G1/G2 plans (placed 2026-12-18) |
+| 050 | `050-batch-aggregate-and-distinct-input` (archived 2026-12-19) | G1/G2 plans (placed 2026-12-18) |
+| 051 | `051-split-hub-adjacency-lists-across-workers` (archived 2026-12-20) | G2 plans (placed 2026-12-18) |
 | 052 | `052-evaluate-relation-predicates-inside-the-second-extend` | G2 plans (placed 2026-12-18) |
 | 053 | `053-batch-hash-probes-for-memory-parallelism` | G2 plans (placed 2026-12-18) |
 | 054 | `054-form-fused-stages-across-operators` | G2 plans (placed 2026-12-18) |
@@ -220,7 +220,7 @@ Changes run strictly one at a time, in the order of this table (ordered on 2026-
 
 Each draft lists the revisit candidates the 2026-12 audit found for its area: decisions rejected on parity grounds or on narrow measurements, and follow-ups that earlier changes left as free text.
 
-Unplaced drafts (split from changes 002 and 003 on 2026-12-13; the maintainer places them in the order table): `031-slim-native-fixtures`, `032-consolidate-query-test-harnesses`, `033-split-large-classes-and-hot-method-rules`; from changes 005 and 006 (2026-12-14): `035-complete-benchmark-matrix-coverage`, `036-extend-scenario-workloads`. Drafts 046-071 were placed after 045 and before 014 on 2026-12-18 (maintainer: execution and memory-model work runs before the public-API refactoring). From change 046 (2026-12-18): `072-look-up-a-small-build-side-instead-of-hashing`.
+Unplaced drafts (split from changes 002 and 003 on 2026-12-13; the maintainer places them in the order table): `031-slim-native-fixtures`, `032-consolidate-query-test-harnesses`, `033-split-large-classes-and-hot-method-rules`; from changes 005 and 006 (2026-12-14): `035-complete-benchmark-matrix-coverage`, `036-extend-scenario-workloads`. Drafts 046-071 were placed after 045 and before 014 on 2026-12-18 (maintainer: execution and memory-model work runs before the public-API refactoring). From change 046 (2026-12-18): `072-look-up-a-small-build-side-instead-of-hashing`. From change 049 (2026-12-19): `073-group-statistics-bounded-key-domains-without-hashing`. From change 048 (2026-12-19): `074-count-a-whole-relationship-table-from-metadata`. From change 050 (2026-12-19): `075-count-neighbours-per-group-from-list-lengths`, `076-aggregate-eagerly-below-a-reducing-join`.
 
 Removed on 2026-12-11: `143-add-planning-time-budget` (its measured problem, cold prepare, moved to 029), `155-measure-ldbc-parity-gate` (parity gate retired; per-query attribution moved to 005), `159-plan-relation-predicates-across-groups` (candidate C3 of 013-4), `200`-`204` (graph-algorithm framework, projected graphs, PageRank/WCC, SCC/k-core/Louvain, layout view).
 

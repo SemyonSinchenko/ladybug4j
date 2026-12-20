@@ -1,15 +1,23 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.planner.CostBasedRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.EnumeratedPlans;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinOrderEnumerator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.SemiMaskCandidate;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -27,12 +35,30 @@ final class JoinOrderStep implements OptimizerPass {
 
   private final boolean traceSubplans;
 
+  /**
+   * Whether the aggregate keys that {@link AggregateKeysByNodeId} will replace are left out of the
+   * enumerated scans and joined in above each chosen graph plan, so join order is chosen for the
+   * internal IDs the rule groups by rather than for the key payloads.
+   */
+  private final boolean withholdAggregateKeys;
+
   JoinOrderStep() {
-    this(false);
+    this(false, false);
   }
 
-  JoinOrderStep(boolean traceSubplans) {
+  JoinOrderStep(boolean traceSubplans, boolean withholdAggregateKeys) {
     this.traceSubplans = traceSubplans;
+    this.withholdAggregateKeys = withholdAggregateKeys;
+  }
+
+  /** This step with the subplan trace on. */
+  JoinOrderStep withSubplanTrace() {
+    return new JoinOrderStep(true, withholdAggregateKeys);
+  }
+
+  /** This step withholding the keys {@link AggregateKeysByNodeId} replaces. */
+  JoinOrderStep withheldAggregateKeys() {
+    return new JoinOrderStep(traceSubplans, true);
   }
 
   @Override
@@ -60,6 +86,20 @@ final class JoinOrderStep implements OptimizerPass {
     NativeCostModel model = new NativeCostModel(estimator);
     List<LogicalOperator> reference = Planner.referenceGraphPlans(context.statement());
     List<LogicalOperator> chosen = new ArrayList<>();
+    Map<NodeExpression, List<PropertyExpression>> withheld =
+        withholdAggregateKeys
+            ? AggregateKeysByNodeId.withheldKeys(context.statement())
+            : new LinkedHashMap<>();
+    Set<String> withheldNames = new HashSet<>();
+    withheld.forEach(
+        (node, properties) -> {
+          for (PropertyExpression property : properties) {
+            withheldNames.add(property.uniqueName());
+          }
+        });
+    if (!withheld.isEmpty()) {
+      context.reason("aggregate keys withheld from join order: " + withheldNames);
+    }
     if (context.statement() instanceof BoundRegularQuery query
         && query.singleQueries().size() == 1) {
       // Clause by clause: a clause's correlated nodes are estimated with their domains capped by
@@ -73,16 +113,19 @@ final class JoinOrderStep implements OptimizerPass {
             model,
             reference,
             JoinOrderEnumerator.enumerateClause(
-                context.statement(), clause, new CostBasedRetention(model), model),
-            chosen);
+                context.statement(), clause, new CostBasedRetention(model), model, withheldNames),
+            chosen,
+            withheld);
       }
     } else {
       choose(
           context,
           model,
           reference,
-          JoinOrderEnumerator.enumerate(context.statement(), new CostBasedRetention(model), model),
-          chosen);
+          JoinOrderEnumerator.enumerate(
+              context.statement(), new CostBasedRetention(model), model, withheldNames),
+          chosen,
+          withheld);
     }
     LogicalPlan assembled = Planner.assemble(context.statement(), chosen);
     return assembled.root().equals(root) ? root : assembled.root();
@@ -113,13 +156,18 @@ final class JoinOrderStep implements OptimizerPass {
     context.reason("clause " + clause + ": correlated node domains capped at " + outer);
   }
 
-  /** Appends the cheapest enumerated plan of each graph, numbering graphs after {@code chosen}. */
+  /**
+   * Appends the cheapest enumerated plan of each graph, numbering graphs after {@code chosen}. The
+   * first plan that binds a node of {@code withheld} joins that node's table for its withheld
+   * properties on top; the node is then removed from {@code withheld}.
+   */
   private void choose(
       PassContext context,
       NativeCostModel model,
       List<LogicalOperator> reference,
       List<EnumeratedPlans> enumerated,
-      List<LogicalOperator> chosen) {
+      List<LogicalOperator> chosen,
+      Map<NodeExpression, List<PropertyExpression>> withheld) {
     for (EnumeratedPlans plans : enumerated) {
       int graph = chosen.size();
       if (reference.get(graph) instanceof EmptyResult) {
@@ -155,8 +203,40 @@ final class JoinOrderStep implements OptimizerPass {
         context.reason(
             "graph " + graph + ": enumeration truncated per level " + plans.truncatedPerLevel());
       }
-      chosen.add(plan);
+      chosen.add(fetchWithheld(plan, withheld));
     }
+  }
+
+  /**
+   * {@code plan} with a hash join, per node of {@code withheld} it binds, of the node's table for
+   * its withheld properties; such nodes are removed from {@code withheld}.
+   */
+  private static LogicalOperator fetchWithheld(
+      LogicalOperator plan, Map<NodeExpression, List<PropertyExpression>> withheld) {
+    LogicalOperator result = plan;
+    var entries = withheld.entrySet().iterator();
+    while (entries.hasNext()) {
+      var entry = entries.next();
+      NodeExpression node = entry.getKey();
+      if (!plan.schema().inScope(node.internalId())) {
+        continue;
+      }
+      List<PropertyExpression> properties = entry.getValue();
+      ScanNodeTable scan =
+          new ScanNodeTable(
+              node,
+              List.of(properties.getFirst().infos().getFirst().tableId()),
+              properties,
+              List.of());
+      result =
+          new HashJoin(
+              List.of(node.internalId()),
+              result,
+              scan,
+              List.of(new SemiMaskCandidate(node.internalId())));
+      entries.remove();
+    }
+    return result;
   }
 
   private static void traceSubplans(
