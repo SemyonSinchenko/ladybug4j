@@ -19,14 +19,16 @@ Two items of 043's proposal were not implemented in 043, which delivered the cov
   memory spec's scenario that every region member reads as a fresh zeroed buffer (`common/memory`), so it needs a
   spec delta: a grown member whose prefix the caller copies into before publishing it.
 
+Update from 053 (2026-12-20): 053 loads the chain heads of a whole flatten run in passes of independent loads before
+the flat probe reads them (no read-ahead buffering needed: the flatten's saved run gives the positions), which covers
+the first item: LSQB SF1 q5 0.90-0.91, q8 0.96-0.97 and q7 0.97-0.99 of the 052 tree at 1 and 8 workers (AWS c7i host
+B, 4 rounds). The second item stays open.
+
 ## What Changes
 
-- Look up the directory slots of several consecutive flat probe tuples ahead (read-ahead of the probe input with
-  its other chunks buffered, or a software prefetch), so the misses of one batch overlap; measured against 053's
-  batched probe if that lands first.
 - A grown region member zeroes only the bytes past the copied prefix; the spec delta states that the prefix is
   written before the member is visible to any reader.
-- Gate: LSQB SF1 q8 and the LDBC regression set at 1, 4 and 8 workers against native and the 043 tree, 4 rounds
+- Gate: LSQB SF1 q8 and the LDBC regression set at 1, 4 and 8 workers against native and the tree before it, 4 rounds
   with a noise twin.
 
 ## Impact

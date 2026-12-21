@@ -97,7 +97,7 @@ List, struct, map and union operations SHALL have checked per-value definitions 
 - **THEN** classes contain no retained views, segments, raw addresses or structural contexts, type-dependent keys distinguish child types and array sizes, and struct field names and union members are resolved per evaluator, not in a class or cache key
 
 ### Requirement: Stages call the definition methods
-Fused and generated operator stages SHALL compute each node, key hash, combine, order-key normalization and aggregate step by `invokestatic` of its definition method (`MIN`/`MAX` by the comparisons), the one build-time kernels call, resolved by owner, name and the node's physical parameter and return types; one not resolving to exactly one public static method fails the region with reason `EMIT_FAILED`. Stages hold no other per-operation code, copy no body and choose no kernel path.
+Fused and generated operator stages SHALL compute each node, key hash, combine, order-key normalization and aggregate step by `invokestatic` of its definition method (`MIN`/`MAX` by the comparisons), the one build-time kernels call, resolved by owner, name and the node's physical parameter and return types; one not resolving to exactly one public static method fails the region with reason `EMIT_FAILED`. The one exception is a node whose descriptor has a reciprocal divisor overload and whose divisor is a stage constant: it calls the definition's `ByMagic` overload (see "Constant divisors use their reciprocal"). Stages hold no other per-operation code, copy no body and choose no kernel path.
 
 #### Scenario: Operation comes from the definition
 - **WHEN** a fused stage for `p.id < 100` is emitted
@@ -140,3 +140,26 @@ A compiled filter stage whose run is one signed comparison of a plain 32- or 64-
 #### Scenario: Forced mode is part of the key
 - **WHEN** the stage cache key of one region is computed with and without the forced scalar mode
 - **THEN** the two keys differ
+
+### Requirement: Constant divisors use their reciprocal
+The signed integer division and remainder definitions (`INT64`, `INT32`, `INT16`, `INT8`) SHALL each have a `ByMagic` overload taking, after the operands, the divisor's multiply-shift reciprocal and shift (`DivisorMagic`), equal to the plain definition in value and failure for every operand. A divisor without a reciprocal (0, 1, -1, the 64-bit minimum) SHALL have reciprocal 0, and the overload SHALL then run the plain definition. `StageConstants` SHALL compute the reciprocal of every signed integer slot when the constants are bound. A fused stage node whose descriptor has the overload and whose divisor is a stage constant SHALL call the overload with its slot's reciprocal, read from the constants once per stage method into locals before any loop; a column divisor and the unsigned widths SHALL call the plain definition. A build-time interpreter kernel with the overload SHALL compute the reciprocal once per batch when its divisor operand is flat and the batch selects at least `KernelLoops.RECIPROCAL_MIN_ROWS` (64) rows, and pass reciprocal 0 otherwise, so the choice is made per batch from exact facts. No divisor value enters the class bytes.
+
+#### Scenario: Reciprocal overloads equal the plain definitions
+- **WHEN** every signed width's division and remainder runs plain and by reciprocal over edge and random dividends and divisors, the divisors without a reciprocal included
+- **THEN** values and failures are equal, and only 0, 1, -1 and the 64-bit minimum have reciprocal 0
+
+#### Scenario: A constant divisor calls the overload
+- **WHEN** fused stages are emitted for `x % 97` over `INT64` and `INT32`, `x / -1000000007` over `INT64`, `x % y` over two columns, and `x % 97` over `UINT64`
+- **THEN** the first three call the `ByMagic` overload with the reciprocal read from the constants, and the last two call the plain definition
+
+#### Scenario: The reciprocal is read once per stage method
+- **WHEN** the methods of a fused stage for `x % 97` over `INT64` are inspected
+- **THEN** every method that calls the overload reads the slot's reciprocal from the constants exactly once, however many loops call it
+
+#### Scenario: Results equal the scalar evaluators over every signed width
+- **WHEN** divisions and remainders by 7, -3, 16 and 100 run over the full range of every signed width, nulls included, in interpreted, eager and adaptive modes at 1 and 3 workers
+- **THEN** every result equals the truncated quotient and the dividend-signed remainder, and the eager stage runs generated
+
+#### Scenario: The interpreter kernel takes the reciprocal per batch
+- **WHEN** the generated interpreter kernels of the signed divisions and remainders are inspected, and the integer-width queries run in interpreted mode
+- **THEN** every row calls the `ByMagic` overload with a reciprocal computed once per batch from a flat divisor, and the results equal the plain definitions'

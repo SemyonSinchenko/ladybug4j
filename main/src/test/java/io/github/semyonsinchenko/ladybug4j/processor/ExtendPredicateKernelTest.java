@@ -402,8 +402,9 @@ class ExtendPredicateKernelTest {
 
   /**
    * Temporal b01's shape: the plan extends {@code t1} and {@code t2} from the same bound node, so
-   * {@code t1} is a sibling unflat list, not a bound-side value, and the relating conjuncts stay in
-   * filters.
+   * {@code t1} is a sibling unflat list, not a bound-side value, and the relating conjuncts stay
+   * above the extends: the window conjuncts as a band (pipeline-runtime "Band pre-filter under a
+   * filter chain"), the amount comparison as a filter.
    */
   @Test
   void aSiblingExtendsListIsNotABoundSideValue() {
@@ -412,9 +413,10 @@ class ExtendPredicateKernelTest {
             + " AND t2.ts - t1.ts < INTERVAL('6 hours') AND t2.w < t1.w RETURN count(*) AS pairs;";
     PhysicalPlan plan = InMemoryQueries.map(storage, InMemoryStatistics.of(storage), query);
     String explain = plan.explain();
-    assertTrue(explain.contains("FILTER predicate=GREATER_THAN(t2.ts,t1.ts)"), explain);
     assertTrue(
-        explain.contains("FILTER predicate=LESS_THAN(-(t2.ts,t1.ts),TO_INTERVAL(6 hours))"),
+        explain.contains(
+            "FILTER band value=1:1 terms=[LESS_THAN(-(t2.ts,t1.ts),TO_INTERVAL(6 hours)),"
+                + " GREATER_THAN(t2.ts,t1.ts)]"),
         explain);
     assertTrue(explain.contains("FILTER predicate=LESS_THAN(t2.w,t1.w)"), explain);
     assertFalse(explain.contains("predicates=["), explain);

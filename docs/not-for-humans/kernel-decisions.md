@@ -208,3 +208,37 @@ mechanism needs no record. The rules today:
   workload, so the stage does not run by default; the code stays for wider key schemas and string
   keys, where one pass per row over several keys may pay. A record showing such a win is needed to
   turn the rule on by default.
+
+## Constant divisors through their reciprocal (change 057)
+
+- **Kernel**: the `ByMagic` overloads of the signed integer division and remainder definitions
+  (`ArithmeticDefinitions.divide*ByMagic`, `modulo*ByMagic` for `INT64`, `INT32`, `INT16`, `INT8`)
+  with `DivisorMagic` (Hacker's Delight signed magic number, 64-bit): a high multiply, a shift and a
+  sign fix-up per value instead of a hardware division. One 64-bit reciprocal serves every width.
+  Fused stages read the reciprocal of a constant divisor from `StageConstants` once per stage
+  method; build-time interpreter kernels compute it once per batch for a flat divisor when the
+  batch selects at least 64 rows, in the per-row and the dense loops. Reciprocal 0 (divisors 0, 1,
+  -1, the 64-bit minimum, a column divisor in the interpreter, a batch under 64 rows) runs the plain
+  definition. Plain Java; no Vector API.
+- **Baseline**: the plain definitions, whose divisor reaches C2 as a variable (a typed constant
+  slot or a flat operand), so every value takes a hardware division.
+- **Machine**: AWS `c7i.4xlarge` (Xeon Platinum 8488C), Temurin 25.0.4.1; JMH on host B pinned to
+  CPUs 2-3 (C1E/C6 not disabled), the gate on hosts B and A with C1E/C6 disabled.
+- **JMH configuration**: `ConstantDivisorBenchmark`, smoke preset (3 iterations, one fork, GC
+  profiler), 2,048 `INT64` or `INT32` values in a `MemorySegment`.
+- **Grid**: divisors 7, 100, 1,000,003 and -97; divide `INT64`, modulo `INT64`, modulo `INT32`.
+  End to end: scenario-medium, the queries with constant divisions (`node-deep-int`,
+  `edge-deep-int`, `node-project`, `node-case`, `edge-case-sum`) and four controls, interpreted and
+  eager, 1 and 8 workers, against the 054 tree and native, 4 rounds, noise twin at 1 worker.
+- **Result**: JMH: divide `INT64` 6,013-6,071 to 1,445-1,770 ns (0.24-0.29), modulo `INT64` 0.36-0.37,
+  modulo `INT32` 0.60-0.61, independent of the divisor's size and sign, 0 B/op both.
+  End to end (head / base, eager after the per-method read of the reciprocal, interpreted from the
+  first run): `node-deep-int` 0.79 / 0.81 eager and 0.81 / 0.77 interpreted at 1 / 8 workers,
+  `edge-deep-int` 0.87 / 0.84 and 0.85 / 0.88, `node-project` 0.74 / 0.82 and 0.75 / 0.81,
+  `node-case` 0.91 / 0.92 and 1.01 / 0.99, `edge-case-sum` 0.98 / 0.98 and 1.00 / 1.00; controls
+  0.99-1.03; noise twins 1.00. A first form that read the reciprocal from the constants' arrays at
+  each call lost on eager `node-case` (1.11 / 1.09): in an aggregating stage C2 reloads the `long[]`
+  element per row.
+- **Decision**: keep, on for every signed constant divisor (2026-12-20); one flavor chosen per
+  stage (constant slot) or per batch (flat divisor, at least 64 rows), never per row. Change 057
+  design D1-D5 and MATRIX-057.

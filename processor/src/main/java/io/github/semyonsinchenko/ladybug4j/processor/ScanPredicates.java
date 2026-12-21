@@ -28,16 +28,17 @@ final class ScanPredicates {
 
   /**
    * One candidate: the conjunct over the scan's chunk, the output slots it reads, its estimated
-   * pass fraction (NaN without one), its range group (-1 for none), and the positions of the
-   * bound-side values it reads outside the scan's chunk (an extend's: flat groups of its input, one
-   * value per served parent).
+   * pass fraction (NaN without one), its range group (-1 for none), the positions of the bound-side
+   * values it reads outside the scan's chunk (an extend's: flat groups of its input, one value per
+   * served parent), and whether the statistics gave the estimate rather than a default selectivity.
    */
   record Candidate(
       ExpressionDescription expression,
       List<Integer> slots,
       double passFraction,
       int rangeGroup,
-      List<DataPos> boundInputs) {
+      List<DataPos> boundInputs,
+      boolean estimateFromStatistics) {
 
     Candidate {
       slots = List.copyOf(slots);
@@ -50,12 +51,12 @@ final class ScanPredicates {
         List<Integer> slots,
         double passFraction,
         int rangeGroup) {
-      this(expression, slots, passFraction, rangeGroup, List.of());
+      this(expression, slots, passFraction, rangeGroup, List.of(), false);
     }
 
     /** A candidate without an estimate, which keeps application order. */
     Candidate(ExpressionDescription expression, List<Integer> slots) {
-      this(expression, slots, Double.NaN, -1, List.of());
+      this(expression, slots, Double.NaN, -1, List.of(), false);
     }
   }
 
@@ -147,11 +148,14 @@ final class ScanPredicates {
     return true;
   }
 
-  /** The product of the predicates' estimated pass fractions, or NaN when one has none. */
-  double passFraction() {
+  /**
+   * The product of the predicates' estimated pass fractions when the statistics gave every one of
+   * them, or NaN when one is a default selectivity or missing.
+   */
+  double statisticsPassFraction() {
     double fraction = 1.0;
     for (Candidate candidate : ordered) {
-      fraction *= candidate.passFraction();
+      fraction *= candidate.estimateFromStatistics() ? candidate.passFraction() : Double.NaN;
     }
     return fraction;
   }

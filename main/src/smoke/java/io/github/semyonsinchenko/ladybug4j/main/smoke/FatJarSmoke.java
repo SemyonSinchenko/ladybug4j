@@ -35,8 +35,13 @@ public final class FatJarSmoke {
   static final int EXIT_MISMATCH = 1;
   static final int EXIT_WATCHDOG = 3;
 
+  /**
+   * A prefix test has no statistics estimate, so the scan keeps it sampled and the filter above
+   * stays a generated region; an equality would be owned by the scan. Every first name has three
+   * digits, so the prefix keeps exactly the persons named {@code First001}.
+   */
   private static final String FILTER_QUERY =
-      "MATCH (p:Person) WHERE p.firstName = 'First001' RETURN p.ID, p.lastName";
+      "MATCH (p:Person) WHERE p.firstName STARTS WITH 'First001' RETURN p.ID, p.lastName";
 
   /**
    * Hand-checked against the fixture generator ({@code tools/generate-optimizer-fixtures.py},

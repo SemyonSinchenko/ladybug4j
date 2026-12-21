@@ -20,9 +20,11 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueExceptio
  * <p>A definition never traps: overflow is detected with sign tests or {@code Math.multiplyHigh},
  * and a zero divisor or {@code INT64} minimum over {@code -1} is replaced by a divisor of 1 after
  * the failure is recorded. Division truncates toward zero and the remainder takes the dividend's
- * sign, as in C++. The failure methods return native's message for the same operands, with its
- * exception class: {@code OverflowException} for a result out of range, {@code RuntimeException}
- * for a zero divisor.
+ * sign, as in C++. The {@code ByMagic} overloads of the signed divisions and remainders take the
+ * divisor's {@link DivisorMagic} reciprocal as two extra operands and agree with their plain
+ * overload on every operand; a divisor without a reciprocal runs the plain overload. The failure
+ * methods return native's message for the same operands, with its exception class: {@code
+ * OverflowException} for a result out of range, {@code RuntimeException} for a zero divisor.
  */
 public final class ArithmeticDefinitions {
 
@@ -97,6 +99,32 @@ public final class ArithmeticDefinitions {
         ? FunctionValueException.runtime("Modulo by zero.")
         : FunctionValueException.overflow(
             "Value " + left + " % " + right + " is not within INT64 range.");
+  }
+
+  public static long divideByMagic(long left, long right, long magic, int shift, ErrorSink errors) {
+    long quotient =
+        magic == 0
+            ? ArithmeticDefinitions.divide(left, right, errors)
+            : DivisorMagic.quotient(left, magic, shift);
+    return (magic == 0 || right > 0 ? quotient : -quotient);
+  }
+
+  public static FunctionValueException divideByMagicFailure(
+      long left, long right, long magic, int shift) {
+    return ArithmeticDefinitions.divideFailure(left, right);
+  }
+
+  public static long moduloByMagic(long left, long right, long magic, int shift, ErrorSink errors) {
+    long remainder =
+        magic == 0
+            ? ArithmeticDefinitions.modulo(left, right, errors)
+            : left - DivisorMagic.quotient(left, magic, shift) * Math.abs((long) right);
+    return remainder;
+  }
+
+  public static FunctionValueException moduloByMagicFailure(
+      long left, long right, long magic, int shift) {
+    return ArithmeticDefinitions.moduloFailure(left, right);
   }
 
   public static long negate(long operand, ErrorSink errors) {
@@ -182,6 +210,34 @@ public final class ArithmeticDefinitions {
             "Value " + left + " % " + right + " is not within INT32 range.");
   }
 
+  public static int divideInt32ByMagic(
+      int left, int right, long magic, int shift, ErrorSink errors) {
+    long quotient =
+        magic == 0
+            ? ArithmeticDefinitions.divideInt32(left, right, errors)
+            : DivisorMagic.quotient(left, magic, shift);
+    return (int) (magic == 0 || right > 0 ? quotient : -quotient);
+  }
+
+  public static FunctionValueException divideInt32ByMagicFailure(
+      int left, int right, long magic, int shift) {
+    return ArithmeticDefinitions.divideInt32Failure(left, right);
+  }
+
+  public static int moduloInt32ByMagic(
+      int left, int right, long magic, int shift, ErrorSink errors) {
+    long remainder =
+        magic == 0
+            ? ArithmeticDefinitions.moduloInt32(left, right, errors)
+            : left - DivisorMagic.quotient(left, magic, shift) * Math.abs((long) right);
+    return (int) remainder;
+  }
+
+  public static FunctionValueException moduloInt32ByMagicFailure(
+      int left, int right, long magic, int shift) {
+    return ArithmeticDefinitions.moduloInt32Failure(left, right);
+  }
+
   public static int negateInt32(int operand, ErrorSink errors) {
     if (operand == Integer.MIN_VALUE) {
       errors.fail();
@@ -265,6 +321,34 @@ public final class ArithmeticDefinitions {
             "Value " + left + " % " + right + " is not within INT16 range.");
   }
 
+  public static short divideInt16ByMagic(
+      short left, short right, long magic, int shift, ErrorSink errors) {
+    long quotient =
+        magic == 0
+            ? ArithmeticDefinitions.divideInt16(left, right, errors)
+            : DivisorMagic.quotient(left, magic, shift);
+    return (short) (magic == 0 || right > 0 ? quotient : -quotient);
+  }
+
+  public static FunctionValueException divideInt16ByMagicFailure(
+      short left, short right, long magic, int shift) {
+    return ArithmeticDefinitions.divideInt16Failure(left, right);
+  }
+
+  public static short moduloInt16ByMagic(
+      short left, short right, long magic, int shift, ErrorSink errors) {
+    long remainder =
+        magic == 0
+            ? ArithmeticDefinitions.moduloInt16(left, right, errors)
+            : left - DivisorMagic.quotient(left, magic, shift) * Math.abs((long) right);
+    return (short) remainder;
+  }
+
+  public static FunctionValueException moduloInt16ByMagicFailure(
+      short left, short right, long magic, int shift) {
+    return ArithmeticDefinitions.moduloInt16Failure(left, right);
+  }
+
   public static short negateInt16(short operand, ErrorSink errors) {
     if (operand == Short.MIN_VALUE) {
       errors.fail();
@@ -346,6 +430,34 @@ public final class ArithmeticDefinitions {
         ? FunctionValueException.runtime("Modulo by zero.")
         : FunctionValueException.overflow(
             "Value " + left + " % " + right + " is not within INT8 range.");
+  }
+
+  public static byte divideInt8ByMagic(
+      byte left, byte right, long magic, int shift, ErrorSink errors) {
+    long quotient =
+        magic == 0
+            ? ArithmeticDefinitions.divideInt8(left, right, errors)
+            : DivisorMagic.quotient(left, magic, shift);
+    return (byte) (magic == 0 || right > 0 ? quotient : -quotient);
+  }
+
+  public static FunctionValueException divideInt8ByMagicFailure(
+      byte left, byte right, long magic, int shift) {
+    return ArithmeticDefinitions.divideInt8Failure(left, right);
+  }
+
+  public static byte moduloInt8ByMagic(
+      byte left, byte right, long magic, int shift, ErrorSink errors) {
+    long remainder =
+        magic == 0
+            ? ArithmeticDefinitions.moduloInt8(left, right, errors)
+            : left - DivisorMagic.quotient(left, magic, shift) * Math.abs((long) right);
+    return (byte) remainder;
+  }
+
+  public static FunctionValueException moduloInt8ByMagicFailure(
+      byte left, byte right, long magic, int shift) {
+    return ArithmeticDefinitions.moduloInt8Failure(left, right);
   }
 
   public static byte negateInt8(byte operand, ErrorSink errors) {

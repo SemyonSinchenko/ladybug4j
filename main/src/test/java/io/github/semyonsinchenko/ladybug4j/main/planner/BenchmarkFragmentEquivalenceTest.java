@@ -259,15 +259,14 @@ public class BenchmarkFragmentEquivalenceTest {
   }
 
   /**
-   * With the opt-in rules {@code UniqueKeysByMultiplicity} and {@code BatchFlatMatches} (optimizer
-   * rules spec "Unique keys by multiplicity rule"), every fragment still equals the reference
-   * interpreter, and some hash join's build key is unique by declared multiplicity.
+   * With the default step {@code UniqueKeysByMultiplicity} and the opt-in rule {@code
+   * BatchFlatMatches} (optimizer rules spec "Unique keys by multiplicity rule"), every fragment
+   * still equals the reference interpreter, and some hash join's build key is unique by declared
+   * multiplicity.
    */
   @Test
   void uniqueKeysByMultiplicityKeepEveryFragmentEqualToTheReferenceInterpreter() {
-    PassSequence rules =
-        OptimizerRules.of(List.of("UniqueKeysByMultiplicity", "BatchFlatMatches"), List.of())
-            .sequence();
+    PassSequence rules = OptimizerRules.of(List.of("BatchFlatMatches"), List.of()).sequence();
     int unique = 0;
     for (int query = 1; query <= 30; query++) {
       for (Fragment fragment :

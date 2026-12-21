@@ -54,8 +54,11 @@ final class ScanPredicateEstimates {
       }
     }
     for (LogicalOperator.Filter filter : chain) {
+      double fromStatistics = estimator.statisticsPassFraction(filter.predicate());
       estimates.put(
-          filter, new LogicalPlan.PassEstimate(estimator.passFraction(filter.predicate()), -1));
+          filter,
+          new LogicalPlan.PassEstimate(
+              estimator.passFraction(filter.predicate()), -1, !Double.isNaN(fromStatistics)));
     }
     for (List<LogicalOperator.Filter> members : groups.values()) {
       if (members.size() < 2) {
@@ -72,7 +75,8 @@ final class ScanPredicateEstimates {
       for (LogicalOperator.Filter member : members) {
         estimates.put(
             member,
-            new LogicalPlan.PassEstimate(Double.isNaN(fraction) ? fallback : fraction, group));
+            new LogicalPlan.PassEstimate(
+                Double.isNaN(fraction) ? fallback : fraction, group, !Double.isNaN(fraction)));
       }
     }
   }

@@ -550,7 +550,7 @@ Projected relationship properties SHALL decode with the node-column codecs and p
 - **THEN** opening the scan fails with the unsupported-feature or unsupported-codec diagnostic before reading pages
 
 ### Requirement: Dense row spans decode once
-When the ascending rows at which a projected fixed-width node property or relationship property decodes for one batch lie close together (current defaults: at most 64 rows apart, at most 4,096 rows per span), the scan SHALL decode the span once into scratch and gather the selected rows; consecutive runs decode straight into the output. Rows between selected ones count as decoded values and scratch bytes, gathered bytes as `DECODE` copies; output SHALL equal a per-row decode.
+When the ascending rows at which a projected fixed-width node property or relationship property decodes for one batch lie close together (at most the batch's span gap apart, requirement "Span gap chosen per batch from position density"; current default at most 4,096 rows per span), the scan SHALL decode the span once into scratch and gather the selected rows; consecutive runs decode straight into the output. Rows between selected ones count as decoded values and scratch bytes, gathered bytes as `DECODE` copies; output SHALL equal a per-row decode.
 
 #### Scenario: Fixture columns at every density
 - **WHEN** every fixed-width column of the native node-scan fixtures (every integer width, ALP doubles and floats with exceptions, 128-bit integers and decimals, every timestamp unit, constant and uncompressed bodies, nulls, several segments) decodes ascending rows kept at densities from 1 % to 100 % and at strides 2, 16, 17, 31, 64 and 65, through both node-scan and CSR positions
@@ -559,6 +559,17 @@ When the ascending rows at which a projected fixed-width node property or relati
 #### Scenario: Survivors of a predicate decode through spans
 - **WHEN** a scan predicate keeps every other row of each steady-state batch
 - **THEN** the projected property decodes at the survivors through spans, with `DECODE` copies counted, no native allocation and no heap array per batch
+
+### Requirement: Span gap chosen per batch from position density
+A column decode of ascending node or CSR positions SHALL join positions into one dense span while each gap is at most the batch's span gap and the span covers fewer than its scratch bound, and decode every other run on its own. The span gap SHALL be chosen once per batch from its exact position count and range: 8 when the range (last position minus first, plus one) is at least 32 values per position, else 64. Descending positions form no span. Values and validity SHALL equal a decode of each position on its own at every density.
+
+#### Scenario: Span gap from the batch's density
+- **WHEN** the span gap is chosen for 2,048 positions over 63,489 values, 2,048 positions over 65,536 values, one position, and two positions spanning the whole long range
+- **THEN** it is 64, 8, 64 and 8
+
+#### Scenario: Decode equals one position at a time on both sides of the switch
+- **WHEN** every fixed-width fixture column decodes random positions kept with probability 1.0, 0.9, 0.5, 0.2, 0.06, 0.03, 0.02 and 0.01, and strided positions, through node-scan and CSR positions
+- **THEN** the values and validity equal those of a decode of each row on its own
 
 ### Requirement: Index declaration and storage-info decoding
 The provider SHALL decode every per-table and catalog index declaration (name, type, target table, indexed column and property IDs, physical key types, primary and builtin flags, bounded storage-info buffer) and cross-validate both sources. Type names, storage-info widths, constraint and definition codes, accepted key types, and capability names SHALL come from the contract index tables. Unknown types, widths, and layouts MUST stay inspectable opaque entries the planner cannot select.

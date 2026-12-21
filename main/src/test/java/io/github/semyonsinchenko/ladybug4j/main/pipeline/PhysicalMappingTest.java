@@ -86,6 +86,17 @@ class PhysicalMappingTest {
           Map.entry(
               "HASH_JOIN(INNER, keys=1, probeKey=unflat, build=unique, sip=NONE)", "implemented"),
           Map.entry(
+              "HASH_JOIN(INNER, keys=1, probeKey=unflat, build=unique-by-multiplicity,"
+                  + " sip=BUILD_TO_PROBE)",
+              "implemented"),
+          Map.entry(
+              "HASH_JOIN(INNER, keys=1, probeKey=unflat, build=unique-by-multiplicity, sip=NONE)",
+              "implemented"),
+          Map.entry(
+              "HASH_JOIN(INNER, keys=1, probeKey=unflat, build=unique-by-multiplicity,"
+                  + " sip=PROBE_TO_BUILD)",
+              "implemented"),
+          Map.entry(
               "HASH_JOIN(INNER, keys=1, probeKey=flat, build=non-unique, sip=BUILD_TO_PROBE)",
               "implemented"),
           Map.entry(
@@ -153,8 +164,8 @@ class PhysicalMappingTest {
 
   /**
    * The native flatten-rule inputs of a hash join: key count, whether the probe key stays unflat,
-   * whether native {@code JoinNodeIDUniquenessAnalyzer} proves the build keys unique, and the SIP
-   * direction.
+   * whether native {@code JoinNodeIDUniquenessAnalyzer} proves the build keys unique or the step
+   * {@code UniqueKeysByMultiplicity} marked them unique, and the SIP direction.
    */
   static String hashJoinVariant(LogicalOperator.HashJoin join) {
     if (join.joinType() != io.github.semyonsinchenko.ladybug4j.planner.JoinType.INNER) {
@@ -169,7 +180,9 @@ class PhysicalMappingTest {
         + ", probeKey="
         + (flat ? "flat" : "unflat")
         + ", build="
-        + (join.joinNodeIds().size() == 1 && unique(join.build(), key) ? "unique" : "non-unique")
+        + (join.joinNodeIds().size() == 1 && unique(join.build(), key)
+            ? "unique"
+            : join.uniqueByMultiplicity() ? "unique-by-multiplicity" : "non-unique")
         + ", sip="
         + join.sipInfo().direction()
         + ")";
@@ -573,8 +586,10 @@ class PhysicalMappingTest {
     PhysicalPlan plan =
         fixture.map(
             "MATCH (a:Person)-[s:studyAt]->(o:Organisation) "
-                // The conjunct reads the neighbour's ID, so the extend cannot own it.
-                + "WHERE a.firstName = 'First002' AND id(o) <> id(a) "
+                // The statistics give no estimate for STARTS WITH, so the node scan samples it
+                // and its filter stays. The other conjunct reads the neighbour's ID, so the
+                // extend cannot own it.
+                + "WHERE a.firstName STARTS WITH 'First002' AND id(o) <> id(a) "
                 + "RETURN a.ID, s.classYear");
     assertEquals(1, plan.pipelines().size(), plan.explain());
     Pipeline pipeline = plan.pipelines().getFirst();

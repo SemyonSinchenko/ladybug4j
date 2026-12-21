@@ -49,6 +49,7 @@ public final class Flatten implements PhysicalOperator {
     DataChunk chunk = worker.chunk(chunkPosition);
     DataChunk[] chunks = worker.chunks().toArray(DataChunk[]::new);
     SavedSelection saved = new SavedSelection(chunk.capacity());
+    worker.registerFlattenRun(chunkPosition, saved);
     // Operators above are created after this point and bind their references as flat.
     chunk.setFlatSingleValue(0);
     chunk.setCount(1);

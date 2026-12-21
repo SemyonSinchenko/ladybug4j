@@ -1,0 +1,142 @@
+{
+ "schema": "ladybug4j.matrix-plan/1",
+ "name": "gate-056-split-ldbc",
+ "description": "Change 056: every node table split into morsels per thread (scheduler.splitEveryNodeTable on) against the default (off) and native, LDBC SF1 regression set, LDBC-shaped SF1 and LSQB SF1 at 8 workers, with a noise twin of the on cell, 4 rounds interleaved.",
+ "rounds": 4,
+ "windows": {
+  "warmupMin": "10s",
+  "warmupMax": "60s",
+  "runs": 10,
+  "measureMin": "5s",
+  "measureMax": "60s",
+  "forkTimeout": "900s"
+ },
+ "trees": {
+  "head": "."
+ },
+ "workloads": {
+  "ldbc-sf1": {
+   "dataset": "ldbc-snb-sf1",
+   "queries": "benchmark/harness/workload/ldbc-regression.queries.json"
+  },
+  "ldbc-shapes-sf1": {
+   "dataset": "ldbc-snb-sf1",
+   "queries": "benchmark/harness/workload/ldbc-shapes/ldbc-shapes.queries.json",
+   "parameters": "benchmark/harness/workload/ldbc-shapes/parameters.json"
+  },
+  "lsqb-sf1": {
+   "dataset": "hf-lsqb-sf1",
+   "queries": "benchmark/harness/workload/lsqb/lsqb.queries.json"
+  }
+ },
+ "cells": [
+  {
+   "workload": "ldbc-sf1",
+   "engine": "native",
+   "threads": 8,
+   "cpus": "0-15"
+  },
+  {
+   "workload": "ldbc-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 8,
+   "cpus": "0-15",
+   "label": "off"
+  },
+  {
+   "workload": "ldbc-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 8,
+   "cpus": "0-15",
+   "label": "on",
+   "engineOptions": {
+    "scheduler.splitEveryNodeTable": "true"
+   }
+  },
+  {
+   "workload": "ldbc-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 8,
+   "cpus": "0-15",
+   "label": "on-noise",
+   "engineOptions": {
+    "scheduler.splitEveryNodeTable": "true"
+   }
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "native",
+   "threads": 8,
+   "cpus": "0-15"
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 8,
+   "cpus": "0-15",
+   "label": "off"
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 8,
+   "cpus": "0-15",
+   "label": "on",
+   "engineOptions": {
+    "scheduler.splitEveryNodeTable": "true"
+   }
+  },
+  {
+   "workload": "ldbc-shapes-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 8,
+   "cpus": "0-15",
+   "label": "on-noise",
+   "engineOptions": {
+    "scheduler.splitEveryNodeTable": "true"
+   }
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "native",
+   "threads": 8,
+   "cpus": "0-15"
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 8,
+   "cpus": "0-15",
+   "label": "off"
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 8,
+   "cpus": "0-15",
+   "label": "on",
+   "engineOptions": {
+    "scheduler.splitEveryNodeTable": "true"
+   }
+  },
+  {
+   "workload": "lsqb-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 8,
+   "cpus": "0-15",
+   "label": "on-noise",
+   "engineOptions": {
+    "scheduler.splitEveryNodeTable": "true"
+   }
+  }
+ ]
+}

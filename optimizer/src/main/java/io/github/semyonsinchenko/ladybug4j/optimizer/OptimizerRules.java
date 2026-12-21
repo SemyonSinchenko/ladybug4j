@@ -27,7 +27,6 @@ public final class OptimizerRules {
           new AggregateKeysByNodeId(),
           new CountExtendTrees(),
           new AdaptiveConjunctOrder(),
-          new UniqueKeysByMultiplicity(),
           new BatchFlatMatches(),
           new DistinctRecursiveWalks());
 

@@ -2513,3 +2513,85 @@ Scope: AWS c7i.4xlarge host A, C1E and C6 disabled, scenario-medium, warm, inter
 | hub-sparse-1e-3-d04 | 2.92 | 2.93 | 43.5 | 2.92 | 2.93 |
 
 No-harm at 8 workers, host C, 2 rounds, head/base geomean: LDBC SF1 regression set 1.001, LSQB SF1 1.000.
+
+### 052 — band pre-filter under a filter chain (2026-12-20)
+Scope: AWS c7i.4xlarge host C, C1E and C6 disabled, temporal-medium and scenario-medium, warm, interpreted, 4 interleaved rounds, medians of per-fork medians in ms; 1 worker on CPUs 2,3, 8 workers on 0-15; base = the 051 tree with default rules and with `AdaptiveConjunctOrder` (aco); noise 1.00.
+
+| query | native t1 | head t1 | base t1 | base aco t1 | native t8 | head t8 | base t8 | base aco t8 |
+|---|---|---|---|---|---|---|---|---|
+| b01_relay_pair | 3,278 | 1,511 | 5,138 | 3,450 | 468 | 219 | 684 | 478 |
+| b02_fan_in_window | 16,094 | 28,734 | 33,765 | 32,512 | 5,759 | 4,484 | 5,212 | 5,075 |
+| b01_relay_pair_ctl | 2,532 | 4,436 | 4,448 | 3,607 | 356 | 598 | 602 | 504 |
+
+The other controls (b02 and a14 pairs, aml-relay, edge-case-sum, hub-project-1e-4) are 0.99-1.02 of base.
+
+### 053 — flat-key probes load chain heads per flatten run (2026-12-20)
+Scope: AWS c7i.4xlarge, host B (LSQB SF1) and host A (LDBC SF1), C1E and C6 disabled, warm, interpreted, 4 interleaved rounds, medians of per-fork medians in ms; 1 worker on CPUs 2,3, 8 workers on 0-15; base = the 052 tree; noise 1.00 (LSQB), 0.99 (LDBC), 1.02 (LDBC-shaped).
+
+| query | native t1 | head t1 | base t1 | native t8 | head t8 | base t8 |
+|---|---|---|---|---|---|---|
+| LSQB q5 | 2,503 | 3,722 | 4,129 | 341 | 472 | 517 |
+| LSQB q8 | 4,773 | 9,196 | 9,551 | 740 | 1,426 | 1,471 |
+| LSQB q7 | 6,287 | 8,272 | 8,497 | 978 | 1,519 | 1,531 |
+| LSQB q2 | 1,735 | 2,443 | 2,439 | 275 | 385 | 389 |
+
+LDBC SF1 regression set and the LDBC-shaped bi03, bi04, bi06: head/base 1.00 at both worker counts.
+
+### 054 — region framing per batch (2026-12-20)
+Scope: AWS r7i.4xlarge host R, C1E and C6 disabled, LSQB SF1 and scenario-medium, warm, eager, 4 interleaved rounds, medians of per-fork medians in ms; 1 worker on CPUs 2,3, 8 workers on 0-15; base = the 053 tree; noise 1.00 (LSQB), 1.01 (scenario).
+
+| query | head t1 | base t1 | head t8 | base t8 |
+|---|---|---|---|---|
+| LSQB q6 | 385 | 411 | 55.3 | 59.7 |
+| LSQB q5 | 3,493 | 3,543 | 440 | 443 |
+
+LSQB geomean head/base 0.99 at both worker counts; scenario (10 queries) 1.00.
+
+### 056 — every node table split into morsels per thread, 8 workers (2026-12-20)
+Scope: AWS c7i.4xlarge host A (LDBC SF1, LDBC-shaped SF1, LSQB SF1) and r7i.4xlarge host R (scenario-medium), C1E and C6 disabled, warm, interpreted, 8 workers on 0-15, 4 interleaved rounds, the 054 tree, `scheduler.splitEveryNodeTable` off / on / on as noise twin; geomean ratio to native in the same session
+
+| suite | off | on | on, noise |
+|---|---|---|---|
+| LDBC SF1 (30) | 0.64 | 0.64 | 0.65 |
+| LDBC-shaped SF1 (18) | 1.03 | 1.02 | 1.02 |
+| LSQB SF1 (9) | 0.96 | 0.96 | 0.96 |
+| scenario-medium (37) | 0.27 | 0.26 | 0.26 |
+
+On against off beyond 4 % with the twin agreeing: ic02 0.93; scenario `edge-aml-math` 0.87, hub filters 0.85-0.94. No loss beyond the noise band.
+
+### 057 — constant divisors through their reciprocal (2026-12-20)
+Scope: AWS c7i.4xlarge, C1E and C6 disabled, scenario-medium, warm, 4 interleaved rounds, medians of per-fork medians in ms, head / base (the 054 tree); interpreted from host B, eager from host A after the per-method read of the reciprocal; 1 worker on CPUs 2,3, 8 workers on 0-15
+
+| query | interpreted t1 | eager t1 | interpreted t8 | eager t8 |
+|---|---|---|---|---|
+| node-deep-int | 38.6 / 47.4 | 25.6 / 32.3 | 4.92 / 6.42 | 3.63 / 4.46 |
+| edge-deep-int | 482 / 569 | 342 / 395 | 67.8 / 77.4 | 52.0 / 62.2 |
+| node-project | 9.34 / 12.45 | 6.69 / 9.03 | 1.65 / 2.04 | 1.28 / 1.57 |
+| node-case | 86.5 / 85.4 | 28.0 / 30.9 | 11.13 / 11.24 | 3.91 / 4.27 |
+| edge-case-sum | 4,772 / 4,763 | 1,225 / 1,247 | 655 / 652 | 175 / 178 |
+
+JMH `ConstantDivisorBenchmark` (smoke, host B, 2,048 values): divide `INT64` 6.0 to 1.4-1.8 us, modulo `INT64` 6.0 to 2.2 us, modulo `INT32` 3.6 to 2.2 us, 0 B/op.
+
+### 058 — span gap per batch density (2026-12-20)
+Scope: AWS c7i.4xlarge host C, C1E and C6 disabled, scenario-medium, warm, 4 interleaved rounds, medians of per-fork medians in ms, head / base (the 057 tree, gap 64 always); 1 worker on CPUs 2,3 with an interpreted noise twin (0.98-1.01), 8 workers on 0-15 without one
+
+| query | interpreted t1 | eager t1 | interpreted t8 |
+|---|---|---|---|
+| hub-sparse-1e-2-d01 | 13.24 / 14.26 | 12.99 / 14.07 | 10.07 / 10.97 |
+| hub-sparse-1e-2-d04 | 17.84 / 21.42 | 17.36 / 21.15 | 14.67 / 18.34 |
+| hub-sparse-1e-2-d16 | 29.08 / 35.25 | 28.24 / 34.11 | 26.49 / 33.27 |
+| hub-sparse-1e-3-d16 | 7.46 / 7.71 | 7.05 / 7.24 | 4.43 / 4.55 |
+| hub-sparse-1e-1-d04 (gap 64 both) | 56.93 / 57.28 | 47.15 / 47.15 | 8.18 / 7.81 |
+| hub-sparse-1e-1-d16 (gap 64 both) | 130 / 131 | 102 / 102 | 17.96 / 17.68 |
+
+### 060 — owned node-scan predicates by estimated pass fraction (2026-12-20)
+Scope: AWS c7i.4xlarge host B, C1E and C6 disabled, scenario-medium (`score` uniform over 0.000..0.999, three projected INT64 sums) and LDBC SF1, warm, 4 interleaved rounds, medians of per-fork medians in ms, owned / sampled from one scratch build (threshold forced to 1.1 and 0); 1 worker on CPUs 2,3 with a sampled noise twin (0.99-1.04), 8 workers on 0-15
+
+| query (kept) | eager t1 | interpreted t1 | eager t8 | interpreted t8 |
+|---|---|---|---|---|
+| node-pass-90 (90 %) | 35.49 / 27.85 | 34.68 / 26.86 | 4.72 / 3.74 | 4.68 / 3.63 |
+| node-pass-50 (50 %) | 24.66 / 26.52 | 25.38 / 27.23 | 3.47 / 3.53 | 3.45 / 3.56 |
+| node-pass-25 (25 %) | 19.87 / 20.62 | 20.75 / 21.31 | 2.70 / 2.90 | 2.88 / 2.99 |
+| node-pass-10 (10 %) | 19.96 / 20.12 | 20.40 / 20.76 | 2.77 / 2.84 | 2.82 / 2.65 |
+| node-pass-01 (1 %) | 11.98 / 12.19 | 13.56 / 13.58 | 1.77 / 1.82 | 1.90 / 1.94 |
+| LDBC SF1 q08 | 0.548 / 0.570 | 0.569 / 0.580 | 0.487 / 0.499 | 0.498 / 0.496 |

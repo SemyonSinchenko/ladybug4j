@@ -306,7 +306,8 @@ class HashJoinPipelineTest {
           counters[0],
           "the build rows equal the build side's output rows");
       assertEquals(run.rows().size(), counters[2], "every match is a result row");
-      assertEquals(counters[2], counters[3], "a flat key emits one flattened row per match");
+      assertEquals(
+          0, counters[3], "a key unique by multiplicity stays unflat and flattens no probe row");
       assertEquals(placeSevenPersons, counters[4], "the persons of Place_7 are masked");
       assertTrue(profile.maskDensity(masker.id()) > 0 && profile.maskDensity(masker.id()) < 1);
       assertNotNull(profile.joinVariant(build.id()));
@@ -417,14 +418,16 @@ class HashJoinPipelineTest {
         if (join.sipInfo().equals(SipInfo.PROBE_TO_BUILD)) {
           probe = unaccumulate(probe);
         }
-        yield new LogicalOperator.HashJoin(
-            join.joinNodeIds(),
-            join.joinType(),
-            SipInfo.NONE,
-            probe,
-            strip(join.build()),
-            join.alternatives(),
-            null);
+        LogicalOperator.HashJoin stripped =
+            new LogicalOperator.HashJoin(
+                join.joinNodeIds(),
+                join.joinType(),
+                SipInfo.NONE,
+                probe,
+                strip(join.build()),
+                join.alternatives(),
+                null);
+        yield join.uniqueByMultiplicity() ? stripped.withUniqueByMultiplicity() : stripped;
       }
       default -> {
         List<LogicalOperator> children = new ArrayList<>();

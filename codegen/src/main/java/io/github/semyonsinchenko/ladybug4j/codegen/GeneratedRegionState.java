@@ -85,6 +85,8 @@ final class GeneratedRegionState implements OperatorLocalState {
   private final SelectionForm[] inputForm;
   private final long[] inputSelected;
   private final ValueVector[] outputs;
+  // Per output, whether the aggregate update computes it instead (Partition.fusedOutput, unboxed).
+  private final boolean[] fusedOutput;
   private final boolean[] adoptedOutput;
   private final VectorView[] outputViews;
   private final int[] outputDomain;
@@ -195,6 +197,10 @@ final class GeneratedRegionState implements OperatorLocalState {
     inputSelected = new long[domains];
     List<StageIR.WriteColumn> writes = ir.writes();
     outputs = new ValueVector[writes.size()];
+    fusedOutput = new boolean[writes.size()];
+    for (int o = 0; o < fusedOutput.length; o++) {
+      fusedOutput[o] = plan.partition.fusedOutput(o);
+    }
     adoptedOutput = new boolean[writes.size()];
     outputViews = new VectorView[writes.size()];
     outputDomain = new int[writes.size()];
@@ -586,7 +592,7 @@ final class GeneratedRegionState implements OperatorLocalState {
       }
     }
     for (int o = 0; o < outputs.length; o++) {
-      if (plan.partition.fusedOutput(o)) {
+      if (fusedOutput[o]) {
         // The aggregate update computes a fused argument; its vector keeps an empty window.
         continue;
       }
@@ -668,11 +674,12 @@ final class GeneratedRegionState implements OperatorLocalState {
             word &= word - 1;
           }
         }
-        writer.publishIndexed(kept);
+        // Ascending mask bits inside the domain, each written once.
+        writer.publishTrusted(kept);
       }
     }
     for (int o = 0; o < outputs.length; o++) {
-      if (plan.partition.fusedOutput(o)) {
+      if (fusedOutput[o]) {
         continue;
       }
       outputs[o].setBaseAndCount(0, outputDomain[o] < 0 ? 1 : frame.end[outputDomain[o]]);

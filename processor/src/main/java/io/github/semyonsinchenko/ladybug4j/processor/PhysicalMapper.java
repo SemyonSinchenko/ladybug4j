@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpres
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.IntervalConstants;
 import io.github.semyonsinchenko.ladybug4j.binder.RecursiveInfo;
 import io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
@@ -20,6 +21,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
+import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
+import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
@@ -104,6 +107,13 @@ public final class PhysicalMapper {
   private final Map<ScanPredicates.Candidate, LogicalOperator.Filter> candidateFilters =
       new IdentityHashMap<>();
   private final Set<LogicalOperator.Filter> ownedFilters =
+      java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+  // The band pre-filter planned under each filter chain, keyed by the operator below the chain.
+  private final Map<LogicalOperator, BandPlan> bandsBelow = new IdentityHashMap<>();
+  private final Set<LogicalOperator> bandsChecked =
+      java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+  // The filters whose every conjunct a band evaluates; they are not mapped.
+  private final Set<LogicalOperator.Filter> bandFilters =
       java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 
   /** Node scans whose internal IDs no consumer reads: the only consumer counts their rows. */
@@ -1348,12 +1358,13 @@ public final class PhysicalMapper {
       case LogicalOperator.PathPropertyProbe probe -> pathPropertyProbe(probe, layout);
       case LogicalOperator.Filter filter -> {
         collectScanPredicates(filter, layout);
+        collectBand(filter, layout);
         PhysicalOperator adaptive = filter.adaptiveOrder() ? adaptiveFilter(filter, layout) : null;
         if (adaptive != null) {
           yield adaptive;
         }
-        PhysicalOperator child = build(filter.child(), layout);
-        if (ownedFilters.contains(filter)) {
+        PhysicalOperator child = buildUnderBand(filter.child(), layout);
+        if (ownedFilters.contains(filter) || bandFilters.contains(filter)) {
           // The extend or node scan below applies this conjunct to every batch.
           yield child;
         }
@@ -3684,6 +3695,270 @@ public final class PhysicalMapper {
     return -1;
   }
 
+  /** A band pre-filter: the unflat value it narrows and its terms, both sides present. */
+  private record BandPlan(DataPos value, boolean intValue, List<BandFilter.Term> terms) {}
+
+  /** One band term before placement: the unflat property it bounds, the term and its filter. */
+  private record BandTerm(
+      PropertyExpression value, BandFilter.Term term, LogicalOperator.Filter filter) {}
+
+  /** {@code child} mapped, under the band pre-filter planned below its filter chain, if any. */
+  private PhysicalOperator buildUnderBand(LogicalOperator child, PipelineLayout layout) {
+    PhysicalOperator built = build(child, layout);
+    BandPlan band = bandsBelow.get(child);
+    if (band == null) {
+      return built;
+    }
+    return register(
+        new BandFilter(
+            nextId(),
+            built,
+            band.value(),
+            band.intValue(),
+            band.terms(),
+            PipelineLayout.groupsInScope(child.schema())));
+  }
+
+  /**
+   * Beyond native: plans a {@link BandFilter} under the chain of filters headed by {@code top} when
+   * every conjunct of the chain is error-free (constant intervals count when they evaluate), and
+   * the conjuncts that no scan or extend below may take bound one value of an unflat group from
+   * both sides by flat values of other groups: {@code u > f} or {@code u >= f} and their mirrors,
+   * over values of one integer, date or timestamp type, and {@code u - f} or {@code f - u} against
+   * a constant, for {@code DATE} differences in days and {@code TIMESTAMP} differences against an
+   * interval in its normalized microseconds. The value with the most terms wins. Each term is exact
+   * for its conjunct (integer values, the normalized interval order, a bound past the {@code long}
+   * range opening or emptying its side, a null failing), so the band owns the filters of its terms,
+   * which are not mapped; the chain's other filters stay above it.
+   */
+  private void collectBand(LogicalOperator.Filter top, PipelineLayout layout) {
+    List<LogicalOperator.Filter> chain = new ArrayList<>();
+    LogicalOperator current = top;
+    while (current instanceof LogicalOperator.Filter filter) {
+      chain.add(filter);
+      current = filter.child();
+    }
+    if (!bandsChecked.add(current)) {
+      return;
+    }
+    for (LogicalOperator.Filter filter : chain) {
+      if (!bandSafe(filter.predicate())) {
+        return;
+      }
+    }
+    Schema schema = current.schema();
+    Map<String, List<BandTerm>> byValue = new LinkedHashMap<>();
+    for (int i = chain.size() - 1; i >= 0; i--) {
+      LogicalOperator.Filter filter = chain.get(i);
+      if (candidateFilters.containsValue(filter)) {
+        continue;
+      }
+      List<BoundExpression> conjuncts = PredicateForms.conjuncts(filter.predicate());
+      if (conjuncts.size() != 1) {
+        continue;
+      }
+      BandTerm term = bandTerm(conjuncts.getFirst(), schema, layout);
+      if (term != null) {
+        byValue
+            .computeIfAbsent(term.value().uniqueName(), ignored -> new ArrayList<>())
+            .add(new BandTerm(term.value(), term.term(), filter));
+      }
+    }
+    List<BandTerm> chosen = null;
+    for (List<BandTerm> terms : byValue.values()) {
+      boolean lower = false;
+      boolean upper = false;
+      for (BandTerm term : terms) {
+        lower |= term.term().lower();
+        upper |= !term.term().lower();
+      }
+      if (lower && upper && (chosen == null || terms.size() > chosen.size())) {
+        chosen = terms;
+      }
+    }
+    if (chosen == null) {
+      return;
+    }
+    PropertyExpression value = chosen.getFirst().value();
+    List<BandFilter.Term> terms = new ArrayList<>();
+    for (BandTerm term : chosen) {
+      terms.add(term.term());
+      bandFilters.add(term.filter());
+    }
+    bandsBelow.put(
+        current,
+        new BandPlan(
+            layout.inputs(schema).apply(value.uniqueName()).orElseThrow(),
+            intBand(value.type().id()),
+            terms));
+  }
+
+  /** Whether {@code expression} cannot raise, counting constant intervals that evaluate. */
+  private static boolean bandSafe(BoundExpression expression) {
+    if (PredicateForms.errorFree(expression)) {
+      return true;
+    }
+    if (expression instanceof ScalarFunctionExpression function) {
+      if (IntervalConstants.valueOf(function) != null) {
+        return true;
+      }
+      if (function.overload().errorBehavior() != ErrorBehavior.NEVER) {
+        return false;
+      }
+      for (BoundExpression child : function.children()) {
+        if (!bandSafe(child)) {
+          return false;
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /** {@code conjunct} as a band term over {@code schema}, or {@code null}. */
+  private static BandTerm bandTerm(BoundExpression conjunct, Schema schema, PipelineLayout layout) {
+    PredicateForms.OrderedComparison comparison = PredicateForms.orderedComparison(conjunct);
+    if (comparison == null) {
+      return null;
+    }
+    BoundExpression left = conjunct.children().get(0);
+    BoundExpression right = conjunct.children().get(1);
+    if (left instanceof PropertyExpression a && right instanceof PropertyExpression b) {
+      if (!a.type().equals(b.type()) || !bandType(a.type().id())) {
+        return null;
+      }
+      BandTerm term = bandTerm(a, comparison, b, 0, conjunct, schema, layout);
+      return term != null
+          ? term
+          : bandTerm(b, comparison.mirrored(), a, 0, conjunct, schema, layout);
+    }
+    if (right instanceof ScalarFunctionExpression) {
+      BoundExpression swap = left;
+      left = right;
+      right = swap;
+      comparison = comparison.mirrored();
+    }
+    if (!(left instanceof ScalarFunctionExpression difference)
+        || difference.children().size() != 2
+        || !(difference.children().get(0) instanceof PropertyExpression a)
+        || !(difference.children().get(1) instanceof PropertyExpression b)
+        || !a.type().equals(b.type())) {
+      return null;
+    }
+    Long width = differenceWidth(difference, a.type().id(), right);
+    if (width == null) {
+      return null;
+    }
+    // a - b OP w is a OP b + w; with b the bounded value, b OP' a - w with OP' mirrored.
+    BandTerm term = bandTerm(a, comparison, b, width, conjunct, schema, layout);
+    if (term != null || width == Long.MIN_VALUE) {
+      return term;
+    }
+    return bandTerm(b, comparison.mirrored(), a, -width, conjunct, schema, layout);
+  }
+
+  /**
+   * The constant {@code w} of {@code difference OP w} in the difference's unit, or {@code null}: a
+   * {@code DATE} difference counts days against an integer literal, a {@code TIMESTAMP} difference
+   * is exact against a constant interval's normalized microseconds.
+   */
+  private static Long differenceWidth(
+      ScalarFunctionExpression difference, LogicalTypeId operands, BoundExpression constant) {
+    ScalarImplementation implementation = difference.overload().scalarImplementation();
+    if (implementation == ScalarImplementation.DATE_DIFF && operands == LogicalTypeId.DATE) {
+      return constant instanceof LiteralExpression literal
+              && literal.value() instanceof BoundValue.IntegerValue integer
+          ? integer.value()
+          : null;
+    }
+    if (implementation != ScalarImplementation.TIMESTAMP_DIFF
+        || operands != LogicalTypeId.TIMESTAMP) {
+      return null;
+    }
+    BoundValue.IntervalValue interval = IntervalConstants.valueOf(constant);
+    if (interval == null) {
+      return null;
+    }
+    try {
+      long days =
+          Math.addExact(
+              Math.multiplyExact((long) interval.months(), IntervalMath.DAYS_PER_MONTH),
+              interval.days());
+      return Math.addExact(
+          Math.multiplyExact(days, IntervalMath.MICROS_PER_DAY), interval.micros());
+    } catch (ArithmeticException overflow) {
+      return null;
+    }
+  }
+
+  /**
+   * The term {@code value OP bound + offset} when {@code value} lies in an unflat group and {@code
+   * bound} in another group that is flat or single-state, both in scope, else {@code null}.
+   */
+  private static BandTerm bandTerm(
+      PropertyExpression value,
+      PredicateForms.OrderedComparison comparison,
+      PropertyExpression bound,
+      long offset,
+      BoundExpression conjunct,
+      Schema schema,
+      PipelineLayout layout) {
+    int valueGroup = schema.groupPos(value);
+    int boundGroup = schema.groupPos(bound);
+    if (valueGroup < 0 || boundGroup < 0 || valueGroup == boundGroup) {
+      return null;
+    }
+    FactorizationGroup unflat = schema.group(valueGroup);
+    FactorizationGroup flat = schema.group(boundGroup);
+    if (unflat.flat() || unflat.singleState() || !(flat.flat() || flat.singleState())) {
+      return null;
+    }
+    DataPos boundPosition = layout.inputs(schema).apply(bound.uniqueName()).orElse(null);
+    if (boundPosition == null || layout.inputs(schema).apply(value.uniqueName()).isEmpty()) {
+      return null;
+    }
+    if ((comparison == PredicateForms.OrderedComparison.GREATER_THAN && offset == Long.MAX_VALUE)
+        || (comparison == PredicateForms.OrderedComparison.LESS_THAN && offset == Long.MIN_VALUE)) {
+      return null;
+    }
+    boolean lower =
+        switch (comparison) {
+          case GREATER_THAN, GREATER_THAN_EQUALS -> true;
+          case LESS_THAN, LESS_THAN_EQUALS -> false;
+        };
+    long inclusive =
+        switch (comparison) {
+          case GREATER_THAN -> offset + 1;
+          case GREATER_THAN_EQUALS, LESS_THAN_EQUALS -> offset;
+          case LESS_THAN -> offset - 1;
+        };
+    return new BandTerm(
+        value,
+        new BandFilter.Term(
+            boundPosition,
+            intBand(bound.type().id()),
+            lower,
+            inclusive,
+            ExpressionMapper.map(conjunct, layout.inputs(schema)).source().renderedText()),
+        null);
+  }
+
+  /** Whether values of {@code type} compare as their stored integers in a band. */
+  private static boolean bandType(LogicalTypeId type) {
+    return intBand(type)
+        || type == LogicalTypeId.INT64
+        || type == LogicalTypeId.TIMESTAMP
+        || type == LogicalTypeId.TIMESTAMP_TZ
+        || type == LogicalTypeId.TIMESTAMP_MS
+        || type == LogicalTypeId.TIMESTAMP_NS
+        || type == LogicalTypeId.TIMESTAMP_SEC;
+  }
+
+  /** Whether a band reads values of {@code type} as 32-bit integers. */
+  private static boolean intBand(LogicalTypeId type) {
+    return type == LogicalTypeId.INT32 || type == LogicalTypeId.DATE;
+  }
+
   /**
    * The adaptive filter of the run of marked filters starting at {@code top}, or null when the run
    * has fewer than two. The run stops at the first filter that is not marked or that a scan or
@@ -3699,13 +3974,20 @@ public final class PhysicalMapper {
       run.add(filter);
       current = filter.child();
     }
-    if (run.size() < 2) {
+    int kept = 0;
+    for (LogicalOperator.Filter filter : run) {
+      kept += bandFilters.contains(filter) ? 0 : 1;
+    }
+    if (kept < 2) {
       return null;
     }
-    PhysicalOperator child = build(current, layout);
+    PhysicalOperator child = buildUnderBand(current, layout);
     List<ExpressionDescription> predicates = new ArrayList<>(run.size());
     for (int i = run.size() - 1; i >= 0; i--) {
       LogicalOperator.Filter filter = run.get(i);
+      if (bandFilters.contains(filter)) {
+        continue;
+      }
       predicates.add(
           ExpressionMapper.map(filter.predicate(), layout.inputs(filter.child().schema())));
     }
@@ -3723,9 +4005,9 @@ public final class PhysicalMapper {
    * it sees and guard nothing here. An extend also takes {@code CASE} conjuncts over its
    * relationship properties and, with them, bound-side values: properties of groups flat at the
    * extend other than its own. An extend owns the conjuncts its scan takes, and their filters are
-   * not mapped. A node scan owns them only when they read every property it decodes and its sources
-   * apply row filters ({@link ScanNodeTable#mayOwnPredicates}); otherwise it samples them and their
-   * filters stay.
+   * not mapped. A node scan owns them only when its sources apply row filters and they read every
+   * property it decodes or the statistics estimate them selective ({@link
+   * ScanNodeTable#mayOwnPredicates}); otherwise it samples them and their filters stay.
    */
   private void collectScanPredicates(LogicalOperator.Filter top, PipelineLayout layout) {
     List<LogicalOperator.Filter> chain = new ArrayList<>();
@@ -3776,7 +4058,8 @@ public final class PhysicalMapper {
               new ArrayList<>(slots),
               estimate == null ? Double.NaN : estimate.passFraction(),
               estimate == null ? -1 : estimate.rangeGroup(),
-              new ArrayList<>(boundInputs));
+              new ArrayList<>(boundInputs),
+              estimate != null && estimate.fromStatistics());
       found.add(candidate);
       candidateFilters.put(candidate, chain.get(i));
     }

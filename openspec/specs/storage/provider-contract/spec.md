@@ -101,7 +101,7 @@ A node scan, and an extend's relationship scan, SHALL evaluate their scan predic
 - **THEN** the batch's packed slices do not list that node, and the emitted rows equal an unfiltered extend followed by the same filter
 
 ### Requirement: Sampled and owned scan predicates
-A node scan's predicates SHALL be sampled, the filters above still applying each, or owned: their filters are removed, `EXPLAIN` lists them on the scan, and they apply to every batch. A node scan SHALL own them exactly when they read every property it decodes and every scanned source applies the row filter. Every other filter above a scan SHALL remain. Default sampling: a worker stops applying sampled predicates once sampled batches kept over half their input, then samples one batch in sixteen.
+A node scan's predicates SHALL be sampled, the filters above still applying each, or owned: their filters are removed, `EXPLAIN` lists them on the scan, and they apply to every batch. A node scan SHALL own them exactly when every scanned source applies the row filter and either they read every property it decodes, or the statistics give every one of them a pass estimate (one over a distinct count for an equality, the share of a persisted value range for an ordered comparison with a literal) and the product of those estimates is below the owned pass fraction `0.5`. A default selectivity is no estimate for this rule. Every other filter above a scan SHALL remain. Default sampling: a worker stops applying sampled predicates once sampled batches kept over half their input, then samples one batch in sixteen.
 
 #### Scenario: Unselective sampled predicate
 - **WHEN** a node scan predicate that the filters above apply again keeps nine of every ten rows, under the default sampling policy
@@ -116,12 +116,20 @@ A node scan's predicates SHALL be sampled, the filters above still applying each
 - **THEN** the physical plan has no filter between the extend and the aggregate, the extend lists `predicates=[...]` with the comparison, and the count equals the count with the filter applied above the extend
 
 #### Scenario: A scan decoding only its predicate columns owns them
-- **WHEN** `MATCH (n:N) WHERE n.x > 5 AND n.k < 900 RETURN count(*)` is mapped over sources that apply the row filter
+- **WHEN** `MATCH (n:N) WHERE n.x > -20 AND n.k < 900 RETURN count(*)` is mapped over sources that apply the row filter
 - **THEN** no filter stays above the scan, `EXPLAIN` lists `predicates=[...]` on the scan, and the count equals the unfused plan's in every code generation mode
 
-#### Scenario: A scan decoding other columns samples them
-- **WHEN** the same conjuncts are mapped with `RETURN n.id, n.p`
+#### Scenario: A scan decoding other columns samples unselective predicates
+- **WHEN** the same conjuncts are mapped with `RETURN n.id, n.p`, with `x` uniform over `[-50, 50]` and `k` over `[0, 999]` in the statistics, their estimates multiplying to more than the owned pass fraction
 - **THEN** both filters stay above the scan, `EXPLAIN` lists `scanPredicates=[...]` on the scan, and the rows equal the unfused plan's
+
+#### Scenario: A scan decoding other columns owns selective estimated predicates
+- **WHEN** `MATCH (n:N) WHERE n.k < 20 RETURN n.id, n.p`, or `n.k < 200 AND n.d < 0.5` with the same return, is mapped over sources that apply the row filter, with `k` uniform over `[0, 999]` and `d` over `[0, 1)` in the statistics
+- **THEN** no filter stays above the scan, `EXPLAIN` lists `predicates=[...]` on the scan, and the rows equal the unfused plan's in every code generation mode
+
+#### Scenario: A default selectivity keeps predicates sampled
+- **WHEN** a scan that decodes other columns carries a conjunct the statistics do not estimate, such as `n.x % 7 < 3` or `n.d IS NOT NULL`, alone or with an estimated selective one
+- **THEN** the scan samples all of them and their filters stay above it
 
 ### Requirement: Scan predicate pass estimates
 Scan predicate order SHALL come from one deterministic pass estimate, current default `1/NDV` or `0.01` for equalities, the `[min, max]` fraction for an ordered comparison with a folded literal (one column's comparisons estimated together over their intersection), `0.1` otherwise, from node-table statistics or a relationship table's unioned chunk statistics. Relationship column statistics SHALL feed only this order, never logical estimates or join or filter order; order never changes results.

@@ -513,6 +513,20 @@ public final class CardinalityEstimator {
    * heuristic.
    */
   public double passFraction(BoundExpression predicate) {
+    double fraction = statisticsPassFraction(predicate);
+    if (!Double.isNaN(fraction)) {
+      return fraction;
+    }
+    return PredicateForms.isEquality(predicate) ? EQUALITY_SELECTIVITY : NON_EQUALITY_SELECTIVITY;
+  }
+
+  /**
+   * The pass fraction of {@code predicate} that the statistics give: one over the distinct count of
+   * a property compared for equality, or the share of a property's persisted value range an ordered
+   * comparison with a literal keeps. NaN when {@link #passFraction} falls back to a default
+   * selectivity.
+   */
+  public double statisticsPassFraction(BoundExpression predicate) {
     if (PredicateForms.isEquality(predicate)) {
       for (BoundExpression side : predicate.children()) {
         if (side instanceof PropertyExpression property && property.infos().size() == 1) {
@@ -527,10 +541,9 @@ public final class CardinalityEstimator {
           }
         }
       }
-      return EQUALITY_SELECTIVITY;
+      return Double.NaN;
     }
-    double selectivity = rangeSelectivity(predicate, true);
-    return Double.isNaN(selectivity) ? NON_EQUALITY_SELECTIVITY : selectivity;
+    return rangeSelectivity(predicate, true);
   }
 
   /**

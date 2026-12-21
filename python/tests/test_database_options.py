@@ -91,7 +91,6 @@ def test_opt_in_optimizer_rules(jvm):
         "AggregateKeysByNodeId",
         "CountExtendTrees",
         "AdaptiveConjunctOrder",
-        "UniqueKeysByMultiplicity",
         "BatchFlatMatches",
         "DistinctRecursiveWalks",
     )

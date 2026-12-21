@@ -186,7 +186,6 @@ class ClientSessionOpenOptionsTest {
           "AggregateKeysByNodeId",
           "CountExtendTrees",
           "AdaptiveConjunctOrder",
-          "UniqueKeysByMultiplicity",
           "BatchFlatMatches",
           "DistinctRecursiveWalks"
         },

@@ -1,52 +1,43 @@
 CODEGEN mode=eager verify=false
 PIPELINE 0
-  REGION #4 FILTER
-    barriers #3 SCAN_NODE_TABLE before, #5 SCAN_REL_TABLE after
-    status GENERATED
-    domains d0=chunk 0
-    run 0 rows d0 nodes 1
-      n2 CONTAINS[STRING, STRING] inputs [0, 1] SCALAR_LANE (inlined CONTAINS per selected row) span 86..106
-      refine n2 step 0 #4
-    materialized none
-    class Stage_HASH cache MISS class 2792 bytes
-  REGION #6 PROJECTION
-    barriers #5 SCAN_REL_TABLE before, #7 SEMI_MASKER after
-    status EMPTY: no expression is evaluated; the operators pass batches through
-    domains flat only
-  SCAN PREDICATE #3 stage 0
-  REGION #3 SCAN_NODE_TABLE
-    barriers none before, #4 FILTER after
+  REGION #3 FILTER
+    barriers #2 SCAN_NODE_TABLE before, #4 SCAN_REL_TABLE after
     status GENERATED
     domains d0=chunk 0
     run 0 rows d0 nodes 1
       n2 CONTAINS[STRING, STRING] inputs [0, 1] SCALAR_LANE (inlined CONTAINS per selected row) span 86..106
       refine n2 step 0 #3
     materialized none
-    class Stage_HASH cache HIT class 2792 bytes
-  BUILD #8 status GENERATED
-    operator JOIN_BUILD keys=INTERNAL_ID
-    class Stage_HASH cache MISS 2125 bytes
-PIPELINE 1
-  REGION #1 FILTER
-    barriers #0 SCAN_NODE_TABLE before, #2 FLATTEN after
+    class Stage_HASH cache MISS class 2792 bytes
+  REGION #5 PROJECTION
+    barriers #4 SCAN_REL_TABLE before, #6 SEMI_MASKER after
+    status EMPTY: no expression is evaluated; the operators pass batches through
+    domains flat only
+  SCAN PREDICATE #2 stage 0
+  REGION #2 SCAN_NODE_TABLE
+    barriers none before, #3 FILTER after
     status GENERATED
     domains d0=chunk 0
     run 0 rows d0 nodes 1
-      n2 GREATER_THAN[INT32, INT32] inputs [0, 1] SCALAR_LANE (inlined GREATER_THAN per selected row) span 50..81
-      refine n2 step 0 #1
+      n2 CONTAINS[STRING, STRING] inputs [0, 1] SCALAR_LANE (inlined CONTAINS per selected row) span 86..106
+      refine n2 step 0 #2
     materialized none
-    class Stage_HASH cache MISS class 2666 bytes
-  REGION #10 PROJECTION
-    barriers #9 HASH_JOIN_PROBE before, #11 RESULT_COLLECTOR after
+    class Stage_HASH cache HIT class 2792 bytes
+  BUILD #7 status GENERATED
+    operator JOIN_BUILD keys=INTERNAL_ID
+    class Stage_HASH cache MISS 2125 bytes
+PIPELINE 1
+  REGION #9 PROJECTION
+    barriers #8 HASH_JOIN_PROBE before, #10 RESULT_COLLECTOR after
     status EMPTY: no expression is evaluated; the operators pass batches through
     domains flat only
   SCAN PREDICATE #0 stage 0
   REGION #0 SCAN_NODE_TABLE
-    barriers none before, #1 FILTER after
+    barriers none before, #1 FLATTEN after
     status GENERATED
     domains d0=chunk 0
     run 0 rows d0 nodes 1
       n2 GREATER_THAN[INT32, INT32] inputs [0, 1] SCALAR_LANE (inlined GREATER_THAN per selected row) span 50..81
       refine n2 step 0 #0
     materialized none
-    class Stage_HASH cache HIT class 2666 bytes
+    class Stage_HASH cache MISS class 2666 bytes

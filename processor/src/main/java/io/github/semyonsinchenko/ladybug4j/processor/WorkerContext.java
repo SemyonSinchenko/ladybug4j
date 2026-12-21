@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -35,6 +36,12 @@ public final class WorkerContext {
   private BoundedJobJoin coordinator;
   // The fused update the region feeding this pipeline's sink handed over, or null.
   private FusedUpdate fusedUpdate;
+  // Per chunk position, the saved run of the flatten that exposes that chunk one position at a
+  // time, or null.
+  private SavedSelection[] flattenRuns = new SavedSelection[0];
+  // Per chunk position, the creation order of its flatten (1, 2, ...), 0 without one.
+  private int[] flattenOrders = new int[0];
+  private int flattenCount;
 
   WorkerContext(
       ExecutionContext execution,
@@ -242,5 +249,45 @@ public final class WorkerContext {
   /** The fused update the region feeding this pipeline's sink handed over, or {@code null}. */
   public FusedUpdate fusedUpdate() {
     return fusedUpdate;
+  }
+
+  /**
+   * Records the saved run of the flatten of chunk {@code chunkPosition}; called by the flatten's
+   * state when it is created, after the states below it and before the states above it.
+   */
+  void registerFlattenRun(int chunkPosition, SavedSelection run) {
+    if (chunkPosition >= flattenRuns.length) {
+      flattenRuns = Arrays.copyOf(flattenRuns, chunkPosition + 1);
+      flattenOrders = Arrays.copyOf(flattenOrders, chunkPosition + 1);
+    }
+    flattenRuns[chunkPosition] = run;
+    flattenOrders[chunkPosition] = ++flattenCount;
+  }
+
+  /**
+   * Of {@code chunkPositions}, the chunk whose flatten was created last, so sits highest and
+   * advances fastest: while its run lasts, the other chunks of a flatten below stay on one
+   * position. {@code -1} when no chunk has a flatten.
+   */
+  int innermostFlattenRun(int[] chunkPositions) {
+    int innermost = -1;
+    int order = 0;
+    for (int chunkPosition : chunkPositions) {
+      if (chunkPosition < flattenOrders.length && flattenOrders[chunkPosition] > order) {
+        innermost = chunkPosition;
+        order = flattenOrders[chunkPosition];
+      }
+    }
+    return innermost;
+  }
+
+  /**
+   * The saved run of the flatten that exposes chunk {@code chunkPosition} one position at a time,
+   * or {@code null}. Its positions are the chunk's positions the operators above see in turn, in
+   * order, until {@link SavedSelection#saves()} changes; values at the later positions may still be
+   * unwritten, so a reader treats them as hints only.
+   */
+  SavedSelection flattenRun(int chunkPosition) {
+    return chunkPosition < flattenRuns.length ? flattenRuns[chunkPosition] : null;
   }
 }

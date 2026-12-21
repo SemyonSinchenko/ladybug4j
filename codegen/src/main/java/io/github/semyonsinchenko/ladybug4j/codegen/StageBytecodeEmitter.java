@@ -327,6 +327,11 @@ final class StageBytecodeEmitter {
     /** The constants local. */
     int constants;
 
+    /**
+     * The magic and shift locals of each constant divisor slot ({@link #hoistDivisorReciprocals}).
+     */
+    final Map<Integer, int[]> divisorLocals = new HashMap<>();
+
     /** The row local, -1 outside a rows loop. */
     int row = -1;
 
@@ -604,9 +609,21 @@ final class StageBytecodeEmitter {
       int[] temps = temps(arguments);
       List<Runnable> loads = loads(temps, types);
       boolean wideOutput = node.kernel().wideOutput();
+      int divisorSlot = constantDivisorSlot(node);
       if (wideOutput) {
         invoke(node, "Low", loads, types, locals.value());
         invoke(node, "High", loads, types, locals.high());
+      } else if (divisorSlot >= 0) {
+        // The constant divisor's reciprocal, computed when the constants were bound: a high
+        // multiply per row instead of a division the JIT cannot strength-reduce.
+        int[] reciprocal = divisorLocals.get(divisorSlot);
+        List<Runnable> magicLoads = new ArrayList<>(loads);
+        List<Class<?>> magicTypes = new ArrayList<>(types);
+        magicLoads.add(() -> cob.lload(reciprocal[0]));
+        magicTypes.add(long.class);
+        magicLoads.add(() -> cob.iload(reciprocal[1]));
+        magicTypes.add(int.class);
+        invoke(node, "ByMagic", magicLoads, magicTypes, locals.value());
       } else {
         invoke(node, "", loads, types, locals.value());
       }
@@ -614,6 +631,44 @@ final class StageBytecodeEmitter {
         failure(node, wideOutput ? "High" : "", loads, types, exit);
       }
       cob.labelBinding(skip);
+    }
+
+    /**
+     * The constant slot of a node's divisor when its definition has a reciprocal overload and the
+     * divisor is a stage constant, or -1.
+     */
+    int constantDivisorSlot(StageIR.Node node) {
+      if (!node.kernel().hasReciprocalDivisorOverload()) {
+        return -1;
+      }
+      StageIR.Node divisor = ir.nodes().get(node.inputs().get(1));
+      return divisor.constant() ? divisor.slot() : -1;
+    }
+
+    /**
+     * The reciprocal and shift of every constant divisor of the stage, in locals at method entry: a
+     * row then reads two locals rather than the constants' arrays, which C2 must reload per row
+     * when the loop stores to a heap array of the same type.
+     */
+    void hoistDivisorReciprocals() {
+      for (StageIR.Node node : ir.nodes()) {
+        int slot = node.kernel() == null ? -1 : constantDivisorSlot(node);
+        if (slot < 0 || divisorLocals.containsKey(slot)) {
+          continue;
+        }
+        int magic = cob.allocateLocal(TypeKind.LONG);
+        int shift = cob.allocateLocal(TypeKind.INT);
+        constantsCall(slot, "divisorMagicAt", ConstantDescs.CD_long);
+        cob.lstore(magic);
+        constantsCall(slot, "divisorShiftAt", ConstantDescs.CD_int);
+        cob.istore(shift);
+        divisorLocals.put(slot, new int[] {magic, shift});
+      }
+    }
+
+    void constantsCall(int slot, String method, ClassDesc returnType) {
+      cob.aload(constants).loadConstant(slot);
+      cob.invokevirtual(CD_CONSTANTS, method, MethodTypeDesc.of(returnType, ConstantDescs.CD_int));
     }
 
     /**
@@ -1185,6 +1240,7 @@ final class StageBytecodeEmitter {
     void write() {
       constants = cob.allocateLocal(TypeKind.REFERENCE);
       cob.aload(0).getfield(self, "c$", CD_CONSTANTS).astore(constants);
+      hoistDivisorReciprocals();
       hoistColumns();
       boolean batchRun = run.kind() == Partition.Kind.BATCH;
       for (int node : run.prelude()) {
@@ -1878,6 +1934,7 @@ final class StageBytecodeEmitter {
       cob.aload(1).getfield(CD_OPERATOR_FRAME, "expression", CD_FRAME).astore(frame);
       constants = cob.allocateLocal(TypeKind.REFERENCE);
       cob.aload(0).getfield(self, "c$", CD_CONSTANTS).astore(constants);
+      hoistDivisorReciprocals();
       Set<Integer> read = new LinkedHashSet<>();
       for (int a = from; a < to; a++) {
         for (int id : fused.closures().get(a)) {

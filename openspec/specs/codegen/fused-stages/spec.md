@@ -486,3 +486,23 @@ A Vector API path for hashing null-free node internal-ID keys over `ALL` or dens
 #### Scenario: Path off
 - **WHEN** the vector hash path is off by option or because the machine facts differ from the recorded ones
 - **THEN** hash joins use the scalar path, and join results are unchanged
+
+### Requirement: Region framing per batch without revalidation or boxed lookups
+
+A generated region SHALL publish the indexed selection it refines from its mask words through the selection
+writer's trusted publication: the positions are the ascending set bits of the mask inside the row domain,
+each written once, so they are not revalidated per batch outside the checked-lease lifetime mode, where they
+are validated as an untrusted publication is. The per-output and per-domain facts a region reads every batch
+(whether an output is computed by the fused aggregate update instead) SHALL be primitive arrays fixed when
+the worker state is created, never a lookup in a collection of boxed values.
+
+#### Scenario: Trusted publication equals the scalar filter
+- **WHEN** generated filter regions over every selection form, tails, flat and unflat inputs run against the
+  scalar filters batch by batch
+- **THEN** every published selection equals the scalar filter's, in the indexed form the scalar filter
+  publishes over an all or indexed input
+
+#### Scenario: Checked mode still validates
+- **WHEN** a trusted indexed publication writes a repeated, descending or out-of-domain position in the
+  checked-lease lifetime mode
+- **THEN** it fails as an untrusted indexed publication fails, and the previous selection stays installed

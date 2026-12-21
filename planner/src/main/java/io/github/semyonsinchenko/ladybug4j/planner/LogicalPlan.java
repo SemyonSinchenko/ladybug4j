@@ -35,9 +35,10 @@ public final class LogicalPlan {
   /**
    * The estimated fraction of rows a filter's conjunct keeps, by native's selectivity formulas.
    * Ordered comparisons of one column against literals form one range group: they share {@code
-   * rangeGroup} (-1 for none) and the fraction of their intersection.
+   * rangeGroup} (-1 for none) and the fraction of their intersection. {@code fromStatistics} is
+   * false when the fraction is a default selectivity rather than one the statistics give.
    */
-  public record PassEstimate(double passFraction, int rangeGroup) {}
+  public record PassEstimate(double passFraction, int rangeGroup, boolean fromStatistics) {}
 
   public LogicalPlan(LogicalOperator root, BoundStatementResult result) {
     this(root, result, null, Map.of());

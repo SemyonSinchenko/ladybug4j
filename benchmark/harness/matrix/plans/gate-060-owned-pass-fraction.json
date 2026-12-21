@@ -1,0 +1,192 @@
+{
+ "schema": "ladybug4j.matrix-plan/1",
+ "name": "gate-060-owned-pass-fraction",
+ "description": "Change 060: node-scan predicates that decode other columns owned below an estimated pass fraction of 0.5 (head) against the tree before the change, which samples them (base, ../l4j-060base), and native. Pass-fraction ladder of score filters with three projected sums (head owns every step but the 90 % one), node-project, node controls whose plans do not change, and LDBC SF1 q08 (the only LDBC or LSQB plan the rule changes), eager and interpreted at 1 and 8 workers, a head noise twin at 1 worker on the scenario, 4 rounds interleaved. The recorded gate ran one scratch build with the threshold forced to 0 (sampled) and to 1.1 (owned at every step).",
+ "rounds": 4,
+ "windows": {
+  "warmupMin": "10s",
+  "warmupMax": "60s",
+  "runs": 10,
+  "measureMin": "5s",
+  "measureMax": "60s",
+  "forkTimeout": "900s"
+ },
+ "trees": {
+  "head": ".",
+  "base": "../l4j-060base"
+ },
+ "workloads": {
+  "scenario": {
+   "dataset": "scenario-medium",
+   "queries": "benchmark/harness/workload/scenario/scenario.queries.json",
+   "select": [
+    "node-pass-90",
+    "node-pass-50",
+    "node-pass-25",
+    "node-pass-10",
+    "node-pass-01",
+    "node-project",
+    "node-double",
+    "node-bool",
+    "node-int128-filter"
+   ]
+  },
+  "ldbc-sf1": {
+   "dataset": "ldbc-snb-sf1",
+   "queries": "benchmark/harness/workload/ldbc-regression.queries.json",
+   "select": [
+    "q08"
+   ]
+  }
+ },
+ "cells": [
+  {
+   "workload": "scenario",
+   "engine": "native",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "scenario",
+   "engine": "ladybug4j",
+   "mode": "eager",
+   "threads": 1,
+   "cpus": "2,3",
+   "tree": "base"
+  },
+  {
+   "workload": "scenario",
+   "engine": "ladybug4j",
+   "mode": "eager",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "scenario",
+   "engine": "ladybug4j",
+   "mode": "eager",
+   "threads": 1,
+   "cpus": "2,3",
+   "label": "noise"
+  },
+  {
+   "workload": "scenario",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 1,
+   "cpus": "2,3",
+   "tree": "base"
+  },
+  {
+   "workload": "scenario",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "scenario",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 1,
+   "cpus": "2,3",
+   "label": "noise"
+  },
+  {
+   "workload": "scenario",
+   "engine": "native",
+   "threads": 8,
+   "cpus": "0-15"
+  },
+  {
+   "workload": "scenario",
+   "engine": "ladybug4j",
+   "mode": "eager",
+   "threads": 8,
+   "cpus": "0-15",
+   "tree": "base"
+  },
+  {
+   "workload": "scenario",
+   "engine": "ladybug4j",
+   "mode": "eager",
+   "threads": 8,
+   "cpus": "0-15"
+  },
+  {
+   "workload": "scenario",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 8,
+   "cpus": "0-15",
+   "tree": "base"
+  },
+  {
+   "workload": "scenario",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 8,
+   "cpus": "0-15"
+  },
+  {
+   "workload": "ldbc-sf1",
+   "engine": "ladybug4j",
+   "mode": "eager",
+   "threads": 1,
+   "cpus": "2,3",
+   "tree": "base"
+  },
+  {
+   "workload": "ldbc-sf1",
+   "engine": "ladybug4j",
+   "mode": "eager",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "ldbc-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 1,
+   "cpus": "2,3",
+   "tree": "base"
+  },
+  {
+   "workload": "ldbc-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 1,
+   "cpus": "2,3"
+  },
+  {
+   "workload": "ldbc-sf1",
+   "engine": "ladybug4j",
+   "mode": "eager",
+   "threads": 8,
+   "cpus": "0-15",
+   "tree": "base"
+  },
+  {
+   "workload": "ldbc-sf1",
+   "engine": "ladybug4j",
+   "mode": "eager",
+   "threads": 8,
+   "cpus": "0-15"
+  },
+  {
+   "workload": "ldbc-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 8,
+   "cpus": "0-15",
+   "tree": "base"
+  },
+  {
+   "workload": "ldbc-sf1",
+   "engine": "ladybug4j",
+   "mode": "interpreted",
+   "threads": 8,
+   "cpus": "0-15"
+  }
+ ]
+}

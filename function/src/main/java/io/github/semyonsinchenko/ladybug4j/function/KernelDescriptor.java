@@ -79,6 +79,53 @@ public record KernelDescriptor(
     return body != null && body.total();
   }
 
+  /**
+   * Whether the definition has a {@code ByMagic} overload: the signed integer divisions and
+   * remainders of {@code ArithmeticDefinitions}, whose overload takes the divisor's {@link
+   * io.github.semyonsinchenko.ladybug4j.function.kernel.DivisorMagic} reciprocal and shift after
+   * its operands and agrees with the definition on every operand. A stage whose divisor is a
+   * constant calls the overload with the reciprocal its constants hold.
+   */
+  public boolean hasReciprocalDivisorOverload() {
+    return definition.owner().equals("ArithmeticDefinitions")
+        && RECIPROCAL_DIVISOR_DEFINITIONS.contains(definition.method())
+        && inputTypes.size() == 2
+        && constants.isEmpty();
+  }
+
+  /** This kernel with its definition's {@code ByMagic} overload as the definition. */
+  public KernelDescriptor reciprocalDivisorOverload() {
+    if (!hasReciprocalDivisorOverload()) {
+      throw new IllegalStateException(definition.reference() + " has no reciprocal overload");
+    }
+    return new KernelDescriptor(
+        implementation,
+        new KernelMethod(definition.owner(), definition.method() + "ByMagic"),
+        inputTypes,
+        outputType,
+        nullRule,
+        errorBehavior,
+        sideEffect,
+        capability,
+        costPerRow,
+        kernelVersion,
+        kernelAbiVersion,
+        unfusableReason,
+        nativeSource,
+        constants);
+  }
+
+  private static final java.util.Set<String> RECIPROCAL_DIVISOR_DEFINITIONS =
+      java.util.Set.of(
+          "divide",
+          "modulo",
+          "divideInt32",
+          "moduloInt32",
+          "divideInt16",
+          "moduloInt16",
+          "divideInt8",
+          "moduloInt8");
+
   /** Whether the output is a two-word value, computed by a {@code Low} and {@code High} pair. */
   public boolean wideOutput() {
     return outputType == PhysicalTypeId.INT128

@@ -22,6 +22,12 @@ Each extend receives one bound node per batch from the flat group before it, so 
 run and decoder setup is paid per bound node. Native pays the same shape, so a constant-factor cut of each piece
 does not reach 2.0 of native; the cost has to move from per bound node to per batch of bound nodes.
 
+Evidence from 055: 055 attribution (2026-12-20; AWS host A, c7i.4xlarge, C1E/C6 off, 053 tree, interpreted, 1 worker,
+warm, one profiled run per query, indicative) on the fanout workload, the same 1,048,576 edges at every degree:
+`d0001-count` 73.7 ms against `d1024-count` 3.4 ms, with 1,048,576 one-edge batches through extend, projection and
+aggregate at degree 1 against 1,024 batches at degree 1,024; `d0001-two-hop` 1,677 ms against `d1024-two-hop` 430 ms,
+the second extend 1,479 against 428 ms over the same 7.3 million edges, one bound node per batch in both.
+
 ## What Changes
 
 - Candidate: a chained flat extend reads several bound nodes per batch (a multi-node bound batch with a per-row

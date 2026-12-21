@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.codegen.runtime;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.DivisorMagic;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 import java.util.List;
 
@@ -24,6 +25,14 @@ public final class StageConstants {
   private final Object[] objects;
 
   /**
+   * The {@link DivisorMagic} reciprocal of each signed integer slot, for the {@code ByMagic}
+   * division and remainder definitions; zero, the plain overload's marker, for the others.
+   */
+  private final long[] divisorMagics;
+
+  private final int[] divisorShifts;
+
+  /**
    * Slots from {@code values}: {@code Long}, {@code Integer} day counts, {@code Double}, {@code
    * Float}, {@code Boolean}, {@link Int128} words, {@link Utf8Constant}, {@link SourceRef}, or
    * {@code null} for a null literal.
@@ -34,6 +43,8 @@ public final class StageConstants {
     highs = new long[size];
     valid = new boolean[size];
     objects = new Object[size];
+    divisorMagics = new long[size];
+    divisorShifts = new int[size];
     for (int slot = 0; slot < size; slot++) {
       Object value = values.get(slot);
       valid[slot] = value != null;
@@ -56,6 +67,13 @@ public final class StageConstants {
         default ->
             throw new IllegalArgumentException(
                 "slot " + slot + " cannot hold " + value.getClass().getName());
+      }
+      if (value instanceof Long
+          || value instanceof Integer
+          || value instanceof Short
+          || value instanceof Byte) {
+        divisorMagics[slot] = DivisorMagic.magic(longs[slot]);
+        divisorShifts[slot] = DivisorMagic.shift(longs[slot]);
       }
     }
   }
@@ -93,6 +111,18 @@ public final class StageConstants {
   /** The 8-bit value of slot {@code slot}; zero for null. */
   public byte byteAt(int slot) {
     return (byte) longs[slot];
+  }
+
+  /**
+   * The divisor reciprocal of slot {@code slot}; zero when it has none (see {@link DivisorMagic}).
+   */
+  public long divisorMagicAt(int slot) {
+    return divisorMagics[slot];
+  }
+
+  /** The divisor reciprocal's shift of slot {@code slot}. */
+  public int divisorShiftAt(int slot) {
+    return divisorShifts[slot];
   }
 
   /** The {@code DOUBLE} value of slot {@code slot}; zero for null. */

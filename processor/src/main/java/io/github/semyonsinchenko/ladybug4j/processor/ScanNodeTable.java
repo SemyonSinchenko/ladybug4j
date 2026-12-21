@@ -302,6 +302,14 @@ public final class ScanNodeTable implements PredicateScan {
     return regions;
   }
 
+  /**
+   * The estimated pass fraction below which a scan that decodes columns its predicates do not read
+   * owns them. On c7i.4xlarge (scenario-medium, 1 and 8 workers, eager and interpreted) owned
+   * predicates took 0.93 to 0.98 of the sampled time at half the rows kept and lost by 1.27 to 1.29
+   * at nine in ten; the range between was not measured.
+   */
+  static final double OWNED_PASS_FRACTION = 0.5;
+
   /** The scan predicates in evaluation order, for tests. */
   ScanPredicates scanPredicates() {
     return scanPredicates;
@@ -309,14 +317,20 @@ public final class ScanNodeTable implements PredicateScan {
 
   /**
    * Whether the scan may own its predicates: every scanned table's source applies the row filter
-   * ({@code NodeTableSource.appliesRowFilter}), and the predicates read every property slot the
-   * scan decodes. Owning them then gives up no lazily decoded column: the scan evaluates each
-   * conjunct once and the filters above are not mapped. When the scan decodes other columns, an
-   * unselective owned predicate would gather them at most rows instead of decoding them
-   * contiguously, so the predicates stay sampled.
+   * ({@code NodeTableSource.appliesRowFilter}), and either the predicates read every property slot
+   * the scan decodes or the statistics estimate that they keep less than {@link
+   * #OWNED_PASS_FRACTION} of the rows. Owning them in the first case gives up no lazily decoded
+   * column: the scan evaluates each conjunct once and the filters above are not mapped. When the
+   * scan decodes other columns, an owned predicate gathers them at the kept rows instead of
+   * decoding them contiguously once sampling has stopped, which pays only when few rows pass. A
+   * default selectivity is no estimate here: those predicates stay sampled.
    */
   boolean mayOwnPredicates() {
-    if (scanPredicates.isEmpty() || !scanPredicates.readsEverySlotFrom(1, layouts.size())) {
+    if (scanPredicates.isEmpty()) {
+      return false;
+    }
+    if (!scanPredicates.readsEverySlotFrom(1, layouts.size())
+        && !(scanPredicates.statisticsPassFraction() < OWNED_PASS_FRACTION)) {
       return false;
     }
     for (TableScan table : tables) {

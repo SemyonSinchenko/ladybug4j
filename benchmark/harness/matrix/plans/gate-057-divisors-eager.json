@@ -1,0 +1,87 @@
+{
+  "schema": "ladybug4j.matrix-plan/1",
+  "name": "gate-057-divisors-eager",
+  "description": "Change 057, second run after hoisting each constant divisor's reciprocal into locals at stage entry: the eager cells of gate-057-divisors (head against the 054 tree, ../l4j-057base, and native), scenario-medium, 1 and 8 workers, noise twin at 1 worker, 4 rounds interleaved. The interpreter kernels did not change.",
+  "rounds": 4,
+  "windows": {
+    "warmupMin": "10s",
+    "warmupMax": "60s",
+    "runs": 10,
+    "measureMin": "5s",
+    "measureMax": "60s",
+    "forkTimeout": "900s"
+  },
+  "trees": {
+    "head": ".",
+    "base": "../l4j-057base"
+  },
+  "workloads": {
+    "scenario": {
+      "dataset": "scenario-medium",
+      "queries": "benchmark/harness/workload/scenario/scenario.queries.json",
+      "select": [
+        "node-deep-int",
+        "edge-deep-int",
+        "edge-case-sum",
+        "node-case",
+        "node-bool",
+        "node-project",
+        "hub-sparse-1e-1-d16",
+        "node-double",
+        "node-int128-filter"
+      ]
+    }
+  },
+  "cells": [
+    {
+      "workload": "scenario",
+      "engine": "native",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "eager",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "eager",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "eager",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "noise"
+    },
+    {
+      "workload": "scenario",
+      "engine": "native",
+      "threads": 8,
+      "cpus": "0-15"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "eager",
+      "threads": 8,
+      "cpus": "0-15"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "eager",
+      "threads": 8,
+      "cpus": "0-15",
+      "tree": "base"
+    }
+  ]
+}

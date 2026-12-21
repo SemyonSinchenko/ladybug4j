@@ -148,6 +148,26 @@
     {
       "name": "node-project",
       "cypher": "MATCH (a:Account) WHERE a.p8 % 100000 = 7 RETURN a.name, a.city, a.p1, a.p2, a.p3, a.p4, a.p5, a.p6, a.p7, a.balance, a.big, a.opened"
+    },
+    {
+      "name": "node-pass-90",
+      "cypher": "MATCH (a:Account) WHERE a.score > 0.1 RETURN sum(a.p1), sum(a.p2), sum(a.p3)"
+    },
+    {
+      "name": "node-pass-50",
+      "cypher": "MATCH (a:Account) WHERE a.score > 0.5 RETURN sum(a.p1), sum(a.p2), sum(a.p3)"
+    },
+    {
+      "name": "node-pass-25",
+      "cypher": "MATCH (a:Account) WHERE a.score > 0.75 RETURN sum(a.p1), sum(a.p2), sum(a.p3)"
+    },
+    {
+      "name": "node-pass-10",
+      "cypher": "MATCH (a:Account) WHERE a.score > 0.9 RETURN sum(a.p1), sum(a.p2), sum(a.p3)"
+    },
+    {
+      "name": "node-pass-01",
+      "cypher": "MATCH (a:Account) WHERE a.score > 0.99 RETURN sum(a.p1), sum(a.p2), sum(a.p3)"
     }
   ]
 }

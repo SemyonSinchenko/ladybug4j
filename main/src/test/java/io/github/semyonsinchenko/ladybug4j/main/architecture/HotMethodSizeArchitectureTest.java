@@ -81,6 +81,7 @@ class HotMethodSizeArchitectureTest {
           "processor.AdaptiveFilter",
           "processor.AggregateMerge",
           "processor.AggregateWorker",
+          "processor.BandFilter",
           "processor.CountAntiEdgeChain",
           "processor.CountChainRuntime",
           "processor.CountExtendChain",

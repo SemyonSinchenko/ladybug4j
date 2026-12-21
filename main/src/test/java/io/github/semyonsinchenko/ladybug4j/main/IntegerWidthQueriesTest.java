@@ -229,6 +229,56 @@ class IntegerWidthQueriesTest {
   }
 
   /**
+   * The kernel-emitter scenario "Constant divisors use their reciprocal": a signed division or
+   * remainder by a constant over the full range of every signed width, nulls included, returns the
+   * truncated quotient and the dividend-signed remainder in every mode, and the eager stage that
+   * computes it runs generated.
+   */
+  @Test
+  void constantDivisorsOverTheFullRangeOfEverySignedWidth() {
+    String[][] widthsAndTypes = {
+      {"int64_full", "INT64"},
+      {"int32_full", "INT32"},
+      {"int16_full", "INT16"},
+      {"int8_full", "INT8"}
+    };
+    for (String[] column : widthsAndTypes) {
+      for (int divisor : new int[] {7, -3, 16, 100}) {
+        BigInteger d = BigInteger.valueOf(divisor);
+        String cast = "CAST(" + divisor + " AS " + column[1] + ")";
+        assertRows(
+            widths,
+            "MATCH (n:I) RETURN n.id, n."
+                + column[0]
+                + " / "
+                + cast
+                + ", n."
+                + column[0]
+                + " % "
+                + cast,
+            rows.stream()
+                .map(
+                    r -> {
+                      BigInteger x = cell(r, column[0]);
+                      return x == null
+                          ? row(cell(r, "id"), null, null)
+                          : row(cell(r, "id"), x.divide(d), x.remainder(d));
+                    })
+                .toList());
+      }
+    }
+    try (Database database = open(widths, CodegenOptions.Mode.EAGER, 1)) {
+      long generated =
+          run(
+                  database,
+                  "MATCH (n:I) RETURN n.int64_full % CAST(7 AS INT64)",
+                  QueryParameters.empty())
+              .generatedBatches();
+      assertTrue(generated > 0, "the remainder by a constant ran generated");
+    }
+  }
+
+  /**
    * The query-specific-simd scenario "Narrow filter and projection": the unsigned filter keeps
    * values above 127, runs generated in eager mode, and the overflowing projection fails with the
    * scalar evaluators' error.

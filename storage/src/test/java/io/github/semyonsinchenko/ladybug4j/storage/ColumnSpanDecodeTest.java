@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
  * (every integer width, ALP doubles and floats with exceptions, 128-bit integers and decimals,
  * every timestamp unit, constant and uncompressed bodies, nulls, several segments) decodes the same
  * values and validity through spans as one position at a time, at densities on both sides of the
- * span gap.
+ * span gap and of the sparse spacing that narrows it.
  */
 class ColumnSpanDecodeTest {
 
@@ -82,7 +82,7 @@ class ColumnSpanDecodeTest {
                 0, ValueVector.allocate(column.layout(), BATCH, one.state(), governor, scope));
             String where = spec[0] + "." + spec[1] + " column " + table.columnName(columnId);
             Random random = new Random(1352_1L + columnId);
-            for (double keep : new double[] {1.0, 0.9, 0.5, 0.2, 0.06, 0.01}) {
+            for (double keep : new double[] {1.0, 0.9, 0.5, 0.2, 0.06, 0.03, 0.02, 0.01}) {
               spanRows +=
                   compare(
                       column,
@@ -107,6 +107,16 @@ class ColumnSpanDecodeTest {
     }
     assertTrue(columns > 60, "fixture corpus covered " + columns + " fixed-width columns");
     assertTrue(spanRows > 0);
+  }
+
+  @Test
+  void sparseBatchesBridgeOnlySmallGaps() {
+    assertEquals(64, Column.spanGap(2048, 0, 2048L * 31));
+    assertEquals(8, Column.spanGap(2048, 0, 2048L * 32 - 1));
+    assertEquals(8, Column.spanGap(1, 5, 5 + 31));
+    assertEquals(64, Column.spanGap(1, 5, 5));
+    assertEquals(64, Column.spanGap(3, 900, 100));
+    assertEquals(8, Column.spanGap(2, 0, Long.MAX_VALUE - 1));
   }
 
   /** Ascending positions of {@code [0, rows)}, each kept with probability {@code keep}. */

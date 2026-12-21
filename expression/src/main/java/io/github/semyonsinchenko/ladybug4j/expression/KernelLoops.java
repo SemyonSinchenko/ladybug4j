@@ -35,6 +35,13 @@ final class KernelLoops {
   /** The surviving positions are stored as the words of a bitmask selection. */
   static final int BITMASK = 2;
 
+  /**
+   * The selected rows from which a signed division or remainder by a flat divisor computes the
+   * divisor's reciprocal for the batch: below it the per-batch reciprocal costs more than the
+   * hardware divisions it saves.
+   */
+  static final int RECIPROCAL_MIN_ROWS = 64;
+
   private KernelLoops() {}
 
   /**

@@ -424,7 +424,7 @@ An optimizer rule SHALL have a unique name, a placement and a rewrite from plan 
 
 #### Scenario: Opt-in rules are listed
 - **WHEN** the built-in opt-in rules are listed
-- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `UniqueKeysByMultiplicity`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, each with its placement, and no pass of the default sequence appears in it
+- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, each with its placement, and no pass of the default sequence appears in it
 
 #### Scenario: A rule cannot reach storage
 - **WHEN** the rule context type is inspected by the architecture test
@@ -568,16 +568,16 @@ The built-in opt-in rule `DistinctRecursiveWalks`, placed before `FactorizationR
 - **THEN** the extend is not marked and emits as many rows as the default sequence's
 
 ### Requirement: Unique keys by multiplicity rule
-The built-in opt-in rule `UniqueKeysByMultiplicity`, placed before `FactorizationRewriter` and running before `BatchFlatMatches`, SHALL mark every non-`MARK` hash join whose single node-ID build key the native uniqueness analysis cannot prove unique but which is the neighbour of an extension over one relationship table, in one direction, whose declared multiplicity is `ONE` on the extension's bound side (a `MANY_ONE` table extended from its destination, a `ONE_MANY` table from its source), out of bound nodes that are themselves unique by the same analysis. A marked join's build key SHALL count as unique: its probe keys may stay unflat and every build expression it adds SHALL lie in the probe key group. Join order SHALL NOT change; the trace SHALL give a reason line per marked join. The build SHALL verify the unique-key claim against the data, and data that breaks the declared multiplicity SHALL fail the query with the hash join's duplicate-key error rather than return different rows.
+The Ladybug4j step `UniqueKeysByMultiplicity`, part of the default sequence directly before `FactorizationRewriter` and therefore before `BatchFlatMatches`, SHALL mark every non-`MARK` hash join whose single node-ID build key the native uniqueness analysis cannot prove unique but which is the neighbour of an extension over one relationship table, in one direction, whose declared multiplicity is `ONE` on the extension's bound side (a `MANY_ONE` table extended from its destination, a `ONE_MANY` table from its source), out of bound nodes that are themselves unique by the same analysis. A marked join's build key SHALL count as unique: its probe keys may stay unflat and every build expression it adds SHALL lie in the probe key group. Join order SHALL NOT change; the trace SHALL give a reason line per marked join. The build SHALL verify the unique-key claim against the data, and data that breaks the declared multiplicity SHALL fail the query with the hash join's duplicate-key error rather than return different rows.
 
 #### Scenario: A creator's comments are joined as unique keys
-- **WHEN** persons filtered by name are joined to the comments they created over a `MANY_ONE` relationship, the comment side filtered by content, with the rule enabled at 1 and 4 workers
-- **THEN** the trace lists the rule as changed with the reason line `HASH_JOIN[c._ID]: build key unique by multiplicity`, the plan's hash joins have the default sequence's keys and sides, and the rows equal the default sequence's
+- **WHEN** persons filtered by name are joined to the comments they created over a `MANY_ONE` relationship, the comment side filtered by content, at 1 and 4 workers
+- **THEN** the trace lists the step as changed with the reason line `HASH_JOIN[c._ID]: build key unique by multiplicity`, the plan's hash joins have the keys and sides of the default sequence with the step replaced by a no-op, and the rows equal that sequence's
 
 #### Scenario: Data that breaks the declaration fails
 - **WHEN** the same query runs over data in which one comment has two creators of the filtered name
-- **THEN** the default sequence returns both rows, and with the rule enabled the query fails with the diagnostic `LBJ-processor-hash-join-duplicate-key` at 1 and 4 workers
+- **THEN** the default sequence with the step replaced by a no-op returns both rows, and the default sequence fails the query with the diagnostic `LBJ-processor-hash-join-duplicate-key` at 1 and 4 workers
 
 #### Scenario: Benchmark fragments keep their results
-- **WHEN** every fragment of the 30 optimized benchmark plans runs with `UniqueKeysByMultiplicity` and `BatchFlatMatches` enabled, at 1 and 4 workers in every execution mode
+- **WHEN** every fragment of the 30 optimized benchmark plans runs with the default sequence and `BatchFlatMatches` enabled, at 1 and 4 workers in every execution mode
 - **THEN** each result equals the reference interpreter's, and at least one fragment has a marked join

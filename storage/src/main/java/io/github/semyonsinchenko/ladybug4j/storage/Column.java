@@ -115,9 +115,22 @@ final class Column {
    * Ascending node or CSR positions whose gaps are at most this many values decode as one span
    * through decode scratch and a gather, rather than as one run per gap: a run's setup (segment,
    * page pin, codec bounds, per-value unpack up to the next block, ALP exception search, validity)
-   * costs about as much as decoding a block-aligned window of this many values.
+   * costs about as much as decoding a block-aligned window of this many values. This holds while
+   * positions are dense: a batch whose positions are sparser than one in {@link
+   * #SPARSE_SPAN_SPACING} bridges gaps of at most {@link #SPARSE_SPAN_GAP}, since there a span
+   * decodes mostly values no position reads.
    */
   private static final int DENSE_SPAN_GAP = 64;
+
+  /** The largest gap a span bridges in a batch of sparse positions. */
+  private static final int SPARSE_SPAN_GAP = 8;
+
+  /**
+   * Positions spread over at least this many values per position are sparse. Interpreted hub
+   * filters on c7i: at 2 % survivors gap {@link #SPARSE_SPAN_GAP} decodes in 0.85-0.87 of the dense
+   * gap's time, at 3 % in 0.98-1.05, at 5 % in 1.15-1.34.
+   */
+  private static final int SPARSE_SPAN_SPACING = 32;
 
   /** Dictionary byte runs at least this long copy in bulk; shorter runs by word accesses. */
   private static final int SHORT_RUN_BYTES = 64;
@@ -1024,6 +1037,7 @@ final class Column {
     }
     VectorView out = openOutput(output, outRow, count);
     boolean spans = decodesSpans();
+    int spanGap = count == 0 ? DENSE_SPAN_GAP : spanGap(count, positions[0], positions[count - 1]);
     int i = 0;
     while (i < count) {
       int first = positions[i];
@@ -1035,7 +1049,7 @@ final class Column {
       if (spans) {
         while (spanEnd < count) {
           int gap = positions[spanEnd] - positions[spanEnd - 1];
-          if (gap <= 0 || gap > DENSE_SPAN_GAP || positions[spanEnd] - first >= DENSE_SPAN_VALUES) {
+          if (gap <= 0 || gap > spanGap || positions[spanEnd] - first >= DENSE_SPAN_VALUES) {
             break;
           }
           spanEnd++;
@@ -1056,6 +1070,15 @@ final class Column {
     }
   }
 
+  /**
+   * The largest gap a span of this batch bridges, from its exact position count and range;
+   * descending positions (which form no span) count as dense.
+   */
+  static int spanGap(int count, long first, long last) {
+    long range = last - first + 1;
+    return range >= (long) count * SPARSE_SPAN_SPACING ? SPARSE_SPAN_GAP : DENSE_SPAN_GAP;
+  }
+
   /** {@link #scan(int[], int, ValueVector)} over CSR data rows, which may exceed the int range. */
   void scan(long[] positions, int count, ValueVector output) {
     if (form == ValueForm.STRING) {
@@ -1070,6 +1093,7 @@ final class Column {
     }
     VectorView out = openOutput(output, 0, count);
     boolean spans = decodesSpans();
+    int spanGap = count == 0 ? DENSE_SPAN_GAP : spanGap(count, positions[0], positions[count - 1]);
     int i = 0;
     while (i < count) {
       long first = positions[i];
@@ -1081,7 +1105,7 @@ final class Column {
       if (spans) {
         while (spanEnd < count) {
           long gap = positions[spanEnd] - positions[spanEnd - 1];
-          if (gap <= 0 || gap > DENSE_SPAN_GAP || positions[spanEnd] - first >= DENSE_SPAN_VALUES) {
+          if (gap <= 0 || gap > spanGap || positions[spanEnd] - first >= DENSE_SPAN_VALUES) {
             break;
           }
           spanEnd++;

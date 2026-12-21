@@ -120,6 +120,17 @@ public final class BinderContracts {
           "native foldExpression of constants involving list values: scalar results become"
               + " literals, list results are evaluated only, and the first error fails binding");
 
+  /** The value of a constant interval for planning after binding. */
+  public static final SupportEntry INTERVAL_CONSTANTS =
+      implemented(
+          "binder",
+          "IntervalConstants",
+          "LBJ-binder-interval-constants",
+          Set.of(),
+          "the value of a constant INTERVAL expression (a literal or a constant call such as"
+              + " INTERVAL('6 hours')) by the binder's folder; null for a non-constant, a null or a"
+              + " constant that fails");
+
   /** Stale catalog or registry dependency failure. */
   public static final SupportEntry STALE_BINDING_EXCEPTION =
       implemented(
@@ -390,6 +401,7 @@ public final class BinderContracts {
         BINDER,
         BINDER_EXCEPTION,
         CONSTANT_EVALUATOR,
+        INTERVAL_CONSTANTS,
         STALE_BINDING_EXCEPTION,
         BINDING_DEPENDENCIES,
         BOUND_STATEMENT,

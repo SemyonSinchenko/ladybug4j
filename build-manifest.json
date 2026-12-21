@@ -283,6 +283,14 @@
       },
       {
         "area": "binder",
+        "contract": "IntervalConstants",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-binder-interval-constants",
+        "ownership": [],
+        "supportedScope": "the value of a constant INTERVAL expression (a literal or a constant call such as INTERVAL('6 hours')) by the binder's folder; null for a non-constant, a null or a constant that fails"
+      },
+      {
+        "area": "binder",
         "contract": "NormalizedQueryPart",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-binder-normalized-query-part",
@@ -2870,7 +2878,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-optimizer-rule-unique-keys-by-multiplicity",
         "ownership": [],
-        "supportedScope": "opt-in rule, off by default, before FactorizationRewriter: a hash join whose node-ID build key comes from an extension over one relationship table declared ONE on its bound side, out of unique bound nodes, keeps its probe key unflat and puts every build column in the probe key's group; the build verifies the claim and fails on data that breaks the declaration; preserves results"
+        "supportedScope": "Ladybug4j step, on by default, before FactorizationRewriter: a hash join whose node-ID build key comes from an extension over one relationship table declared ONE on its bound side, out of unique bound nodes, keeps its probe key unflat and puts every build column in the probe key's group; the build verifies the claim and fails on data that breaks the declaration; preserves results"
       },
       {
         "area": "optimizer",

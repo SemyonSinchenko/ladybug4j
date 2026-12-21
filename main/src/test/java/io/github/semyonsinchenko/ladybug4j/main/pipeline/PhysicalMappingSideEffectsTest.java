@@ -205,14 +205,16 @@ class PhysicalMappingSideEffectsTest {
             List.of("no_such_rel"),
             masker.child());
     LogicalOperator.HashJoin orphaned =
-        new LogicalOperator.HashJoin(
-            join.joinNodeIds(),
-            join.joinType(),
-            join.sipInfo(),
-            join.probe(),
-            orphan,
-            join.alternatives(),
-            null);
+        keepUniqueness(
+            join,
+            new LogicalOperator.HashJoin(
+                join.joinNodeIds(),
+                join.joinType(),
+                join.sipInfo(),
+                join.probe(),
+                orphan,
+                join.alternatives(),
+                null));
     UnsupportedFeatureException failure =
         assertRejectedWithoutSideEffects(orphaned, "LBJ-processor-semi-masker");
     assertTrue(
@@ -232,14 +234,16 @@ class PhysicalMappingSideEffectsTest {
             SipDependency.PROBE_DEPENDS_ON_BUILD,
             SipDirection.BUILD_TO_PROBE);
     LogicalOperator.HashJoin late =
-        new LogicalOperator.HashJoin(
-            join.joinNodeIds(),
-            join.joinType(),
-            inconsistent,
-            join.probe(),
-            masker,
-            join.alternatives(),
-            null);
+        keepUniqueness(
+            join,
+            new LogicalOperator.HashJoin(
+                join.joinNodeIds(),
+                join.joinType(),
+                inconsistent,
+                join.probe(),
+                masker,
+                join.alternatives(),
+                null));
     UnsupportedFeatureException failure =
         assertRejectedWithoutSideEffects(late, "LBJ-processor-semi-masker");
     assertTrue(
@@ -282,5 +286,11 @@ class PhysicalMappingSideEffectsTest {
     assertTrue(failure.getMessage().contains("_PK"), failure.getMessage());
     assertTrue(failure.getMessage().contains(other.name()), failure.getMessage());
     assertEquals(snapshots, fixture.file.snapshotChecks());
+  }
+
+  /** {@code rebuilt} with {@code join}'s build-key uniqueness by multiplicity. */
+  private static LogicalOperator.HashJoin keepUniqueness(
+      LogicalOperator.HashJoin join, LogicalOperator.HashJoin rebuilt) {
+    return join.uniqueByMultiplicity() ? rebuilt.withUniqueByMultiplicity() : rebuilt;
   }
 }

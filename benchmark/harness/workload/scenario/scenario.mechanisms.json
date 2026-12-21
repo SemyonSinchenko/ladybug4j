@@ -35,5 +35,10 @@
   "str-lower-utf8": "lower() and CONTAINS over a UTF-8 column",
   "str-regex": "regular expression over unique ASCII strings",
   "str-edge-contains": "CONTAINS over a nullable edge string",
-  "node-project": "late materialization: twelve properties after a 10^-5 node filter"
+  "node-project": "late materialization: twelve properties after a 10^-5 node filter",
+  "node-pass-90": "node filter keeping about 90 % of the nodes, three projected columns it does not read: owned predicates against sampled ones",
+  "node-pass-50": "node filter keeping about 50 % of the nodes, three projected columns it does not read: owned predicates against sampled ones",
+  "node-pass-25": "node filter keeping about 25 % of the nodes, three projected columns it does not read: owned predicates against sampled ones",
+  "node-pass-10": "node filter keeping about 10 % of the nodes, three projected columns it does not read: owned predicates against sampled ones",
+  "node-pass-01": "node filter keeping about 1 % of the nodes, three projected columns it does not read: owned predicates against sampled ones"
 }

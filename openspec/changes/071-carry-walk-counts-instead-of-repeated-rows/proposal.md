@@ -14,6 +14,12 @@ benchmark person at SF1: `knows*1..2` reaches 6,462 persons through 21,268 walks
 one round, indicative) puts the recursive expansion at 1 % of CPU or less and the joins and aggregates above it at the
 rest. ic03 at 4 workers is 154 ms against native 123 ms with `BatchFlatMatches` on.
 
+Evidence from 055: 055 attribution (2026-12-20; AWS host A, c7i.4xlarge, C1E/C6 off, 053 tree, interpreted, 1 worker,
+warm, one profiled run per query, indicative), LDBC-shaped SF1: ic05 7,322 ms, of which the walk-repeating probe 3,676
+ms and the `count(DISTINCT)` aggregate 3,515 ms over 7,535,940 one-row batches (77,431 probe rows); ic09 8,239 ms, of
+which the walk-repeating probe 6,696 ms over 10,461,599 one-row batches (1,530,128 probe rows) feeding a top-k that
+rejects 99.8 % of them (draft 079 attacks the same pipeline from the top-k side).
+
 ## What Changes
 
 - Candidate: emit each level entry once with its walk count as a multiplicity the operators above carry (the result

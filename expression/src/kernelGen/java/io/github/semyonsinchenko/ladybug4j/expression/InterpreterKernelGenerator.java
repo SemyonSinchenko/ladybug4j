@@ -192,6 +192,9 @@ public final class InterpreterKernelGenerator {
       for (String owner : owners(descriptor)) {
         imports.add("io.github.semyonsinchenko.ladybug4j.function.kernel." + owner);
       }
+      if (descriptor.hasReciprocalDivisorOverload()) {
+        imports.add("io.github.semyonsinchenko.ladybug4j.function.kernel.DivisorMagic");
+      }
       constants = Math.max(constants, descriptor.constants().size());
       if (writer(descriptor) == null && descriptor.outputType() == PhysicalTypeId.BOOL) {
         filters.add("case " + i);
@@ -362,6 +365,9 @@ public final class InterpreterKernelGenerator {
     if (dense) {
       denseDispatch(out, descriptor, constantArguments, suffix);
     }
+    if (descriptor.hasReciprocalDivisorOverload()) {
+      reciprocalDivisor(out, descriptor.inputTypes().get(1));
+    }
     out.append("    rows.begin(mode, out, survivors, ").append(booleanResult).append(");\n");
     if (!booleanResult) {
       locals = operandLocals(descriptor, true);
@@ -377,6 +383,24 @@ public final class InterpreterKernelGenerator {
       }
     }
     return out.toString();
+  }
+
+  /**
+   * The flat divisor's reciprocal for this batch, read once: zero, which makes the {@code ByMagic}
+   * overload run the plain definition, for an unflat divisor or a batch of fewer than {@code
+   * KernelLoops.RECIPROCAL_MIN_ROWS} selected rows.
+   */
+  private static void reciprocalDivisor(StringBuilder out, PhysicalTypeId divisorType) {
+    String divisor = flatValue(divisorType, "divisor$");
+    out.append("    final Operand divisor$ = operands[1];\n");
+    out.append("    final long magic$ =\n");
+    out.append(
+        "        divisor$.flat && selection.selectedCount() >= KernelLoops.RECIPROCAL_MIN_ROWS\n");
+    out.append("            ? DivisorMagic.magic(").append(divisor).append(")\n");
+    out.append("            : 0L;\n");
+    out.append("    final int shift$ = magic$ == 0L ? 0 : DivisorMagic.shift(")
+        .append(divisor)
+        .append(");\n");
   }
 
   /**
@@ -625,6 +649,15 @@ public final class InterpreterKernelGenerator {
     out.append("    if (to <= from) {\n");
     out.append("      return 0;\n");
     out.append("    }\n");
+    boolean reciprocal = descriptor.hasReciprocalDivisorOverload() && flatness[1];
+    if (reciprocal) {
+      // The flat divisor's reciprocal for this batch; zero runs the plain definition.
+      out.append("    final long magic$ =\n");
+      out.append("        selection.selectedCount() >= KernelLoops.RECIPROCAL_MIN_ROWS\n");
+      out.append("            ? DivisorMagic.magic(x1)\n");
+      out.append("            : 0L;\n");
+      out.append("    final int shift$ = magic$ == 0L ? 0 : DivisorMagic.shift(x1);\n");
+    }
     out.append("    final boolean result$ = mode == KernelLoops.RESULT;\n");
     out.append("    final MemorySegment values$ = result$ ? out.data() : null;\n");
     out.append("    final MemorySegment validity$ = result$ ? out.validity() : null;\n");
@@ -728,6 +761,12 @@ public final class InterpreterKernelGenerator {
       arguments.clear();
       arguments.addAll(validities);
     }
+    KernelDescriptor rendered = descriptor;
+    if (reciprocal) {
+      arguments.add("magic$");
+      arguments.add("shift$");
+      rendered = descriptor.reciprocalDivisorOverload();
+    }
     String resultType = resultType(output);
     out.append("        ")
         .append(resultType)
@@ -737,7 +776,7 @@ public final class InterpreterKernelGenerator {
     out.append("        boolean valid = false;\n");
     out.append(
         KernelEmitter.render(
-            descriptor,
+            rendered,
             arguments,
             validities,
             "result",
@@ -1039,6 +1078,12 @@ public final class InterpreterKernelGenerator {
     List<String> arguments = new ArrayList<>();
     List<String> validities = new ArrayList<>();
     rowArguments(out, descriptor, arguments, validities);
+    KernelDescriptor rendered = descriptor;
+    if (descriptor.hasReciprocalDivisorOverload()) {
+      arguments.add("magic$");
+      arguments.add("shift$");
+      rendered = descriptor.reciprocalDivisorOverload();
+    }
     if (descriptor.wideOutput()) {
       out.append("    long resultLow = 0L;\n");
       out.append("    long resultHigh = 0L;\n");
@@ -1053,7 +1098,7 @@ public final class InterpreterKernelGenerator {
     out.append("    boolean valid = false;\n");
     out.append(
         KernelEmitter.render(
-            descriptor,
+            rendered,
             arguments,
             validities,
             "result",

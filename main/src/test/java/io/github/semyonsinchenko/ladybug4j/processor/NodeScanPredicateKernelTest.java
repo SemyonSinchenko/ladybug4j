@@ -38,9 +38,11 @@ import org.junit.jupiter.api.Test;
  * selective and non-selective conjuncts (the scan stops applying the latter), and a division that
  * may raise behind its guard. Every mode (interpreted, eager, adaptive) returns the reference's
  * rows, and the division raises the same error at the same row in every mode when the guard does
- * not hold. Each case runs owned ({@code count(*)}: the predicates read every property the scan
- * decodes, so the filters above are not mapped) and sampled (the scan also decodes {@code id} and
- * {@code p}, which no predicate reads, so the filters above stay).
+ * not hold. Each case runs counting ({@code count(*)}: the predicates read every property the scan
+ * decodes, so the scan owns them and the filters above are not mapped) and projecting (the scan
+ * also decodes {@code id} and {@code p}, which no predicate reads; it owns the predicates only when
+ * the statistics estimate that they keep less than {@code ScanNodeTable.OWNED_PASS_FRACTION} of the
+ * rows, and the filters above stay otherwise).
  *
  * <p>Properties: {@code x} null at every 13th node, else {@code (i * 37) % 101 - 50} (zero at some
  * nodes); {@code d} null at every 11th node, else {@code ((i * 7919) % 1000) / 1000.0}; {@code k =
@@ -112,14 +114,26 @@ class NodeScanPredicateKernelTest {
     PipelineFixture.closeBackend(ADAPTIVE);
   }
 
-  /** A query over the scan, the reference predicate over node indexes, or the expected error. */
-  private record Case(String where, LongPredicate reference, String error) {
+  /**
+   * A query over the scan, the reference predicate over node indexes, or the expected error, and
+   * whether the projecting scan owns the predicates.
+   */
+  private record Case(
+      String where, LongPredicate reference, String error, boolean ownedWhenProjecting) {
 
-    String query(boolean owned) {
-      return "MATCH (n:N) WHERE " + where + (owned ? " RETURN count(*)" : " RETURN n.id, n.p");
+    Case(String where, LongPredicate reference, String error) {
+      this(where, reference, error, false);
     }
 
-    List<List<Object>> expected(boolean owned) {
+    String query(boolean counting) {
+      return "MATCH (n:N) WHERE " + where + (counting ? " RETURN count(*)" : " RETURN n.id, n.p");
+    }
+
+    boolean owned(boolean counting) {
+      return counting || ownedWhenProjecting;
+    }
+
+    List<List<Object>> expected(boolean counting) {
       List<List<Object>> rows = new ArrayList<>();
       long count = 0;
       for (long i = 0; i < NODES; i++) {
@@ -128,7 +142,7 @@ class NodeScanPredicateKernelTest {
           count++;
         }
       }
-      return owned ? List.of(List.of(count)) : sorted(rows);
+      return counting ? List.of(List.of(count)) : sorted(rows);
     }
   }
 
@@ -141,7 +155,11 @@ class NodeScanPredicateKernelTest {
           new Case(
               "n.x % 7 < 3 AND n.d * n.d > 0.25",
               i -> known(x(i)) && known(d(i)) && x(i) % 7 < 3 && d(i) * d(i) > 0.25, null),
-          new Case("n.k < 20", i -> k(i) < 20, null),
+          new Case("n.k < 20", i -> k(i) < 20, null, true),
+          new Case("n.k < 900", i -> k(i) < 900, null),
+          new Case("n.x > -20 AND n.k < 900", i -> known(x(i)) && x(i) > -20 && k(i) < 900, null),
+          new Case(
+              "n.k < 200 AND n.d < 0.5", i -> k(i) < 200 && known(d(i)) && d(i) < 0.5, null, true),
           new Case("n.k >= 3 AND n.d IS NOT NULL", i -> k(i) >= 3 && known(d(i)), null),
           new Case(
               "(n.x < -40 OR n.d > 0.9) AND NOT n.k = 5",
@@ -156,17 +174,18 @@ class NodeScanPredicateKernelTest {
   @Test
   void everyModeReturnsTheReferenceRowsAndTheSameError() {
     for (Case c : CASES) {
-      for (boolean owned : new boolean[] {true, false}) {
-        assertModesAgree(c, owned);
+      for (boolean counting : new boolean[] {true, false}) {
+        assertModesAgree(c, counting);
       }
     }
   }
 
-  private static void assertModesAgree(Case c, boolean owned) {
+  private static void assertModesAgree(Case c, boolean counting) {
     PhysicalPlan plan =
-        InMemoryQueries.map(STORAGE, InMemoryStatistics.of(STORAGE), c.query(owned));
+        InMemoryQueries.map(STORAGE, InMemoryStatistics.of(STORAGE), c.query(counting));
     ScanNodeTable scan = scanOf(plan);
     assertFalse(scan.scanPredicates().isEmpty(), plan.explain());
+    boolean owned = c.owned(counting);
     assertEquals(owned, scan.ownsPredicates(), plan.explain());
     boolean filters = false;
     for (PhysicalOperator operator : plan.pipelines().getFirst().operators()) {
@@ -176,7 +195,7 @@ class NodeScanPredicateKernelTest {
     Outcome interpreted = executeIn(plan, INTERPRETED);
     if (c.error() == null) {
       assertNull(interpreted.error(), c.where());
-      assertEquals(c.expected(owned), interpreted.rows(), c.where());
+      assertEquals(c.expected(counting), interpreted.rows(), c.where());
     } else {
       assertNotNull(interpreted.error(), c.where());
       assertTrue(

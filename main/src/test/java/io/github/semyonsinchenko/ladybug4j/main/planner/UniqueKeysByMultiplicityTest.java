@@ -16,8 +16,9 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
+import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerTrace;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PassContext;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
@@ -36,11 +37,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * The opt-in rule {@code UniqueKeysByMultiplicity} (optimizer rules spec "Unique keys by
+ * The default step {@code UniqueKeysByMultiplicity} (optimizer rules spec "Unique keys by
  * multiplicity rule"): a hash join whose build extends a filtered person to the comments it created
- * over a {@code MANY_ONE} relationship is marked, keeps the default sequence's join order and rows
- * at one and several workers, and fails with the duplicate-key error when the data breaks the
- * declaration, where the default sequence still answers.
+ * over a {@code MANY_ONE} relationship is marked, keeps the join order and rows of the sequence
+ * without the step at one and several workers, and fails with the duplicate-key error when the data
+ * breaks the declaration, where the sequence without the step still answers.
  */
 @Timeout(300)
 class UniqueKeysByMultiplicityTest {
@@ -48,8 +49,34 @@ class UniqueKeysByMultiplicityTest {
   private static final int PERSONS = 200;
   private static final int COMMENTS = 4_000;
 
-  private static final PassSequence RULE =
-      OptimizerRules.of(List.of("UniqueKeysByMultiplicity"), List.of()).sequence();
+  private static final PassSequence RULE = PassSequence.nativeOrder();
+
+  /** The default sequence with the step replaced by one that returns its input. */
+  private static final PassSequence WITHOUT =
+      PassSequence.nativeOrder()
+          .replace(
+              "UniqueKeysByMultiplicity",
+              new OptimizerPass() {
+                @Override
+                public String nativeName() {
+                  return "UniqueKeysByMultiplicity";
+                }
+
+                @Override
+                public boolean isNative() {
+                  return false;
+                }
+
+                @Override
+                public Status status() {
+                  return Status.PLACEHOLDER;
+                }
+
+                @Override
+                public LogicalOperator apply(LogicalOperator root, PassContext context) {
+                  return root;
+                }
+              });
 
   /** The selective person filter puts the persons on the build side, keyed by the comment. */
   static final String CREATED =
@@ -171,7 +198,7 @@ class UniqueKeysByMultiplicityTest {
   @Test
   void aBuildKeyUniqueByMultiplicityKeepsTheJoinOrderAndTheRows() {
     InMemoryStorage storage = storage(false);
-    OptimizedPlan nativePlan = optimize(storage, PassSequence.nativeOrder());
+    OptimizedPlan nativePlan = optimize(storage, WITHOUT);
     OptimizedPlan rulePlan = optimize(storage, RULE);
     assertEquals(
         List.of("HASH_JOIN[c._ID]: build key unique by multiplicity"),
@@ -180,7 +207,7 @@ class UniqueKeysByMultiplicityTest {
     List<String> order = joins(nativePlan.plan().root(), new ArrayList<>());
     assertFalse(order.isEmpty(), nativePlan.trace().render());
     assertEquals(order, joins(rulePlan.plan().root(), new ArrayList<>()));
-    List<List<Object>> expected = run(storage, PassSequence.nativeOrder(), 1);
+    List<List<Object>> expected = run(storage, WITHOUT, 1);
     // Persons 3 and 53 are named name3 and created 14 and 13 comments containing 'z'.
     assertEquals(27, expected.size());
     for (int threads : new int[] {1, 4}) {
@@ -192,7 +219,7 @@ class UniqueKeysByMultiplicityTest {
   void dataThatBreaksTheDeclarationFailsWithTheDuplicateKeyError() {
     InMemoryStorage storage = storage(true);
     assertEquals(1, ruleReasons(optimize(storage, RULE)).size());
-    List<List<Object>> rows = run(storage, PassSequence.nativeOrder(), 1);
+    List<List<Object>> rows = run(storage, WITHOUT, 1);
     assertTrue(rows.contains(List.of(53L, 1_000_003L)), rows.toString());
     for (int threads : new int[] {1, 4}) {
       RuntimeException failure =

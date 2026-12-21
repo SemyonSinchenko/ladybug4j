@@ -200,6 +200,12 @@ def queries() -> list[dict]:
     add("node-project", "late materialization: twelve properties after a 10^-5 node filter",
         NODES + "a.p8 % 100000 = 7 RETURN a.name, a.city, a.p1, a.p2, a.p3, a.p4, a.p5, a.p6, "
                 "a.p7, a.balance, a.big, a.opened")
+    # score is uniform over 0.000..0.999, so `score > c` keeps about 1 - c of the nodes.
+    for percent, bound in ((90, "0.1"), (50, "0.5"), (25, "0.75"), (10, "0.9"), (1, "0.99")):
+        add(f"node-pass-{percent:02d}",
+            f"node filter keeping about {percent} % of the nodes, three projected columns it does "
+            "not read: owned predicates against sampled ones",
+            NODES + f"a.score > {bound} RETURN sum(a.p1), sum(a.p2), sum(a.p3)")
     return result
 
 

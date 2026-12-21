@@ -28,6 +28,8 @@ public final class SavedSelection {
   private int domain;
   private int selected;
   private int start;
+  // The number of saves so far; a reader of the saved positions compares it to detect a new run.
+  private int saves;
 
   /**
    * A saved selection for chunks of at most {@code capacity} rows.
@@ -43,6 +45,7 @@ public final class SavedSelection {
 
   /** Copies the chunk's current selection. */
   public void save(DataChunk chunk) {
+    saves++;
     SelectionVector selection = chunk.state().selection();
     form = selection.form();
     domain = selection.domainCount();
@@ -75,6 +78,11 @@ public final class SavedSelection {
         }
       }
     }
+  }
+
+  /** The number of saves so far, wrapping; it changes with every {@link #save(DataChunk)}. */
+  public int saves() {
+    return saves;
   }
 
   /** The number of saved selected positions. */

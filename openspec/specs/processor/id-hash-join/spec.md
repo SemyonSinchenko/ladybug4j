@@ -235,3 +235,38 @@ A probe whose join `BatchFlatMatches` marked, with flat probe keys and every bui
 #### Scenario: Batched flat matches equal the reference
 - **WHEN** every implemented fragment of the 30 benchmark plans is optimized with `BatchFlatMatches` and run at 1 and 4 workers
 - **THEN** each equals the row reference interpreter, and some fragment's probe is `batched`
+
+### Requirement: Flat-key probes load chain heads per flatten run
+
+A flat-key probe of a chained join table whose key chunks include one exposed by a flatten SHALL, each time
+the innermost such flatten starts a new run, hash the keys at every position of the run and load the chain
+heads of those hashes in passes of independent loads, before it probes the run's first tuple; keys in other
+chunks keep the values read for the current tuple. A probe SHALL use a loaded head only when the hash it
+computes for its tuple equals the hash loaded for that position, and SHALL otherwise look the head up as
+before, so the rows, null handling, join modes and counters do not change. A spilled join's pass SHALL load
+heads only for hashes its pass filter keeps. The loaded state SHALL be worker-local arrays that grow
+geometrically to the highest run position seen, at most the chunk capacity: loading a run within that size
+SHALL allocate no heap array, and no run SHALL allocate native memory.
+
+#### Scenario: Keys over two flattened chunks
+- **WHEN** a mark probe keyed on two chunks, each under its own flatten, runs at 1 and 4 workers in every
+  codegen mode
+- **THEN** it returns the hand-counted rows
+
+#### Scenario: Inner and left probes over one flattened chunk
+- **WHEN** inner and left flat-key probes keyed on one flattened chunk run at 1 and 4 workers in every codegen
+  mode
+- **THEN** they return the hand-counted rows, with one row per probe tuple without a match in the left join
+
+#### Scenario: A position whose key is not written yet
+- **WHEN** a run position's key slot holds a stale value or a null when the run is loaded
+- **THEN** the probe of that position computes its own hash, and uses the loaded head only for an equal hash
+
+#### Scenario: No allocation per run
+- **WHEN** the mark probe runs over two graphs of one shape that differ in size, after warm-up
+- **THEN** the worker heap grows by at most the shared helper's tolerance per extra flatten run
+
+#### Scenario: A spilled join probes one pass
+- **WHEN** a flat-key probe over a flattened chunk probes a join whose build spilled, one pass of partitions at a
+  time
+- **THEN** each pass loads heads only for hashes of the partitions it holds, and the rows equal the unspilled join's

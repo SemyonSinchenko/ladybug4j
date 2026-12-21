@@ -769,3 +769,26 @@ An extend SHALL be marked at mapping to split lists when its estimated output re
 #### Scenario: List slices partition every list
 - **WHEN** a storage scan over lists of 0-4 rows, of 2,049 rows and of 5,000 rows expands every bound node with at most 1, 2, 3 and 7 slices of 1,000 rows, one slice after another
 - **THEN** the slices of each count together emit every edge exactly once, slice 0 alone emits every list of at most 1,000 rows, the stored list rows of a node range equal the sum of its list lengths, and the long lists of a range are its nodes with more than the given rows, with their lengths
+
+### Requirement: Band pre-filter under a filter chain
+When every conjunct of a chain of filters is error-free (a constant interval that evaluates counts as error-free), the physical mapper SHALL plan a band pre-filter directly under the chain if the chain's single-conjunct filters that no scan or extend below may take bound one value `u` of an unflat group from below and from above by flat or single-state values `f` of other groups. A term is `u > f`, `u >= f`, `u < f`, `u <= f` or a mirror, over values of one type among `INT64`, `INT32`, `DATE` and the timestamp types, or `u - f` or `f - u` compared with a constant: a `DATE` difference against an integer literal, a `TIMESTAMP` difference against a constant interval taken as its normalized microseconds (a month as 30 days). The value with the most terms SHALL win. Per flat tuple the band SHALL keep exactly the positions of the unflat group whose value lies in the intersection of its terms' windows, a window side past the `long` range opening or emptying that side and a null value or bound failing, so it SHALL own its terms' filters, which are not mapped; the chain's other filters SHALL run above it. The band SHALL restore the unflat group's selection before each pull and allocate nothing per batch.
+
+#### Scenario: A timestamp window plans a band with the same rows
+- **WHEN** a two-hop transfer path filters `t2.ts > t1.ts AND t2.ts - t1.ts < INTERVAL('6 hours') AND t2.amount < t1.amount`, over timestamps with nulls and ties, at 1 and 4 workers in every compilation mode
+- **THEN** the plan has a band over `t2.ts` with both window conjuncts, the rows equal those of the same query with the window written as a negation, and the remaining filters evaluate under a quarter of the conjunct rows of that query's filters
+
+#### Scenario: Mirrored operands and date differences
+- **WHEN** the window bounds the other relationship (`t2.ts >= t1.ts AND t2.ts - t1.ts < INTERVAL('1 hour')` with `t2` flat), or compares a `DATE` difference with a literal on the left (`2 >= t2.d - t1.d`)
+- **THEN** a band is planned and the rows equal those of the same query written with negations
+
+#### Scenario: A bound past the long range
+- **WHEN** the window is `t2.ts - t1.ts < INTERVAL('100000000 days')`
+- **THEN** the band's upper side opens and the rows equal those of the query without that conjunct
+
+#### Scenario: No band
+- **WHEN** a conjunct of the chain may raise (an `INT64` product), or the value is bounded from one side only
+- **THEN** no band is planned
+
+#### Scenario: No allocation per batch
+- **WHEN** a band runs warmed over two graphs of the same shape that differ only in size
+- **THEN** the worker heap allocated per extra input batch of the band stays within a few objects

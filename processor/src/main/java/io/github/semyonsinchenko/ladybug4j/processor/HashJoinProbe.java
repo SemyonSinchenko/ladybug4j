@@ -26,6 +26,7 @@ import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -866,6 +867,25 @@ final class HashJoinProbe implements PhysicalOperator {
     // null-extends a finished tuple without a match.
     private boolean tupleOpen;
     private boolean tupleMatched;
+    // The run of the innermost flatten among the key chunks, or null: per run, the chain heads of
+    // all its positions are loaded in independent passes so that their cache misses overlap,
+    // instead of one dependent miss per flat tuple. Keys of other chunks stay on one
+    // position while the run lasts.
+    private final SavedSelection run;
+    private final DataChunk runChunk;
+    // Per key, whether it lies in the run's chunk.
+    private final boolean[] keyInRun;
+    // Per run-chunk position, the hash last loaded for it and that hash's chain head: a head is a
+    // function of the hash alone, so a probe uses it only when its own hash equals the stored one.
+    // Both grow to the highest run position seen, up to the run chunk's capacity; a position not
+    // loaded yet holds hash 0 and its head.
+    private long[] runHashes = new long[0];
+    private long[] runHeads = new long[0];
+    private final int runCapacity;
+    private final VectorView[] runViews;
+    private int runSaves;
+    // Keeps the loads of the first chain entries alive.
+    private long runTouched;
 
     FlatKeyState(
         WorkerContext worker, OperatorLocalState input, HashTable table, PassFilter filter) {
@@ -891,6 +911,18 @@ final class HashJoinProbe implements PhysicalOperator {
       }
       this.matches = new long[capacity];
       this.uniformKeyTable = table.uniformKeyTableId();
+      int runPosition = runChunkPosition(worker, table);
+      this.run = runPosition < 0 ? null : worker.flattenRun(runPosition);
+      this.runChunk = run == null ? null : worker.chunk(runPosition);
+      this.keyInRun = new boolean[keys.size()];
+      for (int k = 0; k < keyInRun.length; k++) {
+        keyInRun[k] = keys.get(k).chunkPosition() == runPosition;
+      }
+      this.runCapacity = run == null ? 0 : runChunk.capacity();
+      this.runViews = new VectorView[run == null ? 0 : keys.size()];
+      if (run != null) {
+        runSaves = run.saves() - 1;
+      }
       List<List<VectorLayout>> layouts = build.listLayouts();
       this.listChunks = new DataChunk[listOutputs.size()];
       this.listVectors = new ValueVector[listOutputs.size()][];
@@ -1009,7 +1041,7 @@ final class HashJoinProbe implements PhysicalOperator {
                     HashDefinitions.combine(
                         probeHash, HashDefinitions.hashInternalId(keyTables[k], keyOffsets[k]));
               }
-              cursor = table.first(probeHash);
+              cursor = first(probeHash);
             }
           }
           case RUNS -> throw new IllegalStateException("a join table is never finalized as runs");
@@ -1036,7 +1068,7 @@ final class HashJoinProbe implements PhysicalOperator {
                 HashDefinitions.combine(
                     hash, HashDefinitions.hashInternalId(keyTables[k], keyOffsets[k]));
           }
-          for (long row = table.first(hash); row >= 0; row = table.next(row)) {
+          for (long row = first(hash); row >= 0; row = table.next(row)) {
             if (table.hash(row) == hash && keysEqual(row)) {
               yield true;
             }
@@ -1098,6 +1130,114 @@ final class HashJoinProbe implements PhysicalOperator {
                 hash, HashDefinitions.hashInternalId(keyTables[k], keyOffsets[k]));
       }
       return filter.keeps(hash);
+    }
+
+    /**
+     * The chunk whose flatten run this probe loads chain heads along: the innermost flatten among
+     * the key chunks of a chained table, else {@code -1}.
+     */
+    private int runChunkPosition(WorkerContext worker, HashTable table) {
+      if (table.variant() != HashTable.Variant.CHAINED) {
+        return -1;
+      }
+      int[] chunkPositions = new int[keys.size()];
+      for (int k = 0; k < chunkPositions.length; k++) {
+        chunkPositions[k] = keys.get(k).chunkPosition();
+      }
+      return worker.innermostFlattenRun(chunkPositions);
+    }
+
+    /** The first chain entry of {@code hash}, the probe hash of the current flat tuple. */
+    private long first(long hash) {
+      if (run != null) {
+        if (run.saves() != runSaves) {
+          loadRunHeads();
+        }
+        int position = runChunk.state().selection().lastPosition();
+        if (position < runHashes.length && runHashes[position] == hash) {
+          return runHeads[position];
+        }
+      }
+      return table.first(hash);
+    }
+
+    /**
+     * Hashes the keys at every position of the new flatten run, then loads their chain heads, then
+     * touches each head's first compared word, in three passes of independent loads. Keys of other
+     * chunks keep the values {@link #readKeys} read for the current tuple. A position past a key
+     * view's rows, or with a null key, hashes whatever its slots hold: the stored head is still
+     * that hash's head, and a probe uses it only for an equal hash.
+     */
+    private void loadRunHeads() {
+      runSaves = run.saves();
+      int size = run.selected();
+      if (size > 0 && run.position(size - 1) >= runHashes.length) {
+        growRun(run.position(size - 1) + 1);
+      }
+      int limit = Integer.MAX_VALUE;
+      for (int k = 0; k < runViews.length; k++) {
+        runViews[k] = keyVectors[k].view();
+        if (keyInRun[k]) {
+          limit = Math.min(limit, runViews[k].count());
+        }
+      }
+      hashRun(size, limit);
+      for (int i = 0; i < size; i++) {
+        int position = run.position(i);
+        runHeads[position] = headOf(runHashes[position]);
+      }
+      runTouched += touchRunHeads(size);
+      Arrays.fill(runViews, null);
+    }
+
+    /** Grows the run arrays to cover {@code positions} run-chunk positions, geometrically. */
+    private void growRun(int positions) {
+      int length = Math.min(runCapacity, Math.max(positions, Math.max(64, runHashes.length * 2)));
+      int old = runHashes.length;
+      runHashes = Arrays.copyOf(runHashes, length);
+      runHeads = Arrays.copyOf(runHeads, length);
+      Arrays.fill(runHeads, old, length, headOf(0));
+    }
+
+    /**
+     * The chain head of {@code hash}, or {@link HashTable#NO_ENTRY} when a spilled join's pass does
+     * not hold its partition: the pass never probes such a hash, and the partition may be released.
+     */
+    private long headOf(long hash) {
+      return filter == null || filter.keeps(hash) ? table.first(hash) : HashTable.NO_ENTRY;
+    }
+
+    /** Hashes the run's positions; keys outside the run chunk use {@code keyTables/keyOffsets}. */
+    private void hashRun(int size, int limit) {
+      for (int i = 0; i < size; i++) {
+        int position = run.position(i);
+        if (position >= limit) {
+          continue;
+        }
+        long hash = 0;
+        for (int k = 0; k < runViews.length; k++) {
+          long key =
+              keyInRun[k]
+                  ? HashDefinitions.hashInternalId(
+                      runViews[k].tableIdAt(position), runViews[k].offsetAt(position))
+                  : HashDefinitions.hashInternalId(keyTables[k], keyOffsets[k]);
+          hash = k == 0 ? key : HashDefinitions.combine(hash, key);
+        }
+        runHashes[position] = hash;
+      }
+    }
+
+    /** Loads the word the chain walk compares first for every run head that exists. */
+    private long touchRunHeads(int size) {
+      boolean offsetOnly = uniformKeyTable >= 0 && keyTables.length == 1;
+      long touched = 0;
+      for (int i = 0; i < size; i++) {
+        long head = runHeads[run.position(i)];
+        if (head >= 0) {
+          touched += offsetOnly ? table.keyOffset(0, head) : table.hash(head);
+        }
+      }
+      return touched;
     }
 
     /** Reads the flat keys; false when one is null. */

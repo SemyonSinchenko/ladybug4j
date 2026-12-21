@@ -58,6 +58,7 @@ public final class PassSequence {
             PlaceholderPass.of("CountRelTableOptimizer"),
             PlaceholderPass.of("AggKeyDependencyOptimizer"),
             new RemoveUnnecessaryDistinctOptimizer(),
+            new UniqueKeysByMultiplicity(),
             new FactorizationRewriter(),
             new RemoveUnnecessaryOrderByOptimizer(),
             new TimeRespectingResultForm(),

@@ -1,7 +1,7 @@
 {
   "schema": "ladybug4j.matrix-plan/1",
   "name": "gate-050-ldbc-sf1",
-  "description": "Change 050: the opt-in rule UniqueKeysByMultiplicity on against the default sequence (off) and native, at 1 and 8 workers, LDBC SF1: bi04, q02, q04, q08, q12, q16 and q29 where the rule fires, bi03, bi06 and q18 as controls, with an off noise twin at 1 worker, 4 rounds interleaved.",
+  "description": "Change 050: the opt-in rule UniqueKeysByMultiplicity on against the default sequence (off) and native, at 1 and 8 workers, LDBC SF1: bi04, q02, q04, q08, q12, q16 and q29 where the rule fires, bi03, bi06 and q18 as controls, with an off noise twin at 1 worker, 4 rounds interleaved. Runs on the 050 tree only: the rule became a default step afterwards, and its name is no longer an opt-in rule.",
   "rounds": 4,
   "windows": {
     "warmupMin": "10s",

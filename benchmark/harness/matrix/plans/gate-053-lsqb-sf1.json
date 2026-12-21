@@ -1,0 +1,76 @@
+{
+  "schema": "ladybug4j.matrix-plan/1",
+  "name": "gate-053-lsqb-sf1",
+  "description": "Change 053: flat-key probes load the chain heads of a whole flatten run. LSQB SF1 at 1 and 8 workers, native against the 053 tree (head) and the 052 tree (base), with a head noise twin at 1 worker, 4 rounds interleaved.",
+  "rounds": 4,
+  "windows": {
+    "warmupMin": "10s",
+    "warmupMax": "60s",
+    "runs": 10,
+    "measureMin": "5s",
+    "measureMax": "60s",
+    "forkTimeout": "1800s"
+  },
+  "workloads": {
+    "lsqb-sf1": {
+      "dataset": "hf-lsqb-sf1",
+      "queries": "benchmark/harness/workload/lsqb/lsqb.queries.json"
+    }
+  },
+  "trees": {
+    "head": ".",
+    "base": "../l4j-053base"
+  },
+  "cells": [
+    {
+      "workload": "lsqb-sf1",
+      "engine": "native",
+      "threads": 1,
+      "cpus": "2-3"
+    },
+    {
+      "workload": "lsqb-sf1",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2-3"
+    },
+    {
+      "workload": "lsqb-sf1",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2-3",
+      "tree": "base"
+    },
+    {
+      "workload": "lsqb-sf1",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2-3",
+      "label": "noise"
+    },
+    {
+      "workload": "lsqb-sf1",
+      "engine": "native",
+      "threads": 8,
+      "cpus": "0-15"
+    },
+    {
+      "workload": "lsqb-sf1",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "0-15"
+    },
+    {
+      "workload": "lsqb-sf1",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "0-15",
+      "tree": "base"
+    }
+  ]
+}

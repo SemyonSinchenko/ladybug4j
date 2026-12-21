@@ -143,7 +143,6 @@ class OptimizerRulesTest {
             "AggregateKeysByNodeId",
             "CountExtendTrees",
             "AdaptiveConjunctOrder",
-            "UniqueKeysByMultiplicity",
             "BatchFlatMatches",
             "DistinctRecursiveWalks"),
         OptimizerRules.builtInOptInNames());
@@ -158,7 +157,6 @@ class OptimizerRulesTest {
             OptimizerRule.Placement.before("RemoveUnnecessaryJoinOptimizer"),
             OptimizerRule.Placement.before("ForeignJoinPushDownOptimizer"),
             OptimizerRule.Placement.after("TimeRespectingResultForm"),
-            OptimizerRule.Placement.before("FactorizationRewriter"),
             OptimizerRule.Placement.before("FactorizationRewriter"),
             OptimizerRule.Placement.before("FactorizationRewriter")),
         placements);
@@ -179,9 +177,7 @@ class OptimizerRulesTest {
   void aConfiguredSequenceKeepsTheDefaultOrderAndItsCheckpoints() {
     TestRule user =
         new TestRule(
-            "x",
-            OptimizerRule.Placement.after("RemoveUnnecessaryDistinctOptimizer"),
-            Behaviour.REASON);
+            "x", OptimizerRule.Placement.after("UniqueKeysByMultiplicity"), Behaviour.REASON);
     PassSequence configured =
         OptimizerRules.of(List.of("TimeRespectingOrderedSteps"), List.of(user)).sequence();
     PassSequence base = PassSequence.nativeOrder();
@@ -193,7 +189,7 @@ class OptimizerRulesTest {
     assertEquals(base.nativePassNames(), configured.nativePassNames());
 
     List<String> configuredNames = names(configured.passes());
-    int distinct = configuredNames.indexOf("RemoveUnnecessaryDistinctOptimizer");
+    int distinct = configuredNames.indexOf("UniqueKeysByMultiplicity");
     int factorization = configuredNames.indexOf("FactorizationRewriter");
     // The rule after the pass a checkpoint follows runs before that checkpoint.
     assertEquals(distinct + 1, configuredNames.indexOf("x"));
@@ -384,7 +380,7 @@ class OptimizerRulesTest {
     assertEquals(
         "unknown opt-in optimizer rule 'NoSuchRule'; the opt-in rules are"
             + " TimeRespectingOrderedSteps, GeneratedTopK, AggregateKeysByNodeId,"
-            + " CountExtendTrees, AdaptiveConjunctOrder, UniqueKeysByMultiplicity,"
+            + " CountExtendTrees, AdaptiveConjunctOrder,"
             + " BatchFlatMatches,"
             + " DistinctRecursiveWalks",
         invalid(OptimizerRules.of(List.of("NoSuchRule"), List.of())));
