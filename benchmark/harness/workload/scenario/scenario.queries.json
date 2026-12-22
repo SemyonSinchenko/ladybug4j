@@ -168,6 +168,22 @@
     {
       "name": "node-pass-01",
       "cypher": "MATCH (a:Account) WHERE a.score > 0.99 RETURN sum(a.p1), sum(a.p2), sum(a.p3)"
+    },
+    {
+      "name": "node-zone-double-1e-3",
+      "cypher": "MATCH (a:Account) WHERE a.seen < 1000.0 RETURN count(*), sum(a.p1)"
+    },
+    {
+      "name": "node-zone-double-5e-1",
+      "cypher": "MATCH (a:Account) WHERE a.seen >= 500000.0 RETURN count(*), sum(a.p1)"
+    },
+    {
+      "name": "node-zone-int128-1e-3",
+      "cypher": "MATCH (a:Account) WHERE a.seq < 200000000000000000000000 RETURN count(*), sum(a.p1)"
+    },
+    {
+      "name": "node-zone-decimal-1e-3",
+      "cypher": "MATCH (a:Account) WHERE a.level < CAST(2000 AS DECIMAL(38, 3)) RETURN count(*), sum(a.p1)"
     }
   ]
 }

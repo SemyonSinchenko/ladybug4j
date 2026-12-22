@@ -132,6 +132,7 @@ native counterpart to claim.
 | `LBJ-binder-parameter-signature` | `binder.ParameterSignature` | `canReuseCachedPlanWith` in `src/include/main/prepared_statement.h` | parameter names with their supplied types, the plan reuse key |
 | `LBJ-binder-exception` | `binder.BinderException` | `src/include/common/exception/binder.h` | exact native message plus span |
 | `LBJ-binder-constant-evaluator` | `binder.ConstantEvaluator` | `src/binder/expression_binder.cpp` | caller-supplied folding of list constants (`foldExpression`) |
+| `LBJ-binder-constant-folder` | `binder.ConstantFolder` | `src/binder/expression_binder.cpp` | bind-time folding of scalar constants (`foldExpression`); also evaluates a literal cast to a property's type for a zone-map hint |
 | `LBJ-binder-interval-constants` | `binder.IntervalConstants` | JVM-specific (change 052; native evaluates `TO_INTERVAL` at execution) | the value of a constant interval for planning, through the binder's folder |
 | `LBJ-binder-normalized-query-part` | `binder.NormalizedQueryPart` | `src/include/binder/query/normalized_query_part.h` | reading clauses, projection, and projection-body predicate |
 | `LBJ-binder-normalized-single-query` | `binder.NormalizedSingleQuery` | `src/include/binder/query/normalized_single_query.h` | query parts plus result |

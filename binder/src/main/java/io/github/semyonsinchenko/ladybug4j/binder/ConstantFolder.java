@@ -24,11 +24,15 @@ import java.util.List;
  * function.scalar}, as native {@code ExpressionEvaluatorUtils::evaluateConstantExpression} does for
  * {@code foldExpression}. Every input is a literal or a constant function of literals.
  */
-final class ConstantFolder {
+public final class ConstantFolder {
 
   private ConstantFolder() {}
 
-  static BoundValue evaluate(BoundExpression expression) {
+  /**
+   * The value of a constant expression: a literal, or a constant function of literals. A value
+   * error (an overflowing cast, for example) throws {@link BinderException}.
+   */
+  public static BoundValue evaluate(BoundExpression expression) {
     if (expression instanceof LiteralExpression literal) {
       return literal.value();
     }

@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
@@ -7,11 +8,13 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpres
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.ConstantFolder;
 import io.github.semyonsinchenko.ladybug4j.binder.IntervalConstants;
 import io.github.semyonsinchenko.ladybug4j.binder.RecursiveInfo;
 import io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
@@ -4160,9 +4163,11 @@ public final class PhysicalMapper {
 
   /**
    * The storage column predicate of a pushed conjunct whose semantics storage reproduces exactly:
-   * an {@code INT64}, {@code DATE} or timestamp property compared with a literal of its type, or a
-   * {@code STRING} property equal to a string literal. Any other shape is not pushed; the retained
-   * filter applies it.
+   * an {@code INT64}, {@code DATE}, timestamp, {@code FLOAT}, {@code DOUBLE}, {@code INT128} or
+   * {@code DECIMAL} property compared with a constant of its type (a literal, or a cast of a
+   * literal to the property's type evaluated here through the cast definitions), or a {@code
+   * STRING} property equal to a string literal. Any other shape, and a cast whose evaluation fails,
+   * is not pushed; the retained filter applies it.
    */
   static Optional<ColumnPredicate> columnPredicate(PushedPredicate pushed) {
     if (!(pushed.conjunct() instanceof ScalarFunctionExpression function)
@@ -4173,7 +4178,7 @@ public final class PhysicalMapper {
     BoundExpression right = function.children().get(1);
     String operator = function.overload().name().toUpperCase(java.util.Locale.ROOT);
     boolean flipped = false;
-    if (left instanceof LiteralExpression && right instanceof PropertyExpression) {
+    if (!(left instanceof PropertyExpression) && right instanceof PropertyExpression) {
       BoundExpression swap = left;
       left = right;
       right = swap;
@@ -4181,7 +4186,13 @@ public final class PhysicalMapper {
     }
     if (!(left instanceof PropertyExpression property)
         || !property.uniqueName().equals(pushed.property().uniqueName())
-        || !(right instanceof LiteralExpression literal)) {
+        || !PredicateForms.isConstantOfType(right, property)) {
+      return Optional.empty();
+    }
+    BoundValue constant;
+    try {
+      constant = ConstantFolder.evaluate(right);
+    } catch (BinderException e) {
       return Optional.empty();
     }
     int code =
@@ -4200,9 +4211,24 @@ public final class PhysicalMapper {
       return Optional.empty();
     }
     LogicalTypeId type = property.type().id();
-    return switch (literal.value()) {
+    return switch (constant) {
       case BoundValue.IntegerValue value when type == LogicalTypeId.INT64 ->
           Optional.of(ColumnPredicate.compare(code, value.value()));
+      case BoundValue.DoubleValue value when type == LogicalTypeId.DOUBLE ->
+          Optional.of(ColumnPredicate.compareFloating(code, value.value()));
+      // FLOAT statistics are stored widened to DOUBLE, and widening is exact.
+      case BoundValue.FloatValue value when type == LogicalTypeId.FLOAT ->
+          Optional.of(ColumnPredicate.compareFloating(code, value.value()));
+      // UINT128 statistics are native placeholders, so only INT128 is pushed.
+      case BoundValue.Int128Value value when type == LogicalTypeId.INT128 ->
+          Optional.of(ColumnPredicate.compareWide(code, value.low(), value.high()));
+      // A decimal constant of the property's own type carries the unscaled value the statistics
+      // hold: one word for a decimal of at most 18 digits, two for a wider one.
+      case BoundValue.DecimalValue value when value.type().equals(property.type()) ->
+          Optional.of(
+              property.type().physicalType() == PhysicalTypeId.INT128
+                  ? ColumnPredicate.compareWide(code, value.low(), value.high())
+                  : ColumnPredicate.compare(code, value.low()));
       case BoundValue.DateValue value when type == LogicalTypeId.DATE ->
           Optional.of(ColumnPredicate.compare(code, value.days()));
       case BoundValue.StringValue value
@@ -4213,8 +4239,6 @@ public final class PhysicalMapper {
       // reaches this point.
       case BoundValue.TimestampValue value when value.type() == type ->
           Optional.of(ColumnPredicate.compare(code, value.value()));
-      // Floating predicates are not pushed into zone maps (a design non-goal), and
-      // 16-byte statistics never feed the 64-bit bounds.
       case BoundValue.IntegerValue _,
           BoundValue.Int128Value _,
           BoundValue.Uint128Value _,

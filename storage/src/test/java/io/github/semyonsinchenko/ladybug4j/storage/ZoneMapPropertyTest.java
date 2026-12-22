@@ -78,6 +78,128 @@ class ZoneMapPropertyTest {
   }
 
   @Test
+  void skippedFloatingZonesHoldNoValueTheIeeeComparisonAccepts() {
+    // A zone's bounds cover its non-NaN values (a zone of only NaN stores NaN bounds); its rows
+    // may also hold NaN, which passes only <>, and both signed zeros.
+    Random random = new Random(SEED);
+    double[] specials = {
+      0.0,
+      -0.0,
+      1.5,
+      -1.5,
+      Double.NaN,
+      Double.POSITIVE_INFINITY,
+      Double.NEGATIVE_INFINITY,
+      Double.MIN_VALUE,
+      -Double.MAX_VALUE
+    };
+    int skipped = 0;
+    for (int zone = 0; zone < ZONES; zone++) {
+      double[] values = new double[1 + random.nextInt(6)];
+      double min = Double.NaN;
+      double max = Double.NaN;
+      for (int i = 0; i < values.length; i++) {
+        values[i] =
+            random.nextInt(3) == 0
+                ? specials[random.nextInt(specials.length)]
+                : random.nextInt(21) - 10 + (random.nextBoolean() ? 0.5 : 0.0);
+        if (values[i] == values[i]) {
+          min = min != min ? values[i] : Math.min(min, values[i]);
+          max = max != max ? values[i] : Math.max(max, values[i]);
+        }
+      }
+      for (int operator : COMPARISONS) {
+        double[] constants = {
+          min, max, specials[random.nextInt(specials.length)], values[0], random.nextInt(21) - 10
+        };
+        for (double constant : constants) {
+          ColumnPredicate predicate = ColumnPredicate.compareFloating(operator, constant);
+          if (!predicate.checkFloatingZoneMap(min, max).skipScan()) {
+            continue;
+          }
+          skipped++;
+          for (double value : values) {
+            assertFalse(
+                ieee(operator, value, constant),
+                "zone [" + min + ", " + max + "] skipped " + predicate + " but holds " + value);
+          }
+        }
+      }
+    }
+    assertTrue(skipped > ZONES / 2, "the property was exercised by only " + skipped + " skips");
+  }
+
+  @Test
+  void skippedWideZonesHoldNoMatchingValue() {
+    Random random = new Random(SEED);
+    int skipped = 0;
+    for (int zone = 0; zone < ZONES; zone++) {
+      java.math.BigInteger a = randomWide(random);
+      java.math.BigInteger b = randomWide(random);
+      java.math.BigInteger min = a.min(b);
+      java.math.BigInteger max = a.max(b);
+      for (int operator : COMPARISONS) {
+        java.math.BigInteger[] constants = {
+          min,
+          max,
+          randomWide(random),
+          min.subtract(java.math.BigInteger.ONE),
+          max.add(java.math.BigInteger.ONE)
+        };
+        for (java.math.BigInteger constant : constants) {
+          if (constant.bitLength() > 127) {
+            continue;
+          }
+          ColumnPredicate predicate =
+              ColumnPredicate.compareWide(
+                  operator, constant.longValue(), constant.shiftRight(64).longValue());
+          if (!predicate
+              .checkWideZoneMap(
+                  min.longValue(),
+                  min.shiftRight(64).longValue(),
+                  max.longValue(),
+                  max.shiftRight(64).longValue())
+              .skipScan()) {
+            continue;
+          }
+          skipped++;
+          for (java.math.BigInteger value : new java.math.BigInteger[] {min, max}) {
+            assertFalse(
+                oracleOfOrder(operator, value.compareTo(constant)),
+                "zone [" + min + ", " + max + "] skipped " + predicate + " but holds " + value);
+          }
+        }
+      }
+    }
+    assertTrue(skipped > ZONES, "the property was exercised by only " + skipped + " skips");
+  }
+
+  /** Values on both sides of the 64-bit word boundary and near the 128-bit edges. */
+  private static java.math.BigInteger randomWide(Random random) {
+    java.math.BigInteger base =
+        switch (random.nextInt(4)) {
+          case 0 -> java.math.BigInteger.ONE.shiftLeft(64);
+          case 1 -> java.math.BigInteger.ONE.shiftLeft(126);
+          case 2 -> java.math.BigInteger.valueOf(Long.MAX_VALUE);
+          default -> java.math.BigInteger.ZERO;
+        };
+    java.math.BigInteger value = base.add(java.math.BigInteger.valueOf(random.nextInt(41) - 20));
+    return random.nextBoolean() ? value : value.negate();
+  }
+
+  private static boolean ieee(int operator, double value, double constant) {
+    return switch (operator) {
+      case ColumnPredicate.EQUALS -> value == constant;
+      case ColumnPredicate.NOT_EQUALS -> value != constant;
+      case ColumnPredicate.GREATER_THAN -> value > constant;
+      case ColumnPredicate.GREATER_THAN_EQUALS -> value >= constant;
+      case ColumnPredicate.LESS_THAN -> value < constant;
+      case ColumnPredicate.LESS_THAN_EQUALS -> value <= constant;
+      default -> throw new AssertionError("no oracle for " + operator);
+    };
+  }
+
+  @Test
   void skippedStringZonesHoldNoMatchingValue() {
     // String columns contribute no value bounds to the zone check (Column.mergedBound and
     // Segment.statisticBound return null), exactly like native zone maps of string columns; the
@@ -104,6 +226,11 @@ class ZoneMapPropertyTest {
 
   private static boolean oracle(int operator, long value, long constant) {
     int order = Long.compare(value, constant);
+    return oracleOfOrder(operator, order);
+  }
+
+  /** The comparison's verdict for {@code order}, the sign of value against constant. */
+  private static boolean oracleOfOrder(int operator, int order) {
     return switch (operator) {
       case ColumnPredicate.EQUALS -> order == 0;
       case ColumnPredicate.NOT_EQUALS -> order != 0;

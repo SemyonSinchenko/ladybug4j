@@ -8,7 +8,9 @@ accounts (ids 0-15, `hub = true`) send `hubEdges` transfers each; every other ac
 are written as exact decimal text of integers), so the CSV files are byte-identical on every run.
 
 Columns that steer selectivity: `Transfer.u` is uniform over [0, 1,000,000), so `u < 100` keeps
-10^-4 of the transfers; `Account.risk` is uniform over [0, 100). Every other column feeds the
+10^-4 of the transfers; `Account.risk` is uniform over [0, 100). `Account.seen`, `seq` and `level`
+follow load order (account id plus a small deterministic jitter, no random draw), so their segment
+statistics can prune node groups. Every other column feeds the
 expression, string, boolean and projection families of the query file (see `queries()`); each
 query names the mechanism it stresses in the query file's `stresses` field.
 
@@ -56,7 +58,8 @@ DATE_SPAN = 5_478
 SCHEMA = """\
 CREATE NODE TABLE Account(id INT64, hub BOOLEAN, kind STRING, name STRING, city STRING, risk INT32, \
 score DOUBLE, balance DECIMAL(18, 2), big INT128, opened DATE, p1 INT64, p2 INT64, p3 INT64, \
-p4 INT64, p5 STRING, p6 DOUBLE, p7 DATE, p8 INT64, PRIMARY KEY(id));
+p4 INT64, p5 STRING, p6 DOUBLE, p7 DATE, p8 INT64, seen DOUBLE, seq INT128, level DECIMAL(38, 3), \
+PRIMARY KEY(id));
 CREATE REL TABLE Transfer(FROM Account TO Account, u INT64, cents INT64, amount DECIMAL(18, 2), \
 fee DOUBLE, ts TIMESTAMP, channel INT8, flags INT32, memo STRING);
 """
@@ -68,6 +71,15 @@ def money(cents: int) -> str:
 
 def thousandths(value: int) -> str:
     return f"{value // 1000}.{value % 1000:03d}"
+
+
+def load_order_columns(account: int) -> str:
+    """`seen` (about account / 2), `seq` (about account * 10^20) and `level` (about account): load
+    order plus a jitter below one step, from the account id alone so the random stream and every
+    other column stay unchanged."""
+    jitter = (account * 7919) % 1000
+    return (f"{thousandths(account * 500 + jitter // 2)}|{account * 10**20 + jitter}|"
+            f"{thousandths(account * 1000 + jitter)}")
 
 
 def generate(scale: str, out: Path) -> dict:
@@ -89,7 +101,7 @@ def generate(scale: str, out: Path) -> dict:
                         f"{CITIES[r(len(CITIES))]}|{r(100)}|{thousandths(r(1000))}|"
                         f"{money(r(10**9))}|{big}|{dates[r(DATE_SPAN)]}|{r(10**12)}|{r(10**12)}|"
                         f"{r(10**12)}|{r(10**12)}|{p5}|{thousandths(r(10**6))}|"
-                        f"{dates[r(DATE_SPAN)]}|{r(10**9)}\n")
+                        f"{dates[r(DATE_SPAN)]}|{r(10**9)}|{load_order_columns(account)}\n")
     with (out / "Transfer.csv").open("w", newline="\n", encoding="utf-8") as edges:
         for source in range(accounts):
             degree = hub_edges if source < HUBS else 1 + r(15)
@@ -206,6 +218,17 @@ def queries() -> list[dict]:
             f"node filter keeping about {percent} % of the nodes, three projected columns it does "
             "not read: owned predicates against sampled ones",
             NODES + f"a.score > {bound} RETURN sum(a.p1), sum(a.p2), sum(a.p3)")
+    # seen, seq and level follow load order, so these keep the first 2,000 accounts (10^-3 of
+    # medium) and their segment statistics prove every later node group irrelevant.
+    zone = "segment statistics prune node groups: {} bounds"
+    add("node-zone-double-1e-3", zone.format("DOUBLE"),
+        NODES + "a.seen < 1000.0 RETURN count(*), sum(a.p1)")
+    add("node-zone-double-5e-1", zone.format("DOUBLE") + ", half the node groups",
+        NODES + "a.seen >= 500000.0 RETURN count(*), sum(a.p1)")
+    add("node-zone-int128-1e-3", zone.format("INT128"),
+        NODES + "a.seq < 200000000000000000000000 RETURN count(*), sum(a.p1)")
+    add("node-zone-decimal-1e-3", zone.format("DECIMAL(38, 3)"),
+        NODES + "a.level < CAST(2000 AS DECIMAL(38, 3)) RETURN count(*), sum(a.p1)")
     return result
 
 

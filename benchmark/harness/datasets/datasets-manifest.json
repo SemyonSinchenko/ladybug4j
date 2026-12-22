@@ -9101,8 +9101,8 @@
       "small": [
         {
           "file": "Account.csv",
-          "sha256": "8ae511e1f797ac541802f7f5c0f04d7e48c4d26f69a3768cb44d16c04921dcf7",
-          "sizeBytes": 19536777
+          "sha256": "c0c9c8315a3305a317fbb7d02642ca60527a852e83523d99341ab4de5e3710c1",
+          "sizeBytes": 24092317
         },
         {
           "file": "Transfer.csv",
@@ -9114,15 +9114,15 @@
     "files": [
       {
         "path": "benchmark/harness/scenario/generate.py",
-        "sha256": "da2afbef2eb338ac409ef289486ab119c80899ff262b352898dbfb012f8ad004"
+        "sha256": "e02e703ef2cc62d04d959fc0a9689557788a3636b317c95a1b169dbac8e57c17"
       },
       {
         "path": "benchmark/harness/workload/scenario/scenario.queries.json",
-        "sha256": "31921b07e16cdf676aaaf7c4c2a07f62fc4555b15c5d60abdb2aed039e44ac36"
+        "sha256": "5ad772cda82c53a2c571392b87f03af134e56d9ccf4254dfdb9521bf8e54233a"
       },
       {
         "path": "benchmark/harness/workload/scenario/scenario.mechanisms.json",
-        "sha256": "1a146dfe0f919754ff9b1d25061ef40b3c6e2b83978aeb3c304836696727997d"
+        "sha256": "26cf81ffedcbb970b1347b1c3c8e39b971267160bb6d068bb78187cfc7b51bff"
       }
     ]
   },

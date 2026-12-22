@@ -89,6 +89,23 @@ public final class PredicateForms {
     return expression.expressionType() == ExpressionType.FUNCTION;
   }
 
+  /**
+   * Whether {@code operand} is a literal, or a cast of a literal to {@code property}'s type, which
+   * the binder inserts unfolded (for example {@code CAST(1000, INT128)} against an {@code INT128}
+   * property); the cast is evaluated when the column predicate is built.
+   */
+  public static boolean isConstantOfType(BoundExpression operand, PropertyExpression property) {
+    if (operand instanceof LiteralExpression) {
+      return true;
+    }
+    return operand instanceof BoundExpression.ScalarFunctionExpression function
+        && isFunctionCall(function)
+        && function.children().size() == 1
+        && function.children().getFirst() instanceof LiteralExpression
+        && function.overload().name().startsWith("CAST")
+        && function.type().equals(property.type());
+  }
+
   /** Native {@code splitOnAND}: the conjuncts of a predicate in native order. */
   public static List<BoundExpression> conjuncts(BoundExpression predicate) {
     return PropertyCollector.splitOnAnd(predicate);
@@ -159,9 +176,10 @@ public final class PredicateForms {
 
   /**
    * Whether {@code conjunct} converts to a storage column predicate on {@code property}: a
-   * comparison of the property with a literal, in either operand order, or a null check of it. A
-   * comparison of mismatched exact types ({@link #isKeyEquality}) is none, and so is a comparison
-   * of an {@code INTERVAL} property, whose persisted statistics are native placeholders.
+   * comparison of the property with a constant of its type ({@link #isConstantOfType}), in either
+   * operand order, or a null check of it. A comparison of mismatched exact types ({@link
+   * #isKeyEquality}) is none, and so is a comparison of an {@code INTERVAL} property, whose
+   * persisted statistics are native placeholders.
    */
   public static boolean isColumnPredicate(PropertyExpression property, BoundExpression conjunct) {
     List<BoundExpression> children = conjunct.children();
@@ -169,8 +187,8 @@ public final class PredicateForms {
         && children.size() == 2
         && !isMixedExactComparison(conjunct)
         && property.type().id() != LogicalTypeId.INTERVAL) {
-      return (property.equals(children.get(0)) && children.get(1) instanceof LiteralExpression)
-          || (property.equals(children.get(1)) && children.get(0) instanceof LiteralExpression);
+      return (property.equals(children.get(0)) && isConstantOfType(children.get(1), property))
+          || (property.equals(children.get(1)) && isConstantOfType(children.get(0), property));
     }
     if (conjunct.expressionType() == ExpressionType.IS_NULL
         || conjunct.expressionType() == ExpressionType.IS_NOT_NULL) {

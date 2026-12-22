@@ -120,6 +120,18 @@ public final class BinderContracts {
           "native foldExpression of constants involving list values: scalar results become"
               + " literals, list results are evaluated only, and the first error fails binding");
 
+  /** Bind-time evaluation of a constant expression, reused to build storage column predicates. */
+  public static final SupportEntry CONSTANT_FOLDER =
+      implemented(
+          "binder",
+          "ConstantFolder",
+          "LBJ-binder-constant-folder",
+          Set.of(),
+          "native foldExpression over scalar constants (a literal or a constant function of"
+              + " literals) through the per-value implementations; a value error fails with the"
+              + " native message; the physical mapper evaluates a literal cast to a property's type"
+              + " with it to build a zone-map predicate");
+
   /** The value of a constant interval for planning after binding. */
   public static final SupportEntry INTERVAL_CONSTANTS =
       implemented(
@@ -401,6 +413,7 @@ public final class BinderContracts {
         BINDER,
         BINDER_EXCEPTION,
         CONSTANT_EVALUATOR,
+        CONSTANT_FOLDER,
         INTERVAL_CONSTANTS,
         STALE_BINDING_EXCEPTION,
         BINDING_DEPENDENCIES,

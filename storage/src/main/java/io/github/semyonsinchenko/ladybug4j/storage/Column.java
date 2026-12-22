@@ -905,10 +905,55 @@ final class Column {
     if (form == ValueForm.INTERVAL) {
       return false;
     }
-    if (predicates.checkZoneMap(mergedMin(), mergedMax()).skipScan()) {
+    if (predicates.checkZoneMap(mergedMin(), mergedMax()).skipScan()
+        || mergedFloatingSkip(predicates)
+        || mergedWideSkip(predicates)) {
       return true;
     }
     return predicates.checkNullZoneMap(hasNullChunk(), nullConstantBit()).skipScan();
+  }
+
+  /**
+   * Whether the merged floating bounds of every segment prove the predicate set irrelevant. A NaN
+   * segment bound (a segment of only NaN values) makes the merged bound NaN, which never skips.
+   */
+  private boolean mergedFloatingSkip(ColumnPredicateSet predicates) {
+    if (form != ValueForm.FLOATING || segments.isEmpty()) {
+      return false;
+    }
+    double min = Double.POSITIVE_INFINITY;
+    double max = Double.NEGATIVE_INFINITY;
+    for (Segment segment : segments) {
+      min = Math.min(min, segment.floatingBound(true));
+      max = Math.max(max, segment.floatingBound(false));
+    }
+    return predicates.skipsFloatingRange(min, max);
+  }
+
+  /** Whether the merged signed 128-bit bounds of every segment prove the set irrelevant. */
+  private boolean mergedWideSkip(ColumnPredicateSet predicates) {
+    if (form != ValueForm.WIDE || !signed || segments.isEmpty()) {
+      return false;
+    }
+    Int128 min = null;
+    Int128 max = null;
+    for (Segment segment : segments) {
+      Int128 segmentMin = segment.data.metadata().compression().min();
+      Int128 segmentMax = segment.data.metadata().compression().max();
+      if (min == null || wideOrder(segmentMin, min) < 0) {
+        min = segmentMin;
+      }
+      if (max == null || wideOrder(segmentMax, max) > 0) {
+        max = segmentMax;
+      }
+    }
+    return predicates.skipsWideRange(min.low(), min.high(), max.low(), max.high());
+  }
+
+  /** Signed 128-bit order of two statistics values. */
+  private static int wideOrder(Int128 left, Int128 right) {
+    int high = Long.compare(left.high(), right.high());
+    return high != 0 ? high : Long.compareUnsigned(left.low(), right.low());
   }
 
   private boolean hasNullChunk() {
@@ -2567,15 +2612,46 @@ final class Column {
       return pages;
     }
 
-    /** Whether this segment's statistics prove the predicate set matches none of its rows. */
+    /**
+     * The floating statistics bound of a {@code FLOAT} or {@code DOUBLE} segment: native stores the
+     * minimum and maximum of the non-null, non-NaN values as doubles in the low word whatever the
+     * codec, a NaN for a segment of only NaN values, and zeros for one of only nulls.
+     */
+    double floatingBound(boolean min) {
+      Int128 value =
+          min ? data.metadata().compression().min() : data.metadata().compression().max();
+      return Double.longBitsToDouble(value.low());
+    }
+
+    /**
+     * Whether this segment's statistics prove the predicate set matches none of its rows. Bounds
+     * are read as primitives in the column's value form; {@code UINT128} statistics are native
+     * placeholders and never used.
+     */
     boolean skippableBy(ColumnPredicateSet predicates, Column owner) {
+      boolean skip =
+          switch (owner.form) {
+            case INTEGER -> {
+              Int128 min = data.metadata().compression().min();
+              Int128 max = data.metadata().compression().max();
+              yield predicates.skipsIntegerRange(
+                  Codecs.narrow(min, owner.signed), Codecs.narrow(max, owner.signed));
+            }
+            case FLOATING ->
+                predicates.skipsFloatingRange(floatingBound(true), floatingBound(false));
+            case WIDE -> {
+              Int128 min = data.metadata().compression().min();
+              Int128 max = data.metadata().compression().max();
+              yield owner.signed
+                  && predicates.skipsWideRange(min.low(), min.high(), max.low(), max.high());
+            }
+            case INTERVAL, BOOLEAN, STRING, BYTES, INTERNAL_ID, LIST, STRUCT -> false;
+          };
+      if (skip) {
+        return true;
+      }
       if (owner.form == ValueForm.INTERVAL) {
         return false;
-      }
-      if (predicates
-          .checkZoneMap(statisticBound(true, owner), statisticBound(false, owner))
-          .skipScan()) {
-        return true;
       }
       int nullBit = nullConstantBit();
       boolean hasNullChunk = data.nullData() != null;

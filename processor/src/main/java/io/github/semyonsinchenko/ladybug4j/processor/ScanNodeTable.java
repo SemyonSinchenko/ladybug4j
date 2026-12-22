@@ -310,6 +310,11 @@ public final class ScanNodeTable implements PredicateScan {
    */
   static final double OWNED_PASS_FRACTION = 0.5;
 
+  /** The scanned tables with their columns and zone-map predicates, for tests. */
+  List<TableScan> tables() {
+    return tables;
+  }
+
   /** The scan predicates in evaluation order, for tests. */
   ScanPredicates scanPredicates() {
     return scanPredicates;

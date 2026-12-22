@@ -52,6 +52,36 @@ public final class ColumnPredicateSet {
     return ColumnPredicate.ZoneMapCheckResult.ALWAYS_SCAN;
   }
 
+  /** Whether one predicate proves no row of the integer bounds {@code [min, max]} matches. */
+  boolean skipsIntegerRange(long min, long max) {
+    for (int i = 0; i < predicates.size(); i++) {
+      if (predicates.get(i).skipsIntegerRange(min, max)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Whether one predicate proves no row of the floating bounds {@code [min, max]} matches. */
+  boolean skipsFloatingRange(double min, double max) {
+    for (int i = 0; i < predicates.size(); i++) {
+      if (predicates.get(i).skipsFloatingRange(min, max)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Whether one predicate proves no row of the signed 128-bit bounds matches. */
+  boolean skipsWideRange(long minLow, long minHigh, long maxLow, long maxHigh) {
+    for (int i = 0; i < predicates.size(); i++) {
+      if (predicates.get(i).skipsWideRange(minLow, minHigh, maxLow, maxHigh)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** The zone-map check against null statistics of one range. */
   public ColumnPredicate.ZoneMapCheckResult checkNullZoneMap(
       boolean hasNullChunk, int nullConstantBit) {
