@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ExecutionRegion;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -116,6 +117,29 @@ class RowBufferFirstGroupTest {
         assertEquals(governor.outstandingBytes(), buffer.allocatedBytes());
         assertEquals(9, metrics.snapshot().ownersOutstanding());
       }
+    }
+    assertEquals(0, governor.outstandingBytes());
+  }
+
+  @Test
+  void buffersThatGrowAsRegionMembersKeepEveryRow() {
+    MemoryGovernor vectors = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    MemoryGovernor governor =
+        new MemoryGovernor(
+            1L << 30, new MemoryMetrics(), ExecutionRegion.Settings.defaults(1L << 30));
+    long rows = 20_000;
+    try (MemoryScope scope = MemoryScope.create("first-group", ScopeRole.QUERY)) {
+      try (RowBuffer buffer =
+          new RowBuffer(LAYOUTS, governor, scope, Limits.DEFAULT_VECTOR_CAPACITY)) {
+        append(buffer, rows, vectors, scope);
+        assertEquals(rows, buffer.rows());
+        // Every grown region member keeps the rows, validity bits and offsets copied into it.
+        for (long row = 0; row < rows; row++) {
+          assertArrayEquals(("r" + row).getBytes(StandardCharsets.UTF_8), buffer.bytesAt(row, 0));
+          assertArrayEquals(("t" + row).getBytes(StandardCharsets.UTF_8), buffer.bytesAt(row, 2));
+        }
+      }
+      governor.close();
     }
     assertEquals(0, governor.outstandingBytes());
   }

@@ -53,6 +53,8 @@ public final class CsrGroup {
   private final List<ColumnChunk> dataChunks;
   private final CommittedVisibility visibility;
   private final PageFile file;
+  // Data columns at their column IDs, then the offset and the length header.
+  private final SegmentCache segments;
 
   private CsrGroup(
       String tableName,
@@ -73,6 +75,7 @@ public final class CsrGroup {
     this.dataChunks = List.copyOf(dataChunks);
     this.visibility = visibility;
     this.file = file;
+    this.segments = new SegmentCache(this.dataChunks.size() + 2);
   }
 
   /**
@@ -443,6 +446,14 @@ public final class CsrGroup {
     return dataChunks;
   }
 
+  /**
+   * The decoded segments of this group's data columns, shared by every scan; a data column's cache
+   * index is its column ID.
+   */
+  SegmentCache segmentCache() {
+    return segments;
+  }
+
   /** The source location of the offset header chunk, or {@code "unknown source"}. */
   String offsetSourceLocation() {
     return chunkSource(offsetChunk);
@@ -474,16 +485,16 @@ public final class CsrGroup {
 
   /** Opens the CSR offset header column over one scan's page pins. */
   Column openOffsetColumn(PagePins frames, ScanMetrics metrics) {
-    return openHeaderColumn("csrOffset", offsetChunk, frames, metrics);
+    return openHeaderColumn("csrOffset", offsetChunk, dataChunks.size(), frames, metrics);
   }
 
   /** Opens the CSR length header column over one scan's page pins. */
   Column openLengthColumn(PagePins frames, ScanMetrics metrics) {
-    return openHeaderColumn("csrLength", lengthChunk, frames, metrics);
+    return openHeaderColumn("csrLength", lengthChunk, dataChunks.size() + 1, frames, metrics);
   }
 
   private Column openHeaderColumn(
-      String name, ColumnChunk chunk, PagePins frames, ScanMetrics metrics) {
+      String name, ColumnChunk chunk, int cacheIndex, PagePins frames, ScanMetrics metrics) {
     if (chunk == null) {
       return null;
     }
@@ -492,6 +503,19 @@ public final class CsrGroup {
     for (StorageMetadata.ColumnChunkData segment : chunk.segments()) {
       rows += segment.numValues();
     }
-    return Column.open(tableName, 0, name, first.dataType(), chunk, frames, null, rows, metrics);
+    return Column.open(
+        tableName,
+        0,
+        name,
+        first.dataType(),
+        chunk,
+        frames,
+        null,
+        rows,
+        metrics,
+        StorageContracts.NODE_TABLE,
+        0,
+        segments,
+        cacheIndex);
   }
 }

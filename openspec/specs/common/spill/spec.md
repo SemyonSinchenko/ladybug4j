@@ -103,7 +103,7 @@ With spilling on, each live spillable consumer SHALL get a grant from measured b
 - **THEN** the remaining consumer's grant is recomputed and grows by the room the ended consumer released
 
 ### Requirement: A consumer at its grant spills itself
-A spillable consumer SHALL declare an upper bound of one batch's growth and check before a batch grows its state, at every batch or as an amortized check allows: when its open run plus that growth passes half its fair share, or a seal was requested, it SHALL seal; when its bytes plus that growth pass its grant, it SHALL ask for more and, if refused, spill its own sealed runs on its own thread until it fits. A consumer SHALL NOT wait for memory or for another operator to spill.
+A spillable consumer SHALL declare an upper bound of one batch's growth and check before a batch grows its state, at every batch or as an amortized check allows: when its open run plus that growth passes half its fair share, or a seal was requested, it SHALL seal once its open run holds a quarter of that growth, or the planner's minimum run size or its grant if either is smaller, and a seal held back SHALL be checked again at the next batch; when its bytes plus that growth pass its grant, it SHALL ask for more and, if refused, spill its own sealed runs on its own thread until it fits. A consumer SHALL NOT wait for memory or for another operator to spill.
 
 #### Scenario: Consumer stays within its grant
 - **WHEN** a test consumer appends ten times its grant under a fixed budget
@@ -112,6 +112,18 @@ A spillable consumer SHALL declare an upper bound of one batch's growth and chec
 #### Scenario: Consumers at their grants leave room for their next batch
 - **WHEN** two queries' consumers grow concurrently until each holds its whole grant
 - **THEN** each next batch still fits the budget, both complete by spilling, and neither waits until the memory wait timeout
+
+#### Scenario: A growth bound near half the share
+- **WHEN** a test consumer whose fixed 3 MiB growth bound is above half its fair share appends 8 KiB batches under a 4 MiB budget with a 1 MiB minimum run size
+- **THEN** every run it seals holds at least a quarter of the growth bound, it seals at most eight runs, it never enters a memory wait, and every appended value is read back
+
+#### Scenario: A doubling growth bound seals at once
+- **WHEN** a sort, join or grouped aggregate whose growth bound doubles with its open run spills under a query memory limit
+- **THEN** it seals before the doubled growth would pass the limit and completes with the rows of the unlimited run
+
+#### Scenario: An aggregate under a small share
+- **WHEN** `MATCH (a:P) OPTIONAL MATCH (a)-[:K]->(b:P) WHERE b.grp < 500 RETURN a.id, a.name, a.flag, b.id` runs over 200,000 in-memory `P` nodes with 3 workers at a limit of 28, 32, 36 and 40 MiB, three runs each
+- **THEN** every run returns the rows of the unlimited run with at most 1,000 aggregate resets and reads back at most ten times the bytes it spilled
 
 ### Requirement: Denied reservations free spillable memory themselves
 With spilling on, a reservation denied by limit or budget SHALL, before failing or waiting, spill sealed unpinned runs on its own thread until the shortfall is covered (bytes borrowed beyond fair shares, then its query's runs above grants, then any of its runs, largest first), never pushing another query below its fair share, and ask consumers above their grants to seal. While others spill its query's runs it SHALL wait for them under the wait timeout, spilling new runs at each poll, then retry.

@@ -1306,7 +1306,8 @@ public final class RelTableScanState implements RelTableScan {
           group.numRows(),
           metrics,
           columnId == 0 ? data.neighborTableId() : data.relTableId(),
-          StorageContracts.REL_TABLE);
+          StorageContracts.REL_TABLE,
+          group.segmentCache());
     }
     return Column.open(
         table.tableName(),
@@ -1318,7 +1319,10 @@ public final class RelTableScanState implements RelTableScan {
         scratch,
         group.numRows(),
         metrics,
-        StorageContracts.REL_TABLE);
+        StorageContracts.REL_TABLE,
+        0,
+        group.segmentCache(),
+        columnId);
   }
 
   /**

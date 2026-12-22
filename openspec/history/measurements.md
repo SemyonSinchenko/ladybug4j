@@ -2595,3 +2595,86 @@ Scope: AWS c7i.4xlarge host B, C1E and C6 disabled, scenario-medium (`score` uni
 | node-pass-10 (10 %) | 19.96 / 20.12 | 20.40 / 20.76 | 2.77 / 2.84 | 2.82 / 2.65 |
 | node-pass-01 (1 %) | 11.98 / 12.19 | 13.56 / 13.58 | 1.77 / 1.82 | 1.90 / 1.94 |
 | LDBC SF1 q08 | 0.548 / 0.570 | 0.569 / 0.580 | 0.487 / 0.499 | 0.498 / 0.496 |
+
+### 061 — zone maps over floating and 128-bit statistics (2026-12-22)
+Scope: AWS c7i.4xlarge host C, C1E and C6 disabled, scenario-medium with the load-order columns `seen`, `seq`, `level`, warm, 4 interleaved rounds, medians of per-fork medians in ms, head (061 with the covered-segment check) / base (the tree before 061), one session; 1 worker on CPUs 2,3, 8 workers on the rest; noise twin 0.99-1.02.
+
+| query | eager t1 | interpreted t1 | interpreted t8 |
+|---|---|---|---|
+| node-zone-int128-1e-3 | 2.26 / 10.50 | 2.30 / 11.36 | 0.49 / 1.92 |
+| node-zone-decimal-1e-3 | 6.35 / 11.47 | 6.61 / 12.06 | 0.99 / 1.75 |
+| node-zone-double-1e-3 | 3.58 / 6.22 | 4.10 / 7.26 | 0.70 / 1.59 |
+| node-zone-double-5e-1 | 9.81 / 9.67 | 10.37 / 10.35 | 1.66 / 1.66 |
+| node-pass-01 | 9.97 / 9.87 | 10.72 / 10.58 | 1.65 / 1.67 |
+
+With a per-batch walk over every segment (first gate, same host and plan): node-zone-double-5e-1 1.13-1.15 and node-pass-01 1.04-1.07 of base.
+
+### 062 — dictionary evaluation of string predicates that may raise (2026-12-22)
+Scope: AWS c7i.4xlarge host C, C1E and C6 disabled, scenario-medium, warm, 4 interleaved rounds, medians of per-fork medians in ms, head / base (the tree before 062), one session; 1 worker on CPUs 2,3, 8 workers on the rest; native 144 ms (t1) and 19.11 ms (t8).
+
+| query | eager t1 | interpreted t1 | interpreted t8 |
+|---|---|---|---|
+| str-lower-utf8 | 18.31 / 193.70 | 19.28 / 194.75 | 2.70 / 25.67 |
+| str-eq-utf8 | 16.65 / 17.44 | 17.71 / 17.81 | 2.51 / 2.43 |
+
+Other string controls and node-bool 0.99-1.02; noise twin 0.99-1.08.
+
+### 063 — time-respecting CSR decode fast path (2026-12-22)
+Scope: AWS c7i.4xlarge host C, C1E and C6 disabled, temporal `medium`, interpreted, 1 worker on CPUs 2,3, warm, 4 interleaved rounds, medians of per-fork medians in ms, head (063 with 068 rule off, 069 and 070's later-reverted prefix skip) / base (the tree before 063), one session; noise twin 0.99-1.01.
+
+| query | head / base | control (enumerate, then filter) |
+|---|---|---|
+| c02_paths_k2_count | 1,938 / 2,027 | 7,331 / 8,828 |
+| c03_paths_k2_endpoints | 27.1 / 27.1 | 38.7 / 40.2 |
+| c04_paths_k3_exists | 1,951 / 2,013 | 14,753 / 17,042 |
+| c05_paths_k3_count | 1,989 / 2,085 | 14,525 / 16,882 |
+
+### 065 — seal floor of a spillable consumer (2026-12-22)
+Scope: laptop i5-1335U, one session, in-memory storage of `AccumulateSpillQueriesTest` (200,000 `P` nodes), `MATCH (a:P) OPTIONAL MATCH (a)-[:K]->(b:P) WHERE b.grp < 500 RETURN a.id, a.name, a.flag, b.id`, 3 workers, interpreted, before: 3 runs per limit, after: 5 runs per limit; indicative.
+
+| limit | before: time, resets | after: time, resets, spilled / read back MB |
+|---|---|---|
+| 24 MiB | fails at pipeline start | fails at pipeline start |
+| 28 MiB | (not run) | 0.42-1.01 s, 33-36, 40-43 / 69-88 |
+| 32 MiB | 0.40-0.66 s with 36-40, and one run 201 s with 170,639 | 0.29-0.34 s, 14-34, 28-36 / 45-57 |
+| 36 MiB | (not run) | 0.25-0.30 s, 10-14 |
+| 40 MiB | 0.26 s, 31-33 | 0.24-0.26 s, 10-13 |
+
+### 066/067 — spilling on and off at 4 and 1 GiB (2026-12-22)
+Scope: AWS r7i.4xlarge host R, C1E and C6 disabled, SF1, interpreted, 4 workers on CPUs 2-6, 2 rounds, medians of per-fork medians in ms, one session, the working tree with 061-065, 069 and the later-reverted mechanisms of 068 and 070; nothing spilled except ic09 at 1 GiB with spilling on.
+
+| query | default | 4 GiB off | 4 GiB on | 1 GiB off | 1 GiB on |
+|---|---|---|---|---|---|
+| lsqb-q7 | | 2,583 | 3,159 | | |
+| lsqb-q8 | | 2,386 | 2,841 | | |
+| ic01-friends-by-name | 10.6 | 10.6 | 13.4 | 10.6 | 13.3 |
+| ic06-fof-tag-cooccurrence | 1,255 | 1,233 | 1,283 | 1,257 | 1,291 |
+| ic07-recent-likers | 0.44 | 0.43 | 0.89 | 0.43 | 0.89 |
+| ic09-fof-recent-comments | 2,144 | 2,212 | 2,228 | fails | 2,775 (600 MB spilled) |
+
+### 069 — shared CSR group segments (2026-12-22)
+Scope: AWS r7i.4xlarge host R (`fanout`) and c7i.4xlarge hosts A (LSQB SF1) and B (LDBC SF1), C1E and C6 disabled, interpreted, warm, 4 interleaved rounds, medians of per-fork medians in ms, head (063, 068 rule off, 069, 070's later-reverted prefix skip) / base (the tree before 063), one session per host; noise twins 0.99-1.01 (`fanout`), 0.99 (LDBC), 1.00 (LSQB).
+
+| query | t1 | t4 |
+|---|---|---|
+| fanout d0001-two-hop | 1,070 / 1,444 | 338 / 452 |
+| fanout d0016-two-hop | 687 / 935 | 303 / 396 |
+| fanout d1024-two-hop | 450 / 473 | 323 / 343 |
+| fanout d0001-count | 83.8 / 83.5 | 22.6 / 23.1 |
+| LDBC SF1 30 queries, geomean ratio | 0.97 | 0.99 |
+| LSQB SF1 q4, ratio to native (t1 / t8) | 2.59 (base 2.58) | 2.46 (base 2.44) |
+
+### 070 — LSQB SF1 with 063, 068 (rule off), 069 and the prefix skip (2026-12-22)
+Scope: AWS c7i.4xlarge host A, C1E and C6 disabled, LSQB SF1, interpreted, warm, 4 interleaved rounds, medians of per-fork medians, head / base (the tree before 063) and head / native, one session; 1 worker on CPUs 2,3, 8 workers on the rest; noise twin 0.99-1.01.
+
+| query | head / base t1 | head / base t8 | head / native t1 | head / native t8 |
+|---|---|---|---|---|
+| q1 | 1.00 | 1.01 | 1.28 | 0.31 |
+| q2 | 1.00 | 1.00 | 1.38 | 1.39 |
+| q3 | 1.01 | 1.01 | 0.58 | 0.39 |
+| q4 | 0.99 | 1.01 | 2.59 | 2.46 |
+| q5 | 1.00 | 0.99 | 1.46 | 1.34 |
+| q6 | 1.00 | 1.00 | 0.44 | 0.36 |
+| q7 | 1.00 | 1.01 | 1.33 | 1.58 |
+| q8 | 1.00 | 1.00 | 1.87 | 1.88 |
+| q9 | 1.00 | 0.99 | 1.21 | 1.22 |

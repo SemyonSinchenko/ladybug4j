@@ -275,6 +275,14 @@
       },
       {
         "area": "binder",
+        "contract": "ConstantFolder",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-binder-constant-folder",
+        "ownership": [],
+        "supportedScope": "native foldExpression over scalar constants (a literal or a constant function of literals) through the per-value implementations; a value error fails with the native message; the physical mapper evaluates a literal cast to a property's type with it to build a zone-map predicate"
+      },
+      {
+        "area": "binder",
         "contract": "BinderException",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-binder-exception",

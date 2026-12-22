@@ -360,6 +360,39 @@ class MemoryPlannerTest {
     consumer.dropAll();
   }
 
+  /**
+   * A growth bound fixed above half the fair share would seal at every batch, each run a few rows;
+   * the seal waits until the open run holds a quarter of the bound (below the minimum run size).
+   */
+  @Test
+  void aFixedGrowthBoundNearHalfTheShareSealsRunsWorthAReset() {
+    long budget = 4 * MIB;
+    long minRun = MIB;
+    MemoryManager manager = manager(budget, Duration.ofSeconds(5));
+    MemoryPlanner planner = planner(manager, minRun);
+    Query query = query(manager, planner, budget, 1);
+    TestConsumer consumer = new TestConsumer("c", query.plan(), query.scope(), 3 * MIB);
+    query.plan().register(consumer);
+    assertTrue(consumer.entitlement() / 2 < consumer.batchGrowthBytes(), "the bound passes half");
+    long waits = executionWaits(manager);
+    long chunk = 8L << 10;
+    int chunks = (int) (6 * MIB / chunk);
+    for (int i = 0; i < chunks; i++) {
+      consumer.batch(chunk);
+    }
+    List<SpillableRun> sealed = consumer.runs();
+    assertTrue(!sealed.isEmpty(), "the consumer sealed");
+    long floor = Math.min(Math.min(minRun, consumer.grant()), consumer.batchGrowthBytes() / 4);
+    assertEquals(3 * MIB / 4, floor, "a quarter of the fixed bound, below the minimum run size");
+    for (SpillableRun run : sealed) {
+      assertTrue(run.bytes() >= floor, "run of " + run.bytes());
+    }
+    assertTrue(sealed.size() <= 8, sealed.size() + " runs");
+    assertEquals(waits, executionWaits(manager), "no memory wait");
+    assertEquals(expectedSum(chunks), consumer.checksum(query.governor()));
+    consumer.dropAll();
+  }
+
   private static long executionWaits(MemoryManager manager) {
     return manager.status().pool(MemoryPool.EXECUTION).waitCount();
   }

@@ -581,25 +581,8 @@ public final class ChunkedNodeGroup {
       if (predicates.isEmpty()) {
         continue;
       }
-      Column column = state.columns[slot];
-      int kept = 0;
-      int i = 0;
-      for (Column.Segment segment : column.segmentsView()) {
-        long segmentEnd = segment.startValue() + segment.numValues();
-        boolean skippable = segment.skippableBy(predicates, column);
-        if (skippable) {
-          state.metrics.recordSegmentSkipped();
-        }
-        while (i < count && positions[i] < segmentEnd) {
-          if (!skippable) {
-            positions[kept++] = positions[i];
-          }
-          i++;
-        }
-        if (i >= count) {
-          break;
-        }
-      }
+      int kept =
+          state.columns[slot].keepRelevantSegments(predicates, positions, count, state.metrics);
       if (kept != count) {
         state.metrics.recordRowsDroppedByPredicates(count - kept);
       }

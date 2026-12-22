@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluators;
 import io.github.semyonsinchenko.ladybug4j.storage.ScanRowFilter;
@@ -105,9 +106,9 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   }
 
   /**
-   * The one slot {@code expression} reads when it reads exactly one, every reference in it is a
-   * {@code STRING}, and it never raises; otherwise -1. Every scalar function is deterministic, so
-   * the predicate is then a function of that one value.
+   * The one slot {@code expression} reads when it reads exactly one and every reference in it is a
+   * {@code STRING}; otherwise -1. Every scalar function is deterministic, so the predicate is then
+   * a function of that one value, and so is any value error it raises ({@link #rowFailure}).
    */
   private static int dictionarySlot(ExpressionDescription expression, boolean[] reads) {
     int slot = -1;
@@ -119,7 +120,7 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
         slot = candidate;
       }
     }
-    if (slot < 0 || ExpressionDescription.mayRaise(expression) || !readsOnlyStrings(expression)) {
+    if (slot < 0 || !readsOnlyStrings(expression)) {
       return -1;
     }
     return slot;
@@ -242,6 +243,14 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
       throw new IllegalStateException("stage " + stage + " has no dictionary slot");
     }
     return evaluate(stage, output, count, kept);
+  }
+
+  @Override
+  public RuntimeException rowFailure(RuntimeException valueFailure, int row) {
+    if (valueFailure instanceof ExpressionEvaluationException failure) {
+      return new ExpressionEvaluationException(failure.source(), row, failure.failure());
+    }
+    return null;
   }
 
   @Override

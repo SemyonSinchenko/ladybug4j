@@ -205,6 +205,29 @@ class CsrHeaderAccessTest {
   }
 
   @Test
+  void everyScanOfAGroupSharesItsDecodedSegments() {
+    assertEquals(null, group.segmentCache().get(0), "no scan opened the group yet");
+    int[] nodes = {3, 1100};
+    ScanMetrics.Snapshot first = expand(nodes, null);
+    List<Column.Segment> neighbors = group.segmentCache().get(0);
+    assertTrue(neighbors != null && !neighbors.isEmpty(), "the first scan built them");
+    ScanMetrics.Snapshot second = expand(nodes, null);
+    assertTrue(neighbors == group.segmentCache().get(0), "a later scan reuses the same segments");
+    assertEquals(first.valuesDecoded(), second.valuesDecoded());
+    assertEquals(first.childrenEmitted(), second.childrenEmitted());
+    try (PagePins one = new PagePins(opened.cache(), 4, new ScanMetrics());
+        PagePins two = new PagePins(opened.cache(), 4, new ScanMetrics())) {
+      Column offsets = group.openOffsetColumn(one, new ScanMetrics());
+      Column lengths = group.openLengthColumn(two, new ScanMetrics());
+      assertTrue(
+          offsets.segmentsView().getFirst()
+              == group.openOffsetColumn(two, new ScanMetrics()).segmentsView().getFirst(),
+          "header columns share their segments across scans");
+      assertTrue(offsets.segmentsView().getFirst() != lengths.segmentsView().getFirst());
+    }
+  }
+
+  @Test
   void unmaskedCountReadsOnlyHeaderPages() {
     Set<Integer> headerPages = new HashSet<>();
     for (int node = 0; node < headerOffsets.length; node++) {

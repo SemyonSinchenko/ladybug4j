@@ -527,14 +527,20 @@ final class Column {
       long expectedRows,
       ScanMetrics metrics,
       long commonTableId,
-      SupportEntry support) {
+      SupportEntry support,
+      SegmentCache segmentCache) {
     Pairing pairing = pairing(tableName, columnId, columnName, type, support);
     if (pairing.form() != ValueForm.INTERNAL_ID) {
       throw new FormatException(
           tableName + " column " + columnName + ": expected an INTERNAL_ID body");
     }
-    List<Segment> segments =
-        openSegments(tableName, columnId, columnName, pairing, chunk, frames, metrics);
+    List<Segment> segments = segmentCache.get(columnId);
+    if (segments == null) {
+      segments =
+          segmentCache.publish(
+              columnId,
+              openSegments(tableName, columnId, columnName, pairing, chunk, frames, metrics));
+    }
     long total = 0;
     for (Segment segment : segments) {
       if (segment.data().nullData() != null) {
@@ -889,6 +895,72 @@ final class Column {
   /** The segments in value order, for segment-level zone-map walks. */
   List<Segment> segmentsView() {
     return segments;
+  }
+
+  /**
+   * Keeps, in place, the ascending chunk positions {@code positions[0, count)} that lie in segments
+   * whose statistics do not prove {@code predicates} irrelevant; returns the kept count. Visits
+   * only the segments the positions fall in, from the first one's (a binary search), and moves
+   * positions only after a dropped segment, so a batch inside one kept segment costs one statistics
+   * check.
+   */
+  int keepRelevantSegments(
+      ColumnPredicateSet predicates, int[] positions, int count, ScanMetrics metrics) {
+    if (count == 0 || segmentArray.length == 0) {
+      return count;
+    }
+    int index = segmentIndexAtOrBefore(positions[0]);
+    int kept = 0;
+    int i = 0;
+    while (i < count && index < segmentArray.length) {
+      Segment segment = segmentArray[index++];
+      int end = firstAtOrAfter(positions, i, count, segment.endValue);
+      if (segment.skippableBy(predicates, this)) {
+        metrics.recordSegmentSkipped();
+      } else if (kept != i) {
+        System.arraycopy(positions, i, positions, kept, end - i);
+        kept += end - i;
+      } else {
+        kept = end;
+      }
+      i = end;
+    }
+    // Positions past the last segment are left to the decoder, which rejects them.
+    if (i < count) {
+      System.arraycopy(positions, i, positions, kept, count - i);
+      kept += count - i;
+    }
+    return kept;
+  }
+
+  /** The index of the last segment starting at or before {@code position}, or 0. */
+  private int segmentIndexAtOrBefore(long position) {
+    int low = 0;
+    int high = segmentArray.length - 1;
+    while (low < high) {
+      int middle = (low + high + 1) >>> 1;
+      if (segmentArray[middle].startValue <= position) {
+        low = middle;
+      } else {
+        high = middle - 1;
+      }
+    }
+    return low;
+  }
+
+  /** The first slot of ascending {@code positions[from, count)} at or above {@code value}. */
+  private static int firstAtOrAfter(int[] positions, int from, int count, long value) {
+    int low = from;
+    int high = count;
+    while (low < high) {
+      int middle = (low + high) >>> 1;
+      if (positions[middle] < value) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    return low;
   }
 
   /** The declared page count of the segment chain, including null side-chunks. */
@@ -1778,6 +1850,9 @@ final class Column {
     if (maxIndex >= 0) {
       evaluateEntries(dictionary, minIndex, maxIndex, verdicts);
     }
+    if (verdicts.anyFailed() || verdicts.nullFailure() != null) {
+      raiseAtFirstFailingRow(from, to, validity, indexes, verdicts);
+    }
     for (int row = from; row < to; row++) {
       boolean passes =
           Validity.isValid(validity, row)
@@ -1788,6 +1863,27 @@ final class Column {
       }
     }
     return passing;
+  }
+
+  /**
+   * Raises, at the first row of {@code [from, to)} whose value's evaluation failed, the error the
+   * row path raises there; returns when no row of the run references a failing value.
+   */
+  private static void raiseAtFirstFailingRow(
+      int from,
+      int to,
+      MemorySegment validity,
+      MemorySegment indexes,
+      DictionaryVerdicts verdicts) {
+    for (int row = from; row < to; row++) {
+      RuntimeException failure =
+          Validity.isValid(validity, row)
+              ? verdicts.failure(indexes.get(NativeLayouts.LE_LONG, (long) row * 8))
+              : verdicts.nullFailure();
+      if (failure != null) {
+        throw verdicts.rowFilter().rowFailure(failure, row);
+      }
+    }
   }
 
   /**
@@ -1811,7 +1907,17 @@ final class Column {
       int values = (int) (end - entry);
       decodeEntries(dictionary, entry, values, output.vector(verdicts.slot()));
       int[] passed = verdicts.entryKept(values, capacity);
-      int passing = evaluateValues(verdicts, values, passed);
+      int passing;
+      try {
+        passing = evaluateValues(verdicts, values, passed);
+      } catch (RuntimeException failure) {
+        if (verdicts.rowFilter().rowFailure(failure, 0) == null) {
+          throw failure;
+        }
+        evaluateEntriesOneByOne(dictionary, entry, values, verdicts);
+        entry = end;
+        continue;
+      }
       verdicts.markEvaluated(entry, values);
       for (int i = 0; i < passing; i++) {
         verdicts.markPassed(entry + passed[i]);
@@ -1819,6 +1925,32 @@ final class Column {
       metrics.recordDictionaryValuesEvaluated(values);
       entry = end;
     }
+  }
+
+  /**
+   * Evaluates entries {@code [first, first + count)} one at a time after their batch raised a value
+   * error, so each failing entry keeps its own error and the others their outcomes. Failure path
+   * only.
+   */
+  private void evaluateEntriesOneByOne(
+      Dictionary dictionary, long first, int count, DictionaryVerdicts verdicts) {
+    ValueVector vector = verdicts.output().vector(verdicts.slot());
+    int[] passed = verdicts.entryKept(1, verdicts.output().capacity());
+    for (long entry = first; entry < first + count; entry++) {
+      decodeEntries(dictionary, entry, 1, vector);
+      verdicts.markEvaluated(entry, 1);
+      try {
+        if (evaluateValues(verdicts, 1, passed) == 1) {
+          verdicts.markPassed(entry);
+        }
+      } catch (RuntimeException failure) {
+        if (verdicts.rowFilter().rowFailure(failure, 0) == null) {
+          throw failure;
+        }
+        verdicts.markFailed(entry, failure);
+      }
+    }
+    metrics.recordDictionaryValuesEvaluated(count);
   }
 
   /** Evaluates the stage over values {@code [0, values)} of its slot; returns the passing count. */
@@ -1862,7 +1994,14 @@ final class Column {
     ranges.set(NativeLayouts.LE_LONG, 8, 0L);
     copyEntryRanges(dictionary, 1, 0, ranges, vector, true);
     int[] passed = verdicts.entryKept(1, verdicts.output().capacity());
-    verdicts.nullVerdict(evaluateValues(verdicts, 1, passed) == 1);
+    try {
+      verdicts.nullVerdict(evaluateValues(verdicts, 1, passed) == 1);
+    } catch (RuntimeException failure) {
+      if (verdicts.rowFilter().rowFailure(failure, 0) == null) {
+        throw failure;
+      }
+      verdicts.nullFails(failure);
+    }
   }
 
   /**

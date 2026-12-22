@@ -17,7 +17,10 @@ import java.util.concurrent.atomic.AtomicLong;
  * <ul>
  *   <li>its open run plus one batch's growth must stay within half its entitlement, so everything
  *       it holds beyond that is sealed and any thread can spill it, including a reservation its own
- *       thread makes in the middle of a batch;
+ *       thread makes in the middle of a batch; a seal waits until the open run holds a quarter of
+ *       one batch's growth (capped by the planner's minimum run size and the grant), so a growth
+ *       bound near half the share never seals runs of a few rows, and a held seal is measured again
+ *       at the next batch;
  *   <li>its bytes plus one batch's growth must stay within its grant: otherwise it seals, asks the
  *       planner for more, and when refused spills its own sealed runs on its own thread.
  * </ul>
@@ -170,24 +173,43 @@ public abstract class SpillableConsumer {
     rowsBeforeCheck = within ? Math.max(0, rowsPerCheck() - rows) : 0;
   }
 
-  /** The measuring check; returns whether the consumer was within entitlement and grant. */
+  /**
+   * The measuring check; returns whether the consumer was within entitlement and grant, and false
+   * while a seal is held back, so the next batch measures again. A seal, by the share rule or the
+   * planner's request, waits until the open run holds {@link #sealFloor}.
+   */
   private boolean measure() {
     long growth = batchGrowthBytes();
     long limit = grant;
-    boolean seal = sealRequested || openBytes() + growth > entitlement / 2;
+    long open = openBytes();
+    boolean wantsSeal = sealRequested || open + growth > entitlement / 2;
+    QueryMemoryPlan current = plan;
+    boolean seal = wantsSeal && (current == null || open >= sealFloor(current, limit, growth));
     if (!seal && bytes() + growth <= limit) {
-      return true;
+      // A seal the floor holds back is measured again at the next batch, not after rowsPerCheck.
+      return !wantsSeal;
     }
     if (seal) {
       sealRequested = false;
       seal();
     }
     long need = bytes() + growth - limit;
-    QueryMemoryPlan current = plan;
     if (need > 0 && (current == null || !current.borrow(this, need))) {
       spillDownTo(Math.max(0, grant - growth));
     }
     return false;
+  }
+
+  /**
+   * The smallest open run a seal takes: the planner's minimum run size, the grant, or a quarter of
+   * the growth bound that asks for the seal, whichever is least. A consumer whose growth bound
+   * comes from doubling its open run (about twice the run) seals as soon as the share rule asks;
+   * one whose bound is fixed per partition and stays near half the share after a reset would
+   * otherwise seal a run of a few rows at every batch, so it waits until the run is worth a reset.
+   * The planner keeps the minimum run size free for every consumer when its pipeline starts.
+   */
+  private static long sealFloor(QueryMemoryPlan plan, long grant, long growth) {
+    return Math.min(Math.min(plan.minRunBytes(), grant), growth / 4);
   }
 
   /**

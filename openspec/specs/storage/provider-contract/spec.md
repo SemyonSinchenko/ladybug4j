@@ -426,8 +426,23 @@ In the eager, tiered, and adaptive code generation modes each predicate stage of
 - **WHEN** a warm eager or interpreted execution evaluates a node scan's predicates over two tables of the same shape that differ only in size
 - **THEN** its worker allocates at most the batch shell budget per operator per extra decoded window
 
-### Requirement: Dictionary evaluation of string scan predicates
-A node scan SHALL evaluate a predicate stage that reads only one `STRING` property and never raises once per referenced dictionary entry of a segment, keeping each row by its entry's outcome, a null row by the stage's outcome for null. It SHALL do so only where the segment has at most half as many entries as rows, and a window's referenced entries span at most four times its non-null rows with at most half unevaluated. Rows, errors and sampling counts SHALL equal the row path's.
+### Requirement: Zone maps over floating and 128-bit statistics
+A pushed comparison SHALL skip a segment or a chunked group only when the persisted bounds of its own value domain prove that no row satisfies it under the engine's comparison: signed 64-bit bounds for integer, `DATE`, timestamp and decimal columns of at most 18 digits (the unscaled value); IEEE double bounds for `FLOAT` and `DOUBLE` columns; signed 128-bit bounds for `INT128` and wider decimal columns. Floating bounds cover the non-null, non-NaN values only, so a floating `<>` SHALL never skip, and neither SHALL a NaN bound or a NaN constant; `-0.0` and `0.0` compare equal. `UINT128` and `INTERVAL` statistics are native placeholders and SHALL never skip.
+
+#### Scenario: Floating bounds skip groups without dropping rows
+- **WHEN** a scan of every `FLOAT` and `DOUBLE` column of the `floats-db` fixture carries one comparison against each segment bound and its neighbours, `0.0`, `-0.0`, the infinities, NaN and sampled values
+- **THEN** it returns every row the IEEE comparison accepts, NaN rows included for `<>`, and some segments are skipped
+
+#### Scenario: 128-bit and decimal bounds skip groups without dropping rows
+- **WHEN** a scan of every `INT128` and `DECIMAL` column of the `exact-db` fixture carries one comparison against each extreme value, its neighbours, zero and sampled values, in the column's unscaled domain
+- **THEN** it returns every row the comparison accepts, and some segments are skipped
+
+#### Scenario: Placeholder statistics never skip
+- **WHEN** a scan of a `UINT128` column carries a 128-bit comparison that its placeholder maximum would refute
+- **THEN** no segment or group is skipped
+
+### Requirement: Dictionary evaluation of string scan predicates and their value errors
+A node scan SHALL evaluate a predicate stage that reads only one `STRING` property once per referenced dictionary entry of a segment, keeping each row by its entry's outcome, a null row by the stage's outcome for null. It SHALL do so only where the segment has at most half as many entries as rows, and a window's referenced entries span at most four times its non-null rows with at most half unevaluated. An entry, or the null value, whose evaluation raises a value error SHALL keep that error and fail; the scan SHALL raise it at the first row, in row order, whose value it is, as the error the row path raises at that row, and an entry no row of a batch references SHALL raise nothing for that batch. Any other error (a memory limit, a cancellation) SHALL propagate at once. Rows, errors and sampling counts SHALL equal the row path's.
 
 #### Scenario: Low-cardinality names
 - **WHEN** `MATCH (n:Person) WHERE n.firstName = '<v>' RETURN n.ID`, and the same with `<>`, `STARTS WITH`, `CONTAINS`, `<` and `IS NOT NULL`, run over the mid-scale fixture in interpreted and eager mode at one and four workers, projecting the id or counting
@@ -441,10 +456,25 @@ A node scan SHALL evaluate a predicate stage that reads only one `STRING` proper
 - **WHEN** a string predicate runs over a column of nearly unique values split into three segments
 - **THEN** no dictionary value is evaluated and the rows equal the values the predicate keeps
 
-#### Scenario: A predicate that may raise decodes the rows
-- **WHEN** a stage applies a function whose kernel may raise, such as `lower`, to a string property
-- **THEN** it evaluates rows, not dictionary entries, and its rows equal the values it keeps
+#### Scenario: A predicate that may raise runs once per dictionary value
+- **WHEN** a stage applies a function whose kernel may raise, such as `lower`, to a string property of the mid-scale fixture in interpreted and eager mode at one and four workers
+- **THEN** its rows equal the values it keeps, and the scan's profile counts dictionary values evaluated
+
+#### Scenario: An entry no kept row references never raises
+- **WHEN** `NOT n.firstName ENDS WITH '7' AND CASE WHEN n.firstName ENDS WITH '7' THEN CAST(n.firstName AS DATE) > date('2000-01-01') ELSE n.firstName < 'First100' END` runs over the mid-scale fixture, the second stage's dictionary windows covering entries that end in 7, whose evaluation raises
+- **THEN** no error is raised, the rows equal the values the predicate keeps, and the scan's profile counts dictionary values evaluated
+
+#### Scenario: The first row referencing a failing entry raises the row path's error
+- **WHEN** the `CASE` predicate alone runs at one worker in interpreted and eager mode, and the same predicate made to read a second property so that it takes the row path
+- **THEN** both raise the same error, naming the same first failing value
 
 #### Scenario: No allocation per window
 - **WHEN** a warm execution runs a dictionary stage over 10 and over 30 windows of rows of one table
 - **THEN** the worker allocates at most the batch shell budget per operator per extra window
+
+### Requirement: Shared decoded column segments
+The decoded segments of a chunked node group's flat columns and of a CSR group's data and header columns (each segment's codecs and bounds, which hold no scan state) SHALL be built by the first scan that opens the column and shared by every later scan of the database, the first published list winning a race. A scan that opens a group's column again, after reading other groups, SHALL NOT build its segments again. Per-scan column state (page pins, decode scratch, the last segment found) SHALL stay in the scan's own column object.
+
+#### Scenario: Two scans of a CSR group share its segments
+- **WHEN** a CSR group's neighbour column is expanded by one scan and then by another, and the group's offset and length header columns are opened over two scans' page pins
+- **THEN** the first scan publishes the neighbour column's segments, the second reuses the same segment objects and decodes and emits the same counts, the two openings of the offset header share their segments, and the offset and length headers do not share each other's

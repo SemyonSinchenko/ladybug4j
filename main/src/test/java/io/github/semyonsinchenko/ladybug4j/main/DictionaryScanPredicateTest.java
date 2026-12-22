@@ -59,9 +59,8 @@ class DictionaryScanPredicateTest {
 
   @Test
   @Timeout(300)
-  void aPredicateThatMayRaiseDecodesTheRows() {
-    // LOWER may raise, so evaluating an entry no kept row references could raise where the rows
-    // would not: the stage takes the row path.
+  void aPredicateThatMayRaiseRunsOncePerDictionaryValue() {
+    // LOWER may raise (invalid UTF-8); its entries' errors are kept until a row references them.
     Path database = NativeFixtures.midScaleDatabase();
     Map<Long, String> names = values(database, "Person", "ID", "firstName");
     String common = mostCommon(names);
@@ -73,7 +72,73 @@ class DictionaryScanPredicateTest {
             "lower(n.firstName) = '" + common.toLowerCase(java.util.Locale.ROOT) + "'")) {
       dictionaryValues += compare(database, names, query, value -> value.equalsIgnoreCase(common));
     }
-    assertEquals(0, dictionaryValues);
+    assertTrue(dictionaryValues > 0, "LOWER never took the dictionary path");
+  }
+
+  /** Raises a conversion error for exactly the names ending in 7 ({@code First007}, ...). */
+  private static final String RAISES_FOR_7 =
+      "CASE WHEN n.firstName ENDS WITH '7' THEN CAST(n.firstName AS DATE)"
+          + " > date('2000-01-01')"
+          + " ELSE n.firstName < 'First100' END";
+
+  @Test
+  @Timeout(300)
+  void anEntryNoKeptRowReferencesNeverRaises() {
+    // The first stage drops every row ending in 7; the second stage's dictionary windows still
+    // cover those entries, whose evaluation raises, but no row references them.
+    Path database = NativeFixtures.midScaleDatabase();
+    Map<Long, String> names = values(database, "Person", "ID", "firstName");
+    assertTrue(names.values().stream().anyMatch(name -> name != null && name.endsWith("7")));
+    long dictionaryValues = 0;
+    for (String query :
+        shapes("Person", "ID", "NOT n.firstName ENDS WITH '7' AND " + RAISES_FOR_7)) {
+      dictionaryValues +=
+          compare(
+              database,
+              names,
+              query,
+              value -> !value.endsWith("7") && value.compareTo("First100") < 0);
+    }
+    assertTrue(dictionaryValues > 0, "the raising stage never took the dictionary path");
+  }
+
+  @Test
+  @Timeout(300)
+  void aRowReferencingAFailingEntryRaisesTheRowPathError() {
+    Path database = NativeFixtures.midScaleDatabase();
+    // Reading n.ID too keeps the second form off the dictionary path: the row path's error.
+    String dictionary = "MATCH (n:Person) WHERE " + RAISES_FOR_7 + " RETURN n.ID";
+    String rows =
+        "MATCH (n:Person) WHERE "
+            + RAISES_FOR_7.replace("ENDS WITH '7'", "ENDS WITH '7' AND n.ID > -1")
+            + " RETURN n.ID";
+    // One worker: with several, which morsel fails first depends on scheduling on both paths.
+    for (CodegenOptions.Mode mode :
+        List.of(CodegenOptions.Mode.INTERPRETED, CodegenOptions.Mode.EAGER)) {
+      try (Database db =
+              CodegenModesTest.openMidScale(database, CodegenOptions.defaults().withMode(mode), 1);
+          Connection connection = db.connect()) {
+        String expected = failure(connection, rows);
+        assertTrue(expected.contains("First"), expected);
+        assertEquals(expected, failure(connection, dictionary), mode.toString());
+      }
+    }
+  }
+
+  /** The message of the error {@code query} raises; fails when it raises none. */
+  private static String failure(Connection connection, String query) {
+    PreparedStatement statement = connection.prepare(query);
+    RuntimeException raised =
+        org.junit.jupiter.api.Assertions.assertThrows(
+            RuntimeException.class, () -> CodegenModesTest.run(connection, statement), query);
+    Throwable cause = raised;
+    while (cause.getCause() != null
+        && !(cause
+            instanceof
+            io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException)) {
+      cause = cause.getCause();
+    }
+    return cause.getMessage();
   }
 
   @Test

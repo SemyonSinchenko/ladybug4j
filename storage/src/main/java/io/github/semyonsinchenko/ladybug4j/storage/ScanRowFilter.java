@@ -45,12 +45,25 @@ public interface ScanRowFilter {
 
   /**
    * The one output slot stage {@code stage} reads when its predicate is a function of that slot's
-   * {@code STRING} value alone and never raises, or -1. A node scan may then evaluate the stage
-   * once per distinct dictionary value through {@link #filterValues} and keep each row by its
-   * value's outcome, which gives the same rows as {@link #filter}.
+   * {@code STRING} value alone, or -1. A node scan may then evaluate the stage once per distinct
+   * dictionary value through {@link #filterValues} and keep each row by its value's outcome, which
+   * gives the same rows as {@link #filter}. A predicate that may raise is evaluated per value too:
+   * a value whose evaluation raises a value error ({@link #rowFailure}) keeps that error, and the
+   * scan raises it at the first row, in row order, whose value it is, so values no row references
+   * never raise and the first failing row is the one {@link #filter} would report.
    */
   default int dictionarySlot(int stage) {
     return -1;
+  }
+
+  /**
+   * The error {@link #filter} raises at output row {@code row} for a value whose evaluation through
+   * {@link #filterValues} raised {@code valueFailure}, or null when {@code valueFailure} is not a
+   * value error (a memory limit, a cancellation or a defect) and must propagate at once. Built only
+   * on the failure path.
+   */
+  default RuntimeException rowFailure(RuntimeException valueFailure, int row) {
+    return null;
   }
 
   /**

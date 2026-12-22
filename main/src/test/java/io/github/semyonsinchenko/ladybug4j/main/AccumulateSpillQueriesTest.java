@@ -172,6 +172,44 @@ class AccumulateSpillQueriesTest {
   }
 
   /**
+   * The DISTINCT aggregate over the accumulated outer table reads 200,000 one-row batches under a
+   * small fair share whose growth bound is near half of it; it seals only runs of the minimum run
+   * size, so it resets and reads back little at every limit and in every run.
+   */
+  @Test
+  @Timeout(600)
+  void anAggregateUnderASmallShareSealsFewRuns() {
+    String query =
+        "MATCH (a:P) OPTIONAL MATCH (a)-[:K]->(b:P) WHERE b.grp < 500"
+            + " RETURN a.id, a.name, a.flag, b.id";
+    ExecutionOptions options = ExecutionOptions.withThreads(3);
+    List<String> expected =
+        sorted(InMemoryQueries.execute(STORAGE, STATISTICS, query, options, interpreted()).rows());
+    for (long limit : new long[] {28 * MIB, 32 * MIB, 36 * MIB, 40 * MIB}) {
+      for (int run = 0; run < 3; run++) {
+        InMemoryQueries.Outcome actual =
+            InMemoryQueries.executeSpilling(
+                STORAGE,
+                STATISTICS,
+                query,
+                options,
+                interpreted(),
+                InMemoryQueries.Spilling.of(spillRoot, limit));
+        assertNoSpillFiles();
+        String context = (limit / MIB) + " MiB run " + run;
+        assertEquals(expected, sorted(actual.rows()), context);
+        QueryProfile profile = actual.profile();
+        long resets = profile.total(QueryProfile.Metric.AGGREGATE_RESETS);
+        long spilled = profile.total(QueryProfile.Metric.SPILLED_BYTES);
+        long readBack = profile.total(QueryProfile.Metric.SPILL_READ_BACK_BYTES);
+        assertTrue(resets <= 1_000, context + ": " + resets + " resets");
+        assertTrue(
+            readBack <= 10 * spilled, context + ": read back " + readBack + " of " + spilled);
+      }
+    }
+  }
+
+  /**
    * A cross product holds its whole build while it reads it, so a build that spilled could not be
    * read under the same limit; its build's runs are read in memory, by every worker at once.
    */

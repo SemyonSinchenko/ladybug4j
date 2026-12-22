@@ -169,9 +169,9 @@ class NodeScanZoneMapTest {
           assertEquals(1904, chunk.rowCount());
           assertEquals(4096, chunk.vector(0).getLong(0));
           assertFalse(scan.next(chunk));
-          // Segments 1 and 2 were proven irrelevant; every morsel re-checks them, so three windows
-          // count two skipped segments each.
-          assertEquals(6, scan.metrics().segmentsSkipped());
+          // Segments 1 and 2 were proven irrelevant; a window checks only the segments it covers:
+          // window 1 both, window 2 segment 2, window 3 neither.
+          assertEquals(3, scan.metrics().segmentsSkipped());
           assertTrue(scan.metrics().pagesRead() > 0);
           assertTrue(scan.metrics().pagesRead() <= 3);
           assertEquals(4000, scan.metrics().rowsDroppedByPredicates());

@@ -879,7 +879,7 @@ public final class Codecs {
         int dstWidth) {
       // Values whose 9-byte window stays inside the page take the fast path; only the last few
       // values of a page can need the bounded tail load.
-      long fastEndBit = page.byteSize() >= 9 ? (page.byteSize() - 9) * 8 : -1;
+      long fastEndBit = fastEndBit(page);
       long end = dstByteOffset + (long) count * dstWidth;
       switch (dstWidth) {
         case 8 -> {
@@ -907,7 +907,13 @@ public final class Codecs {
 
     @Override
     public long decodeOne(MemorySegment page, int offsetInPage) {
-      return unpackTail(page, checkedFirstBit(page, offsetInPage, 1));
+      long bit = checkedFirstBit(page, offsetInPage, 1);
+      return bit <= fastEndBit(page) ? unpack(page, bit) : unpackTail(page, bit);
+    }
+
+    /** The last stream bit whose 9-byte window lies in the page, or -1 for a page below 9 bytes. */
+    private static long fastEndBit(MemorySegment page) {
+      return page.byteSize() >= 9 ? (page.byteSize() - 9) * 8 : -1;
     }
 
     @Override
@@ -922,7 +928,7 @@ public final class Codecs {
         return;
       }
       checkedFirstBit(page, largestGatherOffset(positions, from, count, sourceLocation), 1);
-      long fastEndBit = page.byteSize() >= 9 ? (page.byteSize() - 9) * 8 : -1;
+      long fastEndBit = fastEndBit(page);
       for (int i = 0; i < count; i++) {
         long bit = positions.get(NativeLayouts.LE_LONG, (long) (from + i) * 8) * bitWidth;
         dst.set(
@@ -941,9 +947,11 @@ public final class Codecs {
         long dstBit,
         boolean invert) {
       long bit = checkedFirstBit(page, offsetInPage, count);
+      long fastEndBit = fastEndBit(page);
       boolean anySet = false;
       for (int i = 0; i < count; i++, bit += bitWidth) {
-        anySet |= storeBit(dst, dstBit + i, unpackTail(page, bit) != 0, invert);
+        long value = bit <= fastEndBit ? unpack(page, bit) : unpackTail(page, bit);
+        anySet |= storeBit(dst, dstBit + i, value != 0, invert);
       }
       return invert && anySet;
     }
