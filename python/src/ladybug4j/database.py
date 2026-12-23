@@ -25,8 +25,9 @@ class Database:
     after a few scalar executions, ``"adaptive"`` in the background once a query part has run
     long enough so it switches to the compiled form while the query runs, and ``"verify"``
     eagerly with every compiled batch checked against the scalar evaluators.
-    ``optimizer_rules`` is a list of optional optimizations to switch on by name; they are off
-    by default. ``["TimeRespectingOrderedSteps"]`` makes searches for paths whose relationship
+    ``optimizer_rules`` is a list of optional optimizations to switch on by name, and
+    ``disabled_optimizer_rules`` a list to switch off. ``WeightedRecursiveWalks`` and
+    ``TopKBoundaryFlatten`` are on by default; the others are off. ``["TimeRespectingOrderedSteps"]`` makes searches for paths whose relationship
     times increase skip relationships that cannot continue a path, which pays on graphs where
     some nodes have many relationships. ``["GeneratedTopK"]`` compiles the sorting step of
     ``ORDER BY ... LIMIT`` queries when ``codegen`` compiles; it is not faster yet.
@@ -44,6 +45,15 @@ class Database:
     lets a pattern such as ``-[:knows*1..2]-`` return each reached node once per length instead
     of once per route, when the query only counts distinct values or returns ``DISTINCT`` rows;
     it pays when many routes lead to the same node, such as friends of friends.
+    ``["WeightedRecursiveWalks"]`` lets such a pattern return each reached node once per length
+    together with its number of routes, which counts, sums and sorts use as that many rows; it
+    pays when many routes lead to the same node and the query counts rows or sorts with a
+    ``LIMIT``, such as the most recent posts of friends of friends.
+    ``["DegreeCounts"]`` counts the relationships of each node from stored list sizes instead of
+    reading every related node, when the query only counts or groups by the first node, such as
+    ``MATCH (p:Person)<-[:hasCreator]-(c) RETURN p.name, count(*)``.
+    ``["TopKBoundaryFlatten"]`` skips rows that cannot reach a top-k result before joins repeat
+    them, such as the newest comments of friends ordered by date with ``LIMIT``.
     ``spill_dir`` is a directory for temporary files that queries may write when they need
     more memory than allowed; it is created if missing, and without it such a query fails.
     ``max_spill`` limits the disk space of those files, as bytes or a size such as ``"4G"``,
@@ -65,6 +75,7 @@ class Database:
         threads: int | None = None,
         codegen: str | None = None,
         optimizer_rules: list[str] | None = None,
+        disabled_optimizer_rules: list[str] | None = None,
         spill_dir: str | os.PathLike[str] | None = None,
         max_spill: int | str | None = None,
     ) -> None:
@@ -77,14 +88,21 @@ class Database:
                 "LBJ-python-invalid-argument",
                 f"codegen {codegen!r} is not one of {', '.join(CODEGEN_MODES)}",
             )
-        rules = _rule_names(optimizer_rules)
+        rules = _rule_names(optimizer_rules, "optimizer_rules")
+        disabled = _rule_names(disabled_optimizer_rules, "disabled_optimizer_rules")
+        for name in rules:
+            if name in disabled:
+                raise Ladybug4jError(
+                    "LBJ-python-invalid-argument",
+                    f"optimizer rule {name!r} is both in optimizer_rules and disabled_optimizer_rules",
+                )
         spill_path, spill_quota = _spill_options(spill_dir, max_spill)
         self._path = os.fspath(path)
         self._lock = threading.Lock()
         self._connections: weakref.WeakSet[object] = weakref.WeakSet()
         _jvm.ensure_started()
         known = _bridge.opt_in_optimizer_rules()
-        for name in rules:
+        for name in rules + disabled:
             if name not in known:
                 raise Ladybug4jError(
                     "LBJ-python-invalid-argument",
@@ -96,6 +114,7 @@ class Database:
             0 if threads is None else threads,
             codegen.upper() if codegen is not None else _bridge.default_codegen_mode(),
             rules,
+            disabled,
             spill_path,
             spill_quota,
         )
@@ -233,21 +252,17 @@ def _spill_options(
     return path, parse_size(max_spill, "max_spill")
 
 
-def _rule_names(optimizer_rules: object) -> list[str]:
-    if optimizer_rules is None:
+def _rule_names(names: object, option: str) -> list[str]:
+    if names is None:
         return []
-    if not isinstance(optimizer_rules, (list, tuple)) or not all(
-        isinstance(name, str) for name in optimizer_rules
-    ):
+    if not isinstance(names, (list, tuple)) or not all(isinstance(name, str) for name in names):
         raise Ladybug4jError(
             "LBJ-python-invalid-argument",
-            f"optimizer_rules must be None or a list of rule names, got {optimizer_rules!r}",
+            f"{option} must be None or a list of rule names, got {names!r}",
         )
-    if len(set(optimizer_rules)) != len(optimizer_rules):
-        raise Ladybug4jError(
-            "LBJ-python-invalid-argument", f"optimizer_rules names a rule twice: {optimizer_rules!r}"
-        )
-    return list(optimizer_rules)
+    if len(set(names)) != len(names):
+        raise Ladybug4jError("LBJ-python-invalid-argument", f"{option} names a rule twice: {names!r}")
+    return list(names)
 
 
 def _close_session(session: _bridge.Session) -> None:

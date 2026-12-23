@@ -33,6 +33,7 @@ class ArrowJniLoadFailureTest {
                   0,
                   "EAGER",
                   new String[0],
+                  new String[0],
                   "",
                   0L);
           Arena arena = Arena.ofConfined()) {

@@ -2678,3 +2678,121 @@ Scope: AWS c7i.4xlarge host A, C1E and C6 disabled, LSQB SF1, interpreted, warm,
 | q7 | 1.00 | 1.01 | 1.33 | 1.58 |
 | q8 | 1.00 | 1.00 | 1.87 | 1.88 |
 | q9 | 1.00 | 0.99 | 1.21 | 1.22 |
+
+### 071 — weighted recursive walks, LDBC-shaped SF1 (2026-12-22)
+Scope: AWS c7i.4xlarge, Xeon 8488C, C1E and C6 disabled, warm, 4 interleaved rounds, medians of per-fork medians in ms, one session per host; host B 1 worker (noise twin 0.99, 0.93-1.01), host C 4 workers.
+
+| query | 1w off | 1w on | on/off | on/native | 4w off | 4w on | on/off | on/native |
+|---|---|---|---|---|---|---|---|---|
+| ic03 | 587 | 377 | 0.64 | 1.65 | 184 | 119 | 0.65 | 0.93 |
+| ic05 | 7972 | 7767 | 0.97 | 2.10 | 2201 | 2180 | 0.99 | 2.02 |
+| ic06 | 4373 | 1829 | 0.42 | 0.86 | 1499 | 695 | 0.46 | 1.08 |
+| ic09 | 9559 | 8390 | 0.88 (noisy) | 1.65 | 2492 | 2495 | 1.00 | 1.69 |
+
+### 072 — small-build queries, page-count cache (2026-12-22)
+Scope: AWS c7i.4xlarge host C, Xeon 8488C, C1E and C6 disabled, LDBC SF1 regression, interpreted, warm, 4 interleaved rounds, medians of per-fork medians, head (page-count cache) / base, noise twin at 1 worker 0.98-1.02.
+
+| query | native ms | head ms (1w) | head/base 1w | head/base 8w |
+|---|---|---|---|---|
+| q04 | 0.168 | 0.244 | 0.98 | 1.00 |
+| q06 | 0.431 | 0.493 | 1.02 | 0.99 |
+| q25 | 0.262 | 0.311 | 0.98 | 1.02 |
+| q29 | 0.103 | 0.207 | 0.98 | 1.01 |
+| q02 | 0.531 | 0.631 | 1.07 (spread 1.17) | 1.00 |
+| q12 | 10.10 | 3.50 | 0.99 | 0.97 |
+| q16 | 0.210 | 0.372 | 0.99 | 1.00 |
+| q18 | 0.720 | 0.804 | 1.02 | 1.01 |
+
+### 073 — integer key windows (2026-12-22)
+Scope: AWS c7i.4xlarge, Xeon 8488C, C1E and C6 disabled, warm, 4 interleaved rounds, medians of per-fork medians, one session per host; host B 1 worker (noise twin 0.98-1.03), host C 8 workers; head / base (git HEAD without 071-080).
+
+| query | key | 1 worker | 8 workers |
+|---|---|---|---|
+| LDBC-shaped SF1 bi01 | `INT32` in a window | 0.73 (55.8 to 40.7 ms) | 0.82 (6.93 to 5.70 ms) |
+| temporal-medium a01, a03, a08 (+ controls) | `INT64` wider than a window | 1.00-1.01 | 0.98-1.07 (spread up to 1.12) |
+| scenario-medium edge-group-channel / city | `INT8` / `STRING` | 1.01 / 1.00 | 1.01 / 1.00 |
+| types-medium nine payload types | `INT8` | 0.95-1.02 | 0.98-1.04 |
+
+### 075 — degree counts, LDBC-shaped SF1 (2026-12-22)
+Scope: AWS c7i.4xlarge, Xeon 8488C, C1E and C6 disabled, warm, 4 interleaved rounds, medians of per-fork medians in ms, one session per host; host A, 1 and 4 workers, noise twin 1.00 (0.99-1.01).
+
+| query | 1w off | 1w on | on/off | on/native | 4w off | 4w on | on/off | on/native |
+|---|---|---|---|---|---|---|---|---|
+| bi03 | 11.59 | 4.85 | 0.42 | 1.21 | 5.15 | 2.70 | 0.52 | 1.50 |
+| bi02, bi05, bi06, ic04, ic07 | | | 0.99-1.01 | | | | 0.99-1.01 | |
+
+### 077 — LSQB SF1 q5 with and without its end-inequality filter (2026-12-22)
+Scope: AWS c7i.4xlarge, Xeon 8488C, C1E and C6 disabled, warm, 4 interleaved rounds, medians of per-fork medians in ms, one session per host; host C.
+
+| query | eager 1w | interpreted 1w | eager 8w | interpreted 8w |
+|---|---|---|---|---|
+| q5 | 3,986 | 3,768 | 511 | 481 |
+| q5 without the filter (`COUNT_EXTEND_CHAIN`) | 218 | 222 | 52.4 | 52.5 |
+
+### 079 — top-k boundary flatten (2026-12-22)
+Scope: AWS c7i.4xlarge, Xeon 8488C, C1E and C6 disabled, warm, 4 interleaved rounds, medians of per-fork medians in ms, one session per host; host A (gate, noise twin 0.99, 0.96-1.00) and host C (bound), LDBC-shaped SF1 and scenario-medium, 1 and 4 workers.
+
+| query | workers | native | off | boundary | on/off | on/native | boundary + weighted walks |
+|---|---|---|---|---|---|---|---|
+| ic09 | 1 | 4972 | 8985 | 608 | 0.07 | 0.12 | 754 |
+| ic09 | 4 | 1475 | 2378 | 383 | 0.16 | 0.26 | 401 |
+| ic02 | 1 | 15.10 | 22.19 | 13.98 | 0.63 | 0.93 | 13.87 |
+| ic02 | 4 | 5.36 | 9.95 | 9.95 | 1.00 | 1.86 | 10.04 |
+| ic08 | 1 | 0.511 | 0.845 | 0.850 | 1.01 | 1.66 | 0.842 |
+| hub-topk | 1 | 1523 | 808 | 380 | 0.47 | 0.25 | |
+| hub-topk | 4 | 579 | 199 | 108 | 0.54 | 0.19 | |
+
+Bound (host C): ic09 with `c.creationDate >=` its final 20th key as a predicate: 21.3 ms (1 worker), 7.7 ms (4 workers).
+
+### 080 — per-operator cost units, LDBC and LSQB SF1 (2026-12-22)
+Scope: AWS c7i.4xlarge host B, Xeon 8488C, C1E and C6 disabled, 1 worker, interpreted, warm, one profiled run per query after 1-2 runs, 57 queries; self time per unit, instances with at least 1 ms self time.
+
+| operator and unit | instances | median ns | p90/p10 |
+|---|---|---|---|
+| probe per probe row | 33 | 624 | 367 |
+| probe per output row | 33 | 210 | 46 |
+| probe per (probe + output rows + bytes copied / 8) | 33 | 41 | 9 |
+| probe per batch | 33 | 423 | 4 |
+| build per build row | 29 | 401 | 50 |
+| build per join-table byte | 29 | 2.5 | 12 |
+| extension per input + output row | 53 | 31 | 105 |
+| extension per batch | 53 | 605 | 31 |
+
+Query-time prediction (summed self time): native weights with one scale median miss 3.30x (18/55 within 2x); per-type row constants leave-one-out 3.34x (16/55); queries of 20 ms or more 2.33x and 2.00x (10 and 11 of 22).
+
+### 078 — fixed-width nested writes, scenario-medium (2026-12-22)
+Scope: AWS c7i.4xlarge host C, Xeon 8488C, C1E and C6 disabled, warm, 4 interleaved rounds, medians of per-fork medians in ms, head / base (both writers at git HEAD), noise twin 0.99-1.00.
+
+| query | native | eager head | eager base | interpreted head | interpreted base | 8w head/base |
+|---|---|---|---|---|---|---|
+| fuse-struct-output | 18.2 | 57.2 | 115 | 57.2 | 117 | 0.49 |
+| fuse-list-output | 52.2 | 68.3 | 137 | 69.4 | 139 | 0.51 |
+| fuse-string-output | 227 | 222 | 220 | 222 | 223 | 1.00 |
+| fuse-repeated-call | 42.0 | 41.9 | 41.8 | 30.4 | 29.9 | 0.99 |
+| fuse-partial-regex | 102 | 288 | 289 | 291 | 290 | 1.00 |
+
+### 074 — counting a relationship table from CSR list lengths (2026-12-22)
+Scope: AWS c7i (Xeon 8488C), C1E and C6 disabled, warm, 4 rounds, LSQB and LDBC SF1, interpreted, 1 worker (cpus 2-3) and 8 workers (cpus 2-9); base = tree before 074, same session; noise cell 0.98-1.02. Medians in ms.
+
+| query | native t1 | base t1 | head t1 | head/base t1 | head/base t8 | head/native t8 |
+|---|---|---|---|---|---|---|
+| lsqb Comment replyOf Message | 2.21 | 12.37 | 1.72 | 0.14 | 0.22 | 0.18 |
+| ldbc replyOfPost | 0.512 | 3.91 | 1.00 | 0.26 | 0.42 | 0.56 |
+| lsqb knows | 0.010 | 0.121 | 0.089 | 0.74 | 0.94 | 13.41 |
+| lsqb Message hasTag Tag | 0.013 | 0.145 | 0.100 | 0.69 | 0.94 | 11.17 |
+| ldbc postHasTag | 0.013 | 0.145 | 0.097 | 0.67 | 0.93 | 11.26 |
+| floor `RETURN 1` | 0.005 | 0.054 | 0.054 | 1.00 | 0.96-1.01 | 11.6-11.7 |
+
+### 101 — weighted walks and top-k boundaries on by default (2026-12-23)
+Scope: AWS c7i host B (Xeon 8488C), C1E and C6 disabled, warm, 4 rounds, LDBC-shaped SF1 (plan-changed queries + ic04) and scenario medium (hub-topk + hub-sparse), interpreted, 1 worker (cpus 2-3) and 8 (cpus 2-9); noise 0.98-1.01. Medians in ms.
+
+| query | native t1 | off t1 | on t1 | on/off t1 | native t8 | off t8 | on t8 | on/off t8 |
+|---|---|---|---|---|---|---|---|---|
+| ic01 | 368 | 31.00 | 14.15 | 0.46 | 155 | 8.81 | 5.28 | 0.60 |
+| ic02 | 15.28 | 22.82 | 14.22 | 0.62 | 4.06 | 7.63 | 7.65 | 1.00 |
+| ic03 | 231 | 587 | 376 | 0.64 | 124 | 114.8 | 75.1 | 0.65 |
+| ic05 | 3,681 | 8,004 | 7,689 | 0.96 | 595 | 1,166 | 1,157 | 0.99 |
+| ic06 | 2,120 | 4,369 | 1,808 | 0.41 | 424 | 966.5 | 339.8 | 0.35 |
+| ic09 | 5,039 | 8,902 | 611 | 0.07 | 901 | 1,360 | 350 | 0.26 |
+| ic11 | 12.60 | 13.44 | 9.26 | 0.69 | 10.99 | 5.69 | 5.20 | 0.91 |
+| hub-topk | 1,562 | 847 | 397 | 0.47 | 432 | 113.6 | 67.6 | 0.60 |

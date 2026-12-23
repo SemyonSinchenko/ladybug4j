@@ -29,6 +29,14 @@ open:
   share per query; later the same cells with C3, C7, C45 and C46 switched on.
 - **JMH micro for the hub ladder** (kernel, fused stage, fused decode) before end-to-end cells, as 006 proposed.
 - **Later families:** spatial predicates (028) and Parquet-backed graphs (022).
+- **Eager aggregation below a reducing join** (from change 076, 2026-12-22): no committed suite has a decomposable
+  aggregate (count, sum, min, max) whose keys and arguments come from one side of a join that discards most of that
+  side's rows (076 design D1 classifies every aggregate fed by a hash-join probe in the LDBC suites). Over graph
+  joins the planner starts from a selective side and extends from it, so a reducing join rarely remains; the shape
+  appears when the selective side is joined on a value, not an edge (value-keyed joins, 027), or when the selective
+  side is reached through a hub the planner must expand. A scenario query of that shape, at a scale where the join
+  keeps a small share of the groups; then 076's upper bound (a hand-written pre-aggregated plan) against the
+  default sequence and native.
 
 ## What Changes
 

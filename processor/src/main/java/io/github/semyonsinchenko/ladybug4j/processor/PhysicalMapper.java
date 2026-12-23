@@ -41,6 +41,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.FactorizationGroup;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative;
 import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
 import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
 import io.github.semyonsinchenko.ladybug4j.planner.PrimaryKeyScan;
@@ -51,6 +52,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskKeyType;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargetType;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargets;
 import io.github.semyonsinchenko.ladybug4j.planner.SipDependency;
+import io.github.semyonsinchenko.ladybug4j.planner.WalkRows;
 import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicate;
 import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicateSet;
 import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
@@ -1401,7 +1403,8 @@ public final class PhysicalMapper {
                 nextId(),
                 child,
                 flatten.groupPos(),
-                PipelineLayout.groupsInScope(flatten.schema())));
+                PipelineLayout.groupsInScope(flatten.schema()),
+                topKBoundarySlot(flatten, layout)));
       }
       case LogicalOperator.Limit limit -> limit(limit, layout);
       case LogicalOperator.MultiplicityReducer reducer -> {
@@ -1580,9 +1583,15 @@ public final class PhysicalMapper {
               candidate.table(), candidate.direction(), candidate.boundTableId(), columns));
     }
     List<ScanPredicates.Candidate> candidates = scanPredicates.getOrDefault(extend, List.of());
-    scans = withTemporalAdjacency(extend, scans, candidates);
+    // A degree count reads list lengths only; an owned predicate needs the decoded rows.
+    boolean degreesOnly =
+        candidates.isEmpty()
+            && extend.alternatives().stream()
+                .anyMatch(PhysicalAlternative.DegreeCountCandidate.class::isInstance);
+    scans = degreesOnly ? scans : withTemporalAdjacency(extend, scans, candidates);
     boolean splitsLists =
-        plan != null
+        !degreesOnly
+            && plan != null
             && plan.estimatedCardinality(extend) >= LIST_SPLIT_MIN_ESTIMATE
             && scans.stream().allMatch(scan -> scan.adjacency() == null);
     ScanRelTable physical =
@@ -1600,7 +1609,8 @@ public final class PhysicalMapper {
                 flattensBound,
                 layout.flatChunks(extend.schema()),
                 storage.temporalAdjacency(),
-                splitsLists));
+                splitsLists,
+                degreesOnly));
     for (ScanPredicates.Candidate owned : physical.scanPredicates().ordered()) {
       ownedFilters.add(candidateFilters.get(owned));
     }
@@ -1892,6 +1902,16 @@ public final class PhysicalMapper {
     boolean reversePath =
         recursive.trackPath()
             && !recursive.rel().leftNodeName().equals(recursive.boundNode().uniqueName());
+    boolean weighted = recursive.walkRows() == WalkRows.WEIGHTED;
+    List<String> names = prepared.names();
+    List<VectorLayout> layouts = prepared.layouts();
+    if (weighted) {
+      // The walk count is a stored column the scan turns into multiplicity, never an output.
+      names = new ArrayList<>(names);
+      names.add("_WALKS");
+      layouts = new ArrayList<>(layouts);
+      layouts.add(VectorLayout.fixedWidth(8, false));
+    }
     RecursiveExtend physical =
         register(
             new RecursiveExtend(
@@ -1912,12 +1932,17 @@ public final class PhysicalMapper {
                 reversePath,
                 prepared.semantic(),
                 prepared.stepPredicates(),
-                prepared.names(),
-                prepared.layouts(),
-                prepared.description() + (recursive.distinctWalks() ? " distinct-walks" : ""),
+                names,
+                layouts,
+                prepared.description()
+                    + switch (recursive.walkRows()) {
+                      case EVERY_WALK -> "";
+                      case DISTINCT -> " distinct-walks";
+                      case WEIGHTED -> " weighted-walks";
+                    },
                 prepared.timeRespecting(),
                 prepared.shortest(),
-                recursive.distinctWalks()));
+                recursive.walkRows()));
     mappedTargets.put(recursive, physical);
     sinkLayouts.put(physical, layout);
     if (recursive.nodePredicateChild().isPresent()) {
@@ -1926,12 +1951,11 @@ public final class PhysicalMapper {
       PhysicalOperator childSink = build(child, childLayout);
       iterativeDependencies.put(physical, childSink);
     }
+    int[] scope = PipelineLayout.groupsInScope(recursive.schema());
     return register(
-        new FactorizedTableScan(
-            nextId(),
-            physical,
-            bound.chunkPosition(),
-            PipelineLayout.groupsInScope(recursive.schema())));
+        weighted
+            ? FactorizedTableScan.weighted(nextId(), physical, bound.chunkPosition(), scope)
+            : new FactorizedTableScan(nextId(), physical, bound.chunkPosition(), scope));
   }
 
   /**
@@ -2422,6 +2446,22 @@ public final class PhysicalMapper {
     // A masker ending its own subtree, as the node-predicate child's does, is a pipeline sink.
     sinkLayouts.put(physical, layout);
     return physical;
+  }
+
+  /**
+   * The vector of a flatten's top-k boundary key in its flattened chunk, or -1 without one. The
+   * logical flatten guarantees the key is in its group, which is the flattened chunk.
+   */
+  private static int topKBoundarySlot(LogicalOperator.Flatten flatten, PipelineLayout layout) {
+    if (flatten.topKBoundaryKey() == null) {
+      return -1;
+    }
+    DataPos key = layout.position(flatten.topKBoundaryKey());
+    if (key.chunkPosition() != flatten.groupPos()) {
+      throw new IllegalStateException(
+          "top-k boundary key " + flatten.topKBoundaryKey().render() + " outside its flatten");
+    }
+    return key.vectorPosition();
   }
 
   private PhysicalOperator projection(

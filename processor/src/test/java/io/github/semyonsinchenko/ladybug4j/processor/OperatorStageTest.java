@@ -156,8 +156,9 @@ class OperatorStageTest {
 
   private static Source source() {
     List<Object[]> rows = new ArrayList<>();
+    // Keys a million apart span more than a small-domain window, so every batch hashes.
     for (long v = 0; v < 50; v++) {
-      rows.add(row(v % 7 == 0 ? null : v % 13, v));
+      rows.add(row(v % 7 == 0 ? null : v % 13 * 1_000_000, v));
     }
     return new Source(
             0,

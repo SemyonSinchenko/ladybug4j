@@ -415,6 +415,25 @@ final class InMemoryRelTableScan implements RelTableScan {
     }
   }
 
+  @Override
+  public long count(long start, long endExclusive) {
+    if (start < 0 || endExclusive < start || endExclusive > adjacency.boundRows) {
+      throw new FormatException(
+          "count range [" + start + ", " + endExclusive + ") leaves the bound table");
+    }
+    boolean masked = mask != null && mask.isEnabled();
+    long total = 0;
+    for (long row = adjacency.listStart[(int) start];
+        row < adjacency.listStart[(int) endExclusive];
+        row++) {
+      if (!table.isDeleted(adjacency.edges[(int) row])
+          && (!masked || mask.isMasked(adjacency.neighbors[(int) row]))) {
+        total++;
+      }
+    }
+    return total;
+  }
+
   /** {@code RelTableScanState.expandRange} over the heap CSR. */
   private boolean expandRange(VectorView neighbors) {
     long[] positions = window.positions();

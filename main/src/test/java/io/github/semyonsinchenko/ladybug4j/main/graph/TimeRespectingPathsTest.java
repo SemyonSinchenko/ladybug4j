@@ -830,7 +830,7 @@ class TimeRespectingPathsTest {
 
   /** The default sequence with the opt-in rule {@code TimeRespectingOrderedSteps}. */
   private static final PassSequence ORDERED =
-      OptimizerRules.of(List.of("TimeRespectingOrderedSteps"), List.of()).sequence();
+      OptimizerRules.only(List.of("TimeRespectingOrderedSteps")).sequence();
 
   /** Node 0 reaches the hub 1 at 1950 h; the hub has 2000 edges at 0..1999 h. */
   private static InMemoryTables hub() {

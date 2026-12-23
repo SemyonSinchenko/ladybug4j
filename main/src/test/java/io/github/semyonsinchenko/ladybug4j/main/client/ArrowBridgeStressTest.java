@@ -371,6 +371,7 @@ class ArrowBridgeStressTest {
               0,
               "EAGER",
               new String[0],
+              new String[0],
               "",
               0L);
       long handle = session.prepare(BULK_QUERY, 0);

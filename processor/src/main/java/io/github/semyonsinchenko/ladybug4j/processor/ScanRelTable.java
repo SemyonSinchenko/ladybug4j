@@ -1,6 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -158,6 +161,10 @@ public final class ScanRelTable implements PredicateScan {
   private final Set<Integer> flatChunks;
   private final TemporalAdjacencyStore adjacencyStore;
   private final boolean splitsLists;
+
+  /** Whether the extend carries each bound node's degree as multiplicity; see the constructor. */
+  private final boolean degreesOnly;
+
   private final int hash;
 
   ScanRelTable(
@@ -265,6 +272,7 @@ public final class ScanRelTable implements PredicateScan {
         flattensBound,
         flatChunks,
         adjacencyStore,
+        false,
         false);
   }
 
@@ -273,7 +281,11 @@ public final class ScanRelTable implements PredicateScan {
    * database's temporal adjacencies; the store may be {@code null} only when no scan plans one.
    * With {@code splitsLists}, as the first expanding operator of its pipeline after a node scan, it
    * expands the list slice of each morsel the scan hands out (see {@link #splitsLists}); no scan of
-   * it may plan a temporal adjacency then.
+   * it may plan a temporal adjacency then. With {@code degreesOnly}, nothing above reads the
+   * neighbour group: each bound node with neighbours is one batch whose neighbour group holds one
+   * undecoded row and whose multiplicity is multiplied by the node's visible degree, the sum over
+   * its scans read from list lengths (see {@link RelTableScan#degrees}); such an extend owns no
+   * predicate, splits no list and reads no temporal adjacency.
    */
   ScanRelTable(
       int id,
@@ -288,8 +300,17 @@ public final class ScanRelTable implements PredicateScan {
       boolean flattensBound,
       Set<Integer> flatChunks,
       TemporalAdjacencyStore adjacencyStore,
-      boolean splitsLists) {
+      boolean splitsLists,
+      boolean degreesOnly) {
+    if (degreesOnly && (splitsLists || !scanPredicates.isEmpty())) {
+      throw new IllegalArgumentException(
+          "extend " + relName + " reads degrees only; it owns no predicate and splits no list");
+    }
     for (RelScan scan : scans) {
+      if (scan.adjacency() != null && degreesOnly) {
+        throw new IllegalArgumentException(
+            "extend " + relName + " reads degrees only and plans a temporal adjacency");
+      }
       if (scan.adjacency() != null && adjacencyStore == null) {
         throw new IllegalArgumentException(
             "extend " + relName + " plans a temporal adjacency without a store");
@@ -300,6 +321,7 @@ public final class ScanRelTable implements PredicateScan {
       }
     }
     this.splitsLists = splitsLists;
+    this.degreesOnly = degreesOnly;
     this.adjacencyStore = adjacencyStore;
     this.id = id;
     this.flatChunks = Set.copyOf(flatChunks);
@@ -368,6 +390,7 @@ public final class ScanRelTable implements PredicateScan {
         + scanPredicates.describe("predicates")
         + adjacencyDescription()
         + (flattensBound ? " flatBound" : "")
+        + (degreesOnly ? " degrees" : "")
         + " out=chunk "
         + chunkPosition;
   }
@@ -528,6 +551,13 @@ public final class ScanRelTable implements PredicateScan {
     // The list slice the scans expand, that of the current morsel, when this is the pipeline's
     // list-splitting extend (slicesLists); whole lists otherwise.
     private final boolean slicesLists;
+
+    // Degree protocol (degreesOnly): the input batch's multiplicity, the degrees of the saved
+    // bound batch's positions, and the list-length scratch of one vector of offsets.
+    private long inputMultiplicity = 1;
+    private long[] boundDegrees = new long[0];
+    private final java.lang.foreign.MemorySegment degreeScratch;
+    private final ScratchBuffers.Allocation degreeScratchAllocation;
     private int listSlice;
     private int listSlices = 1;
     private long listSliceRows = Long.MAX_VALUE;
@@ -548,6 +578,13 @@ public final class ScanRelTable implements PredicateScan {
       this.windowed = flattensBound && scans.size() == 1;
       this.slicesLists = splitsLists && worker.pipeline().slicesListsOf(ScanRelTable.this);
       this.savedBound = flattensBound ? new SavedSelection(boundChunk.capacity()) : null;
+      this.degreeScratchAllocation =
+          degreesOnly
+              ? ScratchBuffers.allocate(
+                  (long) boundChunk.capacity() * Long.BYTES, worker.governor(), worker.scope())
+              : null;
+      this.degreeScratch =
+          degreesOnly ? degreeScratchAllocation.segment() : java.lang.foreign.MemorySegment.NULL;
       if (flattensBound) {
         // Operators above are created after this point and bind the bound group as flat.
         boundChunk.setFlatSingleValue(0);
@@ -618,7 +655,122 @@ public final class ScanRelTable implements PredicateScan {
 
     @Override
     boolean next() {
+      if (degreesOnly) {
+        return nextDegree();
+      }
       return windowed ? nextWindowed() : nextPerBoundNode();
+    }
+
+    /**
+     * The degree protocol ({@code degreesOnly}): the next bound node with neighbours, its neighbour
+     * group one undecoded row and the batch multiplicity the input's times its degree. The input's
+     * multiplicity is restored before every pull, so the child never sees a multiplied one.
+     */
+    private boolean nextDegree() {
+      while (true) {
+        int position;
+        long degree;
+        if (flattensBound) {
+          if (boundIndex == boundSize) {
+            worker.resultSet().setMultiplicity(inputMultiplicity);
+            if (!pullBoundBatch()) {
+              return false;
+            }
+            inputMultiplicity = worker.resultSet().multiplicity();
+            readBoundDegrees();
+          }
+          degree = boundDegrees[boundIndex];
+          position = savedBound.position(boundIndex++);
+          if (degree == 0) {
+            continue;
+          }
+          boundChunk.setFlatSingleValue(position);
+          boundChunk.setCount(1);
+          profile.add(QueryProfile.Metric.FLATTENED_ROWS, operatorId, 1);
+        } else {
+          worker.resultSet().setMultiplicity(inputMultiplicity);
+          if (!input.getNextTuple()) {
+            return false;
+          }
+          inputMultiplicity = worker.resultSet().multiplicity();
+          position = firstSelected(boundChunk.state().selection());
+          degree = degreeAt(position);
+          if (degree == 0) {
+            continue;
+          }
+        }
+        output.reset(1);
+        worker.resultSet().setMultiplicity(Math.multiplyExact(inputMultiplicity, degree));
+        profile.add(QueryProfile.Metric.EXPANSIONS, operatorId, degree);
+        profile.add(
+            QueryProfile.Metric.OUTPUT_ROWS,
+            operatorId,
+            SelectionEdits.tupleCount(chunks, outputScope, worker.resultSet().multiplicity()));
+        return true;
+      }
+    }
+
+    /**
+     * The degrees of the saved bound batch's positions into {@link #boundDegrees}: one list-length
+     * read over the batch's offset span when it fits a vector and every node is of one table, else
+     * one read per node.
+     */
+    private void readBoundDegrees() {
+      boundDegrees = HeapScratch.ensure(boundDegrees, boundSize, boundChunk.capacity());
+      long first = Long.MAX_VALUE;
+      long last = -1;
+      long table = -1;
+      boolean oneTable = true;
+      for (int i = 0; i < boundSize; i++) {
+        int position = savedBound.position(i);
+        if (boundIds.mayHaveNulls() && boundIds.isNull(position)) {
+          oneTable = false;
+          continue;
+        }
+        long offset = boundIds.offsetAt(position);
+        long nodeTable = boundIds.tableIdAt(position);
+        oneTable &= table < 0 || nodeTable == table;
+        table = nodeTable;
+        first = Math.min(first, offset);
+        last = Math.max(last, offset);
+      }
+      if (!oneTable || last < 0 || last - first >= degreeScratch.byteSize() / Long.BYTES) {
+        for (int i = 0; i < boundSize; i++) {
+          boundDegrees[i] = degreeAt(savedBound.position(i));
+        }
+        return;
+      }
+      int span = (int) (last - first + 1);
+      Arrays.fill(boundDegrees, 0, boundSize, 0L);
+      for (int s = 0; s < states.length; s++) {
+        if (scans.get(s).boundTableId() != table) {
+          continue;
+        }
+        states[s].degrees(first, span, degreeScratch);
+        for (int i = 0; i < boundSize; i++) {
+          long offset = boundIds.offsetAt(savedBound.position(i));
+          boundDegrees[i] =
+              Math.addExact(
+                  boundDegrees[i], degreeScratch.getAtIndex(NativeLayouts.LE_LONG, offset - first));
+        }
+      }
+    }
+
+    /** The visible degree of the bound node at {@code position} over every applicable scan. */
+    private long degreeAt(int position) {
+      if (boundIds.mayHaveNulls() && boundIds.isNull(position)) {
+        return 0;
+      }
+      long table = boundIds.tableIdAt(position);
+      long offset = boundIds.offsetAt(position);
+      long degree = 0;
+      for (int s = 0; s < states.length; s++) {
+        if (scans.get(s).boundTableId() == table) {
+          states[s].degrees(offset, 1, degreeScratch);
+          degree = Math.addExact(degree, degreeScratch.getAtIndex(NativeLayouts.LE_LONG, 0));
+        }
+      }
+      return degree;
     }
 
     /**
@@ -816,6 +968,10 @@ public final class ScanRelTable implements PredicateScan {
       }
       if (predicateFilter != null) {
         failure = Cleanup.close(predicateFilter, failure);
+      }
+      if (degreeScratchAllocation != null) {
+        failure = Cleanup.close(degreeScratchAllocation.lease(), failure);
+        failure = Cleanup.close(degreeScratchAllocation.owner(), failure);
       }
       if (failure != null) {
         throw failure;

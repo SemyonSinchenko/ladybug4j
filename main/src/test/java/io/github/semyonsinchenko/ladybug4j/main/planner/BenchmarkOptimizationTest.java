@@ -45,7 +45,7 @@ import org.junit.jupiter.api.TestFactory;
 class BenchmarkOptimizationTest {
 
   private static final PassSequence EVERY_OPT_IN_RULE =
-      OptimizerRules.of(OptimizerRules.builtInOptInNames(), List.of()).sequence();
+      OptimizerRules.only(OptimizerRules.builtInOptInNames()).sequence();
 
   static InMemoryGraph graph(BoundStatement statement, int query, long seed) {
     Map<String, List<Planted>> planted = PlanEquivalenceTest.planted(statement);

@@ -23,10 +23,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Grouping by one key of a small type ({@code INT8}, {@code UINT8}, {@code BOOL}) reuses each
- * worker's group handles instead of hashing (processor "Small key domains skip hashing"): the rows
- * equal those grouped by the same key widened to {@code INT64}, which hashes, with null keys,
- * selections, several workers, and a directory so small that it resets during the run.
+ * Grouping by one key of a small domain reuses each worker's group handles instead of hashing
+ * (processor "Small key domains skip hashing"): a key of a small type ({@code INT8}, {@code UINT8},
+ * {@code BOOL}), or an integer key of a wider type whose values fit a window. The rows equal those
+ * grouped by the same key cast to {@code DOUBLE}, which hashes, with null keys, selections, several
+ * workers, and a directory so small that it resets during the run; a wider key whose values do not
+ * fit the window hashes every batch after the first.
  */
 @Timeout(300)
 class KeyDomainAggregateTest {
@@ -48,13 +50,19 @@ class KeyDomainAggregateTest {
                 property("k", LogicalTypeId.INT8),
                 property("u", LogicalTypeId.UINT8),
                 property("b", LogicalTypeId.BOOL),
-                property("v", LogicalTypeId.INT64))
+                property("v", LogicalTypeId.INT64),
+                property("s", LogicalTypeId.INT16),
+                property("w", LogicalTypeId.UINT32),
+                property("i", LogicalTypeId.INT32))
             .rel("E", "X", "X");
     Object[] ids = new Object[ROWS];
     Object[] ks = new Object[ROWS];
     Object[] us = new Object[ROWS];
     Object[] bs = new Object[ROWS];
     Object[] vs = new Object[ROWS];
+    Object[] ss = new Object[ROWS];
+    Object[] ws = new Object[ROWS];
+    Object[] is = new Object[ROWS];
     for (int i = 0; i < ROWS; i++) {
       ids[i] = (long) i;
       // Every INT8 value, the extremes included, and a null key now and then.
@@ -62,6 +70,11 @@ class KeyDomainAggregateTest {
       us[i] = (long) ((i * 7) % 256);
       bs[i] = i % 13 == 0 ? null : i % 3 == 0;
       vs[i] = (long) (i % 1000) - 400;
+      // A window's worth of INT16 values around zero with nulls, UINT32 values near the type's top,
+      // and INT32 values of a range far wider than a window.
+      ss[i] = i % 89 == 0 ? null : (long) ((i * 17) % 1024 - 512);
+      ws[i] = 4_294_967_295L - (i * 13) % 700;
+      is[i] = (long) (i * 7919) % 1_000_003 - 500_000;
     }
     InMemoryTables.Builder builder =
         InMemoryTables.builder(catalog)
@@ -69,7 +82,10 @@ class KeyDomainAggregateTest {
             .column("X", "k", ks)
             .column("X", "u", us)
             .column("X", "b", bs)
-            .column("X", "v", vs);
+            .column("X", "v", vs)
+            .column("X", "s", ss)
+            .column("X", "w", ws)
+            .column("X", "i", is);
     for (int i = 0; i < ROWS; i++) {
       // Two to four neighbours each, so a source key is flat over its neighbours.
       for (int n = 0; n < 2 + i % 3; n++) {
@@ -96,7 +112,8 @@ class KeyDomainAggregateTest {
             CodegenOptions.defaults(),
             PassSequence.nativeOrder());
     long domainBatches = outcome.profile().total(QueryProfile.Metric.AGGREGATE_KEY_DOMAIN_BATCHES);
-    if (query.contains("CAST(") || query.contains("CASE ")) {
+    if (query.contains("CAST(") || query.contains("CASE ") || query.matches(".*\\bx\\.i\\b.*")) {
+      // A DOUBLE key hashes; an INT32 key of a range wider than a window gives its domain up.
       assertEquals(0, domainBatches, query);
     } else if (options.aggregateDirectorySlots() > 512) {
       // A key of a small type takes its handles from the worker's domain after the first batches,
@@ -123,7 +140,7 @@ class KeyDomainAggregateTest {
   private static void assertSameAsWidened(
       String match, String key, String filter, String aggregates) {
     String small = match + filter + " RETURN " + key + aggregates;
-    String wide = match + filter + " RETURN CAST(" + key + " AS INT64)" + aggregates;
+    String wide = match + filter + " RETURN CAST(" + key + " AS DOUBLE)" + aggregates;
     for (ExecutionOptions options :
         List.of(
             ExecutionOptions.withThreads(1),
@@ -149,6 +166,20 @@ class KeyDomainAggregateTest {
   }
 
   @Test
+  void widerIntegerKeysWithinAWindowGroupAsTheirWidenedKey() {
+    assertSameAsWidened("x.v", "");
+    assertSameAsWidened("x.s", " WHERE x.id % 7 <> 2");
+    assertSameAsWidened("x.w", "");
+    assertSameAsWidened("x.v % 50", "");
+  }
+
+  @Test
+  void anIntegerKeyWiderThanAWindowHashes() {
+    assertSameAsWidened("x.i", "");
+    assertSameAsWidened("x.i % 300000", "");
+  }
+
+  @Test
   void aSourceKeyFlatOverItsNeighboursGroupsAsItsWidenedKey() {
     String match = "MATCH (x:X)-[:E]->(y:X)";
     String aggregates = ", count(*), sum(y.v), max(y.v)";
@@ -161,7 +192,7 @@ class KeyDomainAggregateTest {
     String aggregates = ", count(*), sum(x.v)";
     String key = "x.v % 2 = 0";
     String small = "MATCH (x:X) RETURN " + key + aggregates;
-    String wide = "MATCH (x:X) RETURN CASE WHEN " + key + " THEN 1 ELSE 0 END" + aggregates;
+    String wide = "MATCH (x:X) RETURN CASE WHEN " + key + " THEN 1.0 ELSE 0.0 END" + aggregates;
     for (ExecutionOptions options :
         List.of(ExecutionOptions.withThreads(1), ExecutionOptions.withThreads(4))) {
       List<String> actual = new ArrayList<>();

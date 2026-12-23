@@ -45,7 +45,7 @@ class CountExtendTreesTest {
   private static final InMemoryStorage STORAGE = storage();
   private static final PlannerStatistics STATISTICS = InMemoryStatistics.of(STORAGE);
   private static final PassSequence RULE =
-      OptimizerRules.of(List.of("CountExtendTrees"), List.of()).sequence();
+      OptimizerRules.only(List.of("CountExtendTrees")).sequence();
 
   private static InMemoryStorage storage() {
     TestCatalog schema =

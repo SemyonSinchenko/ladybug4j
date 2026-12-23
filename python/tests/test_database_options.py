@@ -93,6 +93,9 @@ def test_opt_in_optimizer_rules(jvm):
         "AdaptiveConjunctOrder",
         "BatchFlatMatches",
         "DistinctRecursiveWalks",
+        "WeightedRecursiveWalks",
+        "DegreeCounts",
+        "TopKBoundaryFlatten",
     )
     with ladybug4j.Database(BULK_DB, optimizer_rules=["TimeRespectingOrderedSteps"]) as database:
         connection = ladybug4j.Connection(database)
@@ -102,6 +105,48 @@ def test_opt_in_optimizer_rules(jvm):
         connection = ladybug4j.Connection(database)
         assert "orderedSteps" not in connection.explain(INCREASING)
         assert connection.execute(INCREASING).get_as_arrow().equals(ordered)
+
+
+# A walk counted per row: WeightedRecursiveWalks, on by default, marks its recursive extend.
+WALK_COUNT = "MATCH (a:person)-[:knows*1..2]->(b:person) RETURN count(*)"
+
+
+def test_default_optimizer_rules_switch_off_by_name(jvm):
+    assert _bridge.default_optimizer_rules() == ("WeightedRecursiveWalks", "TopKBoundaryFlatten")
+    with ladybug4j.Database(BULK_DB) as database:
+        connection = ladybug4j.Connection(database)
+        assert "weighted-walks" in connection.explain(WALK_COUNT)
+        weighted = connection.execute(WALK_COUNT).get_as_arrow()
+    with ladybug4j.Database(BULK_DB, disabled_optimizer_rules=["WeightedRecursiveWalks"]) as database:
+        connection = ladybug4j.Connection(database)
+        assert "weighted-walks" not in connection.explain(WALK_COUNT)
+        assert connection.execute(WALK_COUNT).get_as_arrow().equals(weighted)
+
+
+@pytest.mark.parametrize(
+    "disabled",
+    [["NoSuchRule"], "TopKBoundaryFlatten", ["TopKBoundaryFlatten"] * 2],
+)
+def test_invalid_disabled_optimizer_rules_open_nothing(jvm, disabled):
+    opened = len(_jvm._open_databases)
+    with pytest.raises(ladybug4j.Ladybug4jError) as raised:
+        ladybug4j.Database(BENCHMARK_DB, disabled_optimizer_rules=disabled)
+    assert raised.value.code == "LBJ-python-invalid-argument"
+    assert "optimizer" in raised.value.message
+    assert len(_jvm._open_databases) == opened
+
+
+def test_a_rule_switched_on_and_off_opens_nothing(jvm):
+    opened = len(_jvm._open_databases)
+    with pytest.raises(ladybug4j.Ladybug4jError) as raised:
+        ladybug4j.Database(
+            BENCHMARK_DB,
+            optimizer_rules=["TopKBoundaryFlatten"],
+            disabled_optimizer_rules=["TopKBoundaryFlatten"],
+        )
+    assert raised.value.code == "LBJ-python-invalid-argument"
+    assert "both" in raised.value.message
+    assert len(_jvm._open_databases) == opened
 
 
 @pytest.mark.parametrize(

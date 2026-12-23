@@ -43,6 +43,9 @@ public final class WorkerContext {
   private int[] flattenOrders = new int[0];
   private int flattenCount;
 
+  // The top-k sink worker's boundary of this pipeline, when its top-k offers one.
+  private TopKBoundary topKBoundary;
+
   WorkerContext(
       ExecutionContext execution,
       Pipeline pipeline,
@@ -255,6 +258,16 @@ public final class WorkerContext {
    * Records the saved run of the flatten of chunk {@code chunkPosition}; called by the flatten's
    * state when it is created, after the states below it and before the states above it.
    */
+  /** Offers the pipeline's top-k sink boundary to the operators below it in this worker. */
+  void registerTopKBoundary(TopKBoundary boundary) {
+    topKBoundary = boundary;
+  }
+
+  /** The top-k sink boundary of this pipeline worker, or {@code null} when none was offered. */
+  TopKBoundary topKBoundary() {
+    return topKBoundary;
+  }
+
   void registerFlattenRun(int chunkPosition, SavedSelection run) {
     if (chunkPosition >= flattenRuns.length) {
       flattenRuns = Arrays.copyOf(flattenRuns, chunkPosition + 1);

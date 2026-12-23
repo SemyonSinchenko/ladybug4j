@@ -64,6 +64,17 @@ public interface RelTableScan extends AutoCloseable {
   void degrees(long start, int count, MemorySegment out);
 
   /**
+   * The visible relationship rows of bound nodes {@code [start, endExclusive)}, honoring this
+   * scan's neighbor mask: the sum of what {@link #degrees} would write for the range. A storage
+   * that keeps list lengths sums only them where no row of a list is hidden. Called between bound
+   * batches, never while one is being expanded.
+   *
+   * @throws io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException if the range
+   *     leaves the bound table or a header is corrupt
+   */
+  long count(long start, long endExclusive);
+
+  /**
    * Narrows every bound node's list, from the next {@link #init} on, to its list slice {@code
    * slice}: a list of {@code d} stored rows is cut into {@code n = listSlices(d, maxSlices,
    * sliceRows)} slices, and slice {@code slice} keeps positions {@code [d * slice / n, d * (slice +

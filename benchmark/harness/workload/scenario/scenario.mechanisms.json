@@ -44,5 +44,10 @@
   "node-zone-double-1e-3": "segment statistics prune node groups: DOUBLE bounds",
   "node-zone-double-5e-1": "segment statistics prune node groups: DOUBLE bounds, half the node groups",
   "node-zone-int128-1e-3": "segment statistics prune node groups: INT128 bounds",
-  "node-zone-decimal-1e-3": "segment statistics prune node groups: DECIMAL(38, 3) bounds"
+  "node-zone-decimal-1e-3": "segment statistics prune node groups: DECIMAL(38, 3) bounds",
+  "fuse-string-output": "a string-producing projection over half the nodes",
+  "fuse-list-output": "a list built per row over half the nodes",
+  "fuse-struct-output": "a struct built and read per row over half the nodes",
+  "fuse-repeated-call": "one expression in a filter and in the aggregate above it",
+  "fuse-partial-regex": "a regex beside fusable arithmetic in one filter"
 }

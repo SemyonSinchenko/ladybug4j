@@ -229,6 +229,18 @@ def queries() -> list[dict]:
         NODES + "a.seq < 200000000000000000000000 RETURN count(*), sum(a.p1)")
     add("node-zone-decimal-1e-3", zone.format("DECIMAL(38, 3)"),
         NODES + "a.level < CAST(2000 AS DECIMAL(38, 3)) RETURN count(*), sum(a.p1)")
+    # Shapes change 078 bounds (fusion candidates C24, C25, C45 and partial fusion): each keeps
+    # half the accounts and aggregates, so the result stays small and the region is the cost.
+    add("fuse-string-output", "a string-producing projection over half the nodes",
+        NODES + "a.score > 0.5 RETURN max(concat(upper(a.city), '-', a.kind))")
+    add("fuse-list-output", "a list built per row over half the nodes",
+        NODES + "a.score > 0.5 RETURN sum(size([a.p1, a.p2, a.p1 + a.p2]))")
+    add("fuse-struct-output", "a struct built and read per row over half the nodes",
+        NODES + "a.score > 0.5 RETURN sum(struct_extract({x: a.p1 * 3, y: a.p2}, 'x'))")
+    add("fuse-repeated-call", "one expression in a filter and in the aggregate above it",
+        NODES + "(a.p1 * 3 + a.p2 % 7) % 2 = 1 RETURN sum(a.p1 * 3 + a.p2 % 7)")
+    add("fuse-partial-regex", "a regex beside fusable arithmetic in one filter",
+        NODES + "a.name =~ 'a.*' AND (a.p1 * 3 + a.p2) % 7 = 0 RETURN sum(a.p8 * 3 + a.p1)")
     return result
 
 

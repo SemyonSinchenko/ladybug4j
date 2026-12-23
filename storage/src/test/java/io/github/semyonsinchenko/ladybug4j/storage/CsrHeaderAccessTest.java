@@ -261,6 +261,56 @@ class CsrHeaderAccessTest {
   }
 
   @Test
+  void aCountOverValidatedHeadersReadsOnlyLengthPages() {
+    Set<Integer> lengthPages = new HashSet<>();
+    for (int node = 0; node < headerOffsets.length; node++) {
+      lengthPages.add(pageOf(group.lengthChunk(), node, 8));
+    }
+    long expected = 0;
+    for (long length : headerLengths) {
+      expected += length;
+    }
+    // A partial range validates no whole window, so it leaves the group unmarked.
+    assertEquals(headerLengths[3] + headerLengths[4], countInNewScan(3, 5, false));
+    assertTrue(!group.headerWindowsValidated(0, headerOffsets.length));
+    assertEquals(expected, countInNewScan(0, headerOffsets.length, false));
+    assertTrue(group.headerWindowsValidated(0, headerOffsets.length));
+    // The headers passed once; a cold count now decodes lengths only.
+    assertEquals(expected, countInNewScan(0, headerOffsets.length, true));
+    assertEquals(headerLengths[3] + headerLengths[4], countInNewScan(3, 5, false));
+    TestPageCaches.coldStart(opened.cache());
+    try (RelTableScanState scan =
+        opened
+            .table()
+            .scan(
+                opened.file().acquireReadSnapshot(),
+                RelDirection.FWD,
+                List.of(0, 1, 2),
+                governor,
+                scope)) {
+      assertEquals(expected, scan.count(0, headerOffsets.length));
+      assertEquals(lengthPages.size(), scan.metrics().pagesRead());
+    }
+  }
+
+  private long countInNewScan(long start, long endExclusive, boolean coldStart) {
+    if (coldStart) {
+      TestPageCaches.coldStart(opened.cache());
+    }
+    try (RelTableScanState scan =
+        opened
+            .table()
+            .scan(
+                opened.file().acquireReadSnapshot(),
+                RelDirection.FWD,
+                List.of(0, 1, 2),
+                governor,
+                scope)) {
+      return scan.count(start, endExclusive);
+    }
+  }
+
+  @Test
   void unmaskedDegreesReadOnlyHeaderPages() {
     Set<Integer> headerPages = new HashSet<>();
     for (int node = 0; node < headerOffsets.length; node++) {

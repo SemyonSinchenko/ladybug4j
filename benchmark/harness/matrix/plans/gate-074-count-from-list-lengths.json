@@ -1,0 +1,130 @@
+{
+  "schema": "ladybug4j.matrix-plan/1",
+  "name": "gate-074-count-from-list-lengths",
+  "description": "Change 074: a whole relationship-table count sums each node group's CSR list lengths, decoding offsets and checking headers only the first time a header window is read (head), against the tree without it (base, which validates every header on every count): one-hop counts of LSQB SF1 and LDBC SF1 relationship tables and the per-query floor (RETURN 1), at 1 and 8 workers, against native, head noise twin at 1 worker, 4 rounds interleaved.",
+  "rounds": 4,
+  "windows": {
+    "warmupMin": "10s",
+    "warmupMax": "60s",
+    "runs": 10,
+    "measureMin": "5s",
+    "measureMax": "60s",
+    "forkTimeout": "900s"
+  },
+  "trees": {
+    "head": ".",
+    "base": "../l4j-074base"
+  },
+  "workloads": {
+    "lsqb": {
+      "dataset": "hf-lsqb-sf1",
+      "queries": "benchmark/harness/workload/bounds/lsqb-rel-counts.queries.json"
+    },
+    "ldbc": {
+      "dataset": "ldbc-snb-sf1",
+      "queries": "benchmark/harness/workload/bounds/ldbc-rel-counts.queries.json"
+    }
+  },
+  "cells": [
+    {
+      "workload": "lsqb",
+      "engine": "native",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "lsqb",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "lsqb",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "lsqb",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "noise"
+    },
+    {
+      "workload": "lsqb",
+      "engine": "native",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "workload": "lsqb",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "workload": "lsqb",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9",
+      "tree": "base"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "native",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "noise"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "native",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9",
+      "tree": "base"
+    }
+  ]
+}

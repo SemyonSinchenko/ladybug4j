@@ -184,6 +184,26 @@
     {
       "name": "node-zone-decimal-1e-3",
       "cypher": "MATCH (a:Account) WHERE a.level < CAST(2000 AS DECIMAL(38, 3)) RETURN count(*), sum(a.p1)"
+    },
+    {
+      "name": "fuse-string-output",
+      "cypher": "MATCH (a:Account) WHERE a.score > 0.5 RETURN max(concat(upper(a.city), '-', a.kind))"
+    },
+    {
+      "name": "fuse-list-output",
+      "cypher": "MATCH (a:Account) WHERE a.score > 0.5 RETURN sum(size([a.p1, a.p2, a.p1 + a.p2]))"
+    },
+    {
+      "name": "fuse-struct-output",
+      "cypher": "MATCH (a:Account) WHERE a.score > 0.5 RETURN sum(struct_extract({x: a.p1 * 3, y: a.p2}, 'x'))"
+    },
+    {
+      "name": "fuse-repeated-call",
+      "cypher": "MATCH (a:Account) WHERE (a.p1 * 3 + a.p2 % 7) % 2 = 1 RETURN sum(a.p1 * 3 + a.p2 % 7)"
+    },
+    {
+      "name": "fuse-partial-regex",
+      "cypher": "MATCH (a:Account) WHERE a.name =~ 'a.*' AND (a.p1 * 3 + a.p2) % 7 = 0 RETURN sum(a.p8 * 3 + a.p1)"
     }
   ]
 }

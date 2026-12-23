@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
@@ -18,9 +19,11 @@ import io.github.semyonsinchenko.ladybug4j.graph.RecursiveRun;
 import io.github.semyonsinchenko.ladybug4j.graph.TimeRespectingSearch;
 import io.github.semyonsinchenko.ladybug4j.graph.WeightedShortestSearch;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargetType;
+import io.github.semyonsinchenko.ladybug4j.planner.WalkRows;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -64,6 +67,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
   private final boolean forceEnumeration;
   // Every consumer depends on the set of rows only: emit each level entry once, not once per walk.
   private final boolean distinctWalks;
+  private final boolean weightedWalks;
   private final boolean inputNodeMasked;
   private final boolean outputNodeMasked;
   private final boolean emptyPattern;
@@ -230,13 +234,15 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         description,
         timeRespecting,
         shortest,
-        false);
+        WalkRows.EVERY_WALK);
   }
 
   /**
-   * The constructor of every form, with {@code distinctWalks}: a plain walk (not recording, not
-   * time-respecting, no shortest search) whose consumers depend on the set of its rows only emits
-   * each level entry once and runs the frontier without multiplicity.
+   * The constructor of every form, with {@code walkRows}: a plain walk (not recording, not
+   * time-respecting, no shortest search, no limit) emits each level entry once when its consumers
+   * depend on the set of its rows only ({@link WalkRows#DISTINCT}, run without multiplicity), or
+   * once with its walk count in a last {@code INT64} column of {@code layouts} ({@link
+   * WalkRows#WEIGHTED}), which the scan of its rows turns into batch multiplicity.
    */
   RecursiveExtend(
       int id,
@@ -261,10 +267,12 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       String description,
       TimeRespecting timeRespecting,
       Shortest shortest,
-      boolean distinctWalks) {
-    if (distinctWalks
+      WalkRows walkRows) {
+    if (walkRows != WalkRows.EVERY_WALK
         && (recording || forceEnumeration || timeRespecting != null || shortest != null))
       throw new IllegalArgumentException("distinct walks require a plain, non-recording walk");
+    if (walkRows == WalkRows.WEIGHTED && limit != Long.MAX_VALUE)
+      throw new IllegalArgumentException("weighted walks count every walk; they take no limit");
     if (shortest != null && (timeRespecting != null || (!recording && !emptyPattern)))
       throw new IllegalArgumentException("a shortest search records paths and is not temporal");
     if (shortest != null
@@ -278,9 +286,12 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       throw new IllegalArgumentException("timeRespecting: one value column per step");
     if (trackPath && !recording && !emptyPattern)
       throw new IllegalArgumentException("trackPath requires recording steps");
-    if (layouts.size() != (trackPath ? 5 : 3) + (shortest != null && shortest.weighted() ? 1 : 0))
+    if (layouts.size()
+        != (trackPath ? 5 : 3)
+            + (shortest != null && shortest.weighted() ? 1 : 0)
+            + (walkRows == WalkRows.WEIGHTED ? 1 : 0))
       throw new IllegalArgumentException(
-          "three output columns, five with path tracking, one more with a cost");
+          "three output columns, five with path tracking, one more with a cost or a walk count");
     if (lowerBound < 0 || upperBound < lowerBound) throw new IllegalArgumentException("bounds");
     if (limit < 0) throw new IllegalArgumentException("limit");
     if (nodeTables.length != graph.nodes().size())
@@ -299,7 +310,8 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
     this.limit = limit;
     this.recording = recording;
     this.forceEnumeration = forceEnumeration;
-    this.distinctWalks = distinctWalks;
+    this.distinctWalks = walkRows == WalkRows.DISTINCT;
+    this.weightedWalks = walkRows == WalkRows.WEIGHTED;
     this.inputNodeMasked = inputNodeMasked;
     this.outputNodeMasked = outputNodeMasked;
     this.emptyPattern = emptyPattern;
@@ -566,6 +578,8 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
     private FrontierRuntime runtime;
     private long enumerated;
     private long emitted;
+    // The walk-count order of a weighted fill batch, reused across batches.
+    private long[] weightOrder = new long[0];
     private boolean closed;
 
     RecursiveExtendShared(RecursiveExtend operator, ExecutionContext context) {
@@ -968,6 +982,13 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         if (count <= 0) break;
         frontier.reset(count);
         ValueVector ids = frontier.vector(0);
+        if (operator.weightedWalks) {
+          if (!emitWeighted(level, count, ids, multiplicities, emitter)) {
+            return emitter.stopped ? false : complete(runner);
+          }
+          from += count;
+          continue;
+        }
         for (int i = 0; i < count; i++) {
           long tableId = ids.tableIdAt(i);
           long offset = ids.offsetAt(i);
@@ -984,6 +1005,44 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       }
       emitter.flush();
       return !emitter.stopped;
+    }
+
+    /**
+     * Appends each of the {@code count} fill-batch entries once with its walk count, in ascending
+     * walk-count order, so the scan of the rows finds long runs of one count; false after a stop.
+     */
+    private boolean emitWeighted(
+        int level, int count, ValueVector ids, long[] multiplicities, Emitter emitter) {
+      long[] order = weightOrder = HeapScratch.ensure(weightOrder, count, capacity);
+      int bits = 32 - Integer.numberOfLeadingZeros(capacity);
+      long sortable = 1L << (63 - bits);
+      boolean sorted = true;
+      for (int i = 0; i < count; i++) {
+        long walks = multiplicities[i];
+        sorted &= walks < sortable;
+        order[i] = sorted ? (walks << bits) | i : i;
+      }
+      // A count too large to pack keeps the fill order: the rows are the same, the runs shorter.
+      if (sorted) {
+        Arrays.sort(order, 0, count);
+      }
+      long mask = (1L << bits) - 1;
+      for (int k = 0; k < count; k++) {
+        int i = sorted ? (int) (order[k] & mask) : k;
+        long tableId = ids.tableIdAt(i);
+        long offset = ids.offsetAt(i);
+        if (!allows(tableId, offset)) continue;
+        if (!emitter.appendWeighted(
+            runtime.sourceTableId(),
+            runtime.sourceOffset(),
+            tableId,
+            offset,
+            level,
+            multiplicities[i])) {
+          return false;
+        }
+      }
+      return true;
     }
 
     private void enumerate(LevelRunner runner, WorkerContext coordinator) {
@@ -1250,6 +1309,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
       private final VectorView bound;
       private final VectorView nbr;
       private final VectorView length;
+      private final VectorView weight;
       private int count;
 
       Emitter(MemoryGovernor governor, MemoryScope scope, LevelRunner runner) {
@@ -1269,7 +1329,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
                 VectorLayout.fixedWidth(8, false), capacity, chunk.state(), governor, scope));
         boolean track = operator.trackPath();
         boolean weighted = operator.shortest() != null && operator.shortest().weighted();
-        int columns = 3 + (track ? 2 : 0) + (weighted ? 1 : 0);
+        int columns = 3 + (track ? 2 : 0) + (weighted ? 1 : 0) + (operator.weightedWalks ? 1 : 0);
         this.views = new VectorView[columns];
         views[0] = chunk.vector(0).view();
         views[1] = chunk.vector(1).view();
@@ -1277,6 +1337,15 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         // Element lists and costs are read at each row's position in the fill batch.
         this.chunkOf = new int[columns];
         for (int c = 3; c < columns; c++) chunkOf[c] = 1;
+        if (operator.weightedWalks) {
+          // A walk count is written beside the row, like its length.
+          chunk.setVector(
+              3,
+              ValueVector.allocate(
+                  VectorLayout.fixedWidth(8, false), capacity, chunk.state(), governor, scope));
+          views[3] = chunk.vector(3).view();
+          chunkOf[3] = 0;
+        }
         this.positions =
             columns > 3
                 ? new int[][] {new int[capacity], new int[capacity]}
@@ -1286,6 +1355,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         this.bound = chunk.vector(0).openWriteView(0, capacity);
         this.nbr = chunk.vector(1).openWriteView(0, capacity);
         this.length = chunk.vector(2).openWriteView(0, capacity);
+        this.weight = operator.weightedWalks ? chunk.vector(3).openWriteView(0, capacity) : null;
       }
 
       void begin() {
@@ -1305,6 +1375,22 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
 
       boolean append(
           long boundTableId, long boundOffset, long nbrTableId, long nbrOffset, long lengthValue) {
+        return append(boundTableId, boundOffset, nbrTableId, nbrOffset, lengthValue, 0);
+      }
+
+      /** Appends one row of a weighted walk extend with its walk count; false after a stop. */
+      boolean appendWeighted(
+          long boundTableId,
+          long boundOffset,
+          long nbrTableId,
+          long nbrOffset,
+          long lengthValue,
+          long walks) {
+        if (count == capacity) {
+          flush();
+          if (stopped) return false;
+        }
+        weight.setLong(count, walks);
         return append(boundTableId, boundOffset, nbrTableId, nbrOffset, lengthValue, 0);
       }
 

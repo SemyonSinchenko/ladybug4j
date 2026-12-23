@@ -92,6 +92,18 @@ public sealed interface PhysicalAlternative {
     }
   }
 
+  /**
+   * An extension whose neighbour and relationship nothing above reads, below an aggregate: it may
+   * read each bound node's degree from list lengths and carry it as the batch multiplicity instead
+   * of decoding the neighbours.
+   */
+  record DegreeCountCandidate() implements PhysicalAlternative {
+    @Override
+    public String render() {
+      return "DegreeCount";
+    }
+  }
+
   /** A keyless count of rows or internal IDs over an unfiltered pattern: a direct count. */
   record DirectCountCandidate() implements PhysicalAlternative {
     @Override

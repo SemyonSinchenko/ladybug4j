@@ -4,7 +4,9 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
+import java.util.Arrays;
 
 /**
  * The borrowed output cursor of a structural kernel producing {@code STRUCT} values, such as {@code
@@ -29,6 +31,20 @@ public final class StructWriter implements AutoCloseable {
   private final VectorLayout layout;
   private final int idField;
   private final NestedValues copies;
+
+  /**
+   * Per field, the byte width of a flat fixed-width child (1, 2, 4, 8 or 16), whose value is copied
+   * directly into a per-batch child view; 0 for every other child, which takes the shared nested
+   * copy.
+   */
+  private final int[] fixedWidths;
+
+  /** Per field, whether the child layout carries validity. */
+  private final boolean[] nullableFields;
+
+  /** Per field, the bound child's write view for a fixed-width field; else null. */
+  private final VectorView[] fieldViews;
+
   private ValueVector target;
   private VectorView out;
   private int next;
@@ -53,6 +69,17 @@ public final class StructWriter implements AutoCloseable {
     this.layout = layout;
     this.idField = idField;
     this.copies = new NestedValues(layout, governor);
+    int fields = layout.children().size();
+    this.fixedWidths = new int[fields];
+    this.nullableFields = new boolean[fields];
+    this.fieldViews = new VectorView[fields];
+    for (int f = 0; f < fields; f++) {
+      VectorLayout child = layout.children().get(f);
+      if (child.form() == VectorLayout.Form.FIXED_WIDTH) {
+        fixedWidths[f] = child.byteWidth();
+      }
+      nullableFields[f] = child.nullable();
+    }
   }
 
   /** The {@code _ID} field of a node or relationship value, or -1 for a plain struct. */
@@ -76,6 +103,12 @@ public final class StructWriter implements AutoCloseable {
     }
     target = result;
     out = result.openWriteView(0, result.count());
+    for (int f = 0; f < fixedWidths.length; f++) {
+      if (fixedWidths[f] != 0) {
+        ValueVector child = result.child(f);
+        fieldViews[f] = child.openWriteView(0, child.count());
+      }
+    }
     next = 0;
     copiedBytes = 0;
   }
@@ -87,8 +120,40 @@ public final class StructWriter implements AutoCloseable {
 
   /** Writes field {@code field} of the struct at {@code position} from {@code source}'s row. */
   public void writeField(int field, ValueAccess source, int row, int position) {
-    copiedBytes +=
-        copies.writeChildRange(0, field, source.view(), row, 1, target.child(field), position);
+    int width = fixedWidths[field];
+    VectorView in = source.view();
+    if (width != 0
+        && in.layout().form() == VectorLayout.Form.FIXED_WIDTH
+        && in.layout().byteWidth() == width) {
+      writeFixedField(field, width, in, row, position);
+      return;
+    }
+    copiedBytes += copies.writeChildRange(0, field, in, row, 1, target.child(field), position);
+  }
+
+  /**
+   * One flat fixed-width field value, as the shared nested copy writes it: the value's bytes and,
+   * for a nullable child, the source row's validity.
+   */
+  private void writeFixedField(int field, int width, VectorView in, int row, int position) {
+    VectorView child = fieldViews[field];
+    switch (width) {
+      case 1 -> FixedWidthValues.copyVectorByte(in, row, child, position);
+      case 2 -> FixedWidthValues.copyVectorShort(in, row, child, position);
+      case 4 -> FixedWidthValues.copyVectorInt(in, row, child, position);
+      case 8 -> FixedWidthValues.copyVectorLong(in, row, child, position);
+      case 16 -> FixedWidthValues.copyVectorInt128(in, row, child, position);
+      default -> throw new IllegalStateException("fixed-width field of " + width + " bytes");
+    }
+    copiedBytes += width;
+    if (nullableFields[field]) {
+      if (in.isValid(row)) {
+        child.setValid(position);
+      } else {
+        child.setNull(position);
+      }
+      copiedBytes += 1;
+    }
   }
 
   /** Ends the struct at {@code position} as a valid value. */
@@ -107,6 +172,7 @@ public final class StructWriter implements AutoCloseable {
     fillTo(target.count());
     target = null;
     out = null;
+    Arrays.fill(fieldViews, null);
   }
 
   /** The descendant bytes copied since the last {@link #bind} or take; resets the count. */
@@ -120,6 +186,7 @@ public final class StructWriter implements AutoCloseable {
   public void close() {
     target = null;
     out = null;
+    Arrays.fill(fieldViews, null);
     copies.close();
   }
 

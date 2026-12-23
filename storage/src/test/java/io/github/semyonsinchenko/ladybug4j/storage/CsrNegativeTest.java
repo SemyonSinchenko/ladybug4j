@@ -262,6 +262,29 @@ class CsrNegativeTest {
   }
 
   @Test
+  void aRejectedHeaderWindowIsRejectedByEveryLaterCount() {
+    // A window that fails the header rule is never recorded as validated, so a repeated count
+    // decodes its offsets again and fails the same way.
+    try (SyntheticCsrTable.Built built =
+        threeNodeTable("header-nonmonotonic-count").offset(RelDirection.FWD, 1, 1).build(tempDir)) {
+      RelTable table = built.open().tables().get(0);
+      for (int attempt = 0; attempt < 2; attempt++) {
+        FormatException failure =
+            assertThrows(
+                FormatException.class,
+                () ->
+                    table.count(
+                        TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0, 3));
+        assertTrue(
+            failure.getMessage().contains("corrupt CSR window"),
+            "unexpected diagnostic: " + failure.getMessage());
+      }
+      assertEquals(0, built.cache().status().outstandingPins(), "a failed count keeps no pin");
+      assertEquals(TestPageCaches.CACHE_LEASES, built.file().outstandingLeases());
+    }
+  }
+
+  @Test
   void headerOffsetPastDataRowsFailsBeforePublication() {
     assertScanRejected(
         threeNodeTable("header-past-rows").offset(RelDirection.FWD, 0, 99), "leaves region end");

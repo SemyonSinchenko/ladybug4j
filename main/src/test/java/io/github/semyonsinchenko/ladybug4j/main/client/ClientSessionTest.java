@@ -610,6 +610,7 @@ class ClientSessionTest {
         0,
         "EAGER",
         new String[0],
+        new String[0],
         "",
         0L);
   }
@@ -718,6 +719,7 @@ class ClientSessionTest {
             0,
             "EAGER",
             new String[0],
+            new String[0],
             "",
             0L);
     Database database = session.database();
@@ -762,6 +764,7 @@ class ClientSessionTest {
                 0,
                 "EAGER",
                 new String[0],
+                new String[0],
                 "",
                 0L));
     Path garbage = directory.resolve("garbage-db");
@@ -775,6 +778,7 @@ class ClientSessionTest {
                 0,
                 "EAGER",
                 new String[0],
+                new String[0],
                 "",
                 0L));
     fails(
@@ -786,6 +790,7 @@ class ClientSessionTest {
                 0,
                 "EAGER",
                 new String[0],
+                new String[0],
                 "",
                 0L));
     fails(
@@ -796,6 +801,7 @@ class ClientSessionTest {
                 DatabaseOptions.defaultMemoryBudgetBytes(),
                 0,
                 "EAGER",
+                new String[0],
                 new String[0],
                 "",
                 0L));

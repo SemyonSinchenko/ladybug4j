@@ -267,7 +267,7 @@ A relationship scan SHALL accept an enabled semi mask over neighbour offsets, sh
 - **THEN** the counters show zero pages and values read for unprojected columns, and null children are marked null without reading bytes for a null string
 
 ### Requirement: Degree and count helpers
-Helpers SHALL return the exact visible degree of a node in a stored direction and the sum of exact degrees over a contiguous bound-node range. A helper MAY read stored list lengths only when committed visibility tracks no hidden row and no neighbour mask applies, serving them from batch-decoded headers without data pages; otherwise it MUST count visible, masked rows. A helper MUST NOT claim a predicate-filtered count unless the predicate provably keeps every visible row.
+Helpers SHALL return the exact visible degree of a node in a stored direction and the sum of exact degrees over a contiguous bound-node range. A helper MAY read stored list lengths only when committed visibility tracks no hidden row and no neighbour mask applies, serving them from batch-decoded headers without data pages; otherwise it MUST count visible, masked rows. A range count over a window of 2,048 header entries whose headers already passed the CSR header rule in the same open database MAY decode the window's lengths only, bounding each length and the window's sum by the group's data rows; a window that fails the rule SHALL never count as passed. A helper MUST NOT claim a predicate-filtered count unless the predicate provably keeps every visible row.
 
 #### Scenario: Degree is exact after deletes and hidden rows
 - **WHEN** a deleted relationship was checkpointed out of a list, version records hide a row inside a list, or an enabled neighbor mask applies
@@ -280,6 +280,10 @@ Helpers SHALL return the exact visible degree of a node in a stored direction an
 #### Scenario: Unmasked count reads only header pages
 - **WHEN** a range count runs over a group whose visibility tracks no hidden row and no mask is enabled
 - **THEN** the counters show header pages read and no neighbor or property data page read
+
+#### Scenario: A count over validated headers reads only lengths
+- **WHEN** a range count covers a whole group of the CSR fixture once, and a second count of the same range runs on a cold page cache
+- **THEN** both return the summed lengths, a count over a few nodes before them marks nothing as passed, and the second count reads only length pages
 
 ### Requirement: Extend predicate compaction
 When a stage of an extend's predicates drops rows, the relationship scan SHALL move the values and validity of every fixed-width slot it already decoded to the surviving rows in place, with the rows, neighbour IDs, and prefix offsets it compacts, and SHALL NOT decode those slots again for the batch; variable-width slots decode again at the survivors. Moved bytes SHALL count as `COMPACT` copies, and freed validity bits SHALL be zero.

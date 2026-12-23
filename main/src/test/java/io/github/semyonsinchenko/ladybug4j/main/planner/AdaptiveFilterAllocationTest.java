@@ -44,7 +44,7 @@ class AdaptiveFilterAllocationTest {
         AdaptiveConjunctOrderTest.PAIRS,
         ParameterValues.empty(),
         "UTC",
-        OptimizerRules.of(List.of("AdaptiveConjunctOrder"), List.of()).sequence());
+        OptimizerRules.only(List.of("AdaptiveConjunctOrder")).sequence());
   }
 
   /** The id of the adaptive filter's child, whose output batches are the filter's input. */

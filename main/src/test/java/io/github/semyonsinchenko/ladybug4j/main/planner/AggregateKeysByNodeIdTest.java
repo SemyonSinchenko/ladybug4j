@@ -46,7 +46,7 @@ class AggregateKeysByNodeIdTest {
   private static final InMemoryStorage STORAGE = storage();
   private static final PlannerStatistics STATISTICS = InMemoryStatistics.of(STORAGE);
   private static final PassSequence RULE =
-      OptimizerRules.of(List.of("AggregateKeysByNodeId"), List.of()).sequence();
+      OptimizerRules.only(List.of("AggregateKeysByNodeId")).sequence();
 
   private static InMemoryStorage storage() {
     TestCatalog schema =

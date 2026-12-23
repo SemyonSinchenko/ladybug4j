@@ -50,7 +50,7 @@ class CountChainAllocationTest {
           + " RETURN count(*)";
 
   private static final PassSequence TREES =
-      OptimizerRules.of(List.of("CountExtendTrees"), List.of()).sequence();
+      OptimizerRules.only(List.of("CountExtendTrees")).sequence();
 
   private static InMemoryTables graph(int edgesPerNode) {
     TestCatalog catalog =

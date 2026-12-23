@@ -23,6 +23,7 @@ import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.graph.PathSemantic;
 import io.github.semyonsinchenko.ladybug4j.graph.RecursiveGraph;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargetType;
+import io.github.semyonsinchenko.ladybug4j.planner.WalkRows;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
@@ -46,6 +47,18 @@ class RecursiveExtendTest {
           VectorLayout.internalId(false),
           VectorLayout.fixedWidth(8, false));
   private static final List<String> NAMES = List.of("a._ID", "b._ID", "r._LENGTH");
+
+  /** The stored columns of a weighted walk extend: the output columns and the walk count. */
+  private static final List<VectorLayout> WEIGHTED_LAYOUTS = weightedLayouts();
+
+  private static final List<String> WEIGHTED_NAMES =
+      List.of("a._ID", "b._ID", "r._LENGTH", "_WALKS");
+
+  private static List<VectorLayout> weightedLayouts() {
+    List<VectorLayout> layouts = new ArrayList<>(LAYOUTS);
+    layouts.add(VectorLayout.fixedWidth(8, false));
+    return List.copyOf(layouts);
+  }
 
   // -------------------------------------------------------------------------------------------
   // The independent reference: a DFS over the in-memory edge list.
@@ -279,8 +292,41 @@ class RecursiveExtendTest {
                 null,
                 null,
                 null,
-                true)) {
+                WalkRows.DISTINCT)) {
           assertEquals(once, counts(run.rows), "distinct walks " + Arrays.toString(bounds));
+        }
+      }
+    }
+  }
+
+  /**
+   * A weighted-walks extend stores each (source, destination, length) of the walk multiset once
+   * with its walk count, and its scan's batch multiplicities give the collector the multiset back.
+   */
+  @Test
+  void weightedWalksStoreEachLevelEntryOnceWithItsWalkCount() throws Exception {
+    try (InMemoryTables tables = cyclicGraph().build()) {
+      for (int[] bounds : new int[][] {{0, 2}, {1, 1}, {1, 3}, {2, 3}}) {
+        Map<String, Long> walks =
+            counts(rows(tables, bounds[0], bounds[1], false, false, PathSemantic.WALK));
+        try (Run run =
+            run(
+                tables,
+                bounds[0],
+                bounds[1],
+                false,
+                false,
+                PathSemantic.WALK,
+                Long.MAX_VALUE,
+                false,
+                null,
+                null,
+                null,
+                null,
+                WalkRows.WEIGHTED)) {
+          String label = "weighted walks " + Arrays.toString(bounds);
+          assertEquals(walks, counts(run.rows), label);
+          assertEquals(walks.size(), run.profile.get(QueryProfile.Metric.OUTPUT_ROWS, 0), label);
         }
       }
     }
@@ -556,7 +602,7 @@ class RecursiveExtendTest {
         outputMask,
         pathMask,
         predicate,
-        false);
+        WalkRows.EVERY_WALK);
   }
 
   private static Run run(
@@ -572,7 +618,8 @@ class RecursiveExtendTest {
       long[] outputMask,
       long[] pathMask,
       ExpressionDescription predicate,
-      boolean distinctWalks) {
+      WalkRows walkRows) {
+    boolean weighted = walkRows == WalkRows.WEIGHTED;
     NodeTableSource node = tables.nodeTable("N");
     int nodeCount = Math.toIntExact(node.cardinality());
     List<Integer> columns = new ArrayList<>();
@@ -607,12 +654,12 @@ class RecursiveExtendTest {
             false,
             semantic,
             predicates,
-            NAMES,
-            LAYOUTS,
+            weighted ? WEIGHTED_NAMES : NAMES,
+            weighted ? WEIGHTED_LAYOUTS : LAYOUTS,
             "test recursive extend",
             null,
             null,
-            distinctWalks);
+            walkRows);
     List<Pipeline> pipelines = new ArrayList<>();
     List<PhysicalOperator> operators = new ArrayList<>();
     operators.add(recursive);
@@ -669,7 +716,10 @@ class RecursiveExtendTest {
             new ResultSetDescriptor(List.of()),
             List.of());
     pipelines.add(iterative);
-    FactorizedTableScan scan = new FactorizedTableScan(nextId++, recursive, 0, new int[] {0});
+    FactorizedTableScan scan =
+        weighted
+            ? FactorizedTableScan.weighted(nextId++, recursive, 0, new int[] {0})
+            : new FactorizedTableScan(nextId++, recursive, 0, new int[] {0});
     ResultCollector collector =
         new ResultCollector(
             nextId++,

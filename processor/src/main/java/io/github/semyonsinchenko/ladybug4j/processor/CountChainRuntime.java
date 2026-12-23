@@ -157,9 +157,10 @@ final class CountChainRuntime {
   }
 
   /**
-   * The number of visible rows of every hop: the sum, over each hop's from-table offsets, of their
-   * visible degrees, read from list lengths without decoding neighbours, by morsels of from-table
-   * offsets. Each worker sums its own morsels; the coordinator adds the worker sums.
+   * The number of visible rows of every hop: the visible rows over each hop's from-table offsets,
+   * counted by morsels of from-table offsets from list lengths without decoding neighbours (only
+   * lengths where nothing is hidden). Each worker sums its own morsels; the coordinator adds the
+   * worker sums.
    */
   long degreeSum(List<Hop> hops) {
     long total = 0;
@@ -186,8 +187,6 @@ final class CountChainRuntime {
 
   private long degreeSumMorsels(int slot, Hop hop, AtomicLong cursor, long morsels, long fromSize) {
     SlotScan scan = slotScan(slot, hop);
-    // A degree read binds no batch, so the bound offsets buffer holds the morsel's degrees.
-    final MemorySegment degrees = scan.boundOffsets;
     long total = 0;
     long morsel;
     while ((morsel = cursor.getAndIncrement()) < morsels) {
@@ -195,19 +194,8 @@ final class CountChainRuntime {
         return total;
       }
       long start = morsel * capacity;
-      int count = (int) Math.min(capacity, fromSize - start);
-      scan.scan.degrees(start, count, degrees);
-      // Degrees and partial sums are non-negative, so one that wraps shows in the sign word.
-      long sum = 0;
-      long sign = 0;
-      for (int i = 0; i < count; i++) {
-        sum += degrees.getAtIndex(LE_LONG, i);
-        sign |= sum;
-      }
-      if (sign < 0) {
-        throw new AggregateOverflowException("count overflow in " + hop.table().tableName());
-      }
-      total = add(total, sum);
+      long end = Math.min(start + capacity, fromSize);
+      total = add(total, scan.scan.count(start, end));
     }
     return total;
   }

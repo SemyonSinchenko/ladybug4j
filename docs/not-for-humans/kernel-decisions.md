@@ -157,6 +157,18 @@ Each record states:
 - **Decision**: keep, on for every admitted key (2026-12-19). The table is filled by the hash path,
   so a directory reset per batch (16-slot directories in tests) costs only the failed lookup; the
   end-to-end gate is change 049 design TIMING-049.
+- **Change 073 (2026-12-22)**: the kernel also admits one `INT16`, `INT32`, `INT64`, `UINT16`,
+  `UINT32` or `UINT64` key. Each worker keeps a window of 1,024 handles placed at the first recorded
+  batch's smallest key, moves it (into a spare table) when the recorded keys still span less than a
+  window, and abandons it for the rest of the run otherwise. Flavors are added by key width (2, 4 and
+  8 bytes, with an unsigned mask for the 16- and 32-bit unsigned types); a batch with any key outside
+  the window takes the hash path, chosen once per batch. Gate `gate-073-integer-key-windows` (AWS
+  `c7i.4xlarge` Xeon 8488C, C1E and C6 disabled, 4 interleaved rounds, head against the tree before
+  it, noise twin at 1 worker): LDBC-shaped SF1 bi01 (an `INT32` bucket key) 0.73 at 1 worker (55.8 to
+  40.7 ms) and 0.82 at 8 (6.93 to 5.70 ms). The temporal-medium `a.id` groupings, whose keys are
+  wider than a window (the abandon path), are 0.99-1.01 at 1 worker, and so are scenario-medium's
+  `INT8` and `STRING` controls and the types-medium groupings (an `INT8` key, already on the byte
+  path). Decision: keep, on for every admitted key.
 
 ## Opt-in rules: losing mechanisms kept off by default
 

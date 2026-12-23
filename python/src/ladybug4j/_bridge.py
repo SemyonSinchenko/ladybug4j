@@ -164,8 +164,13 @@ def default_codegen_mode() -> str:
 
 
 def opt_in_optimizer_rules() -> tuple[str, ...]:
-    """The names of the built-in opt-in optimizer rules the jar offers."""
+    """The names of the built-in optimizer rules the jar offers."""
     return tuple(str(name) for name in call(lambda: _client_session().optInOptimizerRules()))
+
+
+def default_optimizer_rules() -> tuple[str, ...]:
+    """The names of the built-in optimizer rules that are on unless switched off."""
+    return tuple(str(name) for name in call(lambda: _client_session().defaultOptimizerRules()))
 
 
 def open_session(
@@ -174,20 +179,22 @@ def open_session(
     threads: int,
     codegen: str,
     optimizer_rules: list[str],
+    disabled_optimizer_rules: list[str] | None = None,
     spill_dir: str = "",
     max_spill: int = 0,
 ) -> Session:
     """Opens ``path`` with the data budget in bytes, a worker count (0 for the engine
-    default), a Java codegen mode name such as ``EAGER``, the opt-in optimizer rule names to
-    switch on, the spill directory (empty for spilling off), and the spill quota in bytes (0
+    default), a Java codegen mode name such as ``EAGER``, the built-in optimizer rule names to
+    switch on and to switch off, the spill directory (empty for spilling off), and the spill quota in bytes (0
     for none)."""
     import jpype
 
     rules = jpype.JArray(jpype.JString)(optimizer_rules)
+    disabled = jpype.JArray(jpype.JString)(disabled_optimizer_rules or [])
     return Session(
         call(
             lambda: _client_session().open(
-                path, memory_budget, threads, codegen, rules, spill_dir, jpype.JLong(max_spill)
+                path, memory_budget, threads, codegen, rules, disabled, spill_dir, jpype.JLong(max_spill)
             )
         )
     )

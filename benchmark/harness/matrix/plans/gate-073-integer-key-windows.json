@@ -1,0 +1,214 @@
+{
+  "schema": "ladybug4j.matrix-plan/1",
+  "name": "gate-073-integer-key-windows",
+  "description": "Change 073: a grouped aggregate over one integer key of a wider type (INT16-INT64, UINT16-UINT64) takes its group handles from a per-worker window of 1,024 values when its keys fit one, and gives the window up when they do not (head), against the committed tree without it (base): types-medium bucket groupings over every payload type, LDBC-shaped SF1 bi01 (an INT32 bucket key), temporal-medium account groupings (a.id keys, wider than a window: the fallback's cost), scenario edge-group-channel (an INT8 key, unchanged) and edge-group-city (a STRING key, control), at 1 and 8 workers, head noise twin at 1 worker, 4 rounds interleaved.",
+  "rounds": 4,
+  "windows": {
+    "warmupMin": "10s",
+    "warmupMax": "60s",
+    "runs": 10,
+    "measureMin": "5s",
+    "measureMax": "60s",
+    "forkTimeout": "900s"
+  },
+  "workloads": {
+    "types": {
+      "dataset": "types-medium",
+      "queries": "benchmark/harness/workload/types/types-medium.queries.json",
+      "select": [
+        "i8-group",
+        "i16-group",
+        "i32-group",
+        "i64-group",
+        "u64-group",
+        "d-group",
+        "ss-group",
+        "sl-group",
+        "i64n-group"
+      ]
+    },
+    "temporal": {
+      "dataset": "temporal-medium",
+      "queries": "benchmark/harness/workload/temporal/temporal.queries.json",
+      "select": [
+        "a01_window_sum_1pct",
+        "a08_window_case_score_filter",
+        "a03_window_sum_50pct"
+      ]
+    },
+    "ldbc": {
+      "dataset": "ldbc-snb-sf1",
+      "queries": "benchmark/harness/workload/ldbc-shapes/ldbc-shapes.queries.json",
+      "parameters": "benchmark/harness/workload/ldbc-shapes/parameters.json",
+      "select": [
+        "bi01-comment-length-buckets"
+      ]
+    },
+    "scenario": {
+      "dataset": "scenario-medium",
+      "queries": "benchmark/harness/workload/scenario/scenario.queries.json",
+      "select": [
+        "edge-group-channel",
+        "edge-group-city"
+      ]
+    }
+  },
+  "trees": {
+    "head": ".",
+    "base": "../l4j-base"
+  },
+  "cells": [
+    {
+      "workload": "types",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "types",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "types",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "workload": "types",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9",
+      "tree": "base"
+    },
+    {
+      "workload": "types",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "noise"
+    },
+    {
+      "workload": "temporal",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "temporal",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "temporal",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "workload": "temporal",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9",
+      "tree": "base"
+    },
+    {
+      "workload": "temporal",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "noise"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9",
+      "tree": "base"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "noise"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9",
+      "tree": "base"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "noise"
+    }
+  ]
+}

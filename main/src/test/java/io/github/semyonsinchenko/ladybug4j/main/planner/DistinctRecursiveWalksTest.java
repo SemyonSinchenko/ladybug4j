@@ -44,7 +44,7 @@ class DistinctRecursiveWalksTest {
 
   private static final PlannerStatistics STATISTICS = InMemoryStatistics.of(STORAGE);
   private static final PassSequence RULE =
-      OptimizerRules.of(List.of("DistinctRecursiveWalks"), List.of()).sequence();
+      OptimizerRules.only(List.of("DistinctRecursiveWalks")).sequence();
 
   /** The shape of LDBC ic05: members of the forums of friends within two hops, counted distinct. */
   static final String FORUM_MEMBERS =

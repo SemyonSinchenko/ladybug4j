@@ -1,0 +1,92 @@
+{
+  "schema": "ladybug4j.matrix-plan/1",
+  "name": "gate-078-fixed-width-nested-writes",
+  "description": "Change 078: struct fields and list elements of a flat fixed-width type are written by a direct value copy instead of the shared nested copy (head), against the same tree without it (base): scenario-medium fuse-struct-output and fuse-list-output, with fuse-string-output, fuse-repeated-call and fuse-partial-regex as controls, eager and interpreted at 1 worker, interpreted at 8 workers, native, head noise twin at 1 worker, 4 rounds interleaved.",
+  "rounds": 4,
+  "windows": {
+    "warmupMin": "10s",
+    "warmupMax": "60s",
+    "runs": 10,
+    "measureMin": "5s",
+    "measureMax": "60s",
+    "forkTimeout": "900s"
+  },
+  "workloads": {
+    "scenario": {
+      "dataset": "scenario-medium",
+      "queries": "benchmark/harness/workload/scenario/scenario.queries.json",
+      "select": [
+        "fuse-string-output",
+        "fuse-list-output",
+        "fuse-struct-output",
+        "fuse-repeated-call",
+        "fuse-partial-regex"
+      ]
+    }
+  },
+  "trees": {
+    "head": ".",
+    "base": "../l4j-078base"
+  },
+  "cells": [
+    {
+      "workload": "scenario",
+      "engine": "native",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "noise"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "eager",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "eager",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9",
+      "tree": "base"
+    }
+  ]
+}

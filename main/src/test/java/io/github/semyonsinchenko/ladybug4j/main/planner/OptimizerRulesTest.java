@@ -44,7 +44,7 @@ class OptimizerRulesTest {
       "MATCH (a:Person) RETURN a.firstName ORDER BY a.firstName LIMIT 3";
 
   private static final OptimizerRules ORDERED_STEPS =
-      OptimizerRules.of(List.of("TimeRespectingOrderedSteps"), List.of());
+      OptimizerRules.only(List.of("TimeRespectingOrderedSteps"));
 
   /** What a test rule does with the plan. */
   private enum Behaviour {
@@ -144,7 +144,10 @@ class OptimizerRulesTest {
             "CountExtendTrees",
             "AdaptiveConjunctOrder",
             "BatchFlatMatches",
-            "DistinctRecursiveWalks"),
+            "DistinctRecursiveWalks",
+            "WeightedRecursiveWalks",
+            "DegreeCounts",
+            "TopKBoundaryFlatten"),
         OptimizerRules.builtInOptInNames());
     List<OptimizerRule.Placement> placements = new ArrayList<>();
     for (OptimizerRule rule : OptimizerRules.builtInOptIn()) {
@@ -158,16 +161,26 @@ class OptimizerRulesTest {
             OptimizerRule.Placement.before("ForeignJoinPushDownOptimizer"),
             OptimizerRule.Placement.after("TimeRespectingResultForm"),
             OptimizerRule.Placement.before("FactorizationRewriter"),
-            OptimizerRule.Placement.before("FactorizationRewriter")),
+            OptimizerRule.Placement.before("FactorizationRewriter"),
+            OptimizerRule.Placement.before("FactorizationRewriter"),
+            OptimizerRule.Placement.before("FactorizationRewriter"),
+            OptimizerRule.Placement.after("TimeRespectingResultForm")),
         placements);
     List<String> passes = names(PassSequence.nativeOrder().passes());
     for (String name : OptimizerRules.builtInOptInNames()) {
       assertFalse(passes.contains(name), name);
     }
+    assertEquals(
+        List.of("WeightedRecursiveWalks", "TopKBoundaryFlatten"),
+        OptimizerRules.builtInOnByDefaultNames());
     List<String> supported = new ArrayList<>();
     for (SupportEntry entry : OptimizerContracts.optInRules()) {
       supported.add(entry.contract());
-      assertTrue(entry.supportedScope().contains("off by default"), entry.supportedScope());
+      String state =
+          OptimizerRules.builtInOnByDefaultNames().contains(entry.contract())
+              ? "on by default"
+              : "off by default";
+      assertTrue(entry.supportedScope().contains(state), entry.supportedScope());
     }
     assertEquals(OptimizerRules.builtInOptInNames(), supported);
     assertTrue(OptimizerContracts.all().containsAll(OptimizerContracts.optInRules()));
@@ -178,8 +191,7 @@ class OptimizerRulesTest {
     TestRule user =
         new TestRule(
             "x", OptimizerRule.Placement.after("UniqueKeysByMultiplicity"), Behaviour.REASON);
-    PassSequence configured =
-        OptimizerRules.of(List.of("TimeRespectingOrderedSteps"), List.of(user)).sequence();
+    PassSequence configured = ORDERED_STEPS.withUserRule(user).sequence();
     PassSequence base = PassSequence.nativeOrder();
     List<String> withoutRules = names(configured.passes());
     assertEquals(base.passes().size() + 2, withoutRules.size());
@@ -208,7 +220,16 @@ class OptimizerRulesTest {
       checkpoints += configured.checkpointAfter(i).isPresent() ? 1 : 0;
     }
     assertEquals(2, checkpoints);
-    assertEquals(base.passes(), OptimizerRules.none().sequence().passes());
+    assertEquals(base.passes(), OptimizerRules.defaultSequenceOnly().sequence().passes());
+    // The rules on by default run at their anchors unless switched off.
+    List<String> defaults = names(OptimizerRules.none().sequence().passes());
+    assertTrue(defaults.remove("WeightedRecursiveWalks"));
+    assertTrue(defaults.remove("TopKBoundaryFlatten"));
+    assertEquals(names(base.passes()), defaults);
+    List<String> oneOff =
+        names(OptimizerRules.none().withOptOut("TopKBoundaryFlatten").sequence().passes());
+    assertTrue(oneOff.remove("WeightedRecursiveWalks"));
+    assertEquals(names(base.passes()), oneOff);
   }
 
   @Test
@@ -378,17 +399,32 @@ class OptimizerRulesTest {
     TestRule good =
         new TestRule("x", OptimizerRule.Placement.after("TopKOptimizer"), Behaviour.REASON);
     assertEquals(
-        "unknown opt-in optimizer rule 'NoSuchRule'; the opt-in rules are"
+        "unknown built-in optimizer rule 'NoSuchRule'; the built-in rules are"
             + " TimeRespectingOrderedSteps, GeneratedTopK, AggregateKeysByNodeId,"
             + " CountExtendTrees, AdaptiveConjunctOrder,"
             + " BatchFlatMatches,"
-            + " DistinctRecursiveWalks",
+            + " DistinctRecursiveWalks, WeightedRecursiveWalks, DegreeCounts,"
+            + " TopKBoundaryFlatten",
         invalid(OptimizerRules.of(List.of("NoSuchRule"), List.of())));
     assertEquals(
         "optimizer rule 'TimeRespectingOrderedSteps' is enabled twice",
         invalid(
             OptimizerRules.of(
                 List.of("TimeRespectingOrderedSteps", "TimeRespectingOrderedSteps"), List.of())));
+    assertEquals(
+        "optimizer rule 'TopKBoundaryFlatten' is disabled twice",
+        invalid(
+            OptimizerRules.of(
+                List.of(), List.of("TopKBoundaryFlatten", "TopKBoundaryFlatten"), List.of())));
+    assertEquals(
+        "optimizer rule 'TopKBoundaryFlatten' is both enabled and disabled",
+        invalid(
+            OptimizerRules.none()
+                .withOptIn("TopKBoundaryFlatten")
+                .withOptOut("TopKBoundaryFlatten")));
+    assertTrue(
+        invalid(OptimizerRules.none().withOptOut("NoSuchRule"))
+            .startsWith("unknown built-in optimizer rule 'NoSuchRule'"));
     assertEquals(
         "optimizer rule 'FilterPushDownOptimizer' clashes with the optimizer pass of that name",
         invalid(
@@ -434,7 +470,15 @@ class OptimizerRulesTest {
   void theIdentityNamesTheConfiguredRuleSet() {
     TestRule user =
         new TestRule("x", OptimizerRule.Placement.after("TopKOptimizer"), Behaviour.REASON);
-    assertEquals("", OptimizerRules.none().identity());
+    assertEquals("WeightedRecursiveWalks;TopKBoundaryFlatten", OptimizerRules.none().identity());
+    assertEquals("", OptimizerRules.defaultSequenceOnly().identity());
+    assertEquals(
+        "WeightedRecursiveWalks",
+        OptimizerRules.none().withOptOut("TopKBoundaryFlatten").identity());
+    // Switching a rule on that is on by default changes nothing but the trace origin.
+    assertEquals(
+        OptimizerRules.none().identity(),
+        OptimizerRules.none().withOptIn("TopKBoundaryFlatten").identity());
     assertEquals("TimeRespectingOrderedSteps", ORDERED_STEPS.identity());
     assertEquals("TimeRespectingOrderedSteps;user:x@", ORDERED_STEPS.withUserRule(user).identity());
     OptimizerRule versioned =

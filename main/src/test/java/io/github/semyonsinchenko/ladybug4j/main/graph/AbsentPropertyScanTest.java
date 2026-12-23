@@ -408,6 +408,11 @@ class AbsentPropertyScanTest {
     }
 
     @Override
+    public long count(long start, long endExclusive) {
+      return scan.count(start, endExclusive);
+    }
+
+    @Override
     public void sliceLists(int slice, int maxSlices, long sliceRows) {
       scan.sliceLists(slice, maxSlices, sliceRows);
     }

@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
+import io.github.semyonsinchenko.ladybug4j.planner.WalkRows;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -46,7 +47,7 @@ final class DistinctRecursiveWalks implements OptimizerRule {
         LogicalOperator marked = extend;
         if (setOnly && extend.plainWalk() && !extend.distinctWalks()) {
           context.reason(Describe.operator(extend) + ": distinct walks");
-          marked = extend.withDistinctWalks();
+          marked = extend.withWalkRows(WalkRows.DISTINCT);
         }
         yield withChildren(marked, false, context);
       }

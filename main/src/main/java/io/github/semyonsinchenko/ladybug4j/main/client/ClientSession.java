@@ -130,15 +130,19 @@ public final class ClientSession implements AutoCloseable {
    * @param codegenMode exactly one of {@code INTERPRETED}, {@code EAGER}, {@code TIERED}, {@code
    *     ADAPTIVE}, and {@code VERIFY}, which is eager compilation with every batch verified against
    *     the scalar evaluators; case-sensitive
-   * @param optimizerRules the names of built-in opt-in optimizer rules to switch on, each one of
-   *     {@link #optInOptimizerRules()}; empty for none
+   * @param optimizerRules the names of built-in optimizer rules to switch on, each one of {@link
+   *     #optInOptimizerRules()}; empty for none
+   * @param disabledOptimizerRules the names of built-in optimizer rules to switch off, each one of
+   *     {@link #optInOptimizerRules()} and none of {@code optimizerRules}; empty for none, which
+   *     keeps the rules of {@link #defaultOptimizerRules()} on
    * @param spillDirectory the spill directory; empty for spilling off
    * @param maxSpillBytes the spill quota in bytes; 0 for no quota; requires a spill directory
    * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a null or invalid path, a
    *     budget below the minimum, a negative worker count, another mode name, a null, unknown or
-   *     repeated rule name, a spill directory that is a file or cannot be created, a negative
-   *     quota, or a quota without a directory; {@link ClientErrorCodes#OPEN} for a pending WAL or
-   *     shadow artifact or an unsupported or malformed file. Nothing stays open
+   *     repeated rule name, a rule both switched on and off, a spill directory that is a file or
+   *     cannot be created, a negative quota, or a quota without a directory; {@link
+   *     ClientErrorCodes#OPEN} for a pending WAL or shadow artifact or an unsupported or malformed
+   *     file. Nothing stays open
    */
   public static ClientSession open(
       String databasePath,
@@ -146,6 +150,7 @@ public final class ClientSession implements AutoCloseable {
       int maxThreads,
       String codegenMode,
       String[] optimizerRules,
+      String[] disabledOptimizerRules,
       String spillDirectory,
       long maxSpillBytes) {
     if (databasePath == null) {
@@ -158,7 +163,8 @@ public final class ClientSession implements AutoCloseable {
       throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, invalid.getMessage());
     }
     DatabaseOptions options =
-        openOptions(memoryBudgetBytes, maxThreads, codegenMode, optimizerRules)
+        openOptions(
+                memoryBudgetBytes, maxThreads, codegenMode, optimizerRules, disabledOptimizerRules)
             .withSpill(spillOptions(spillDirectory, maxSpillBytes));
     Database database;
     try {
@@ -196,7 +202,11 @@ public final class ClientSession implements AutoCloseable {
 
   /** The default database options with the checked engine options of {@link #open}. */
   private static DatabaseOptions openOptions(
-      long memoryBudgetBytes, int maxThreads, String codegenMode, String[] optimizerRules) {
+      long memoryBudgetBytes,
+      int maxThreads,
+      String codegenMode,
+      String[] optimizerRules,
+      String[] disabledOptimizerRules) {
     if (memoryBudgetBytes < Limits.MIN_MEMORY_BUDGET_BYTES) {
       throw new ClientException(
           ClientErrorCodes.INVALID_ARGUMENT,
@@ -226,24 +236,34 @@ public final class ClientSession implements AutoCloseable {
         .withMemoryBudgetBytes(memoryBudgetBytes)
         .withExecution(execution)
         .withCodegen(codegen)
-        .withOptimizerRules(optimizerRules(optimizerRules));
+        .withOptimizerRules(optimizerRules(optimizerRules, disabledOptimizerRules));
   }
 
   /**
-   * The names of the built-in opt-in optimizer rules a client may switch on with {@link #open}, in
+   * The names of the built-in optimizer rules a client may switch on or off with {@link #open}, in
    * registry order.
    */
   public static String[] optInOptimizerRules() {
     return OptimizerRules.builtInOptInNames().toArray(String[]::new);
   }
 
-  /** The opt-in rules {@code names}, checked here so a bad name opens nothing. */
-  private static OptimizerRules optimizerRules(String[] names) {
-    if (names == null || Arrays.asList(names).contains(null)) {
+  /** The names of the built-in optimizer rules on unless switched off, in registry order. */
+  public static String[] defaultOptimizerRules() {
+    return OptimizerRules.builtInOnByDefaultNames().toArray(String[]::new);
+  }
+
+  /**
+   * The rules {@code names} on and {@code disabled} off, checked here so a bad name opens nothing.
+   */
+  private static OptimizerRules optimizerRules(String[] names, String[] disabled) {
+    if (names == null
+        || Arrays.asList(names).contains(null)
+        || disabled == null
+        || Arrays.asList(disabled).contains(null)) {
       throw new ClientException(
           ClientErrorCodes.INVALID_ARGUMENT, "optimizer rules are null or hold a null name");
     }
-    OptimizerRules rules = OptimizerRules.of(List.of(names), List.of());
+    OptimizerRules rules = OptimizerRules.of(List.of(names), List.of(disabled), List.of());
     try {
       rules.sequence();
     } catch (IllegalArgumentException invalid) {

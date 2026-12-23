@@ -171,7 +171,7 @@ The package SHALL offer `Database(path, *, threads=None, codegen=None)`: `memory
 - **THEN** the result holds the row for `ID` 42, while `None` and an empty mapping run a query without parameters as before
 
 ### Requirement: Database engine options
-`Database` SHALL accept the keyword options `threads`, `codegen`, `optimizer_rules`, `spill_dir`, and `max_spill`. `threads` SHALL be a positive worker count (default: the engine's). `codegen` SHALL be one of `interpreted`, `eager`, `tiered`, `adaptive`, and `verify`, default the engine's mode (currently `interpreted`). `optimizer_rules` SHALL be a list of opt-in rule names to switch on, by default none. Invalid values SHALL fail with `LBJ-python-invalid-argument` before anything is opened.
+`Database` SHALL accept the keyword options `threads`, `codegen`, `optimizer_rules`, `disabled_optimizer_rules`, `spill_dir`, and `max_spill`. `threads` SHALL be a positive worker count (default: the engine's). `codegen` SHALL be one of `interpreted`, `eager`, `tiered`, `adaptive`, and `verify`, default the engine's mode (currently `interpreted`). `optimizer_rules` SHALL be a list of built-in rule names to switch on, by default none, and `disabled_optimizer_rules` a list of built-in rule names to switch off, by default none, which keeps `WeightedRecursiveWalks` and `TopKBoundaryFlatten` on; a name in both lists is invalid. Invalid values SHALL fail with `LBJ-python-invalid-argument` before anything is opened.
 
 #### Scenario: Options reach the engine
 - **WHEN** databases are opened with `threads=2` and `codegen="interpreted"`, without `codegen`, with `codegen="adaptive"`, and with `codegen="verify"`
@@ -180,6 +180,10 @@ The package SHALL offer `Database(path, *, threads=None, codegen=None)`: `memory
 #### Scenario: Invalid modes and rules
 - **WHEN** a database is opened with `codegen="fast"`, with `optimizer_rules=["TimeRespectingOrderedSteps"]`, and with `optimizer_rules=["NoSuchRule"]`
 - **THEN** the second opens with that rule on; the first and third fail with `LBJ-python-invalid-argument` listing the accepted modes or opt-in rules, and no session is opened
+
+#### Scenario: A rule on by default switches off
+- **WHEN** a database over the bulk fixture is opened with default options and another with `disabled_optimizer_rules=["WeightedRecursiveWalks"]`, and each explains and runs a count over a variable-length `knows` pattern
+- **THEN** only the first explain shows `weighted-walks`, both counts are equal, and a name in both lists, an unknown name or a repeated name opens nothing
 
 ### Requirement: Database spill options
 `spill_dir` SHALL be a path, by default none, that turns spilling on with that spill directory; `max_spill` SHALL be a non-negative byte count or a size text as for the CLI's `--max-spill`, by default no quota, and SHALL be given only with `spill_dir`. Invalid values SHALL fail with `LBJ-python-invalid-argument` before anything is opened. What the engine does with the directory and quota is defined by `common/memory` and `common/spill`.

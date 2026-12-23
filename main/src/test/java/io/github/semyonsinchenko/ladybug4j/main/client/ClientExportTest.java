@@ -501,6 +501,7 @@ class ClientExportTest {
             1,
             "EAGER",
             new String[0],
+            new String[0],
             "",
             0L);
     Database database = session.database();

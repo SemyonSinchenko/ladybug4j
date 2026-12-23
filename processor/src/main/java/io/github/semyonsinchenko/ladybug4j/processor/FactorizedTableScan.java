@@ -62,6 +62,13 @@ public final class FactorizedTableScan implements PhysicalOperator {
   private final FactorizedTable.Shape shape;
 
   private final boolean nullRowWhenEmpty;
+
+  /**
+   * The table column holding each row's walk count, or -1: a weighted walk extend's rows, emitted
+   * in runs of one count, each run one batch whose multiplicity is the count.
+   */
+  private final int weightColumn;
+
   private final int hash;
 
   /** A scan writing every column densely into {@code chunkPosition}. */
@@ -80,7 +87,8 @@ public final class FactorizedTableScan implements PhysicalOperator {
         identity(arms.getFirst().tableLayouts().size()),
         false,
         null,
-        List.copyOf(arms));
+        List.copyOf(arms),
+        -1);
   }
 
   FactorizedTableScan(int id, RowBufferSource child, int chunkPosition, int[] outputScope) {
@@ -93,6 +101,26 @@ public final class FactorizedTableScan implements PhysicalOperator {
         identity(child.tableLayouts().size()),
         false,
         null);
+  }
+
+  /**
+   * A scan of every table column but the last, {@code INT64} walk count, densely into {@code
+   * chunkPosition}: one batch per run of rows with one count, the count as its multiplicity.
+   */
+  static FactorizedTableScan weighted(
+      int id, RowBufferSource child, int chunkPosition, int[] outputScope) {
+    int columns = child.tableLayouts().size() - 1;
+    return new FactorizedTableScan(
+        id,
+        child,
+        filled(columns, chunkPosition),
+        new int[0],
+        outputScope,
+        identity(columns),
+        false,
+        null,
+        List.of(child),
+        columns);
   }
 
   /**
@@ -120,7 +148,8 @@ public final class FactorizedTableScan implements PhysicalOperator {
         scanColumns,
         nullRowWhenEmpty,
         shape,
-        List.of(child));
+        List.of(child),
+        -1);
   }
 
   private FactorizedTableScan(
@@ -132,7 +161,8 @@ public final class FactorizedTableScan implements PhysicalOperator {
       int[] scanColumns,
       boolean nullRowWhenEmpty,
       FactorizedTable.Shape shape,
-      List<RowBufferSource> sources) {
+      List<RowBufferSource> sources,
+      int weightColumn) {
     if (sources.size() > 1 && shape != null) {
       throw new IllegalArgumentException("a union scan reads dense tables");
     }
@@ -157,6 +187,10 @@ public final class FactorizedTableScan implements PhysicalOperator {
     }
     this.shape = chunks.length > 1 ? shape : null;
     this.outputScope = outputScope.clone();
+    if (weightColumn >= 0 && (sources.size() > 1 || this.shape != null || nullRowWhenEmpty)) {
+      throw new IllegalArgumentException("a weighted scan reads one dense table");
+    }
+    this.weightColumn = weightColumn;
     this.hash = 31 * id + type().stableCode();
   }
 
@@ -504,6 +538,9 @@ public final class FactorizedTableScan implements PhysicalOperator {
           profile.add(QueryProfile.Metric.MORSELS, operatorId, 1);
         }
         int rows = Math.min(total - offset, chunk.capacity());
+        if (weightColumn >= 0) {
+          rows = weightRun(access.tuples(table), start + offset, rows);
+        }
         if (offset + rows < total) {
           pending = range;
           pendingOffset = offset + rows;
@@ -520,6 +557,20 @@ public final class FactorizedTableScan implements PhysicalOperator {
             operatorId,
             SelectionEdits.tupleCount(chunks, outputScope, worker.resultSet().multiplicity()));
         return true;
+      }
+
+      /**
+       * The rows from {@code first}, at most {@code rows}, that share its walk count, which becomes
+       * the batch multiplicity.
+       */
+      private int weightRun(RowBuffer tuples, long first, int rows) {
+        long walks = tuples.getFixed(first, weightColumn);
+        int run = 1;
+        while (run < rows && tuples.getFixed(first + run, weightColumn) == walks) {
+          run++;
+        }
+        worker.resultSet().setMultiplicity(walks);
+        return run;
       }
 
       @Override

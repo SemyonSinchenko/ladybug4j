@@ -290,15 +290,14 @@ public sealed interface LogicalOperator {
       boolean outputNodeMasked,
       boolean trackPath,
       Optional<io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition> timeRespecting,
-      boolean distinctWalks,
+      WalkRows walkRows,
       Schema schema)
       implements LogicalOperator {
 
     /**
-     * {@code distinctWalks}: every consumer of this walk extend depends on the set of its rows
-     * only, so it emits each (source, destination, length) once instead of once per walk. Only a
-     * plain walk, without a node predicate, path tracking, shortest search or time-respecting
-     * condition, can carry it.
+     * {@code walkRows}: the rows emitted for the walk multiset ({@link WalkRows}). Only a plain
+     * walk, without a node predicate, path tracking, shortest search, time-respecting condition or
+     * limit, can emit anything but {@link WalkRows#EVERY_WALK}.
      */
     public RecursiveExtend {
       Objects.requireNonNull(timeRespecting, "timeRespecting");
@@ -324,11 +323,18 @@ public sealed interface LogicalOperator {
       if (limit.isPresent() && limit.getAsLong() < 0) {
         throw new PlannerInvariantException("RECURSIVE_EXTEND limit is negative");
       }
-      if (distinctWalks && !plainWalk(rel, nodePredicateChild, trackPath, timeRespecting)) {
+      Objects.requireNonNull(walkRows, "walkRows");
+      if (walkRows != WalkRows.EVERY_WALK
+          && !plainWalk(rel, nodePredicateChild, trackPath, timeRespecting)) {
         throw new PlannerInvariantException(
             "RECURSIVE_EXTEND "
                 + rel.uniqueName()
-                + " is not a plain walk; it cannot emit distinct walks");
+                + " is not a plain walk; it cannot emit "
+                + walkRows);
+      }
+      if (walkRows == WalkRows.WEIGHTED && limit.isPresent()) {
+        throw new PlannerInvariantException(
+            "RECURSIVE_EXTEND " + rel.uniqueName() + " has a limit; it cannot emit weighted walks");
       }
       schema =
           checked(
@@ -337,7 +343,7 @@ public sealed interface LogicalOperator {
               LogicalOperatorType.RECURSIVE_EXTEND);
     }
 
-    /** The canonical form without distinct walks. */
+    /** The canonical form: one row per walk. */
     public RecursiveExtend(
         NodeExpression boundNode,
         NodeExpression nbrNode,
@@ -361,7 +367,7 @@ public sealed interface LogicalOperator {
           outputNodeMasked,
           trackPath,
           timeRespecting,
-          false,
+          WalkRows.EVERY_WALK,
           schema);
     }
 
@@ -385,8 +391,13 @@ public sealed interface LogicalOperator {
       return plainWalk(rel, nodePredicateChild, trackPath, timeRespecting);
     }
 
-    /** This extend emitting each (source, destination, length) once ({@code distinctWalks}). */
-    public RecursiveExtend withDistinctWalks() {
+    /** Whether this extend emits each (source, destination, length) once, without its count. */
+    public boolean distinctWalks() {
+      return walkRows == WalkRows.DISTINCT;
+    }
+
+    /** This extend emitting {@code rows} for its walk multiset. */
+    public RecursiveExtend withWalkRows(WalkRows rows) {
       return new RecursiveExtend(
           boundNode,
           nbrNode,
@@ -398,7 +409,7 @@ public sealed interface LogicalOperator {
           outputNodeMasked,
           trackPath,
           timeRespecting,
-          true,
+          rows,
           null);
     }
 
@@ -482,7 +493,7 @@ public sealed interface LogicalOperator {
           outputNodeMasked,
           trackPath,
           condition,
-          distinctWalks && condition.isEmpty(),
+          condition.isEmpty() ? walkRows : WalkRows.EVERY_WALK,
           null);
     }
 
@@ -530,7 +541,7 @@ public sealed interface LogicalOperator {
           outputNodeMasked,
           trackPath,
           timeRespecting,
-          distinctWalks && children.isEmpty(),
+          children.isEmpty() ? walkRows : WalkRows.EVERY_WALK,
           null);
     }
 
@@ -582,8 +593,10 @@ public sealed interface LogicalOperator {
       if (trackPath) {
         out.append(" TRACK_PATH");
       }
-      if (distinctWalks) {
-        out.append(" DISTINCT_WALKS");
+      switch (walkRows) {
+        case EVERY_WALK -> {}
+        case DISTINCT -> out.append(" DISTINCT_WALKS");
+        case WEIGHTED -> out.append(" WEIGHTED_WALKS");
       }
       timeRespecting.ifPresent(
           condition -> out.append(" TIME_RESPECTING(").append(condition.render()).append(')'));
@@ -734,8 +747,16 @@ public sealed interface LogicalOperator {
     }
   }
 
-  /** Native {@code LogicalFlatten}: one factorization group becomes flat. */
-  record Flatten(int groupPos, LogicalOperator child, Schema schema) implements LogicalOperator {
+  /**
+   * Native {@code LogicalFlatten}: factorization group {@code groupPos} becomes flat. A non-null
+   * {@code topKBoundaryKey} (set by the opt-in rule {@code TopKBoundaryFlatten}) is the first key
+   * of a top-k in the same pipeline above, a property in the flattened group: before flattening a
+   * batch, the flatten drops the rows whose key orders strictly after the top-k worker's current
+   * boundary.
+   */
+  record Flatten(
+      int groupPos, LogicalOperator child, Schema schema, BoundExpression topKBoundaryKey)
+      implements LogicalOperator {
 
     public Flatten {
       Objects.requireNonNull(child, "child");
@@ -744,10 +765,23 @@ public sealed interface LogicalOperator {
               schema,
               OperatorSchemas.flatten(child.schema(), groupPos),
               LogicalOperatorType.FLATTEN);
+      if (topKBoundaryKey != null && child.schema().groupPos(topKBoundaryKey) != groupPos) {
+        throw new PlannerInvariantException(
+            "a flatten's top-k boundary key must be in its group: " + topKBoundaryKey.render());
+      }
+    }
+
+    public Flatten(int groupPos, LogicalOperator child, Schema schema) {
+      this(groupPos, child, schema, null);
     }
 
     public Flatten(int groupPos, LogicalOperator child) {
-      this(groupPos, child, null);
+      this(groupPos, child, null, null);
+    }
+
+    /** This flatten checking the top-k boundary on {@code key} before it flattens a batch. */
+    public Flatten withTopKBoundaryKey(BoundExpression key) {
+      return new Flatten(groupPos, child, schema, Objects.requireNonNull(key, "key"));
     }
 
     @Override
@@ -765,12 +799,20 @@ public sealed interface LogicalOperator {
       if (sameChildren(children(), children)) {
         return this;
       }
-      return new Flatten(groupPos, children.getFirst());
+      LogicalOperator newChild = children.getFirst();
+      // The mark survives a rewrite below only while its key stays in the flattened group.
+      BoundExpression key =
+          topKBoundaryKey != null
+                  && newChild.schema().inScope(topKBoundaryKey)
+                  && newChild.schema().groupPos(topKBoundaryKey) == groupPos
+              ? topKBoundaryKey
+              : null;
+      return new Flatten(groupPos, newChild, null, key);
     }
 
     @Override
     public String printExpressions() {
-      return "";
+      return topKBoundaryKey == null ? "" : "topKBoundary(" + topKBoundaryKey.render() + ")";
     }
   }
 

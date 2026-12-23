@@ -1,0 +1,25 @@
+{
+  "schema": "ladybug4j.benchmark-queries/1",
+  "queries": [
+    {
+      "name": "ldbc-count-knows",
+      "cypher": "MATCH (:Person)-[:knows]->(:Person) RETURN count(*) AS count"
+    },
+    {
+      "name": "ldbc-count-reply-of-post",
+      "cypher": "MATCH (:Comment)-[:replyOfPost]->(:Post) RETURN count(*) AS count"
+    },
+    {
+      "name": "ldbc-count-comment-creator",
+      "cypher": "MATCH (:Comment)-[:commentHasCreator]->(:Person) RETURN count(*) AS count"
+    },
+    {
+      "name": "ldbc-count-post-tag",
+      "cypher": "MATCH (:Post)-[:postHasTag]->(:Tag) RETURN count(*) AS count"
+    },
+    {
+      "name": "ldbc-floor",
+      "cypher": "RETURN 1 AS one"
+    }
+  ]
+}

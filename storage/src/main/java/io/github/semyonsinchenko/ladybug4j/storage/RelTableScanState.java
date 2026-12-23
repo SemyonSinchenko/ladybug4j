@@ -1466,26 +1466,10 @@ public final class RelTableScanState implements RelTableScan {
    *
    * @throws FormatException if the range leaves the bound table or a header is corrupt
    */
+  @Override
   public long count(long start, long endExclusive) {
     requireOpen();
-    if (endExclusive < start) {
-      throw new IllegalArgumentException(
-          "count range [" + start + ", " + endExclusive + ") is reversed");
-    }
-    if (start < 0 || endExclusive > boundRowCount) {
-      throw new FormatException(
-          table.tableName()
-              + " "
-              + data.direction().lowerName()
-              + ": count range ["
-              + start
-              + ", "
-              + endExclusive
-              + ") leaves the bound "
-              + "table's "
-              + boundRowCount
-              + " rows");
-    }
+    checkCountRange(start, endExclusive);
     try {
       return countRange(start, endExclusive);
     } finally {
@@ -1551,6 +1535,27 @@ public final class RelTableScanState implements RelTableScan {
     totals[0] = rows;
     totals[1] = active;
     totals[2] = maxDegree;
+  }
+
+  private void checkCountRange(long start, long endExclusive) {
+    if (endExclusive < start) {
+      throw new IllegalArgumentException(
+          "count range [" + start + ", " + endExclusive + ") is reversed");
+    }
+    if (start < 0 || endExclusive > boundRowCount) {
+      throw new FormatException(
+          table.tableName()
+              + " "
+              + data.direction().lowerName()
+              + ": count range ["
+              + start
+              + ", "
+              + endExclusive
+              + ") leaves the bound "
+              + "table's "
+              + boundRowCount
+              + " rows");
+    }
   }
 
   private long countRange(long start, long endExclusive) {
@@ -1685,6 +1690,9 @@ public final class RelTableScanState implements RelTableScan {
     }
     boolean needsVisibility = group.visibility().tracksAnyRow();
     boolean needsMask = mask != null && mask.isEnabled();
+    if (!needsVisibility && !needsMask) {
+      return sumLengthsInGroup(group, fromNode, to);
+    }
     MemorySegment offsets =
         scratch.segment(DecodeScratch.HEADER_OFFSETS, (long) (DECODE_WINDOW + 1) * 8);
     MemorySegment lengths = scratch.segment(DecodeScratch.HEADER_LENGTHS, (long) DECODE_WINDOW * 8);
@@ -1714,6 +1722,103 @@ public final class RelTableScanState implements RelTableScan {
       }
     }
     return visible;
+  }
+
+  /**
+   * Sums the list lengths of nodes {@code [fromNode, to)} of {@code group}, where no row is hidden
+   * and no mask applies. A window not yet validated decodes offsets too and is checked with {@link
+   * #validateHeader}'s rule in one branch-free pass: every term below is non-negative exactly when
+   * that rule holds, and none can overflow once the earlier terms are non-negative. A window that
+   * fails is checked again node by node for the shared diagnostic; a whole window that passes is
+   * recorded in the group, and later sums over it decode lengths only, as native {@code
+   * countVisiblePersistentRels} does, still bounding each length and the sum by the group's rows.
+   * Validated lists are disjoint ranges of the group's rows, so the sum cannot overflow.
+   */
+  private long sumLengthsInGroup(CsrGroup group, int fromNode, int to) {
+    MemorySegment offsets =
+        scratch.segment(DecodeScratch.HEADER_OFFSETS, (long) (DECODE_WINDOW + 1) * 8);
+    MemorySegment lengths = scratch.segment(DecodeScratch.HEADER_LENGTHS, (long) DECODE_WINDOW * 8);
+    long sum = 0;
+    for (int window = fromNode; window < to; window += DECODE_WINDOW) {
+      int nodes = Math.min(DECODE_WINDOW, to - window);
+      lengthColumn.decodeTo(window, nodes, lengths, 0, 8);
+      if (group.headerWindowsValidated(window, window + nodes)) {
+        sum += sumValidatedLengths(group, window, nodes, lengths);
+        continue;
+      }
+      if (window == 0) {
+        offsets.set(NativeLayouts.LE_LONG, 0, 0L);
+        offsetColumn.decodeTo(0, nodes, offsets, 8, 8);
+      } else {
+        offsetColumn.decodeTo(window - 1L, nodes + 1, offsets, 0, 8);
+      }
+      sum += validateAndSumLengths(group, window, nodes, offsets, lengths);
+      if (window % CsrGroup.HEADER_WINDOW == 0
+          && (nodes == CsrGroup.HEADER_WINDOW || window + nodes == headerCount)) {
+        group.markHeaderWindowValidated(window);
+      }
+    }
+    return sum;
+  }
+
+  private long validateAndSumLengths(
+      CsrGroup group, int window, int nodes, MemorySegment offsets, MemorySegment lengths) {
+    long rows = group.numRows();
+    long bad = 0;
+    long sum = 0;
+    for (int k = 0; k < nodes; k++) {
+      long start = offsets.getAtIndex(NativeLayouts.LE_LONG, k);
+      long end = offsets.getAtIndex(NativeLayouts.LE_LONG, k + 1);
+      long length = lengths.getAtIndex(NativeLayouts.LE_LONG, k);
+      bad |= start | end | length | (end - start) | (end - start - length) | (rows - end);
+      sum += length;
+    }
+    if (bad < 0) {
+      rejectWindow(group, window, nodes, offsets, lengths);
+    }
+    return sum;
+  }
+
+  private long sumValidatedLengths(CsrGroup group, int window, int nodes, MemorySegment lengths) {
+    long rows = group.numRows();
+    long bad = 0;
+    long sum = 0;
+    for (int k = 0; k < nodes; k++) {
+      long length = lengths.getAtIndex(NativeLayouts.LE_LONG, k);
+      bad |= length | (rows - length);
+      sum += length;
+    }
+    if (bad < 0 || sum > rows) {
+      throw new FormatException(
+          group.lengthSourceLocation()
+              + ": "
+              + table.tableName()
+              + " "
+              + data.direction().lowerName()
+              + " group "
+              + group.groupIndex()
+              + " nodes ["
+              + window
+              + ", "
+              + (window + nodes)
+              + "): list lengths leave the group's "
+              + rows
+              + " rows after their headers validated");
+    }
+    return sum;
+  }
+
+  private void rejectWindow(
+      CsrGroup group, int window, int nodes, MemorySegment offsets, MemorySegment lengths) {
+    for (int k = 0; k < nodes; k++) {
+      validateHeader(
+          group,
+          window + k,
+          offsets.getAtIndex(NativeLayouts.LE_LONG, k),
+          offsets.getAtIndex(NativeLayouts.LE_LONG, k + 1),
+          lengths.getAtIndex(NativeLayouts.LE_LONG, k));
+    }
+    throw new IllegalStateException("a rejected CSR window passed validation");
   }
 
   private long countVisible(

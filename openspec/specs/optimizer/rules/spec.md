@@ -428,18 +428,18 @@ A rewritten extend SHALL be marked only when every consumer is insensitive to mu
 - **THEN** the extend is unmarked
 
 ### Requirement: Optimizer rule interface
-An optimizer rule SHALL have a unique name, a placement and a rewrite from plan root to plan root that reads only the plan and a read-only context (the statistics snapshot, the bound statement and the trace's reason lines; nothing reaching storage, native memory, execution state or another rule's state), and MUST NOT mutate its input. Built-in opt-in rules (listed by the scenario below) and user rules use it; default-sequence passes are not rules.
+An optimizer rule SHALL have a unique name, a placement and a rewrite from plan root to plan root that reads only the plan and a read-only context (the statistics snapshot, the bound statement and the trace's reason lines; nothing reaching storage, native memory, execution state or another rule's state), and MUST NOT mutate its input. Built-in rules (listed by the scenario below, each on or off by default) and user rules use it; default-sequence passes are not rules.
 
-#### Scenario: Opt-in rules are listed
-- **WHEN** the built-in opt-in rules are listed
-- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, each with its placement, and no pass of the default sequence appears in it
+#### Scenario: Built-in rules are listed
+- **WHEN** the built-in rules are listed
+- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, each with its placement; `WeightedRecursiveWalks` and `TopKBoundaryFlatten` are on by default and the others off; and no pass of the default sequence appears in it
 
 #### Scenario: A rule cannot reach storage
 - **WHEN** the rule context type is inspected by the architecture test
 - **THEN** it exposes no storage, memory, governor or execution type
 
 ### Requirement: Rule configuration per database
-The database options SHALL enable opt-in built-in rules by name and register user rule objects explicitly, each placed before or after a named pass of the default sequence (its anchor), rules at one anchor in registration order, never between a validation checkpoint and the pass it follows. An unknown rule name or anchor, or a name used twice or equal to a default-sequence pass, SHALL fail the open naming it, before any query runs.
+The database options SHALL run the built-in rules that are on by default unless switched off by name, run the other built-in rules only when switched on by name, and register user rule objects explicitly, each placed before or after a named pass of the default sequence (its anchor), rules at one anchor in registration order, never between a validation checkpoint and the pass it follows. An unknown rule name or anchor, a name switched on twice, switched off twice, or both switched on and off, or a name equal to a default-sequence pass, SHALL fail the open naming it, before any query runs. Switching on a rule that is on by default changes nothing.
 
 #### Scenario: Opt-in by name
 - **WHEN** a database is opened with the opt-in rule `TimeRespectingOrderedSteps` enabled
@@ -456,6 +456,14 @@ The database options SHALL enable opt-in built-in rules by name and register use
 #### Scenario: Unknown anchor
 - **WHEN** a rule names an anchor the sequence does not have
 - **THEN** the database open fails naming the rule and the anchor, before any query runs
+
+#### Scenario: Rules on by default switch off by name
+- **WHEN** a database is opened with default options, one with `TopKBoundaryFlatten` switched off, and one with both rules on by default switched off
+- **THEN** the first's configured rule set is `WeightedRecursiveWalks;TopKBoundaryFlatten`, the second's `WeightedRecursiveWalks`, and the third's pass list equals the default sequence
+
+#### Scenario: A rule switched on and off
+- **WHEN** a database is opened with `TopKBoundaryFlatten` both switched on and switched off, or with an unknown name switched off
+- **THEN** the open fails naming the rule, before any query runs
 
 ### Requirement: A failing rule fails the query
 A rule that throws, or returns a plan that fails a validation checkpoint, SHALL fail the query with a planner error naming the rule, keeping the original failure as its cause; no partial plan SHALL be executed.
@@ -589,3 +597,40 @@ The Ladybug4j step `UniqueKeysByMultiplicity`, part of the default sequence dire
 #### Scenario: Benchmark fragments keep their results
 - **WHEN** every fragment of the 30 optimized benchmark plans runs with the default sequence and `BatchFlatMatches` enabled, at 1 and 4 workers in every execution mode
 - **THEN** each result equals the reference interpreter's, and at least one fragment has a marked join
+
+### Requirement: Weighted recursive walks rule
+The built-in rule `WeightedRecursiveWalks`, on by default, placed before `FactorizationRewriter`, SHALL mark a plain walk extend (no node predicate, path, shortest search, time-respecting condition or limit) that is not already marked distinct as weighted when every operator between it and the root honours batch multiplicity, looking only through filters, projections, flattens, semi maskers, extends, aggregates, distincts, order-bys, hash joins (both sides), intersects, node label filters and accumulates. `LIMIT`, `SKIP`, cross products, unions and every other operator kind SHALL stop the look. `DistinctRecursiveWalks` SHALL mark a weighted extend distinct when its consumers depend on the set of its rows only.
+
+#### Scenario: Row-counting and ordering consumers are marked
+- **WHEN** the comments of persons within two `knows` hops are returned under `ORDER BY ... LIMIT`, counted per friend, aggregated with `count`, `sum`, `avg` and `min`, returned as plain rows, or sorted with `SKIP` and `LIMIT`, with the rule enabled at 1 and 4 workers
+- **THEN** the explain output shows the extend as `weighted-walks`, it emits fewer rows than the walks the default sequence emits, and the rows equal the default sequence's, in the same order where the query orders them
+
+#### Scenario: A limit on the way keeps every walk
+- **WHEN** the same pattern passes a `WITH ... LIMIT` or `WITH ... SKIP` before a count, or uses a `TRAIL` pattern
+- **THEN** the extend is not marked and emits as many rows as the default sequence's
+
+#### Scenario: A distinct consumer stays distinct
+- **WHEN** a distinct count over the pattern is optimized with both `DistinctRecursiveWalks` and `WeightedRecursiveWalks` enabled
+- **THEN** the extend is shown as `distinct-walks`, not `weighted-walks`, and the rows equal the default sequence's
+
+### Requirement: Degree counts rule
+The built-in opt-in rule `DegreeCounts`, placed before `FactorizationRewriter`, SHALL attach the `DegreeCount` physical alternative to an extension (no properties, no pushed predicates) below an aggregate when the operators between them are projections and filters only and neither the extension's neighbour nor its relationship is read by any of them or by the aggregate's keys, payloads and aggregate arguments. Every other operator between the aggregate and the extension SHALL stop the look, and an extension with no aggregate above it SHALL stay unmarked.
+
+#### Scenario: A neighbour count per bound node reads degrees
+- **WHEN** comments are counted per creator under `ORDER BY ... LIMIT`, aggregated with `count`, `sum`, `avg`, `min`, `max` and `count(DISTINCT ...)` over bound-side values, filtered on bound-side properties, or counted over an undirected extension, with the rule enabled at 1 and 4 workers
+- **THEN** the explain output shows the extension's scan with `degrees`, and the rows equal the default sequence's, in the same order where the query orders them
+
+#### Scenario: A read neighbour or relationship keeps the decoding extension
+- **WHEN** the aggregate or a filter on the way reads a neighbour property or a relationship property, or no aggregate is above the extension
+- **THEN** the scan is not shown with `degrees` and the rows equal the default sequence's
+
+### Requirement: Top-k boundary flatten rule
+The built-in rule `TopKBoundaryFlatten`, on by default, placed after `TimeRespectingResultForm`, SHALL mark, for every top-k (an order-by with a limit) whose first key is a property expression, the first flatten of the group holding that property that a walk down the top-k's pipeline reaches through projections, filters, flattens, extends, semi maskers, node label filters and the probe side of hash joins and intersections. Any other operator SHALL stop the walk, and a top-k whose first key is not a property SHALL mark nothing.
+
+#### Scenario: The most recent rows of a row-multiplying join keep their order
+- **WHEN** the most recent comments of friends within two hops are returned under `ORDER BY` a comment property and an id with `LIMIT`, descending and ascending, with `SKIP`, with ties and null keys, with the rule enabled at 1 and 4 workers
+- **THEN** the explain output shows a flatten with `topKBoundary`, the flatten rejects rows at one worker, and the rows equal the default sequence's in order
+
+#### Scenario: Other first keys and aggregates leave the flatten unmarked
+- **WHEN** the top-k's first key is an arithmetic expression, or an aggregate lies between the top-k and the flatten
+- **THEN** no flatten shows `topKBoundary` and the rows equal the default sequence's

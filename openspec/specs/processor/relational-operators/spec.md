@@ -331,3 +331,28 @@ A `RECURSIVE_EXTEND` mapped from an extend marked with distinct walks SHALL emit
 #### Scenario: Each level entry once
 - **WHEN** a distinct-walks extend over a graph with cycles, parallel edges and self loops runs with bounds 0..2, 1..1, 1..3 and 2..3
 - **THEN** its rows are exactly the distinct (source, destination, length) triples of the multiplicity walk's rows, each once
+
+### Requirement: Weighted walks of a recursive extend
+A `RECURSIVE_EXTEND` mapped from an extend marked with weighted walks SHALL store each (source, destination, length) of its walk multiset at or above the lower bound exactly once, with its walk count in a stored `INT64` column that is not an output column, and print `weighted-walks` in its description. The scan of its rows SHALL emit runs of rows with one walk count, at most one vector each, as batches whose multiplicity is that count, so every sink sees the walk multiset. A recording, time-respecting, shortest-path or limited extend MUST NOT carry the mark, and a warmed weighted extend and its scan SHALL allocate no Java object per level entry or per run.
+
+#### Scenario: Each level entry once with its walk count
+- **WHEN** a weighted-walks extend over a graph with cycles, parallel edges and self loops runs with bounds 0..2, 1..1, 1..3 and 2..3 under a result collector
+- **THEN** the extend emits one row per distinct (source, destination, length) and the collected rows are exactly the multiplicity walk's rows, each as often as there are walks
+
+### Requirement: Degree mode of a relationship scan
+A relationship scan in degree mode (the `DegreeCount` alternative, no adjacency, no scan predicates, no list splitting) SHALL emit, for each bound node of its input batch whose visible degree over the scan's tables is positive, one batch whose neighbour group holds one row and whose multiplicity is the input multiplicity times that degree, and SHALL emit nothing for a bound node of degree zero. It SHALL read the degrees of one batch's bound nodes with one ranged degree read when they are nodes of one table within a span of the scan's capacity, and node by node otherwise. A product of multiplicity and degree that overflows `long` SHALL fail with an arithmetic error, never wrap.
+
+#### Scenario: Degrees weigh the aggregate
+- **WHEN** a degree-mode scan feeds an aggregate over bound-side values
+- **THEN** every aggregate counts each bound node as many times as it has visible neighbours, and nodes without neighbours contribute nothing
+
+#### Scenario: No object per bound node
+- **WHEN** a warmed degree-mode plan runs over a graph with four times the bound nodes at the same degree
+- **THEN** the worker heap bytes of an execution do not grow with the extra bound nodes beyond the per-morsel constant, and every execution leases the same number of native owners
+
+### Requirement: Top-k boundary check at a flatten
+A top-k sink worker whose first key has the boundary pre-filter SHALL offer its boundary to the operators of its pipeline worker. A flatten with a top-k boundary key SHALL, for each input batch while a boundary is offered and set, keep only the batch's selected rows whose key orders at or before the boundary under the top-k's order of its first key (ties kept), flatten only those, skip a batch that keeps none, count the dropped rows as top-k boundary rejections of the flatten, and restore its input's selection unchanged. Without an offered or set boundary it SHALL flatten every row.
+
+#### Scenario: Rows outside the boundary never reach the joins above
+- **WHEN** a marked flatten below a row-multiplying hash join probe feeds a top-k at 1 and 4 workers
+- **THEN** the flatten reports rejected rows, and the query's rows equal those of the same plan without the mark, in order

@@ -29,8 +29,8 @@ import java.time.Duration;
  *     instead of before every result batch. Off by default: while a query holds the lock, a native
  *     read-write process cannot open the database
  * @param temporalAdjacency whether temporal adjacencies are built: {@code AUTO} by default
- * @param optimizerRules the opt-in and user optimizer rules added to the default pass sequence,
- *     none by default; validated when the database opens
+ * @param optimizerRules the built-in and user optimizer rules added to the default pass sequence:
+ *     by default the built-in rules on by default; validated when the database opens
  * @param spill the spill directory and quota: spilling is off by default; a configured directory is
  *     checked, and created when missing, when the database opens
  */
@@ -78,7 +78,8 @@ public record DatabaseOptions(
   }
 
   /**
-   * Options without exclusive reads or optimizer rules, and with temporal adjacency {@code AUTO}.
+   * Options without exclusive reads, with the default optimizer rules, and with temporal adjacency
+   * {@code AUTO}.
    */
   public DatabaseOptions(
       ExecutionOptions execution,

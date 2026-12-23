@@ -233,7 +233,7 @@ public class BenchmarkFragmentEquivalenceTest {
    */
   @Test
   void batchedFlatMatchesKeepEveryFragmentEqualToTheReferenceInterpreter() {
-    PassSequence rule = OptimizerRules.of(List.of("BatchFlatMatches"), List.of()).sequence();
+    PassSequence rule = OptimizerRules.only(List.of("BatchFlatMatches")).sequence();
     int batched = 0;
     for (int query = 1; query <= 30; query++) {
       for (Fragment fragment :
@@ -266,7 +266,7 @@ public class BenchmarkFragmentEquivalenceTest {
    */
   @Test
   void uniqueKeysByMultiplicityKeepEveryFragmentEqualToTheReferenceInterpreter() {
-    PassSequence rules = OptimizerRules.of(List.of("BatchFlatMatches"), List.of()).sequence();
+    PassSequence rules = OptimizerRules.only(List.of("BatchFlatMatches")).sequence();
     int unique = 0;
     for (int query = 1; query <= 30; query++) {
       for (Fragment fragment :

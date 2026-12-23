@@ -59,7 +59,7 @@ class AdaptiveConjunctOrderTest {
   private static final InMemoryStorage STORAGE = storage(ACCOUNTS);
   private static final PlannerStatistics STATISTICS = InMemoryStatistics.of(STORAGE);
   private static final PassSequence RULE =
-      OptimizerRules.of(List.of("AdaptiveConjunctOrder"), List.of()).sequence();
+      OptimizerRules.only(List.of("AdaptiveConjunctOrder")).sequence();
 
   /** {@code accounts} accounts with 4 to 16 transfers each and the properties of {@link #PAIRS}. */
   static InMemoryStorage storage(int accounts) {

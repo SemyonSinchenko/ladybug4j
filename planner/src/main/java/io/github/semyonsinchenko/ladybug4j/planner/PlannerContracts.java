@@ -340,6 +340,17 @@ public final class PlannerContracts {
           Set.of(),
           "native codes; NODE keys are supported");
 
+  /** The walk rows a plain walk extend emits. */
+  public static final SupportEntry WALK_ROWS =
+      implemented(
+          "planner",
+          "WalkRows",
+          "LBJ-planner-walk-rows",
+          Set.of(),
+          "EVERY_WALK (one row per walk, the native default), DISTINCT (one row per level entry,"
+              + " for consumers of the set of rows only) and WEIGHTED (one row per level entry"
+              + " carrying its walk count as batch multiplicity)");
+
   /** Accumulate vocabulary. */
   public static final SupportEntry ACCUMULATE_TYPE =
       implemented(
@@ -453,6 +464,7 @@ public final class PlannerContracts {
         SIP_DEPENDENCY,
         SIP_DIRECTION,
         SEMI_MASK_KEY_TYPE,
+        WALK_ROWS,
         ACCUMULATE_TYPE,
         INDEX_ACCESS_MODE,
         PRIMARY_KEY_SCAN,

@@ -254,8 +254,8 @@ public final class OptimizerContracts {
   }
 
   /**
-   * One entry per built-in opt-in rule, in registry order: off by default, switched on by name in
-   * the database options.
+   * One entry per built-in rule, in registry order: on by default and switched off by name, or off
+   * by default and switched on by name, in the database options.
    */
   public static List<SupportEntry> optInRules() {
     return List.of(
@@ -322,7 +322,38 @@ public final class OptimizerContracts {
             "opt-in rule, off by default, before FactorizationRewriter: a plain walk recursive"
                 + " extend whose every consumer depends on the set of its rows only (DISTINCT, or"
                 + " only DISTINCT, min and max aggregates) emits each source, destination and"
-                + " length once instead of once per walk; preserves results"));
+                + " length once instead of once per walk; preserves results"),
+        implemented(
+            "optimizer",
+            "WeightedRecursiveWalks",
+            "LBJ-optimizer-rule-weighted-recursive-walks",
+            Set.of(),
+            "built-in rule, on by default, switched off by name, before FactorizationRewriter: a"
+                + " plain walk recursive extend without a limit, below only operators that honour"
+                + " batch multiplicity (no LIMIT or SKIP, no cross product or union), emits each"
+                + " source, destination and length once with its walk count as the multiplicity of"
+                + " its batch instead of one row per walk; preserves results"),
+        implemented(
+            "optimizer",
+            "DegreeCounts",
+            "LBJ-optimizer-rule-degree-counts",
+            Set.of(),
+            "opt-in rule, off by default, before FactorizationRewriter: an extension without"
+                + " properties or pushed predicates below an aggregate, reached through projections"
+                + " and filters only, whose neighbour and relationship nothing reads, reads each"
+                + " bound node's degree from list lengths and emits it as the batch multiplicity"
+                + " instead of decoding the neighbours; preserves results"),
+        implemented(
+            "optimizer",
+            "TopKBoundaryFlatten",
+            "LBJ-optimizer-rule-top-k-boundary-flatten",
+            Set.of(),
+            "built-in rule, on by default, switched off by name, after TimeRespectingResultForm: a"
+                + " top-k whose first key is a property marks the first flatten of that property's"
+                + " group in its pipeline, reached through projections, filters, flattens, extends,"
+                + " semi maskers, node label filters and probe sides of joins; the flatten drops"
+                + " rows whose key orders strictly after its worker's top-k boundary; preserves"
+                + " results and order"));
   }
 
   /** One entry per Ladybug4j step of the default sequence that changes plans beyond native. */

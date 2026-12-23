@@ -229,6 +229,19 @@ class AggregateAllocationTest {
             Agg.countStar(),
             Agg.of(AggregateKind.SUM, 0, 1, INT64),
             Agg.of(AggregateKind.MAX, 0, 1, INT64)));
+    // An integer key within a window reuses its handles; one wider than a window gives them up.
+    assertSinkBudget(
+        "INT32 key within a window, with nulls",
+        List.of(ChunkSpec.unflat(LogicalTypeId.INT32, INT64)),
+        Batch.of(rows(i -> row(i % 29 == 0 ? null : (long) (i % 700 - 350), (long) i))),
+        List.of(KEY),
+        List.of(Agg.countStar(), Agg.of(AggregateKind.SUM, 0, 1, INT64)));
+    assertSinkBudget(
+        "INT64 key wider than a window",
+        List.of(ChunkSpec.unflat(INT64, INT64)),
+        Batch.of(rows(i -> row((long) (i % 100) * 1000, (long) i))),
+        List.of(KEY),
+        List.of(Agg.countStar(), Agg.of(AggregateKind.SUM, 0, 1, INT64)));
     assertSinkBudget(
         "BOOL key",
         List.of(ChunkSpec.unflat(LogicalTypeId.BOOL, INT64)),

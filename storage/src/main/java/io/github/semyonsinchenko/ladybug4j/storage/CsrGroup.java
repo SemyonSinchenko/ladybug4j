@@ -55,6 +55,11 @@ public final class CsrGroup {
   private final PageFile file;
   // Data columns at their column IDs, then the offset and the length header.
   private final SegmentCache segments;
+  // Header windows that passed the CSR header rule; a count sums their lengths only.
+  private final HeaderWindowMask validatedHeaderWindows = new HeaderWindowMask();
+
+  /** Header entries per validation bit; {@code NODE_GROUP_SIZE / HEADER_WINDOW} is 64. */
+  static final int HEADER_WINDOW = HeaderWindowMask.WINDOW;
 
   private CsrGroup(
       String tableName,
@@ -429,6 +434,16 @@ public final class CsrGroup {
   /** The number of decoded data rows, including packed-density gap rows. */
   public long numRows() {
     return dataRows;
+  }
+
+  /** Whether header entries {@code [from, to)} all lie in windows that passed the header rule. */
+  boolean headerWindowsValidated(int from, int to) {
+    return validatedHeaderWindows.covers(from, to);
+  }
+
+  /** Records that the whole header window starting at {@code from} passed the header rule. */
+  void markHeaderWindowValidated(int from) {
+    validatedHeaderWindows.markPassed(from);
   }
 
   /** The committed visibility of the data rows. */

@@ -44,7 +44,8 @@ final class EngineOptions {
           "graph.timeRespecting.sourceBatch",
           "graph.timeRespecting.resultForms",
           "graph.timeRespecting.dominance",
-          "optimizer.rules");
+          "optimizer.rules",
+          "optimizer.disabledRules");
 
   private EngineOptions() {}
 
@@ -142,7 +143,11 @@ final class EngineOptions {
                     timeRespecting.sourceBatch(), booleanValue(value), false);
         case "graph.timeRespecting.dominance" -> booleanValue(value);
         // Applied after the loop: database options, not execution options.
-        case "optimizer.rules" -> optimizerRules(value).sequence();
+        case "optimizer.rules", "optimizer.disabledRules" ->
+            optimizerRules(
+                    set.getOrDefault("optimizer.rules", ""),
+                    set.getOrDefault("optimizer.disabledRules", ""))
+                .sequence();
         default -> throw new IllegalArgumentException("unknown engine option " + entry.getKey());
       }
     }
@@ -157,8 +162,10 @@ final class EngineOptions {
                 ? new SpillOptions(spillDirectory(set.get("spill.directory")), 0)
                 : options.spill())
         .withOptimizerRules(
-            set.containsKey("optimizer.rules")
-                ? optimizerRules(set.get("optimizer.rules"))
+            set.containsKey("optimizer.rules") || set.containsKey("optimizer.disabledRules")
+                ? optimizerRules(
+                    set.getOrDefault("optimizer.rules", ""),
+                    set.getOrDefault("optimizer.disabledRules", ""))
                 : options.optimizerRules())
         .withTemporalAdjacency(
             adjacency == null ? options.temporalAdjacency() : temporalAdjacency(adjacency));
@@ -188,17 +195,22 @@ final class EngineOptions {
   }
 
   /**
-   * The opt-in optimizer rules of {@code optimizer.rules}: a comma-separated list of built-in
-   * opt-in rule names, or empty for none. The names are checked by the sequence they build.
+   * The optimizer rules of {@code optimizer.rules} and {@code optimizer.disabledRules}: each a
+   * comma-separated list of built-in rule names to switch on or off, or empty for none. The names
+   * are checked by the sequence they build.
    */
-  private static OptimizerRules optimizerRules(String value) {
+  private static OptimizerRules optimizerRules(String enabled, String disabled) {
+    return OptimizerRules.of(ruleNames(enabled), ruleNames(disabled), List.of());
+  }
+
+  private static List<String> ruleNames(String value) {
     List<String> names = new ArrayList<>();
     if (!value.isEmpty()) {
       for (String name : value.split(",", -1)) {
         names.add(name.strip());
       }
     }
-    return OptimizerRules.of(names, List.of());
+    return names;
   }
 
   /**

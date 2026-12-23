@@ -1,0 +1,194 @@
+{
+  "schema": "ladybug4j.matrix-plan/1",
+  "name": "gate-079-top-k-boundary-flatten",
+  "description": "Change 079: the opt-in rule TopKBoundaryFlatten against the same tree with it off and against native, over the LDBC-shaped SF1 top-k queries it marks (ic02, ic08, ic09) and scenario-medium hub-topk, at 1 and 4 workers, with a rule-off noise twin at 1 worker and, for the LDBC queries, the rule together with WeightedRecursiveWalks (draft 071 overlap on ic09); 4 rounds interleaved; async-profiler CPU of ic09 with the rule at 1 worker.",
+  "rounds": 4,
+  "windows": {
+    "warmupMin": "10s",
+    "warmupMax": "60s",
+    "runs": 10,
+    "measureMin": "5s",
+    "measureMax": "60s",
+    "forkTimeout": "900s"
+  },
+  "workloads": {
+    "ldbc": {
+      "dataset": "ldbc-snb-sf1",
+      "queries": "benchmark/harness/workload/ldbc-shapes/ldbc-shapes.queries.json",
+      "parameters": "benchmark/harness/workload/ldbc-shapes/parameters.json",
+      "select": [
+        "ic02-recent-friend-posts",
+        "ic08-recent-replies",
+        "ic09-fof-recent-comments"
+      ]
+    },
+    "scenario": {
+      "dataset": "scenario-medium",
+      "queries": "benchmark/harness/workload/scenario/scenario.queries.json",
+      "select": [
+        "hub-topk"
+      ]
+    }
+  },
+  "cells": [
+    {
+      "workload": "ldbc",
+      "engine": "native",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "noise"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "boundary",
+      "engineOptions": {
+        "optimizer.rules": "TopKBoundaryFlatten"
+      }
+    },
+    {
+      "workload": "ldbc",
+      "engine": "native",
+      "threads": 4,
+      "cpus": "2-6"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 4,
+      "cpus": "2-6"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 4,
+      "cpus": "2-6",
+      "label": "boundary",
+      "engineOptions": {
+        "optimizer.rules": "TopKBoundaryFlatten"
+      }
+    },
+    {
+      "workload": "scenario",
+      "engine": "native",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "noise"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "boundary",
+      "engineOptions": {
+        "optimizer.rules": "TopKBoundaryFlatten"
+      }
+    },
+    {
+      "workload": "scenario",
+      "engine": "native",
+      "threads": 4,
+      "cpus": "2-6"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 4,
+      "cpus": "2-6"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 4,
+      "cpus": "2-6",
+      "label": "boundary",
+      "engineOptions": {
+        "optimizer.rules": "TopKBoundaryFlatten"
+      }
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "boundary-weighted",
+      "engineOptions": {
+        "optimizer.rules": "TopKBoundaryFlatten,WeightedRecursiveWalks"
+      }
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 4,
+      "cpus": "2-6",
+      "label": "boundary-weighted",
+      "engineOptions": {
+        "optimizer.rules": "TopKBoundaryFlatten,WeightedRecursiveWalks"
+      }
+    }
+  ],
+  "profiles": [
+    {
+      "workload": "ldbc",
+      "queries": [
+        "ic09-fof-recent-comments"
+      ],
+      "tools": [
+        "asprof-cpu"
+      ],
+      "warmSeconds": 20,
+      "seconds": 20,
+      "cells": [
+        {
+          "engine": "ladybug4j",
+          "mode": "interpreted",
+          "threads": 1,
+          "cpus": "2",
+          "label": "boundary",
+          "engineOptions": {
+            "optimizer.rules": "TopKBoundaryFlatten"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "ladybug4j.benchmark-queries/1",
+  "queries": [
+    {
+      "name": "lsqb-count-message-tag",
+      "cypher": "MATCH (:Message)-[:Message_hasTag_Tag]->(:Tag) RETURN count(*) AS count"
+    },
+    {
+      "name": "lsqb-count-tag-message",
+      "cypher": "MATCH (:Tag)<-[:Message_hasTag_Tag]-(:Message) RETURN count(*) AS count"
+    },
+    {
+      "name": "lsqb-count-reply-of",
+      "cypher": "MATCH (:Message)-[:Message_replyOf_Message]->(:Message) RETURN count(*) AS count"
+    },
+    {
+      "name": "lsqb-count-has-creator",
+      "cypher": "MATCH (:Message)-[:Message_hasCreator_Person]->(:Person) RETURN count(*) AS count"
+    },
+    {
+      "name": "lsqb-count-knows",
+      "cypher": "MATCH (:Person)-[:Person_knows_Person]->(:Person) RETURN count(*) AS count"
+    },
+    {
+      "name": "lsqb-floor",
+      "cypher": "RETURN 1 AS one"
+    }
+  ]
+}

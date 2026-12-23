@@ -568,7 +568,7 @@ final class HashJoinSipOptimizer extends NativePass {
               !input || extend.outputNodeMasked(),
               extend.trackPath(),
               extend.timeRespecting(),
-              extend.distinctWalks(),
+              extend.walkRows(),
               null);
         });
   }

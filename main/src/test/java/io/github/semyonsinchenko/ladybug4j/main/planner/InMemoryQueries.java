@@ -61,10 +61,10 @@ public final class InMemoryQueries {
 
   private InMemoryQueries() {}
 
-  /** The default sequence with the opt-in rule {@code GeneratedTopK}: top-k sinks get a stage. */
+  /** The default sequence with the rule {@code GeneratedTopK} alone: top-k sinks get a stage. */
   public static PassSequence generatedTopK() {
-    return io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules.of(
-            List.of("GeneratedTopK"), List.of())
+    return io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules.only(
+            List.of("GeneratedTopK"))
         .sequence();
   }
 

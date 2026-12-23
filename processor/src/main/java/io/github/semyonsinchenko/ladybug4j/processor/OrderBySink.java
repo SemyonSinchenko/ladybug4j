@@ -332,7 +332,7 @@ final class OrderBySink implements PhysicalOperator {
     return this == other;
   }
 
-  private final class LocalState implements Sink {
+  private final class LocalState implements Sink, TopKBoundary {
 
     private final WorkerContext worker;
     private final OperatorLocalState input;
@@ -468,6 +468,17 @@ final class OrderBySink implements PhysicalOperator {
         runs.spill.register(spilling);
         consumer = spilling;
       }
+      if (bound >= 0 && keys.firstKeyPrefilters()) {
+        worker.registerTopKBoundary(this);
+      }
+    }
+
+    @Override
+    public int keepWithinBoundary(VectorView firstKey, int[] positions, int count) {
+      if (boundary < 0) {
+        return count;
+      }
+      return keys.keepFirstKeysAtMost(firstKey, positions, count, run.records(), boundary);
     }
 
     /**

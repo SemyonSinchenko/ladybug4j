@@ -17,6 +17,8 @@ public final class OptimizerTrace {
   public enum RuleOrigin {
     /** A built-in rule, off by default, switched on by name. */
     BUILT_IN_OPT_IN("opt-in rule"),
+    /** A built-in rule on by default, not switched off. */
+    BUILT_IN_DEFAULT("default rule"),
     /** A rule object the database configuration registered. */
     USER("user rule");
 

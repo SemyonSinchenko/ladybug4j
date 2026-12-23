@@ -39,7 +39,7 @@ class BatchFlatMatchesTest {
 
   private static final PlannerStatistics STATISTICS = InMemoryStatistics.of(STORAGE);
   private static final PassSequence RULE =
-      OptimizerRules.of(List.of("BatchFlatMatches"), List.of()).sequence();
+      OptimizerRules.only(List.of("BatchFlatMatches")).sequence();
 
   /**
    * The comment side is the build side keyed by the comment, which repeats once per person that

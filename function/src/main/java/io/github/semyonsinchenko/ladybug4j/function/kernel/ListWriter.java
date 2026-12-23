@@ -38,6 +38,14 @@ public final class ListWriter implements AutoCloseable {
   private final int fixedSize;
   private final NestedValues copies;
   private final MemoryGovernor governor;
+
+  /**
+   * The byte width of a flat fixed-width element of a variable-size list (1, 2, 4, 8 or 16), whose
+   * single values {@link #appendValue} writes directly; 0 otherwise.
+   */
+  private final int elementWidth;
+
+  private final boolean elementNullable;
   private int[] positions = new int[16];
   private byte[] text = new byte[0];
   private int[] textEnds = new int[0];
@@ -60,6 +68,10 @@ public final class ListWriter implements AutoCloseable {
     this.fixedSize = layout.form() == VectorLayout.Form.FIXED_LIST ? layout.listSize() : -1;
     this.copies = new NestedValues(layout, governor);
     this.governor = governor;
+    VectorLayout element = layout.child(0);
+    this.elementWidth =
+        fixedSize < 0 && element.form() == VectorLayout.Form.FIXED_WIDTH ? element.byteWidth() : 0;
+    this.elementNullable = element.nullable();
   }
 
   /** The output layout. */
@@ -220,7 +232,51 @@ public final class ListWriter implements AutoCloseable {
 
   /** Appends row {@code row} of {@code value}'s view as one element, null included. */
   public void appendValue(ValueAccess value, int row) {
-    appendElements(value.view(), row, 1);
+    VectorView in = value.view();
+    if (elementWidth != 0
+        && in.layout().form() == VectorLayout.Form.FIXED_WIDTH
+        && in.layout().byteWidth() == elementWidth) {
+      appendFixedValue(in, row);
+      return;
+    }
+    appendElements(in, row, 1);
+  }
+
+  /**
+   * One flat fixed-width element, as the shared nested append writes it: the value's bytes at the
+   * child's end and, for a nullable element, the source row's validity.
+   */
+  private void appendFixedValue(VectorView in, int row) {
+    reserve(1);
+    ValueVector values = target.child(0);
+    int at = values.count();
+    target.ensureChildCapacity(0, at + 1);
+    values.setBaseAndCount(0, at + 1);
+    MemorySegment data = values.dataSnapshot();
+    switch (elementWidth) {
+      case 1 -> data.set(ValueLayout.JAVA_BYTE, at, in.getByte(row));
+      case 2 -> data.set(NativeLayouts.LE_SHORT, (long) at << 1, in.getShort(row));
+      case 4 -> data.set(NativeLayouts.LE_INT, (long) at << 2, in.getInt(row));
+      case 8 -> data.set(NativeLayouts.LE_LONG, (long) at << 3, in.getLong(row));
+      case 16 -> {
+        data.set(NativeLayouts.LE_LONG, (long) at << 4, in.int128Low(row));
+        data.set(NativeLayouts.LE_LONG, ((long) at << 4) + 8, in.int128High(row));
+      }
+      default ->
+          throw new IllegalStateException("fixed-width element of " + elementWidth + " bytes");
+    }
+    copiedBytes += elementWidth;
+    if (elementNullable) {
+      MemorySegment validity = values.validityForCopy();
+      if (in.isValid(row)) {
+        Validity.setValid(validity, at);
+      } else {
+        Validity.setNull(validity, at);
+        values.declareMayHaveNulls();
+      }
+      copiedBytes += 1;
+    }
+    written++;
   }
 
   /**

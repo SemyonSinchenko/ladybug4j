@@ -18,7 +18,7 @@ A client session SHALL be opened either from a database path with engine options
 - **THEN** opening fails with `LBJ-client-open`, and no session or database stays open
 
 ### Requirement: Opening a session with engine options
-Opening a session from a path SHALL take exactly these primitive arguments, the current session-exposed options: memory budget in bytes; worker count, 0 meaning the engine default; codegen mode name, one of `INTERPRETED`, `EAGER`, `TIERED`, `ADAPTIVE`, `VERIFY` (eager compilation with scalar verification); names of built-in opt-in optimizer rules to switch on; spill directory, empty meaning spilling off; spill quota in bytes, 0 meaning none. Every other engine option SHALL keep its default.
+Opening a session from a path SHALL take exactly these primitive arguments, the current session-exposed options: memory budget in bytes; worker count, 0 meaning the engine default; codegen mode name, one of `INTERPRETED`, `EAGER`, `TIERED`, `ADAPTIVE`, `VERIFY` (eager compilation with scalar verification); names of built-in optimizer rules to switch on; names of built-in optimizer rules to switch off, empty keeping the rules on by default; spill directory, empty meaning spilling off; spill quota in bytes, 0 meaning none. Every other engine option SHALL keep its default.
 
 #### Scenario: Options are applied
 - **WHEN** a session is opened with a budget of 256 MiB, 2 workers, and mode `INTERPRETED`, and another with a worker count of 0
@@ -33,7 +33,7 @@ Opening a session from a path SHALL take exactly these primitive arguments, the 
 - **THEN** the first database's memory status reports that directory and a quota of 1,073,741,824 bytes, and the second reports spilling off
 
 ### Requirement: Open options are validated first
-A budget below `Limits.MIN_MEMORY_BUDGET_BYTES`, a negative worker count, a mode name other than the five accepted names, an unknown opt-in rule name, a spill directory that names an existing regular file or cannot be created, or a negative spill quota SHALL fail with `LBJ-client-invalid-argument` before any database file is opened.
+A budget below `Limits.MIN_MEMORY_BUDGET_BYTES`, a negative worker count, a mode name other than the five accepted names, an unknown or repeated rule name in either list, a rule both switched on and off, a spill directory that names an existing regular file or cannot be created, or a negative spill quota SHALL fail with `LBJ-client-invalid-argument` before any database file is opened.
 
 #### Scenario: Invalid open options
 - **WHEN** a session is opened with a budget of `Limits.MIN_MEMORY_BUDGET_BYTES` minus one, with mode `eager` in lower case or `FAST`, with a spill directory that names a regular file, or with a quota of -1

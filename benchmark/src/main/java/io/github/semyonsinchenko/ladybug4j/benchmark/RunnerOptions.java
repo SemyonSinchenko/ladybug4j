@@ -213,9 +213,11 @@ record RunnerOptions(
                                  eager:<table.property,...>),
                                  graph.timeRespecting.sourceBatch,
                                  graph.timeRespecting.resultForms,
-                                 graph.timeRespecting.dominance and
-                                 optimizer.rules (opt-in rule names, comma-
-                                 separated). The result file lists them under
+                                 graph.timeRespecting.dominance,
+                                 optimizer.rules (rule names to switch on,
+                                 comma-separated) and optimizer.disabledRules
+                                 (rule names to switch off). The result file
+                                 lists them under
                                  engineOptions.
         --drop-page-cache        Write cached file data to disk and empty the
                                  system's file cache before every process, so
