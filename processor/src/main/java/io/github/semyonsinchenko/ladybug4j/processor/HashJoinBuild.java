@@ -52,6 +52,8 @@ final class HashJoinBuild implements PhysicalOperator {
   // node's ID, is sorted per batch (-1 when that ID is flat, a list of one).
   private final boolean intersect;
   private final int sortColumn;
+  // Whether the table stores each tuple once with its multiplicity as a weight.
+  private final boolean weighted;
   private final int hash;
 
   /**
@@ -91,13 +93,16 @@ final class HashJoinBuild implements PhysicalOperator {
         uniqueKeys,
         rowLimit,
         false,
-        -1);
+        -1,
+        false);
   }
 
   /**
    * An intersect build (native {@code IntersectBuild}) when {@code intersect}: each batch's
    * selected positions of the first list group are sorted by the internal IDs of that group's
-   * column {@code sortColumn}, or {@code -1} when the intersect node's ID is a flat payload.
+   * column {@code sortColumn}, or {@code -1} when the intersect node's ID is a flat payload. With
+   * {@code weighted} the table stores each tuple once with its batch multiplicity as its weight
+   * ({@link HashTable#enableWeights}); only a flat-key hash-join probe reads such a table.
    */
   HashJoinBuild(
       int id,
@@ -114,9 +119,13 @@ final class HashJoinBuild implements PhysicalOperator {
       boolean uniqueKeys,
       long rowLimit,
       boolean intersect,
-      int sortColumn) {
+      int sortColumn,
+      boolean weighted) {
     if (sortColumn >= 0 && (!intersect || lists.isEmpty())) {
       throw new IllegalArgumentException("only an intersect build sorts its first list group");
+    }
+    if (weighted && (intersect || uniqueKeys)) {
+      throw new IllegalArgumentException("only a flat-key hash-join build stores weights");
     }
     this.id = id;
     this.probeId = probeId;
@@ -141,6 +150,7 @@ final class HashJoinBuild implements PhysicalOperator {
     this.rowLimit = rowLimit;
     this.intersect = intersect;
     this.sortColumn = sortColumn;
+    this.weighted = weighted;
     this.hash = 31 * id + type().stableCode();
   }
 
@@ -193,12 +203,15 @@ final class HashJoinBuild implements PhysicalOperator {
             Collections.nCopies(keys.size(), LogicalType.INTERNAL_ID),
             payloadLayouts,
             listLayouts,
-            0,
+            weighted ? Long.BYTES : 0,
             false,
             KeyEquality.JOIN,
             uniqueKeys,
             true,
             rowLimit);
+    if (weighted) {
+      table.enableWeights();
+    }
     OperatorSpill spill = OperatorSpill.of(context, id, "join");
     if (spill != null) {
       table.enableJoinSpill(spill);
@@ -234,6 +247,7 @@ final class HashJoinBuild implements PhysicalOperator {
         + " lists="
         + listNames
         + (uniqueKeys ? " uniqueKeys" : "")
+        + (weighted ? " weighted" : "")
         + (sortColumn >= 0 ? " sorted=" + sortColumn : "")
         + (intersect ? " intersect=#" : " probe=#")
         + probeId;

@@ -650,7 +650,8 @@ public final class PhysicalMapper {
                   false,
                   HashTable.NO_ROW_LIMIT,
                   true,
-                  listIdColumn));
+                  listIdColumn,
+                  false));
       sinkLayouts.put(sink, buildLayout);
       sides.add(
           new Intersect.BuildSide(
@@ -2396,7 +2397,10 @@ public final class PhysicalMapper {
                 listLayouts,
                 buildLayout.descriptor(),
                 shape.unflatKey(),
-                HashTable.NO_ROW_LIMIT));
+                HashTable.NO_ROW_LIMIT,
+                false,
+                -1,
+                join.weightedBuild() && !shape.unflatKey()));
     sinkLayouts.put(buildSink, buildLayout);
     boolean singleState = flatGroupChunk >= 0 && output.group(flatGroupChunk).singleState();
     if (nextId() != buildId + 1) {

@@ -580,6 +580,10 @@ public final class ScanRelTable implements PredicateScan {
     return this == other;
   }
 
+  // Outcomes of a bound-run lookup besides an index in the current batch.
+  private static final int RUN_NO_CHILDREN = -1;
+  private static final int RUN_FALL_BACK = -2;
+
   private final class LocalState extends StreamingState {
 
     private final OperatorLocalState input;
@@ -629,6 +633,34 @@ public final class ScanRelTable implements PredicateScan {
     private int listSlice;
     private int listSlices = 1;
     private long listSliceRows = Long.MAX_VALUE;
+
+    // Bound runs (servesRuns): a flat-bound single-scan extend whose nearest upstream extend of the
+    // same bound vector (runSource) serves several parents per decoded batch captures the rest of
+    // that batch's parents at once and serves each parent it is asked for as a range of its own
+    // decoded batches, instead of one capture, header window and decoder setup per input tuple.
+    // Requests arrive in the source's served order (ascending offsets); a request out of that
+    // order,
+    // or a repeated parent whose list spanned two batches, falls back to the per-bound-node
+    // capture of that tuple (draining). servedBatches counts this extend's decoded batches, so a
+    // downstream extend sees when the parents it captured from are no longer the current ones.
+    private final LocalState runSource;
+    private final boolean servesRuns;
+    private long servedBatches;
+    private long runSourceBatch = -1;
+    private int[] runPositions;
+    private int[] runRank;
+    private int[] runStamp;
+    private int runCapture;
+    private boolean runOpen;
+    private boolean runExhausted;
+    private int runParents;
+    private int runIndex;
+    private int lastRank = -1;
+    private int lastIndex = -1;
+    private boolean lastSpans;
+    private boolean continuing;
+    private int continuingPosition;
+    private boolean draining;
 
     LocalState(WorkerContext worker, OperatorLocalState input) {
       super(id, worker);
@@ -702,6 +734,49 @@ public final class ScanRelTable implements PredicateScan {
         close();
         throw failure;
       }
+      this.runSource = runSourceOf(input);
+      this.servesRuns = runSource != null;
+      if (servesRuns) {
+        int capacity = boundChunk.capacity();
+        this.runPositions = new int[capacity];
+        this.runRank = new int[capacity];
+        this.runStamp = new int[capacity];
+      }
+    }
+
+    private ScanRelTable operator() {
+      return ScanRelTable.this;
+    }
+
+    /**
+     * The nearest upstream extend of this extend's bound vector, reached through extends only, when
+     * this extend may serve runs of its parents: a flat-bound single-table scan without a temporal
+     * window, list slices, scan predicates or a degree protocol, over a storage that captures
+     * position runs, below a source that is not a degree protocol either; null otherwise.
+     */
+    private LocalState runSourceOf(OperatorLocalState child) {
+      if (flattensBound
+          || degreesOnly
+          || degreeColumn != null
+          || states.length != 1
+          || windows[0] != null
+          || slicesLists
+          || predicateFilter != null
+          || !states[0].capturesPositionRuns()) {
+        return null;
+      }
+      OperatorLocalState state = child;
+      while (state instanceof LocalState upstream) {
+        ScanRelTable operator = upstream.operator();
+        if (operator.degreesOnly || operator.degreeColumn != null) {
+          return null;
+        }
+        if (operator.bound.equals(bound)) {
+          return upstream.states.length == 1 ? upstream : null;
+        }
+        state = upstream.input;
+      }
+      return null;
     }
 
     /**
@@ -742,7 +817,10 @@ public final class ScanRelTable implements PredicateScan {
       if (degreesOnly) {
         return nextDegree();
       }
-      return windowed ? nextWindowed() : nextPerBoundNode();
+      if (windowed) {
+        return nextWindowed();
+      }
+      return servesRuns ? nextServingRuns() : nextPerBoundNode();
     }
 
     /**
@@ -928,6 +1006,9 @@ public final class ScanRelTable implements PredicateScan {
         }
         if (batchOpen) {
           int children = scan.next(output);
+          if (children >= 0) {
+            servedBatches++;
+          }
           if (children > 0) {
             profile.add(QueryProfile.Metric.EXPANSIONS, operatorId, children);
             windowParents = scan.servedParentCount();
@@ -1004,6 +1085,9 @@ public final class ScanRelTable implements PredicateScan {
             continue;
           }
           int children = states[current].next(output);
+          if (children >= 0) {
+            servedBatches++;
+          }
           if (children > 0) {
             profile.add(QueryProfile.Metric.EXPANSIONS, operatorId, children);
             profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, children);
@@ -1045,6 +1129,194 @@ public final class ScanRelTable implements PredicateScan {
           }
         }
         current = 0;
+      }
+    }
+
+    /**
+     * The bound-run protocol ({@code servesRuns}): each flat bound tuple is served from the run
+     * captured from the source's current batch when it is there in order, else captured alone as by
+     * {@link #nextPerBoundNode()}. A served parent last in a decoded batch may continue in the next
+     * one, which is decoded on the following call before the child is pulled again.
+     */
+    private boolean nextServingRuns() {
+      RelTableScan scan = states[0];
+      while (true) {
+        if (draining) {
+          int children = scan.next(output);
+          if (children >= 0) {
+            servedBatches++;
+          }
+          if (children > 0) {
+            profile.add(QueryProfile.Metric.EXPANSIONS, operatorId, children);
+            profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, children);
+            profile.add(
+                QueryProfile.Metric.OUTPUT_ROWS,
+                operatorId,
+                SelectionEdits.tupleCount(chunks, outputScope, worker.resultSet().multiplicity()));
+            return true;
+          }
+          if (children < 0) {
+            draining = false;
+          }
+          continue;
+        }
+        if (continuing) {
+          continuing = false;
+          if (nextRunBatch(scan) && scan.servedParentAt(0) == continuingPosition) {
+            serveRun(scan, 0);
+            return true;
+          }
+        }
+        if (!input.getNextTuple()) {
+          return false;
+        }
+        int position = firstSelected(boundChunk.state().selection());
+        // As in the per-bound-node protocol: a null bound node, or one of another table, has no
+        // neighbours here.
+        if (boundIds.mayHaveNulls() && boundIds.isNull(position)) {
+          continue;
+        }
+        if (boundIds.tableIdAt(position) != scans.get(0).boundTableId()) {
+          continue;
+        }
+        int index = locateInRun(scan, position);
+        if (index >= 0) {
+          serveRun(scan, index);
+          return true;
+        }
+        if (index == RUN_FALL_BACK) {
+          runOpen = false;
+          scan.init(boundIds);
+          draining = true;
+        }
+      }
+    }
+
+    /**
+     * The index of bound {@code position} in the current decoded batch of the run, capturing a new
+     * run from the source first when needed; {@link #RUN_NO_CHILDREN} when the run proves it has no
+     * neighbours, {@link #RUN_FALL_BACK} when it must be captured alone.
+     */
+    private int locateInRun(RelTableScan scan, int position) {
+      if (position >= runRank.length) {
+        return RUN_FALL_BACK;
+      }
+      if (!runOpen
+          || runSource.servedBatches != runSourceBatch
+          || runStamp[position] != runCapture) {
+        if (!captureRun(scan, position)) {
+          return RUN_FALL_BACK;
+        }
+      }
+      int rank = runRank[position];
+      if (rank < lastRank) {
+        return RUN_FALL_BACK;
+      }
+      if (rank == lastRank) {
+        // The same parent again: its range is still in the current batch unless it spanned two.
+        return lastIndex >= 0 && lastSpans ? RUN_FALL_BACK : lastIndex;
+      }
+      lastRank = rank;
+      lastIndex = RUN_NO_CHILDREN;
+      while (true) {
+        while (runIndex < runParents && runRank[scan.servedParentAt(runIndex)] < rank) {
+          runIndex++;
+        }
+        if (runIndex < runParents) {
+          break;
+        }
+        if (runExhausted || !nextRunBatch(scan)) {
+          return RUN_NO_CHILDREN;
+        }
+      }
+      lastSpans = false;
+      if (scan.servedParentAt(runIndex) == position) {
+        lastIndex = runIndex;
+      }
+      return lastIndex;
+    }
+
+    /**
+     * Captures the source's current served parents from {@code position} on as one run; false when
+     * {@code position} is not among them or their offsets do not ascend.
+     */
+    private boolean captureRun(RelTableScan scan, int position) {
+      runOpen = false;
+      RelTableScan source = runSource.states[0];
+      int parents = source.servedParentCount();
+      int from = 0;
+      while (from < parents && source.servedParentAt(from) != position) {
+        from++;
+      }
+      if (from == parents) {
+        return false;
+      }
+      int count = parents - from;
+      runCapture++;
+      long previous = Long.MIN_VALUE;
+      for (int i = 0; i < count; i++) {
+        int parent = source.servedParentAt(from + i);
+        if (parent >= runRank.length) {
+          return false;
+        }
+        if (!(boundIds.mayHaveNulls() && boundIds.isNull(parent))) {
+          long offset = boundIds.offsetAt(parent);
+          if (offset < previous) {
+            return false;
+          }
+          previous = offset;
+        }
+        runPositions[i] = parent;
+        runRank[parent] = i;
+        runStamp[parent] = runCapture;
+      }
+      scan.init(boundIds, runPositions, count);
+      runSourceBatch = runSource.servedBatches;
+      runOpen = true;
+      runExhausted = false;
+      runParents = 0;
+      runIndex = 0;
+      lastRank = -1;
+      lastIndex = RUN_NO_CHILDREN;
+      lastSpans = false;
+      continuing = false;
+      profile.add(QueryProfile.Metric.BOUND_RUNS, operatorId, 1);
+      return true;
+    }
+
+    /** Decodes the run's next batch; false when the run is exhausted. */
+    private boolean nextRunBatch(RelTableScan scan) {
+      lastSpans = true;
+      runIndex = 0;
+      int children = scan.next(output);
+      if (children < 0) {
+        runExhausted = true;
+        runParents = 0;
+        return false;
+      }
+      servedBatches++;
+      runParents = scan.servedParentCount();
+      return true;
+    }
+
+    /** Exposes parent {@code index} of the current batch as the range of its children. */
+    private void serveRun(RelTableScan scan, int index) {
+      int position = scan.servedParentAt(index);
+      int start = (int) scan.prefixOffsetAt(index);
+      int children = (int) scan.prefixOffsetAt(index + 1) - start;
+      output.selectRange(start, children);
+      output
+          .packedSliceWriter()
+          .publishSingle(position, boundChunk.state().selection().domainCount(), children);
+      profile.add(QueryProfile.Metric.EXPANSIONS, operatorId, children);
+      profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, children);
+      profile.add(
+          QueryProfile.Metric.OUTPUT_ROWS,
+          operatorId,
+          SelectionEdits.tupleCount(chunks, outputScope, worker.resultSet().multiplicity()));
+      if (index == runParents - 1) {
+        continuing = true;
+        continuingPosition = position;
       }
     }
 

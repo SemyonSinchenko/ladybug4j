@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog.Multiplicity;
+import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog.StoredDirections;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
@@ -33,11 +35,16 @@ class CountUnequalEndChainsTest {
   private static final int[][] TAGS = {{0, 0}, {1, 0}, {1, 1}, {1, 1}, {2, 0}, {2, 2}, {3, 1}};
 
   private static InMemoryTables tables(int persons, int tags, int[][] knows, int[][] interests) {
+    return tables(persons, tags, knows, interests, StoredDirections.BOTH);
+  }
+
+  private static InMemoryTables tables(
+      int persons, int tags, int[][] knows, int[][] interests, StoredDirections knowsStored) {
     TestCatalog catalog =
         new TestCatalog()
             .node("P", "id", property("id", LogicalTypeId.INT64))
             .node("T", "id", property("id", LogicalTypeId.INT64))
-            .rel("K", "P", "P")
+            .rel("K", "P", "P", knowsStored, Multiplicity.MANY, Multiplicity.MANY)
             .rel("I", "P", "T");
     Object[] personIds = new Object[persons];
     for (int i = 0; i < persons; i++) personIds[i] = (long) i;
@@ -64,7 +71,7 @@ class CountUnequalEndChainsTest {
     long reference =
         CountChainQueriesTest.count(
             storage, CountChainQueriesTest.optimize(storage, statistics, cypher, false).plan(), 1);
-    for (int threads : new int[] {1, 3}) {
+    for (int threads : new int[] {1, 3, 8}) {
       assertEquals(
           reference,
           CountChainQueriesTest.count(storage, rewritten.plan(), threads),
@@ -175,6 +182,49 @@ class CountUnequalEndChainsTest {
                       + " RETURN count(*)")
               .contains("compares different tables"));
       declined(tables, Q5 + "id(t1) <> id(t2) AND m.id > 0 RETURN count(*)");
+    }
+  }
+
+  /**
+   * The equal-ends term copies the first hop's rows grouped by the middle node: from the opposite
+   * stored direction where the table has it, otherwise by transposing the hop's own rows; a closing
+   * hop that reads the first hop's rows the other way round shares that copy (the LSQB q5 shape). A
+   * chain over a table stored forward only or both ways, over several morsels and workers, counts
+   * what the row plan counts.
+   */
+  @Test
+  void everyStoredDirectionCountsWhatTheRowPlanCounts() {
+    int persons = 7000;
+    int tags = 40;
+    Random random = new Random(110);
+    int[][] knows = new int[9000][];
+    for (int e = 0; e < knows.length; e++) {
+      knows[e] = new int[] {random.nextInt(persons), random.nextInt(persons)};
+    }
+    int[][] interests = new int[14000][];
+    for (int e = 0; e < interests.length; e++) {
+      interests[e] = new int[] {random.nextInt(persons), random.nextInt(tags)};
+    }
+    String forward =
+        "MATCH (a:P)-[:K]->(b:P)-[:K]->(c:P)-[:K]->(d:P) WHERE id(a) <> id(d) RETURN count(*)";
+    String backward =
+        "MATCH (a:P)<-[:K]-(b:P)<-[:K]-(c:P)<-[:K]-(d:P) WHERE id(a) <> id(d) RETURN count(*)";
+    String shared =
+        "MATCH (a:P)<-[:K]-(b:P)<-[:K]-(c:P)-[:K]->(d:P) WHERE id(a) <> id(d) RETURN count(*)";
+    long forwardCount;
+    // Stored forward only (a backward-only table cannot be queried), the first hop's opposite
+    // direction is missing, so its rows are transposed.
+    try (InMemoryTables tables = tables(persons, tags, knows, interests, StoredDirections.FWD)) {
+      forwardCount = unequalEndCount(tables, forward);
+      assertTrue(forwardCount > 0);
+    }
+    try (InMemoryTables tables = tables(persons, tags, knows, interests)) {
+      assertEquals(forwardCount, unequalEndCount(tables, forward));
+      assertTrue(unequalEndCount(tables, backward) > 0);
+      assertTrue(unequalEndCount(tables, shared) > 0);
+    }
+    try (InMemoryTables tables = tables(persons, tags, knows, interests)) {
+      assertTrue(unequalEndCount(tables, Q5 + "id(t1) <> id(t2) RETURN count(*)") > 0);
     }
   }
 

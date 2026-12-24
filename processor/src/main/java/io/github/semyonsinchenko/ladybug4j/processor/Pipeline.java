@@ -229,19 +229,21 @@ public final class Pipeline {
   /**
    * Lets the source of a pipeline that may expand split its morsels for {@code workers} workers
    * (see {@link PhysicalOperator#splitMorsels}); a piece holds at least half the expanding rows per
-   * worker. Returns the workers to start: {@code workers}, capped by the morsels the source hands
-   * out afterwards, at least one. Called after the source's shared state is installed, before any
-   * worker starts.
+   * worker; a node scan whose first extend splits lists chooses between list replicas and slices
+   * (see {@link ScanNodeTable#spreadFanOut}). Returns the workers to start: {@code workers}, capped
+   * by the morsels the source hands out afterwards, at least one. Called after the source's shared
+   * state is installed, before any worker starts.
    */
   int splitSourceMorsels(ExecutionContext context, int workers) {
     if (!expands || workers <= 1) {
       return workers;
     }
     int minimumRows = Math.max(1, context.options().rowsPerWorker() / EXPANDING_WORK_DIVISOR / 2);
-    int morsels = source().splitMorsels(context, workers, minimumRows);
-    if (listSplitExtend != null) {
-      morsels = ((ScanNodeTable) source()).sliceLists(context, workers, listSplitExtend);
-    }
+    int morsels =
+        listSplitExtend != null
+            ? ((ScanNodeTable) source())
+                .spreadFanOut(context, workers, minimumRows, listSplitExtend)
+            : source().splitMorsels(context, workers, minimumRows);
     return Math.max(1, Math.min(workers, morsels));
   }
 

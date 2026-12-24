@@ -444,10 +444,181 @@ public final class FactorizedTableScan implements PhysicalOperator {
       return nullRow.compareAndSet(true, false);
     }
 
-    /** The next range, or -1 when every range was handed out. */
+    /** The next range or list slice, or -1 when every one was handed out. */
     long next() {
       long range = cursor.getAndIncrement();
-      return range < (rangeEnds.length == 0 ? 0 : rangeEnds[rangeEnds.length - 1]) ? range : -1;
+      return range < rangeCount() + sliceTuples.length ? range : -1;
+    }
+
+    /**
+     * The fewest rows of one list slice: below it a tuple's list is not worth handing out in
+     * pieces.
+     */
+    static final int MIN_LIST_SLICE_ROWS = 8;
+
+    // List slices of heavy tuples (sliceLists). Per heavy tuple, ordered by table then tuple: the
+    // end of slice 0, which the tuple's own range emits. Per further slice, one extra morsel
+    // handed out after the ranges: its table, tuple and list rows [start, end).
+    private int slicedGroup;
+    private int[] heavyTables = new int[0];
+    private long[] heavyTuples = new long[0];
+    private int[] heavyFirstEnds = new int[0];
+    private int[] sliceTables = new int[0];
+    private long[] sliceTuples = new long[0];
+    private int[] sliceStarts = new int[0];
+    private int[] sliceEnds = new int[0];
+
+    /**
+     * Cuts the longest lists of tuple tables into list slices for {@code workers} workers: with
+     * {@code L} rows in the list group with the most rows, a slice holds {@code S = max(}{@value
+     * #MIN_LIST_SLICE_ROWS}{@code , ceil(L / (workers * }{@link Pipeline#SLICES_PER_WORKER}{@code
+     * )))} rows, and a tuple whose list there is longer than {@code S} is cut into {@code k =
+     * ceil(d / S)} slices, slice {@code j} keeping rows {@code [d·j/k, d·(j+1)/k)}: its range emits
+     * slice 0 and one more morsel each further slice, with the tuple's flat payloads and its other
+     * lists whole, so every combination of list rows is emitted once. Reads every tuple's list
+     * length once; tables of a spilling accumulate are not cut. Called once, before any worker
+     * starts.
+     */
+    void sliceLists(int workers, int listGroups) {
+      if (workers <= 1 || listGroups == 0 || sliceTuples.length > 0) {
+        return;
+      }
+      for (int t = 0; t < tables.size(); t++) {
+        if (tables.residentTable(t) == null) {
+          return;
+        }
+      }
+      long most = -1;
+      for (int g = 0; g < listGroups; g++) {
+        long rows = 0;
+        for (int t = 0; t < tables.size(); t++) {
+          rows += tables.listRows(t, g);
+        }
+        if (rows > most) {
+          most = rows;
+          slicedGroup = g;
+        }
+      }
+      long pieces = (long) workers * Pipeline.SLICES_PER_WORKER;
+      long sliceRows = Math.max(MIN_LIST_SLICE_ROWS, (most + pieces - 1) / pieces);
+      int heavy = 0;
+      int extra = 0;
+      for (int t = 0; t < tables.size(); t++) {
+        FactorizedTable table = tables.residentTable(t);
+        long tuples = tables.rows(t);
+        for (long tuple = 0; tuple < tuples; tuple++) {
+          int rows = table.listRows(tuple, slicedGroup);
+          if (rows > sliceRows) {
+            heavy++;
+            extra += (int) ((rows + sliceRows - 1) / sliceRows) - 1;
+          }
+        }
+      }
+      if (heavy == 0) {
+        return;
+      }
+      int[] newHeavyTables = new int[heavy];
+      long[] newHeavyTuples = new long[heavy];
+      int[] newFirstEnds = new int[heavy];
+      int[] newSliceTables = new int[extra];
+      long[] newSliceTuples = new long[extra];
+      int[] newSliceStarts = new int[extra];
+      int[] newSliceEnds = new int[extra];
+      int h = 0;
+      int e = 0;
+      for (int t = 0; t < tables.size(); t++) {
+        FactorizedTable table = tables.residentTable(t);
+        long tuples = tables.rows(t);
+        for (long tuple = 0; tuple < tuples; tuple++) {
+          int rows = table.listRows(tuple, slicedGroup);
+          if (rows <= sliceRows) {
+            continue;
+          }
+          int slices = (int) ((rows + sliceRows - 1) / sliceRows);
+          newHeavyTables[h] = t;
+          newHeavyTuples[h] = tuple;
+          newFirstEnds[h] = (int) ((long) rows / slices);
+          h++;
+          for (int j = 1; j < slices; j++) {
+            newSliceTables[e] = t;
+            newSliceTuples[e] = tuple;
+            newSliceStarts[e] = (int) ((long) rows * j / slices);
+            newSliceEnds[e] = (int) ((long) rows * (j + 1) / slices);
+            e++;
+          }
+        }
+      }
+      heavyTables = newHeavyTables;
+      heavyTuples = newHeavyTuples;
+      heavyFirstEnds = newFirstEnds;
+      sliceTables = newSliceTables;
+      sliceTuples = newSliceTuples;
+      sliceStarts = newSliceStarts;
+      sliceEnds = newSliceEnds;
+    }
+
+    /** The list group whose lists {@link #sliceLists} cut. */
+    int slicedGroup() {
+      return slicedGroup;
+    }
+
+    /** Whether {@code range} is a list slice of a heavy tuple rather than a range of tuples. */
+    boolean isListSlice(long range) {
+      return range >= rangeCount();
+    }
+
+    /** List slice {@code range}'s table. */
+    int sliceTable(long range) {
+      return sliceTables[(int) (range - rangeCount())];
+    }
+
+    /** List slice {@code range}'s tuple. */
+    long sliceTuple(long range) {
+      return sliceTuples[(int) (range - rangeCount())];
+    }
+
+    /** The first row of list slice {@code range} within its tuple's list. */
+    int sliceStart(long range) {
+      return sliceStarts[(int) (range - rangeCount())];
+    }
+
+    /** The row after list slice {@code range} within its tuple's list. */
+    int sliceEnd(long range) {
+      return sliceEnds[(int) (range - rangeCount())];
+    }
+
+    /**
+     * The rows of the sliced list of tuple {@code tuple} of table {@code table} that its own range
+     * emits, slice 0, or -1 when the tuple's list is not cut.
+     */
+    int firstSliceEnd(int table, long tuple) {
+      int low = 0;
+      int high = heavyTuples.length - 1;
+      while (low <= high) {
+        int middle = (low + high) >>> 1;
+        int order =
+            heavyTables[middle] != table
+                ? Integer.compare(heavyTables[middle], table)
+                : Long.compare(heavyTuples[middle], tuple);
+        if (order < 0) {
+          low = middle + 1;
+        } else if (order > 0) {
+          high = middle - 1;
+        } else {
+          return heavyFirstEnds[middle];
+        }
+      }
+      return -1;
+    }
+
+    /** Whether some tuple's list is cut into slices. */
+    boolean slicesLists() {
+      return heavyTuples.length > 0;
+    }
+
+    /** The list slices handed out after the ranges. */
+    int listSliceCount() {
+      return sliceTuples.length;
     }
 
     /** The table holding {@code range}. */
@@ -479,12 +650,18 @@ public final class FactorizedTableScan implements PhysicalOperator {
     }
   }
 
-  /** A one-chunk scan splits by rows, a tuple scan by tuples, at least one per range. */
+  /**
+   * A one-chunk scan splits by rows, a tuple scan by tuples, at least one per range, and a tuple
+   * scan then cuts its heavy tuples' longest lists ({@link RowRanges#sliceLists}).
+   */
   @Override
   public int splitMorsels(ExecutionContext context, int workers, int minimumRows) {
     RowRanges ranges = (RowRanges) context.sharedState(id);
     ranges.split(workers, shape == null && !spreadRows ? minimumRows : 1);
-    return (int) Math.min(Integer.MAX_VALUE, ranges.rangeCount());
+    if (shape != null) {
+      ranges.sliceLists(workers, shape.listGroups());
+    }
+    return (int) Math.min(Integer.MAX_VALUE, ranges.rangeCount() + ranges.listSliceCount());
   }
 
   /** The rows of a one-chunk scan; a tuple scan's batches follow the stored lists. */
@@ -698,9 +875,13 @@ public final class FactorizedTableScan implements PhysicalOperator {
     private final int[] pieces;
     private final MemoryMetrics metrics;
     private FactorizedTable table;
+    private int tableIndex;
     private long tuple;
     private long morselEnd;
     private boolean pending;
+    // The list rows [sliceStart, sliceEnd) of the claimed list slice's tuple, -1 for a range.
+    private int sliceStart = -1;
+    private int sliceEnd;
     // Copied bytes not yet added to the shared memory metrics; see recordCopy.
     private long unrecordedCopies;
 
@@ -762,10 +943,18 @@ public final class FactorizedTableScan implements PhysicalOperator {
           if (range < 0) {
             return nullRow();
           }
-          int index = ranges.table(range);
-          table = access.table(index);
-          tuple = ranges.start(range, index);
-          morselEnd = tuple + ranges.count(index, tuple);
+          if (ranges.isListSlice(range)) {
+            tableIndex = ranges.sliceTable(range);
+            tuple = ranges.sliceTuple(range);
+            morselEnd = tuple + 1;
+            sliceStart = ranges.sliceStart(range);
+            sliceEnd = ranges.sliceEnd(range);
+          } else {
+            tableIndex = ranges.table(range);
+            tuple = ranges.start(range, tableIndex);
+            morselEnd = tuple + ranges.count(tableIndex, tuple);
+          }
+          table = access.table(tableIndex);
           if (source) {
             worker.morsels().morselClaimed(operatorId, tuple, morselEnd, null);
             profile.add(QueryProfile.Metric.MORSELS, operatorId, 1);
@@ -776,11 +965,32 @@ public final class FactorizedTableScan implements PhysicalOperator {
           listRows[g] = table.listRows(tuple, g);
           pieces[g] = 0;
         }
+        if (ranges.slicesLists()) {
+          sliceList();
+        }
         pending = true;
       }
       emit();
       advance();
       return true;
+    }
+
+    /**
+     * Narrows the cut list of the current tuple to the claimed list slice, or, for a heavy tuple of
+     * a range, to slice 0.
+     */
+    private void sliceList() {
+      int group = ranges.slicedGroup();
+      if (sliceStart >= 0) {
+        listStarts[group] += sliceStart;
+        listRows[group] = sliceEnd - sliceStart;
+        sliceStart = -1;
+        return;
+      }
+      int firstEnd = ranges.firstSliceEnd(tableIndex, tuple);
+      if (firstEnd >= 0) {
+        listRows[group] = firstEnd;
+      }
     }
 
     /** The row of nulls of an empty optional accumulate, or the end of the source. */

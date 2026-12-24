@@ -21,7 +21,7 @@ A regular accumulate SHALL map and execute whether its payloads lie in flat or u
 - **THEN** mapping fails with the stable `LBJ-processor-accumulate-factorized` diagnostic
 
 ### Requirement: Factorized table scan
-The scan of a factorized table SHALL emit each stored tuple as one batch, with the flat payloads in their single-state group and each list whole in its own group. A list longer than its group's output chunk SHALL be emitted in pieces of that chunk's capacity, every combination of the pieces of a tuple's lists once. The scan SHALL return every tuple of the accumulate's input, multiplicity included, exactly once.
+The scan of a factorized table SHALL emit each stored tuple as one batch, with the flat payloads in their single-state group and each list whole in its own group. A list longer than its group's output chunk SHALL be emitted in pieces of that chunk's capacity, every combination of the pieces of a tuple's lists once. A tuple with a cut list SHALL be emitted once per list slice. The scan SHALL return every tuple of the accumulate's input, multiplicity included, exactly once.
 
 #### Scenario: One batch per stored tuple
 - **WHEN** an accumulate over a flat group and an unflat group receives batches whose unflat group selects several rows
@@ -34,6 +34,10 @@ The scan of a factorized table SHALL emit each stored tuple as one batch, with t
 #### Scenario: Lists longer than the scan's chunk
 - **WHEN** a factorized table's lists are longer than the output chunks of its scan's pipeline
 - **THEN** the scan emits every combination of list pieces once, and the result equals the result with chunks large enough for every list
+
+#### Scenario: A cut list emits every row once
+- **WHEN** a tuple scan whose first of 12 tuples holds 200 of 300 list rows feeds an expanding pipeline with 2, 4 and 8 workers
+- **THEN** the result equals that of one worker
 
 ### Requirement: Expressions scan reads the outer accumulate
 An expressions scan SHALL read its columns from its linked accumulate's table, every tuple once, without copying it; over a factorized table it SHALL read only flat payloads, one row per stored tuple, and reading a list column SHALL fail at mapping as a planner invariant violation. The table SHALL stay alive until the expressions scan and the accumulate's own scan finish. An expressions scan without a linked accumulate SHALL fail at mapping as a planner invariant violation.
@@ -360,3 +364,14 @@ A top-k sink worker whose first key has the boundary pre-filter SHALL offer its 
 #### Scenario: Rows outside the boundary never reach the joins above
 - **WHEN** a marked flatten below a row-multiplying hash join probe feeds a top-k at 1 and 4 workers
 - **THEN** the flatten reports rejected rows, and the query's rows equal those of the same plan without the mark, in order
+
+### Requirement: Shortest searches end at their bound destinations
+An unweighted, not time-respecting shortest-path recursive extend whose output node tables all carry output-node masks holding at most 1,024 nodes SHALL end each source's search after the level that reaches the last masked node, and otherwise run to its upper bound. Its rows SHALL equal those of a search that runs every level; the profile's recursive levels SHALL count the levels run.
+
+#### Scenario: A bound destination ends the search
+- **WHEN** `MATCH (a:N {id: s}), (b:N {id: d}) MATCH (a)-[e:E* SHORTEST 1..30]->(b) RETURN length(e), count(*)` and its `ALL SHORTEST`, undirected and 3-worker forms run over a 40-node chain with seeded extra edges, for pairs at distances 1 to beyond the bound, an isolated destination and `s = d`
+- **THEN** each result equals a breadth-first reference's fewest-hop length and, for `ALL SHORTEST`, its number of fewest-hop walks, no row for an unreachable or too distant destination, and a reachable pair's search reports its destination's distance plus one levels
+
+#### Scenario: Unbound destinations run every level
+- **WHEN** `MATCH (a:N {id: 0})-[e:E* SHORTEST 1..30]->(b:N) RETURN count(*)` runs over the same graph
+- **THEN** the count equals the reference's reachable nodes within the bound and the search reports at least its eccentricity plus one levels

@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.function.kernel;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import java.lang.foreign.MemorySegment;
 import java.nio.ByteOrder;
+import jdk.incubator.vector.DoubleVector;
 import jdk.incubator.vector.LongVector;
 import jdk.incubator.vector.VectorMask;
 import jdk.incubator.vector.VectorOperators;
@@ -43,6 +44,7 @@ public final class VectorArithmetic {
   public static final int MEASURED_BITS = 512;
 
   private static final VectorSpecies<Long> LONGS = LongVector.SPECIES_PREFERRED;
+  private static final VectorSpecies<Double> DOUBLES = DoubleVector.SPECIES_PREFERRED;
 
   /** Whether the interpreter's dense arithmetic loops take this flavor for whole words. */
   public static final boolean ENABLED =
@@ -161,6 +163,83 @@ public final class VectorArithmetic {
       }
     }
     return overflows;
+  }
+
+  // DOUBLE words: left <op> right for the 64 rows at byte offsets leftAt, rightAt and outAt, by
+  // ArithmeticDefinitions.addDouble, subtractDouble and multiplyDouble. Each operator has a method
+  // of its own that the generated loops call directly: a method taking the operator as a value was
+  // compiled without vector intrinsics where a query used two operators.
+  //
+  // The NaN rule: a vector holding a NaN left lane recomputes those lanes as left + left. x86
+  // already
+  // returns the first NaN operand, but AArch64 prefers a signalling right NaN, and C2 may commute
+  // the operands of + and *, so the rule is applied explicitly as the scalar definitions do.
+
+  public static void addDoubleWord(
+      MemorySegment left,
+      long leftAt,
+      MemorySegment right,
+      long rightAt,
+      MemorySegment out,
+      long outAt) {
+    int lanes = DOUBLES.length();
+    for (int i = 0; i < 64; i += lanes) {
+      long step = (long) i << 3;
+      DoubleVector a = loadDoubles(left, leftAt + step);
+      DoubleVector b = loadDoubles(right, rightAt + step);
+      DoubleVector r = a.add(b);
+      VectorMask<Double> nan = a.compare(VectorOperators.NE, a);
+      if (nan.anyTrue()) {
+        r = r.blend(a.add(a), nan);
+      }
+      r.intoMemorySegment(out, outAt + step, ByteOrder.LITTLE_ENDIAN);
+    }
+  }
+
+  public static void subtractDoubleWord(
+      MemorySegment left,
+      long leftAt,
+      MemorySegment right,
+      long rightAt,
+      MemorySegment out,
+      long outAt) {
+    int lanes = DOUBLES.length();
+    for (int i = 0; i < 64; i += lanes) {
+      long step = (long) i << 3;
+      DoubleVector a = loadDoubles(left, leftAt + step);
+      DoubleVector b = loadDoubles(right, rightAt + step);
+      DoubleVector r = a.sub(b);
+      VectorMask<Double> nan = a.compare(VectorOperators.NE, a);
+      if (nan.anyTrue()) {
+        r = r.blend(a.add(a), nan);
+      }
+      r.intoMemorySegment(out, outAt + step, ByteOrder.LITTLE_ENDIAN);
+    }
+  }
+
+  public static void multiplyDoubleWord(
+      MemorySegment left,
+      long leftAt,
+      MemorySegment right,
+      long rightAt,
+      MemorySegment out,
+      long outAt) {
+    int lanes = DOUBLES.length();
+    for (int i = 0; i < 64; i += lanes) {
+      long step = (long) i << 3;
+      DoubleVector a = loadDoubles(left, leftAt + step);
+      DoubleVector b = loadDoubles(right, rightAt + step);
+      DoubleVector r = a.mul(b);
+      VectorMask<Double> nan = a.compare(VectorOperators.NE, a);
+      if (nan.anyTrue()) {
+        r = r.blend(a.add(a), nan);
+      }
+      r.intoMemorySegment(out, outAt + step, ByteOrder.LITTLE_ENDIAN);
+    }
+  }
+
+  private static DoubleVector loadDoubles(MemorySegment segment, long at) {
+    return DoubleVector.fromMemorySegment(DOUBLES, segment, at, ByteOrder.LITTLE_ENDIAN);
   }
 
   private static LongVector load(MemorySegment segment, long at) {

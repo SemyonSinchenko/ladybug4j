@@ -1361,6 +1361,9 @@ public sealed interface LogicalOperator {
    * OperatorSchemas#hashJoin}. With {@link #uniqueByMultiplicity} a build key reached over a
    * relationship whose declared multiplicity is {@code ONE} on the bound side also counts as unique
    * (beyond native, set only after join ordering); see {@link OperatorSchemas#buildKeysMayRepeat}.
+   * With {@link #weightedBuild} the build stores each tuple once with its batch multiplicity as a
+   * weight and the probe emits it as the multiplicity of each match's batch (beyond native, set by
+   * the rule that weights walks, only where every ancestor honours multiplicity).
    */
   record HashJoin(
       List<PropertyExpression> joinNodeIds,
@@ -1373,6 +1376,7 @@ public sealed interface LogicalOperator {
       List<PhysicalAlternative> alternatives,
       boolean batchFlatMatches,
       boolean uniqueByMultiplicity,
+      boolean weightedBuild,
       Schema schema)
       implements LogicalOperator {
 
@@ -1439,6 +1443,7 @@ public sealed interface LogicalOperator {
           probe,
           build,
           alternatives,
+          false,
           false,
           false,
           schema);
@@ -1538,6 +1543,7 @@ public sealed interface LogicalOperator {
           alternatives,
           batchFlatMatches,
           uniqueByMultiplicity,
+          weightedBuild,
           null);
     }
 
@@ -1556,6 +1562,7 @@ public sealed interface LogicalOperator {
               alternatives,
               true,
               uniqueByMultiplicity,
+              weightedBuild,
               null);
     }
 
@@ -1576,6 +1583,30 @@ public sealed interface LogicalOperator {
               alternatives,
               batchFlatMatches,
               true,
+              weightedBuild,
+              null);
+    }
+
+    /**
+     * This join with a weighted build: its build stores each tuple once with its batch multiplicity
+     * as a weight, and its probe emits a match's weight as the multiplicity of the match's batch.
+     * Set only on a join whose every ancestor honours batch multiplicity.
+     */
+    public HashJoin withWeightedBuild() {
+      return weightedBuild
+          ? this
+          : new HashJoin(
+              joinNodeIds,
+              valueConditions,
+              joinType,
+              mark,
+              sipInfo,
+              probe,
+              build,
+              alternatives,
+              batchFlatMatches,
+              uniqueByMultiplicity,
+              true,
               null);
     }
 
@@ -1593,6 +1624,7 @@ public sealed interface LogicalOperator {
           alternatives,
           batchFlatMatches,
           uniqueByMultiplicity,
+          weightedBuild,
           null);
     }
 

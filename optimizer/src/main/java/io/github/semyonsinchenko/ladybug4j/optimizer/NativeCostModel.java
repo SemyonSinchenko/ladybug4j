@@ -3,8 +3,6 @@ package io.github.semyonsinchenko.ladybug4j.optimizer;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
-import io.github.semyonsinchenko.ladybug4j.planner.LookupJoinEstimates;
-import io.github.semyonsinchenko.ladybug4j.planner.PlanCostModel;
 import java.util.List;
 import java.util.Objects;
 import java.util.OptionalDouble;
@@ -23,7 +21,7 @@ import java.util.OptionalDouble;
  *
  * <p>Lifetime: confined to one optimization, like its estimator.
  */
-public final class NativeCostModel implements PlanCostModel, LookupJoinEstimates {
+public final class NativeCostModel implements JoinOrderCostModel {
 
   /** Native {@code PlannerKnobs::RECURSIVE_EXTEND_SOURCE_COST}. */
   public static final long RECURSIVE_EXTEND_SOURCE_COST = 1000;

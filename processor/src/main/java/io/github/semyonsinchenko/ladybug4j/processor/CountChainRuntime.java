@@ -419,8 +419,17 @@ final class CountChainRuntime {
     }
     ScratchBuffers.Allocation weights =
         span < hops.size() ? suffixCounts(hops.subList(span, hops.size())) : null;
-    try (Adjacency firstByMiddle = transposed(hops.getFirst());
-        Adjacency lastRows = span == 3 ? adjacency(hops.get(2)) : null) {
+    Adjacency firstByMiddle = null;
+    Adjacency closing = null;
+    try {
+      firstByMiddle = transposed(hops.getFirst());
+      // The closing hop often reads the first hop's rows the other way round (both ends on one
+      // table, as LSQB q5's two hasTag hops): its copy is the transposed one, so it is shared.
+      if (span == 3 && !reversed(hops.getFirst()).equals(hops.get(2))) {
+        closing = adjacency(hops.get(2));
+      }
+      Adjacency lastRows = span == 3 ? (closing != null ? closing : firstByMiddle) : null;
+      Adjacency byMiddle = firstByMiddle;
       MemorySegment w = weights == null ? null : weights.segment();
       int jobs = (int) Math.min(runner.slots(), morsels);
       AtomicLong cursor = new AtomicLong();
@@ -431,23 +440,26 @@ final class CountChainRuntime {
           slot ->
               totals[slot] =
                   equalEndsJob(
-                      slot,
-                      middle,
-                      cursor,
-                      morsels,
-                      middleSize,
-                      firstByMiddle,
-                      lastRows,
-                      w,
-                      endSize));
+                      slot, middle, cursor, morsels, middleSize, byMiddle, lastRows, w, endSize));
       long total = 0;
       for (long partial : totals) {
         total = add(total, partial);
       }
       return total;
     } finally {
+      if (closing != null) {
+        closing.close();
+      }
+      if (firstByMiddle != null) {
+        firstByMiddle.close();
+      }
       release(weights);
     }
+  }
+
+  /** {@code hop} read from its to-node: the same rows through the opposite stored direction. */
+  static Hop reversed(Hop hop) {
+    return new Hop(hop.table(), hop.direction().opposite(), hop.to(), hop.from());
   }
 
   private long equalEndsJob(
@@ -591,10 +603,14 @@ final class CountChainRuntime {
 
   /**
    * The rows of {@code hop} grouped by their to-node: a CSR over the to-table whose lists hold
-   * from-table offsets, built by a counting transpose of {@link #adjacency}'s copy, which it
-   * releases. Needs only the hop's own stored direction.
+   * from-table offsets. Where the table stores the opposite direction, that is {@link #adjacency}
+   * of the {@link #reversed} hop, copied in parallel; otherwise a counting transpose of the hop's
+   * own copy, which it releases.
    */
   Adjacency transposed(Hop hop) {
+    if (hop.table().stores(hop.direction().opposite())) {
+      return adjacency(reversed(hop));
+    }
     long size = hop.to().cardinality();
     try (Adjacency rows = adjacency(hop)) {
       long fromSize = hop.from().cardinality();
@@ -653,68 +669,46 @@ final class CountChainRuntime {
   }
 
   /**
-   * A copy of the rows of {@code hop}, a hop from a table to itself, as a CSR over the from-table:
-   * {@code offsets} holds {@code n + 1} prefix offsets and {@code neighbours} the target offsets of
-   * each from-node in scan order, without deduplication. Built through slot 0, by the coordinator
-   * or by the one job it awaits; the caller closes it.
+   * A copy of the rows of {@code hop} as a CSR over its from-table: {@code offsets} holds {@code n
+   * + 1} prefix offsets and {@code neighbours} the target offsets of each from-node in scan order,
+   * without deduplication. Built in two levels over morsels of from-table offsets: the list lengths
+   * into {@code offsets}, a prefix sum on the coordinator, then each morsel's lists into their
+   * final places, so workers write disjoint ranges. Every list must be served exactly as long as
+   * its length said; anything else fails. Called by the coordinator; the caller closes it.
    */
   Adjacency adjacency(Hop hop) {
     long size = hop.from().cardinality();
-    long toSize = hop.to().cardinality();
-    long edges = hop.table().count(snapshot, governor, hop.direction(), 0, size);
+    long morsels = (size + capacity - 1) / capacity;
     ScratchBuffers.Allocation offsets = null;
     ScratchBuffers.Allocation neighbours = null;
     try {
-      offsets = ScratchBuffers.allocate(Math.multiplyExact(size + 1, 8L), governor, scope);
-      neighbours =
-          ScratchBuffers.allocate(Math.multiplyExact(Math.max(edges, 1), 8L), governor, scope);
-      MemorySegment starts = offsets.segment();
-      MemorySegment targets = neighbours.segment();
-      SlotScan scan = slotScan(0, hop);
-      long written = 0;
-      for (long start = 0; start < size; start += capacity) {
+      // Neither buffer is zeroed: the length level writes every length and the fill level every
+      // list position (checked per morsel), and nothing is read when a level stops early.
+      offsets = ScratchBuffers.allocateUnzeroed(Math.multiplyExact(size + 1, 8L), governor, scope);
+      final MemorySegment starts = offsets.segment();
+      starts.setAtIndex(LE_LONG, 0, 0L);
+      int jobs = (int) Math.max(1, Math.min(runner.slots(), morsels));
+      if (morsels > 0) {
+        AtomicLong lengthCursor = new AtomicLong();
+        run(morsels, jobs, slot -> listLengths(slot, hop, lengthCursor, morsels, size, starts));
         checkStop();
-        int count = (int) Math.min(capacity, size - start);
-        for (int i = 0; i < count; i++) {
-          scan.boundOffsets.setAtIndex(LE_LONG, i, start + i);
-        }
-        scan.bound.selectAll(count);
-        scan.bound.vector(0).setBaseAndCount(0, count);
-        scan.scan.init(scan.bound.vector(0));
-        while (scan.scan.next(scan.neighbours) >= 0) {
-          checkStop();
-          PackedChildSlices slices = scan.neighbours.state().packedSlices();
-          MemorySegment batch = scan.neighbours.vector(0).idOffsetData();
-          for (int p = 0; p < slices.parentCount(); p++) {
-            long v = start + slices.parentPosition(p);
-            long begin = slices.parentChildStart(p);
-            long children = slices.parentChildCount(p);
-            if (children > edges - written) {
-              throw new IllegalStateException(
-                  hop.table().tableName() + " served more rows than its visible count " + edges);
-            }
-            for (long r = begin; r < begin + children; r++) {
-              long w = batch.getAtIndex(LE_LONG, r);
-              if (Long.compareUnsigned(w, toSize) >= 0) {
-                throw outOfRange(hop, w, toSize);
-              }
-              targets.setAtIndex(LE_LONG, written++, w);
-            }
-            starts.setAtIndex(LE_LONG, v + 1, starts.getAtIndex(LE_LONG, v + 1) + children);
-          }
-        }
-      }
-      if (written != edges) {
-        throw new IllegalStateException(
-            hop.table().tableName()
-                + " served "
-                + written
-                + " rows, not its visible count "
-                + edges);
       }
       for (long v = 0; v < size; v++) {
         starts.setAtIndex(
-            LE_LONG, v + 1, starts.getAtIndex(LE_LONG, v + 1) + starts.getAtIndex(LE_LONG, v));
+            LE_LONG, v + 1, add(starts.getAtIndex(LE_LONG, v + 1), starts.getAtIndex(LE_LONG, v)));
+      }
+      long edges = starts.getAtIndex(LE_LONG, size);
+      neighbours =
+          ScratchBuffers.allocateUnzeroed(
+              Math.multiplyExact(Math.max(edges, 1), 8L), governor, scope);
+      final MemorySegment targets = neighbours.segment();
+      if (morsels > 0) {
+        AtomicLong fillCursor = new AtomicLong();
+        run(
+            morsels,
+            jobs,
+            slot -> fillLists(slot, hop, fillCursor, morsels, size, starts, targets));
+        checkStop();
       }
       Adjacency adjacency = new Adjacency(offsets, neighbours);
       offsets = null;
@@ -723,6 +717,110 @@ final class CountChainRuntime {
     } finally {
       release(neighbours);
       release(offsets);
+    }
+  }
+
+  /**
+   * Writes the visible list length of each from-node {@code v} of the claimed morsels at {@code v +
+   * 1}.
+   */
+  private void listLengths(
+      int slot, Hop hop, AtomicLong cursor, long morsels, long size, MemorySegment starts) {
+    SlotScan scan = slotScan(slot, hop);
+    // A length read binds no batch, so the bound offsets buffer holds the morsel's lengths.
+    final MemorySegment lengths = scan.boundOffsets;
+    long morsel;
+    while ((morsel = cursor.getAndIncrement()) < morsels) {
+      if (runner.control(slot).stopRequested()) {
+        return;
+      }
+      long start = morsel * capacity;
+      int count = (int) Math.min(capacity, size - start);
+      scan.scan.degrees(start, count, lengths);
+      MemorySegment.copy(lengths, 0, starts, (start + 1) * 8, (long) count * 8);
+    }
+  }
+
+  /**
+   * Copies the lists of the claimed morsels to {@code targets} at their prefix offsets. Parents
+   * come in offset order, and a parent's rows may continue in the next batch.
+   */
+  private void fillLists(
+      int slot,
+      Hop hop,
+      AtomicLong cursor,
+      long morsels,
+      long size,
+      MemorySegment starts,
+      MemorySegment targets) {
+    SlotScan scan = slotScan(slot, hop);
+    final MemorySegment boundOffsets = scan.boundOffsets;
+    final long toSize = hop.to().cardinality();
+    long morsel;
+    while ((morsel = cursor.getAndIncrement()) < morsels) {
+      if (runner.control(slot).stopRequested()) {
+        return;
+      }
+      long start = morsel * capacity;
+      int count = (int) Math.min(capacity, size - start);
+      for (int i = 0; i < count; i++) {
+        boundOffsets.setAtIndex(LE_LONG, i, start + i);
+      }
+      scan.bound.selectAll(count);
+      scan.bound.vector(0).setBaseAndCount(0, count);
+      scan.scan.init(scan.bound.vector(0));
+      long current = -1;
+      long written = 0;
+      long listEnd = 0;
+      long served = 0;
+      while (scan.scan.next(scan.neighbours) >= 0) {
+        if (runner.control(slot).stopRequested()) {
+          return;
+        }
+        PackedChildSlices slices = scan.neighbours.state().packedSlices();
+        final MemorySegment batch = scan.neighbours.vector(0).idOffsetData();
+        int parents = slices.parentCount();
+        for (int p = 0; p < parents; p++) {
+          long v = start + slices.parentPosition(p);
+          if (v != current) {
+            if (v < current) {
+              throw new IllegalStateException(
+                  hop.table().tableName() + " served node " + v + " after node " + current);
+            }
+            current = v;
+            written = starts.getAtIndex(LE_LONG, v);
+            listEnd = starts.getAtIndex(LE_LONG, v + 1);
+          }
+          long begin = slices.parentChildStart(p);
+          long children = slices.parentChildCount(p);
+          if (children > listEnd - written) {
+            throw new IllegalStateException(
+                hop.table().tableName() + " served more rows of node " + v + " than its length");
+          }
+          for (long r = begin; r < begin + children; r++) {
+            long w = batch.getAtIndex(LE_LONG, r);
+            if (Long.compareUnsigned(w, toSize) >= 0) {
+              throw outOfRange(hop, w, toSize);
+            }
+            targets.setAtIndex(LE_LONG, written++, w);
+          }
+          served += children;
+        }
+      }
+      // No list overflowed, so equal totals mean every list of the morsel is full.
+      long expected = starts.getAtIndex(LE_LONG, start + count) - starts.getAtIndex(LE_LONG, start);
+      if (served != expected) {
+        throw new IllegalStateException(
+            hop.table().tableName()
+                + " served "
+                + served
+                + " rows of nodes "
+                + start
+                + " to "
+                + (start + count)
+                + ", not their visible "
+                + expected);
+      }
     }
   }
 

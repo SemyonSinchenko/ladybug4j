@@ -886,6 +886,11 @@ final class HashJoinProbe implements PhysicalOperator {
     private int runSaves;
     // Keeps the loads of the first chain entries alive.
     private long runTouched;
+    // A weighted table's matches carry weights: each match's batch multiplicity is the probe
+    // tuple's times the match's weight, and the probe tuple's is restored before the next input.
+    private final boolean weighted;
+    private final ResultSet resultSet;
+    private long inputMultiplicity = 1;
 
     FlatKeyState(
         WorkerContext worker, OperatorLocalState input, HashTable table, PassFilter filter) {
@@ -911,6 +916,8 @@ final class HashJoinProbe implements PhysicalOperator {
       }
       this.matches = new long[capacity];
       this.uniformKeyTable = table.uniformKeyTableId();
+      this.weighted = table.weighted() && mode != Mode.MARK;
+      this.resultSet = worker.resultSet();
       int runPosition = runChunkPosition(worker, table);
       this.run = runPosition < 0 ? null : worker.flattenRun(runPosition);
       this.runChunk = run == null ? null : worker.chunk(runPosition);
@@ -1004,8 +1011,14 @@ final class HashJoinProbe implements PhysicalOperator {
             return true;
           }
         }
+        if (weighted) {
+          resultSet.setMultiplicity(inputMultiplicity);
+        }
         if (!input.getNextTuple()) {
           return false;
+        }
+        if (weighted) {
+          inputMultiplicity = resultSet.multiplicity();
         }
         tupleOpen = true;
         tupleMatched = false;
@@ -1099,6 +1112,9 @@ final class HashJoinProbe implements PhysicalOperator {
      * A count join's only payload is its count, merged into the key group.
      */
     private void emitZeroCount() {
+      if (weighted) {
+        resultSet.setMultiplicity(inputMultiplicity);
+      }
       for (int c = 0; c < payloadVectors.length; c++) {
         SelectionVector selection = payloadChunks[c].state().selection();
         ValueVector count = payloadVectors[c];
@@ -1254,10 +1270,18 @@ final class HashJoinProbe implements PhysicalOperator {
       return true;
     }
 
-    /** Walks the chain from the cursor, collecting matches up to the buffer capacity. */
+    /**
+     * Walks the chain from the cursor, collecting matches up to the buffer capacity; batched
+     * matches of a weighted table stop before the first match of another weight, since one batch
+     * carries one multiplicity.
+     */
     private void collect() {
       matchCount = 0;
       matchIndex = 0;
+      if (weighted && batchedMatches) {
+        collectOneWeight();
+        return;
+      }
       long row = cursor;
       if (uniformKeyTable >= 0 && keyTables.length == 1) {
         // Equal offsets of one table are equal keys, and equal keys have equal hashes.
@@ -1277,6 +1301,28 @@ final class HashJoinProbe implements PhysicalOperator {
         }
       }
       cursor = row;
+    }
+
+    private void collectOneWeight() {
+      long row = cursor;
+      long runWeight = 0;
+      while (row >= 0 && matchCount < matches.length) {
+        if (table.hash(row) == probeHash && keysEqual(row)) {
+          long weight = table.weight(row);
+          if (matchCount > 0 && weight != runWeight) {
+            break;
+          }
+          runWeight = weight;
+          matches[matchCount++] = row;
+        }
+        row = table.next(row);
+      }
+      cursor = row;
+    }
+
+    /** Sets the batch multiplicity of a match of {@code row}; see {@link #weighted}. */
+    private void weigh(long row) {
+      resultSet.setMultiplicity(Math.multiplyExact(inputMultiplicity, table.weight(row)));
     }
 
     private boolean keysEqual(long row) {
@@ -1305,6 +1351,9 @@ final class HashJoinProbe implements PhysicalOperator {
         throw new IllegalStateException("batched matches start at the first collected match");
       }
       flatGroup.reset(count);
+      if (weighted) {
+        weigh(matches[0]);
+      }
       long copied = 0;
       for (int c = 0; c < payloadVectors.length; c++) {
         copied += writePayload(c, matches, matchPositions, count, count);
@@ -1321,6 +1370,9 @@ final class HashJoinProbe implements PhysicalOperator {
 
     private void emit(long row) {
       tupleMatched = true;
+      if (weighted) {
+        weigh(row);
+      }
       if (flatGroup != null && !flatGroupSingleState) {
         flatGroup.reset(1);
       }
@@ -1359,6 +1411,9 @@ final class HashJoinProbe implements PhysicalOperator {
      * setAsSingleNullEntry}). A node or relationship value payload is null as a whole.
      */
     private void emitNullExtended() {
+      if (weighted) {
+        resultSet.setMultiplicity(inputMultiplicity);
+      }
       if (flatGroup != null && !flatGroupSingleState) {
         flatGroup.reset(1);
       }

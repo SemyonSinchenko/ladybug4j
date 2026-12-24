@@ -118,11 +118,18 @@ public final class ScanNodeTable implements PredicateScan {
       handles.add(tables.get(t).table());
       tableIds[t] = tables.get(t).table().tableId();
     }
-    NodeScanMorsels morsels =
-        NodeScanMorsels.plan(
-            handles, context.options().maxThreads(), context.options().splitEveryNodeTable());
-    morsels.bindMasks(MaskBindings.resolve(context, context.maskersOf(id), tableIds));
-    return morsels;
+    MaskBindings masks = MaskBindings.resolve(context, context.maskersOf(id), tableIds);
+    try {
+      return NodeScanMorsels.plan(
+          handles,
+          context.options().maxThreads(),
+          context.options().splitEveryNodeTable(),
+          masks,
+          context.options().rowsPerWorker());
+    } catch (RuntimeException | Error failure) {
+      masks.close();
+      throw failure;
+    }
   }
 
   @Override
@@ -136,6 +143,29 @@ public final class ScanNodeTable implements PredicateScan {
     if (selectsWithoutPredicates()) {
       morsels.split(workers, minimumRows);
     }
+    return morsels.morselCount();
+  }
+
+  /**
+   * Splits the morsels of a scan whose first expanding operator is {@code extend}, an extend that
+   * {@linkplain ScanRelTable#splitsLists splits lists}, for {@code workers} workers, and returns
+   * the morsels handed out. A scan that cannot be sliced (scan or pushed predicates), or that
+   * already has {@link Pipeline#SLICES_PER_WORKER} ranges per worker, keeps the order of slices
+   * first, list replicas only where no range was sliced. Otherwise list replicas come first, and
+   * then the ranges' own morsels are sliced into about {@link Pipeline#SLICES_PER_WORKER} pieces
+   * per worker: a range whose nodes own a few long lists is otherwise one morsel holding most of
+   * the edges (a range sliced before its replicas could not be replicated), and a range's own
+   * morsel, which expands its short lists whole, otherwise holds the rest.
+   */
+  int spreadFanOut(ExecutionContext context, int workers, int minimumRows, ScanRelTable extend) {
+    NodeScanMorsels morsels = (NodeScanMorsels) context.sharedState(id);
+    int pieces = workers * Pipeline.SLICES_PER_WORKER;
+    if (!selectsWithoutPredicates() || morsels.morselCount() >= pieces) {
+      splitMorsels(context, workers, minimumRows);
+      return sliceLists(context, workers, extend);
+    }
+    sliceLists(context, workers, extend);
+    morsels.split(workers, minimumRows, pieces);
     return morsels.morselCount();
   }
 
@@ -580,6 +610,10 @@ public final class ScanNodeTable implements PredicateScan {
         QueryProfile.Metric.PREDICATE_DICTIONARY_VALUES,
         operatorId,
         metrics.dictionaryValuesEvaluated());
+    profile.add(
+        QueryProfile.Metric.PREDICATE_IN_PLACE_VALUES,
+        operatorId,
+        metrics.valuesEvaluatedInPlace());
     profile.add(
         QueryProfile.Metric.ADJACENCY_EDGES_SKIPPED, operatorId, metrics.adjacencyEdgesSkipped());
     profile.add(

@@ -12,10 +12,13 @@ import java.util.List;
  * every operator above it honours batch multiplicity. Multiplicity is the native result-set factor
  * every sink already applies: an aggregate counts and sums with it, a hash-join build or an
  * accumulate stores the tuple that many times, a sort or top-k keeps the row with that weight, and
- * the result collector repeats the row. The operators in between transform a batch without
- * consuming its tuples, so the multiplicity reaches a sink unchanged and the result equals the
- * native one, while every operator below that sink handles one row per level entry instead of one
- * per walk.
+ * the result collector repeats the row. A hash join on such a path over a build with weighted walks
+ * gets a weighted build ({@link LogicalOperator.HashJoin#weightedBuild}): the build stores each
+ * tuple once with its count as a weight and the probe emits the weight as the multiplicity of each
+ * match's batch, instead of storing and emitting equal copies. The operators in between transform a
+ * batch without consuming its tuples, so the multiplicity reaches a sink unchanged and the result
+ * equals the native one, while every operator below that sink handles one row per level entry
+ * instead of one per walk.
  *
  * <p>The look from the root is an allow list. {@code LIMIT} and {@code SKIP} count tuples and may
  * end inside a batch, and a cross product or a union is not looked through; an operator kind added
@@ -62,11 +65,19 @@ final class WeightedRecursiveWalks implements OptimizerRule {
           LogicalOperator.Aggregate _,
           LogicalOperator.Distinct _,
           LogicalOperator.OrderBy _,
-          LogicalOperator.HashJoin _,
           LogicalOperator.Intersect _,
           LogicalOperator.NodeLabelFilter _,
           LogicalOperator.Accumulate _ ->
           withChildren(operator, weighted, context);
+      case LogicalOperator.HashJoin join -> {
+        LogicalOperator.HashJoin marked =
+            (LogicalOperator.HashJoin) withChildren(join, weighted, context);
+        if (weighted && carriesWalkCounts(marked.build())) {
+          context.reason(Describe.operator(marked) + ": weighted build");
+          marked = marked.withWeightedBuild();
+        }
+        yield marked;
+      }
       case LogicalOperator.ScanNodeTable _,
           LogicalOperator.Unwind _,
           LogicalOperator.PathPropertyProbe _,
@@ -84,6 +95,22 @@ final class WeightedRecursiveWalks implements OptimizerRule {
           LogicalOperator.EmptyResult _ ->
           withChildren(operator, false, context);
     };
+  }
+
+  /**
+   * Whether {@code operator}'s batches may carry a walk count: it is, or lies above, a weighted
+   * walk extend. A hash-join build over it then stores each tuple once with the count as a weight.
+   */
+  private static boolean carriesWalkCounts(LogicalOperator operator) {
+    if (operator instanceof RecursiveExtend extend && extend.walkRows() == WalkRows.WEIGHTED) {
+      return true;
+    }
+    for (LogicalOperator child : operator.children()) {
+      if (carriesWalkCounts(child)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static LogicalOperator withChildren(

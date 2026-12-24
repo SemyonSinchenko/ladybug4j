@@ -43,7 +43,7 @@ class WeightedRecursiveWalksTest {
    * PERSONS} and day {@code c * 7 % 13}; forum {@code f} has every person {@code p} with {@code p %
    * FORUMS == f} as a member.
    */
-  private static final InMemoryStorage STORAGE = storage();
+  static final InMemoryStorage STORAGE = storage();
 
   private static final PlannerStatistics STATISTICS = InMemoryStatistics.of(STORAGE);
   private static final PassSequence RULE =

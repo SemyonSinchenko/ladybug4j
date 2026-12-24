@@ -44,6 +44,7 @@ public final class ScanMetrics {
   private long rowsDroppedByVisibility;
   private long rowsDroppedByPredicates;
   private long dictionaryValuesEvaluated;
+  private long valuesEvaluatedInPlace;
   private long rowsDroppedByNeighborMask;
   private long rowsDroppedBySemiMask;
   private long adjacencyEdgesSkipped;
@@ -166,6 +167,11 @@ public final class ScanMetrics {
     dictionaryValuesEvaluated += count;
   }
 
+  /** Counts string values a stage evaluated on their stored bytes, without copying them. */
+  public void recordValuesEvaluatedInPlace(long count) {
+    valuesEvaluatedInPlace += count;
+  }
+
   /** Counts rows removed by a neighbor semi mask. */
   public void recordRowsDroppedByNeighborMask(long count) {
     rowsDroppedByNeighborMask += count;
@@ -269,6 +275,11 @@ public final class ScanMetrics {
     return dictionaryValuesEvaluated;
   }
 
+  /** String values stages evaluated on their stored bytes, without copying them. */
+  public long valuesEvaluatedInPlace() {
+    return valuesEvaluatedInPlace;
+  }
+
   /** Rows dropped by a neighbor semi mask. */
   public long rowsDroppedByNeighborMask() {
     return rowsDroppedByNeighborMask;
@@ -342,6 +353,7 @@ public final class ScanMetrics {
     rowsDroppedByVisibility += other.rowsDroppedByVisibility;
     rowsDroppedByPredicates += other.rowsDroppedByPredicates;
     dictionaryValuesEvaluated += other.dictionaryValuesEvaluated;
+    valuesEvaluatedInPlace += other.valuesEvaluatedInPlace;
     rowsDroppedByNeighborMask += other.rowsDroppedByNeighborMask;
     rowsDroppedBySemiMask += other.rowsDroppedBySemiMask;
     adjacencyEdgesSkipped += other.adjacencyEdgesSkipped;
@@ -367,6 +379,7 @@ public final class ScanMetrics {
     rowsDroppedByVisibility = 0;
     rowsDroppedByPredicates = 0;
     dictionaryValuesEvaluated = 0;
+    valuesEvaluatedInPlace = 0;
     rowsDroppedByNeighborMask = 0;
     rowsDroppedBySemiMask = 0;
     adjacencyEdgesSkipped = 0;

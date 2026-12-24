@@ -472,6 +472,9 @@ public final class ChunkedNodeGroup {
     for (int stage = 0; stage < rowFilter.stages(); stage++) {
       int passing = filterByDictionary(state, rowFilter, stage, positions, count, kept, output);
       if (passing < 0) {
+        passing = filterByRanges(state, rowFilter, stage, positions, count, kept);
+      }
+      if (passing < 0) {
         passing =
             filterStage(state, rowFilter, stage, positions, count, kept, startNodeOffset, output);
       }
@@ -570,6 +573,33 @@ public final class ChunkedNodeGroup {
     if (passing >= 0) {
       rowFilter.countRows(stage, count, passing);
     }
+    return passing;
+  }
+
+  /**
+   * Stage {@code stage} on the stored bytes of its string slot's values when it has a {@link
+   * ScanRowFilter#rangePredicate byte-range form} and the slot does not hold the current rows: the
+   * values are not copied, and the slot stays stale and decodes again at the survivors if anything
+   * reads it later. Returns -1 when the stage takes the row path.
+   */
+  private static int filterByRanges(
+      NodeGroupScanState state,
+      ScanRowFilter rowFilter,
+      int stage,
+      int[] positions,
+      int count,
+      int[] kept) {
+    int slot = rowFilter.dictionarySlot(stage);
+    if (slot < 0 || state.currentSlots()[slot]) {
+      return -1;
+    }
+    StringRangePredicate predicate = rowFilter.rangePredicate(stage);
+    Column column = state.columns[slot];
+    if (predicate == null || column == null || !column.dictionaryStrings()) {
+      return -1;
+    }
+    int passing = column.filterByRanges(positions, count, kept, predicate);
+    rowFilter.countRows(stage, count, passing);
     return passing;
   }
 

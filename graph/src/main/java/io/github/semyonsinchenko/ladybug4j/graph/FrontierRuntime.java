@@ -1095,6 +1095,22 @@ public final class FrontierRuntime implements AutoCloseable {
     return sourceOffset;
   }
 
+  /**
+   * Whether the current or last first-visit run reached node {@code offset} of graph node table
+   * {@code tableIndex} at any level reported so far. Inside a level sink it covers every level up
+   * to and including the reported one; before the first run, and for an offset outside the table's
+   * extent, it is false. One stamp read, no allocation.
+   *
+   * @throws IllegalStateException when the run's activation is not first-visit
+   */
+  public boolean reached(int tableIndex, long offset) {
+    Node node = nodes[tableIndex];
+    if (node.visited == null) {
+      throw new IllegalStateException("reached: only first-visit runs track visited nodes");
+    }
+    return epoch != 0 && offset >= 0 && offset < node.size && get(node.visited, offset) == epoch;
+  }
+
   private ParentBuffer recordBuffer(long record) {
     return slots[(int) (record >>> 40)].parentBuffer;
   }

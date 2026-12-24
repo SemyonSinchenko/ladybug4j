@@ -156,6 +156,17 @@ public final class OptimizerContracts {
               + "and primary-key lookup join costs over planner estimates; feeds cost-based "
               + "join-order retention and the lookup-join conditions");
 
+  public static final SupportEntry BATCH_BYTE_COST_MODEL =
+      implemented(
+          "optimizer",
+          "BatchByteCostModel",
+          "LBJ-optimizer-batch-byte-cost-model",
+          LOCAL,
+          "join-order cost profile of the opt-in rule BatchAndByteJoinCost: estimated extension,"
+              + " probe, intersection and build nanoseconds from per-batch, per-row and per-byte"
+              + " constants over final-mode row estimates, semi-masked probes at the build's share"
+              + " of the scanned node table; not native");
+
   private OptimizerContracts() {}
 
   /** The entries of this module's public contract types. */
@@ -172,7 +183,8 @@ public final class OptimizerContracts {
         OPTIMIZED_PLAN,
         PLANNER_STATISTICS,
         CARDINALITY_ESTIMATOR,
-        NATIVE_COST_MODEL);
+        NATIVE_COST_MODEL,
+        BATCH_BYTE_COST_MODEL);
   }
 
   /** One entry per native optimizer pass, in native order of first appearance. */
@@ -334,7 +346,10 @@ public final class OptimizerContracts {
                 + " plain walk recursive extend without a limit, below only operators that honour"
                 + " batch multiplicity (no LIMIT or SKIP, no cross product or union), emits each"
                 + " source, destination and length once with its walk count as the multiplicity of"
-                + " its batch instead of one row per walk; preserves results"),
+                + " its batch instead of one row per walk; a hash join on such a path over a build"
+                + " with weighted walks stores each build tuple once with its multiplicity as a"
+                + " weight, which its flat-key probe emits as the multiplicity of each match;"
+                + " preserves results"),
         implemented(
             "optimizer",
             "DegreeCounts",
@@ -366,6 +381,17 @@ public final class OptimizerContracts {
                 + " filters, below a further extension of the same pipeline and outside any subtree"
                 + " a semi mask may target, is materialized with its neighbour flattened in an"
                 + " accumulate whose scan hands out single-row slices to every worker; preserves"
+                + " results"),
+        implemented(
+            "optimizer",
+            "BatchAndByteJoinCost",
+            "LBJ-optimizer-rule-batch-and-byte-join-cost",
+            Set.of(),
+            "opt-in rule, off by default, before JoinOrder: join order costs a plan by estimated"
+                + " extension, probe and intersection batches, rows and hash-table bytes, from"
+                + " final-mode row estimates with planning's recursive estimate, instead of"
+                + " native's sum of cardinalities; the hash-join and lookup-join gates use the"
+                + " same costs; costs attached to the final plan stay native's; preserves"
                 + " results"));
   }
 

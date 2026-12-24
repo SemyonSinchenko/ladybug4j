@@ -111,16 +111,10 @@ public final class CountAntiEdgeChain implements IterativeSink, RowBufferSource 
     ScratchBuffers.Allocation suffixCounts = runtime.suffixCounts(suffix);
     CountChainRuntime.Adjacency[] copies = new CountChainRuntime.Adjacency[2];
     try {
-      // The copies are built through slot 0: inline for one morsel of middle nodes, otherwise one
-      // job the coordinator awaits. The run join publishes them to the counting jobs.
-      runtime.run(
-          morsels,
-          1,
-          slot -> {
-            copies[0] = runtime.adjacency(forward);
-            copies[1] = runtime.adjacency(backward);
-          });
-      runtime.checkStop();
+      // Each copy is built by its own levels of jobs; their run joins publish the copies to the
+      // counting jobs.
+      copies[0] = runtime.adjacency(forward);
+      copies[1] = runtime.adjacency(backward);
       long count = antiEdgeCount(runner, runtime, size, morsels, suffixCounts.segment(), copies);
       WorkerContext coordinator = runner.worker(0);
       row.write(count, coordinator.governor(), coordinator.scope());

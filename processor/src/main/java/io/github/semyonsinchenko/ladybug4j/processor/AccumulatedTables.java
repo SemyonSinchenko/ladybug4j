@@ -67,6 +67,14 @@ final class AccumulatedTables {
   }
 
   /**
+   * Factorized table {@code table} when the tables are resident factorized tables, else {@code
+   * null}: list lengths can be read before workers start only from resident tables.
+   */
+  FactorizedTable residentTable(int table) {
+    return runs == null && factorized != null ? factorized.get(table) : null;
+  }
+
+  /**
    * A worker's reader, whose read-back copies lease from {@code governor} in children of {@code
    * parent}, the query scope, since other workers may share them.
    */

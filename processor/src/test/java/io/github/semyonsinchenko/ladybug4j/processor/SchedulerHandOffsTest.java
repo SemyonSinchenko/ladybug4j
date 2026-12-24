@@ -507,6 +507,81 @@ class SchedulerHandOffsTest {
   }
 
   /**
+   * A table of eight node groups whose enabled semi mask marks fewer offsets than one worker's rows
+   * keeps one morsel per node group at four and eight threads with every table split; a mask of at
+   * least that many offsets, a mask not enabled, and no mask split it as before. A table with fewer
+   * node groups than threads is split whatever its mask marks.
+   */
+  @Test
+  void aFewOffsetsSemiMaskKeepsTheSplitOfEveryTableOff() {
+    long groupRows = NativeFormat.NODE_GROUP_SIZE;
+    long tableRows = 8L * groupRows;
+    int perWorker = ExecutionOptions.withThreads(4).rowsPerWorker();
+    SemiMask few = TestSemiMasks.create(tableRows - 1);
+    for (long offset = 0; offset < perWorker - 1; offset++) {
+      few.mask(offset * 61L % tableRows);
+    }
+    few.enable();
+    assertTrue(few.getNumMaskedNodes() < perWorker, few.getNumMaskedNodes() + " masked");
+    SemiMask enough = TestSemiMasks.create(tableRows - 1);
+    enough.maskRange(0, perWorker);
+    enough.enable();
+    SemiMask disabled = TestSemiMasks.create(tableRows - 1);
+    disabled.mask(5);
+    for (int threads : new int[] {4, 8}) {
+      NodeScanMorsels whole =
+          NodeScanMorsels.plan(
+              List.of(new SizedTable(tableRows)),
+              threads,
+              true,
+              MaskBindings.borrowing(few),
+              perWorker);
+      assertEquals(8, whole.morselCount(), threads + " threads: one morsel per node group");
+      assertEquals(tableRows, whole.rows());
+      assertEquals(
+          threads * NodeScanMorsels.MORSELS_PER_THREAD_TARGET,
+          NodeScanMorsels.plan(
+                  List.of(new SizedTable(tableRows)),
+                  threads,
+                  true,
+                  MaskBindings.borrowing(enough),
+                  perWorker)
+              .morselCount(),
+          threads + " threads: a mask of one worker's rows is split");
+      assertEquals(
+          threads * NodeScanMorsels.MORSELS_PER_THREAD_TARGET,
+          NodeScanMorsels.plan(
+                  List.of(new SizedTable(tableRows)),
+                  threads,
+                  true,
+                  MaskBindings.borrowing(disabled),
+                  perWorker)
+              .morselCount(),
+          threads + " threads: a mask not enabled is no mask");
+      assertEquals(
+          threads * NodeScanMorsels.MORSELS_PER_THREAD_TARGET,
+          NodeScanMorsels.plan(List.of(new SizedTable(tableRows)), threads, true).morselCount(),
+          threads + " threads: no mask");
+    }
+    SemiMask fewOfTwo = TestSemiMasks.create(2L * groupRows - 1);
+    fewOfTwo.mask(7);
+    fewOfTwo.enable();
+    assertTrue(
+        NodeScanMorsels.plan(
+                    List.of(new SizedTable(2L * groupRows)),
+                    8,
+                    true,
+                    MaskBindings.borrowing(fewOfTwo),
+                    perWorker)
+                .morselCount()
+            > 2,
+        "two node groups at eight threads: split as without the setting");
+    for (SemiMask mask : new SemiMask[] {few, enough, disabled, fewOfTwo}) {
+      mask.close();
+    }
+  }
+
+  /**
    * One thread keeps one morsel per node group with or without splitting every table: a table of
    * one partial node group stays one morsel, where four threads split it.
    */

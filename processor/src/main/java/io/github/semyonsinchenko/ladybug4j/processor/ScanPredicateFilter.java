@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluators;
 import io.github.semyonsinchenko.ladybug4j.storage.ScanRowFilter;
 import io.github.semyonsinchenko.ladybug4j.storage.ServedParentRuns;
+import io.github.semyonsinchenko.ladybug4j.storage.StringRangePredicate;
 import java.lang.foreign.MemorySegment;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +56,7 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   private final boolean owned;
   private final boolean[] readsParents;
   private final int[] dictionarySlots;
+  private final ByteRangePredicate[] rangePredicates;
   private final int parentChunkPosition;
   // The chunk the extend flattens in place, while open, when a stage reads it.
   private DataChunk parentChunk;
@@ -99,9 +101,13 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
     this.evaluators = new ExpressionEvaluator[expressions.size()];
     this.kernels = new ScanPredicateStage[expressions.size()];
     this.dictionarySlots = new int[expressions.size()];
+    this.rangePredicates = new ByteRangePredicate[expressions.size()];
     for (int stage = 0; stage < dictionarySlots.length; stage++) {
       dictionarySlots[stage] =
           readsParents[stage] ? -1 : dictionarySlot(expressions.get(stage), stageReads[stage]);
+      if (dictionarySlots[stage] >= 0) {
+        rangePredicates[stage] = ByteRangePredicate.of(expressions.get(stage));
+      }
     }
   }
 
@@ -235,6 +241,11 @@ final class ScanPredicateFilter implements ScanRowFilter, AutoCloseable {
   @Override
   public int dictionarySlot(int stage) {
     return dictionarySlots[stage];
+  }
+
+  @Override
+  public StringRangePredicate rangePredicate(int stage) {
+    return rangePredicates[stage];
   }
 
   @Override

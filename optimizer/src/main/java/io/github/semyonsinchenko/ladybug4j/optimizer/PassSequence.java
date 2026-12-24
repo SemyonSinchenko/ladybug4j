@@ -90,7 +90,7 @@ public final class PassSequence {
         "JoinOrder",
         named("JoinOrder") instanceof JoinOrderStep step
             ? step.withSubplanTrace()
-            : new JoinOrderStep(true, false));
+            : new JoinOrderStep(true, false, false));
   }
 
   /**

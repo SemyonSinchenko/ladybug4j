@@ -11,9 +11,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * committed node group is one morsel; a table with fewer node groups than {@code maxThreads} is
  * split into row ranges aligned to the chunked-node-group capacity, aiming at {@value
  * #MORSELS_PER_THREAD_TARGET} morsels per thread; with {@code splitEveryTable} every table is, a
- * morsel never spanning a node group. Tables are visited in plan order. The morsel array is
- * precomputed at creation, bounded by group count times split factor per table, and handed out
- * through one atomic cursor, so every visible offset belongs to exactly one morsel.
+ * morsel never spanning a node group, except a table whose semi mask marks few offsets (see {@link
+ * #plan(List, int, boolean, MaskBindings, long)}). Tables are visited in plan order. The morsel
+ * array is precomputed at creation, bounded by group count times split factor per table, and handed
+ * out through one atomic cursor, so every visible offset belongs to exactly one morsel.
  *
  * <p>A pipeline that may expand and has more workers than morsels {@linkplain #split splits} each
  * range into slices: slice {@code j} of {@code n} decodes the whole range and keeps, of every
@@ -22,14 +23,15 @@ import java.util.concurrent.atomic.AtomicInteger;
  * is the visibility of one snapshot and its semi masks, fixed before workers start and the same for
  * every slice, so every selected row belongs to exactly one slice.
  *
- * <p>A pipeline whose first extend {@linkplain ScanRelTable#splitsLists splits lists} instead
+ * <p>A pipeline whose first extend {@linkplain ScanRelTable#splitsLists splits lists} first
  * {@linkplain #sliceLists replicates} each heavy range, one whose stored list rows exceed a
  * worker's share, once per further list slice of its longest list: the range's own morsel scans the
  * whole range and its extend expands slice 0 of every list (short lists whole), and replica {@code
  * j} scans only the range's long lists' nodes, through the replica mask, and expands their slice
  * {@code j}, so every edge belongs to exactly one morsel whatever the scan selects (a hub's list is
  * split however its node was filtered, and a filter that drops the hubs costs the replicas a masked
- * scan of the hubs only).
+ * scan of the hubs only). A scan that may be sliced then slices the ranges' own morsels into about
+ * {@link Pipeline#SLICES_PER_WORKER} pieces per worker (see {@code ScanNodeTable.spreadFanOut}).
  */
 final class NodeScanMorsels implements OperatorSharedState {
 
@@ -61,12 +63,32 @@ final class NodeScanMorsels implements OperatorSharedState {
 
   static NodeScanMorsels plan(
       List<NodeTableSource> tables, int maxThreads, boolean splitEveryTable) {
+    return plan(tables, maxThreads, splitEveryTable, MaskBindings.NONE, 0);
+  }
+
+  /**
+   * The morsels of {@code tables}, whose semi masks, complete before the scan's pipeline starts,
+   * are {@code masks}: a table whose enabled mask marks fewer than {@code fewMaskedOffsets} offsets
+   * is not split by {@code splitEveryTable}, since its masked rows fit one worker's share and a
+   * masked morsel skips the unmasked pages anyway, so more morsels add only their fixed cost (LDBC
+   * SF1 q02's Post scan: 2,364 masked posts in 8 node groups, 62 morsels at 8 threads with the
+   * split, 8 without). The split for fewer node groups than threads still applies. The bindings are
+   * attached to the result.
+   */
+  static NodeScanMorsels plan(
+      List<NodeTableSource> tables,
+      int maxThreads,
+      boolean splitEveryTable,
+      MaskBindings masks,
+      long fewMaskedOffsets) {
     int count = 0;
     long[] morselSizes = new long[tables.size()];
     for (int t = 0; t < tables.size(); t++) {
       NodeTableSource table = tables.get(t);
       int groups = table.numNodeGroups();
-      if (groups > 0 && (groups < maxThreads || (splitEveryTable && maxThreads > 1))) {
+      boolean everyTable =
+          splitEveryTable && maxThreads > 1 && !fewMasked(masks.mask(t), fewMaskedOffsets);
+      if (groups > 0 && (groups < maxThreads || everyTable)) {
         long totalRows = 0;
         for (int g = 0; g < groups; g++) {
           totalRows += table.numRowsInNodeGroup(g);
@@ -100,7 +122,14 @@ final class NodeScanMorsels implements OperatorSharedState {
         }
       }
     }
-    return new NodeScanMorsels(tableIndexes, starts, ends);
+    NodeScanMorsels morsels = new NodeScanMorsels(tableIndexes, starts, ends);
+    morsels.masks = masks;
+    return morsels;
+  }
+
+  /** Whether {@code mask} is enabled and marks fewer than {@code fewMaskedOffsets} offsets. */
+  static boolean fewMasked(SemiMask mask, long fewMaskedOffsets) {
+    return mask != null && mask.isEnabled() && mask.getNumMaskedNodes() < fewMaskedOffsets;
   }
 
   /**
@@ -111,19 +140,39 @@ final class NodeScanMorsels implements OperatorSharedState {
    * any worker starts.
    */
   void split(int workers, int minimumRows) {
+    split(workers, minimumRows, workers);
+  }
+
+  /**
+   * Splits the ranges like {@link #split(int, int)} while there are fewer than {@code belowRanges}
+   * morsels: a pipeline whose first extend fans out far splits until about {@link
+   * Pipeline#SLICES_PER_WORKER} pieces per worker, so a few ranges whose nodes own most of the
+   * edges do not leave the other workers idle. After {@link #sliceLists}, only the ranges' own
+   * morsels (list slice 0) are split, each slice expanding slice 0 of its nodes' lists; the
+   * replicas stay whole.
+   */
+  void split(int workers, int minimumRows, int belowRanges) {
     int count = starts.length;
-    if (count == 0 || count >= workers || slices != null) {
+    if (count == 0 || count >= belowRanges || slices != null) {
       return;
     }
+    int own = 0;
+    for (int m = 0; m < count; m++) {
+      own += listSlice(m) == 0 ? 1 : 0;
+    }
     long target = (long) workers * Pipeline.SLICES_PER_WORKER;
-    long perRange = (target + count - 1) / count;
+    long perRange = (target + own - 1) / own;
     int total = 0;
     int[] counts = new int[count];
     for (int m = 0; m < count; m++) {
-      SemiMask mask = masks.mask(tableIndexes[m]);
-      long rows = mask == null ? ends[m] - starts[m] : mask.countMasked(starts[m], ends[m]);
-      long bySize = Math.max(1, rows / minimumRows);
-      counts[m] = (int) Math.min(perRange, bySize);
+      if (listSlice(m) > 0) {
+        counts[m] = 1;
+      } else {
+        SemiMask mask = masks.mask(tableIndexes[m]);
+        long rows = mask == null ? ends[m] - starts[m] : mask.countMasked(starts[m], ends[m]);
+        long bySize = Math.max(1, rows / minimumRows);
+        counts[m] = (int) Math.min(perRange, bySize);
+      }
       total = Math.addExact(total, counts[m]);
     }
     if (total == count) {
@@ -134,6 +183,8 @@ final class NodeScanMorsels implements OperatorSharedState {
     long[] newEnds = new long[total];
     int[] newSlices = new int[total];
     int[] newCounts = new int[total];
+    int[] newListSlices = listSlices == null ? null : new int[total];
+    int[] newListCounts = listSlices == null ? null : new int[total];
     int next = 0;
     for (int m = 0; m < count; m++) {
       for (int j = 0; j < counts[m]; j++) {
@@ -142,6 +193,10 @@ final class NodeScanMorsels implements OperatorSharedState {
         newEnds[next] = ends[m];
         newSlices[next] = j;
         newCounts[next] = counts[m];
+        if (newListSlices != null) {
+          newListSlices[next] = listSlices[m];
+          newListCounts[next] = listSliceCounts[m];
+        }
         next++;
       }
     }
@@ -150,6 +205,8 @@ final class NodeScanMorsels implements OperatorSharedState {
     ends = newEnds;
     slices = newSlices;
     sliceCounts = newCounts;
+    listSlices = newListSlices;
+    listSliceCounts = newListCounts;
   }
 
   /**
@@ -179,10 +236,12 @@ final class NodeScanMorsels implements OperatorSharedState {
 
   /**
    * Replicates range {@code m} {@code rangeSlices[m] - 1} times for list slices of {@code
-   * sliceRows} rows, at most {@code workers} per list: the range's own morsel keeps list slice 0
-   * and replica {@code j} list slice {@code j}, which scans through {@code replicaMasks[t]}, the
-   * long lists' nodes of table {@code t}. Takes ownership of the masks. Called once, before any
-   * worker starts, and only when {@link #maySliceLists}.
+   * sliceRows} rows, at most {@code workers} per list: the range's own morsel is list slice 0 of
+   * {@code rangeSlices[m]} and replica {@code j} list slice {@code j}, which scans through {@code
+   * replicaMasks[t]}, the long lists' nodes of table {@code t}; no list of the range has more
+   * pieces than its longest, so every piece of every list belongs to one existing slice. Takes
+   * ownership of the masks. Called once, before any worker starts, and only when {@link
+   * #maySliceLists}.
    */
   void sliceLists(int workers, long sliceRows, int[] rangeSlices, SemiMask[] replicaMasks) {
     int count = starts.length;
@@ -210,7 +269,7 @@ final class NodeScanMorsels implements OperatorSharedState {
         newStarts[next] = starts[m];
         newEnds[next] = ends[m];
         newSlices[next] = j;
-        newCounts[next] = rangeSlices[m] > 1 ? workers : 1;
+        newCounts[next] = rangeSlices[m];
         next++;
       }
     }

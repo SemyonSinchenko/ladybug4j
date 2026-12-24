@@ -47,11 +47,14 @@ final class DecodeScratch implements AutoCloseable {
   /** The validity of one dense span of selected fixed-width positions. */
   static final int SPAN_VALIDITY = 8;
 
+  /** The bytes of one string value that crosses a dictionary data page, evaluated in place. */
+  static final int STRING_CROSSING = 9;
+
   /**
    * The first slot of the list size, end-offset, and preflight validity slots, three per list
    * nesting depth.
    */
-  private static final int LIST_SLOTS = 9;
+  private static final int LIST_SLOTS = 10;
 
   private static final int UNION_SLOTS = LIST_SLOTS + 3 * (Limits.MAX_NESTING_DEPTH + 1);
 

@@ -42,23 +42,32 @@ final class JoinOrderStep implements OptimizerPass {
    */
   private final boolean withholdAggregateKeys;
 
+  /** Whether plans are costed by batches and bytes ({@link BatchByteCostModel}). */
+  private final boolean batchesAndBytes;
+
   JoinOrderStep() {
-    this(false, false);
+    this(false, false, false);
   }
 
-  JoinOrderStep(boolean traceSubplans, boolean withholdAggregateKeys) {
+  JoinOrderStep(boolean traceSubplans, boolean withholdAggregateKeys, boolean batchesAndBytes) {
     this.traceSubplans = traceSubplans;
     this.withholdAggregateKeys = withholdAggregateKeys;
+    this.batchesAndBytes = batchesAndBytes;
   }
 
   /** This step with the subplan trace on. */
   JoinOrderStep withSubplanTrace() {
-    return new JoinOrderStep(true, withholdAggregateKeys);
+    return new JoinOrderStep(true, withholdAggregateKeys, batchesAndBytes);
   }
 
   /** This step withholding the keys {@link AggregateKeysByNodeId} replaces. */
   JoinOrderStep withheldAggregateKeys() {
-    return new JoinOrderStep(traceSubplans, true);
+    return new JoinOrderStep(traceSubplans, true, batchesAndBytes);
+  }
+
+  /** This step costing plans by batches and bytes, for {@link BatchAndByteJoinCost}. */
+  JoinOrderStep withBatchesAndBytes() {
+    return new JoinOrderStep(traceSubplans, withholdAggregateKeys, true);
   }
 
   @Override
@@ -83,7 +92,11 @@ final class JoinOrderStep implements OptimizerPass {
       return root;
     }
     CardinalityEstimator estimator = context.planningEstimator().get();
-    NativeCostModel model = new NativeCostModel(estimator);
+    JoinOrderCostModel model =
+        batchesAndBytes ? new BatchByteCostModel(estimator) : new NativeCostModel(estimator);
+    if (batchesAndBytes) {
+      context.reason("join order costed by estimated batches and bytes");
+    }
     List<LogicalOperator> reference = Planner.referenceGraphPlans(context.statement());
     List<LogicalOperator> chosen = new ArrayList<>();
     Map<NodeExpression, List<PropertyExpression>> withheld =
@@ -163,7 +176,7 @@ final class JoinOrderStep implements OptimizerPass {
    */
   private void choose(
       PassContext context,
-      NativeCostModel model,
+      JoinOrderCostModel model,
       List<LogicalOperator> reference,
       List<EnumeratedPlans> enumerated,
       List<LogicalOperator> chosen,
@@ -240,7 +253,7 @@ final class JoinOrderStep implements OptimizerPass {
   }
 
   private static void traceSubplans(
-      PassContext context, NativeCostModel model, int graph, EnumeratedPlans plans) {
+      PassContext context, JoinOrderCostModel model, int graph, EnumeratedPlans plans) {
     for (EnumeratedPlans.RetainedSubgraph subgraph : plans.retained()) {
       for (LogicalOperator plan : subgraph.plans()) {
         context.reason(

@@ -270,3 +270,25 @@ SHALL allocate no heap array, and no run SHALL allocate native memory.
 - **WHEN** a flat-key probe over a flattened chunk probes a join whose build spilled, one pass of partitions at a
   time
 - **THEN** each pass loads heads only for hashes of the partitions it holds, and the rows equal the unspilled join's
+
+### Requirement: Weighted join builds
+A weighted hash-join build SHALL store each input tuple once with its batch multiplicity as an `INT64` weight and keep the weight through spill, restore and sub-partition passes. Asking an unflat-key, intersection or unique-key build to weigh SHALL fail mapping. The result multiset SHALL equal the build that stores each tuple once per unit of multiplicity.
+
+#### Scenario: Weighted and repeated builds agree
+- **WHEN** a build side whose batches carry multiplicities 1 to 3 is joined inner, inner under a probe multiplicity of 3, left with unmatched probe tuples, mark, count, and inner with batched flat matches, once weighted and once storing copies, at 1 and 4 workers
+- **THEN** the multiplicity-expanded results are equal, both builds report the same build rows, and at 1 worker the weighted join table holds fewer bytes
+
+#### Scenario: Weights survive spill and passes
+- **WHEN** a weighted join table with an entry of weight 5 spills, is restored, and is split into a sub-partition pass table
+- **THEN** the entry found by its key carries weight 5 in every table
+
+### Requirement: Weighted probe multiplicity
+A flat-key probe over a weighted build SHALL emit each inner or left match with the probe tuple's multiplicity times the match's weight, failing with an arithmetic error on overflow, and SHALL restore the input's own multiplicity before pulling the next input. Batched flat matches SHALL hold matches of one weight per batch. Null-extended and zero-count tuples SHALL carry the probe tuple's multiplicity, and a mark probe SHALL ignore weights.
+
+#### Scenario: Matches carry their weights
+- **WHEN** the joins of the scenario "Weighted and repeated builds agree" run
+- **THEN** each emitted match's batch multiplicity is the probe tuple's times its weight, and unmatched left tuples and zero counts carry the probe tuple's multiplicity
+
+#### Scenario: A weighted probe allocates nothing per match
+- **WHEN** a weighted flat-key probe runs twice as many batches after warm-up
+- **THEN** the per-thread allocated bytes grow by no more than the batch shell budget per batch

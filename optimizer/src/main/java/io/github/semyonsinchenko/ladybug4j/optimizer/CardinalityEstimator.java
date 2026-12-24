@@ -115,6 +115,9 @@ public final class CardinalityEstimator {
   /** Native {@code PlannerKnobs::NON_EQUALITY_PREDICATE_SELECTIVITY}. */
   static final double NON_EQUALITY_SELECTIVITY = 0.1;
 
+  /** The share of rows a {@code IS NOT NULL} keeps in {@link #rows} estimates; not native. */
+  static final double NOT_NULL_SELECTIVITY = 0.9;
+
   /** Native {@code PlannerKnobs::BUILD_PENALTY}. */
   static final long BUILD_PENALTY = 2;
 
@@ -136,7 +139,7 @@ public final class CardinalityEstimator {
   private final Map<String, Long> nodeDomains;
 
   /** Outer cardinalities of correlated expressions; see {@link #rectifyCorrelated}. */
-  private final Map<String, Long> outerCardinalities = new HashMap<>();
+  private final Map<String, Long> outerCardinalities;
 
   private final Mode mode;
   private final Map<LogicalOperator, Estimate> cache = new IdentityHashMap<>();
@@ -151,11 +154,34 @@ public final class CardinalityEstimator {
   private final Set<PropertyExpression> propertiesWithoutHyperLogLog =
       Collections.newSetFromMap(new IdentityHashMap<>());
 
+  /**
+   * A {@link Mode#FINAL} estimator sharing this one's node domains and outer cardinalities, so
+   * later rectifications reach it too; created on first use by {@link #rows}.
+   */
+  private CardinalityEstimator rowsEstimator;
+
+  /**
+   * Whether this is a {@link #rows} estimator: final formulas, but a recursive extension keeps its
+   * planning estimate (rate times the build rows) instead of native's final one.
+   */
+  private final boolean rowsTwin;
+
   private CardinalityEstimator(
       PlannerStatistics statistics, Map<String, Long> nodeDomains, Mode mode) {
+    this(statistics, nodeDomains, new HashMap<>(), mode, false);
+  }
+
+  private CardinalityEstimator(
+      PlannerStatistics statistics,
+      Map<String, Long> nodeDomains,
+      Map<String, Long> outerCardinalities,
+      Mode mode,
+      boolean rowsTwin) {
     this.statistics = statistics;
     this.nodeDomains = nodeDomains;
+    this.outerCardinalities = outerCardinalities;
     this.mode = mode;
+    this.rowsTwin = rowsTwin;
   }
 
   /**
@@ -297,6 +323,63 @@ public final class CardinalityEstimator {
     return builder.build();
   }
 
+  /**
+   * The rows {@code operator} produces with every group flattened: the {@link Mode#FINAL} estimate,
+   * which multiplies each extension's rate into its input. A {@link Mode#PLANNING} cardinality
+   * keeps an extension at its input below the bound group's flatten, as native planning does, so a
+   * chain of flat extensions estimates one tuple however far it fans out.
+   */
+  public long rows(LogicalOperator operator) {
+    return rowsEstimator().cardinality(operator);
+  }
+
+  /** {@link #hashJoinOutput} on the rows of {@code probe} and {@code build}, every group flat. */
+  public long hashJoinRows(
+      LogicalOperator probe, LogicalOperator build, List<PropertyExpression> keys) {
+    return rowsEstimator().hashJoinOutput(probe, build, keys);
+  }
+
+  /** The node domain of {@code nodeId}, rectified for correlated clauses. */
+  public long nodeDomain(PropertyExpression nodeId) {
+    return domain(nodeId);
+  }
+
+  private CardinalityEstimator rowsEstimator() {
+    if (rowsTwin) {
+      return this;
+    }
+    if (rowsEstimator == null) {
+      rowsEstimator =
+          new CardinalityEstimator(statistics, nodeDomains, outerCardinalities, Mode.FINAL, true);
+    }
+    return rowsEstimator;
+  }
+
+  /**
+   * The rows each tuple of {@code operator}'s cardinality stands for in factorization group {@code
+   * pos}: the extension rate a planning estimate gives an unflat neighbour group, or one.
+   */
+  public double groupMultiplier(LogicalOperator operator, int pos) {
+    return multiplier(estimate(operator), operator.schema(), pos);
+  }
+
+  /**
+   * Native {@code getJoinKeysFlatCardinality}: the tuples of {@code plan} with the groups of {@code
+   * keys} flattened.
+   */
+  public long joinKeyTuples(LogicalOperator plan, List<PropertyExpression> keys) {
+    return flatKeyCardinality(estimate(plan), plan.schema(), keys);
+  }
+
+  /**
+   * Native {@code estimateHashJoin} over the unflattened {@code probe} and {@code build} plans: the
+   * output of a hash-join candidate before the join is built.
+   */
+  public long hashJoinOutput(
+      LogicalOperator probe, LogicalOperator build, List<PropertyExpression> keys) {
+    return hashJoinOutput(cardinality(probe), joinKeyTuples(build, keys), keys);
+  }
+
   /** The disclosed heuristics used so far, rendered now, sorted, one line each. */
   public SortedSet<String> heuristics() {
     SortedSet<String> result = new TreeSet<>();
@@ -313,6 +396,19 @@ public final class CardinalityEstimator {
    * Native {@code estimateFilter}: the cardinality of {@code predicate} over {@code input} rows.
    */
   public long filterCardinality(long input, BoundExpression predicate) {
+    if (rowsTwin) {
+      // Native gives a null test and an inequality the 0.1 of any non-equality predicate; rows
+      // estimates keep most rows instead (no null counts are persisted).
+      if (PredicateForms.isNotNullTest(predicate)) {
+        return atLeastOne(truncate(input * NOT_NULL_SELECTIVITY));
+      }
+      if (PredicateForms.isInequality(predicate)) {
+        OptionalLong distinct = distinctValues(predicate.children().get(0));
+        double equal =
+            distinct.isPresent() ? 1.0 / Math.max(1, distinct.getAsLong()) : EQUALITY_SELECTIVITY;
+        return atLeastOne(truncate(input * (1 - equal)));
+      }
+    }
     if (PredicateForms.isEquality(predicate)) {
       BoundExpression left = predicate.children().get(0);
       BoundExpression right = predicate.children().get(1);
@@ -839,7 +935,7 @@ public final class CardinalityEstimator {
    * well-defined in the estimate table.
    */
   private Estimate recursiveExtend(RecursiveExtend extend) {
-    if (mode == Mode.FINAL) {
+    if (mode == Mode.FINAL && !rowsTwin) {
       // Native CardinalityUpdater's default leaves an operator without one child unchanged, so
       // the final estimate keeps the planner's initial 1. The extension-rate formula is the
       // planning estimate and is tested through extensionRate and the planning join.
@@ -863,7 +959,8 @@ public final class CardinalityEstimator {
   /** Native {@code estimateHashJoin} for node-ID keys and {@code computeHashJoinCost}. */
   private Estimate hashJoin(HashJoin join) {
     Estimate build = estimate(join.build());
-    boolean recursiveProbe = mode == Mode.PLANNING && join.probe() instanceof RecursiveExtend;
+    boolean recursiveProbe =
+        (mode == Mode.PLANNING || rowsTwin) && join.probe() instanceof RecursiveExtend;
     Estimate probe =
         recursiveProbe
             ? recursiveExtend((RecursiveExtend) join.probe(), build.cardinality())

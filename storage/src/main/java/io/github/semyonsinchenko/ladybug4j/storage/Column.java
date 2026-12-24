@@ -1774,6 +1774,36 @@ final class Column {
   }
 
   /**
+   * Keeps the rows at ascending chunk positions {@code positions[0, count)} whose value passes
+   * {@code predicate}, evaluated on each value's bytes in its segment's dictionary data, with no
+   * copy into an output vector: writes their indices ascending into {@code kept} and returns their
+   * count. Every index and dictionary offset is validated first, as {@link #scanStrings} does; a
+   * null row never passes. Each call pins one dictionary data page at a time, only while it is
+   * evaluated, so nothing borrows page bytes after it returns.
+   */
+  int filterByRanges(int[] positions, int count, int[] kept, StringRangePredicate predicate) {
+    MemorySegment validity =
+        scratch.segment(DecodeScratch.STRING_VALIDITY, ((long) count + 63) / 64 * 8);
+    MemorySegment indexes = scratch.segment(DecodeScratch.DICTIONARY_INDEXES, (long) count * 8);
+    MemorySegment ranges = scratch.segment(DecodeScratch.DICTIONARY_RANGES, (long) count * 16);
+    Validity.fillRange(validity, 0, count, true);
+    resolveStrings(positions, null, 0, count, validity, 0, indexes, ranges);
+    int passing = 0;
+    int from = 0;
+    while (from < count) {
+      int segmentIndex = requireSegmentIndex(positions[from]);
+      int to = segmentRunEnd(positions, from, count, segmentIndex);
+      passing =
+          dictionaries[segmentIndex]
+              .data()
+              .filterRanges(ranges, validity, from, to, predicate, kept, passing, scratch);
+      from = to;
+    }
+    metrics.recordValuesEvaluatedInPlace(count);
+    return passing;
+  }
+
+  /**
    * Whether segment {@code segmentIndex}'s rows share dictionary entries: at most half as many
    * entries as rows. Nearly unique values gain nothing from evaluating entries, and the check needs
    * no page read.
@@ -2665,6 +2695,143 @@ final class Column {
       }
     }
     return cursor;
+  }
+
+  /**
+   * Evaluates {@code predicate} over rows {@code [from, to)} of a string morsel on their resolved
+   * byte ranges in this dictionary data column, appending the passing rows to {@code kept} from
+   * {@code passing}, and returns the new count. Rows are walked in order with one page pinned at a
+   * time: consecutive values inside one page are evaluated on the page itself in one call, an empty
+   * value on an empty segment, and a value that crosses a page boundary on a copy of its bytes in
+   * {@code crossing}'s scratch (a counted copy). Every range is bounded against the data first.
+   */
+  int filterRanges(
+      MemorySegment ranges,
+      MemorySegment validity,
+      int from,
+      int to,
+      StringRangePredicate predicate,
+      int[] kept,
+      int passing,
+      DecodeScratch crossing) {
+    if (form != ValueForm.BYTES) {
+      throw new IllegalStateException("filterRanges requires a byte body");
+    }
+    Segment segment = segmentArray[0];
+    checkRanges(ranges, validity, from, to, segment.endValue);
+    PageRange pageRange = segment.data.metadata().pageRange();
+    long pageBytes = segment.valuesPerPage();
+    int frame = -1;
+    long pageStart = 0;
+    long pageEnd = 0;
+    int groupStart = from;
+    try {
+      for (int row = from; row < to; row++) {
+        if (!Validity.isValid(validity, row)) {
+          continue;
+        }
+        long start = ranges.get(NativeLayouts.LE_LONG, (long) row * 16);
+        long end = ranges.get(NativeLayouts.LE_LONG, (long) row * 16 + 8);
+        if (frame >= 0 && start >= pageStart && end <= pageEnd) {
+          continue;
+        }
+        if (frame >= 0) {
+          passing =
+              predicate.filter(
+                  frames.page(frame),
+                  pageStart,
+                  ranges,
+                  validity,
+                  0,
+                  groupStart,
+                  row,
+                  kept,
+                  passing);
+          frames.unpin(frame);
+          frame = -1;
+        }
+        long firstPage = start / pageBytes;
+        if (end > start && (end - 1) / pageBytes == firstPage) {
+          pageStart = firstPage * pageBytes;
+          pageEnd = pageStart + pageBytes;
+          frame = frames.pin(pageRange.startPageIdx() + (int) firstPage, pageRange);
+          groupStart = row;
+        } else {
+          passing = filterOutsidePage(ranges, validity, row, predicate, kept, passing, crossing);
+          groupStart = row + 1;
+        }
+      }
+      if (frame >= 0) {
+        passing =
+            predicate.filter(
+                frames.page(frame), pageStart, ranges, validity, 0, groupStart, to, kept, passing);
+      }
+    } finally {
+      if (frame >= 0) {
+        frames.unpin(frame);
+      }
+    }
+    return passing;
+  }
+
+  /** Bounds every non-null row's byte range of {@code [from, to)} against the data's length. */
+  private void checkRanges(
+      MemorySegment ranges, MemorySegment validity, int from, int to, long dataBytes) {
+    for (int row = from; row < to; row++) {
+      if (Validity.isValid(validity, row)) {
+        long start = ranges.get(NativeLayouts.LE_LONG, (long) row * 16);
+        long end = ranges.get(NativeLayouts.LE_LONG, (long) row * 16 + 8);
+        if (start < 0 || end < start || end > dataBytes) {
+          throw new FormatException(
+              tableName
+                  + " column "
+                  + columnName
+                  + ": byte range ["
+                  + start
+                  + ", "
+                  + end
+                  + ") leaves the "
+                  + dataBytes
+                  + "-byte dictionary data");
+        }
+      }
+    }
+  }
+
+  /**
+   * Evaluates row {@code row} alone on a copy of its bytes: an empty value, or one that crosses a
+   * page boundary, copied page by page into decode scratch and counted as a decode copy.
+   */
+  private int filterOutsidePage(
+      MemorySegment ranges,
+      MemorySegment validity,
+      int row,
+      StringRangePredicate predicate,
+      int[] kept,
+      int passing,
+      DecodeScratch crossing) {
+    long start = ranges.get(NativeLayouts.LE_LONG, (long) row * 16);
+    long end = ranges.get(NativeLayouts.LE_LONG, (long) row * 16 + 8);
+    MemorySegment bytes = crossing.segment(DecodeScratch.STRING_CROSSING, Math.max(1, end - start));
+    Segment segment = segmentArray[0];
+    PageRange pageRange = segment.data.metadata().pageRange();
+    long pageBytes = segment.valuesPerPage();
+    long position = start;
+    while (position < end) {
+      long pageStart = position - position % pageBytes;
+      long step = Math.min(end, pageStart + pageBytes) - position;
+      int frame = frames.pin(pageRange.startPageIdx() + (int) (pageStart / pageBytes), pageRange);
+      try {
+        MemorySegment.copy(frames.page(frame), position - pageStart, bytes, position - start, step);
+      } finally {
+        frames.unpin(frame);
+      }
+      position += step;
+    }
+    if (end > start) {
+      metrics.recordBytesCopied(CopyReason.DECODE, end - start);
+    }
+    return predicate.filter(bytes, start, ranges, validity, 0, row, row + 1, kept, passing);
   }
 
   /**

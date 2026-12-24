@@ -409,7 +409,7 @@ An optimizer rule SHALL have a unique name, a placement and a rewrite from plan 
 
 #### Scenario: Built-in rules are listed
 - **WHEN** the built-in rules are listed
-- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, each with its placement; `WeightedRecursiveWalks` and `TopKBoundaryFlatten` are on by default and the others off; and no pass of the default sequence appears in it
+- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, each with its placement; `WeightedRecursiveWalks` and `TopKBoundaryFlatten` are on by default and the others off; and no pass of the default sequence appears in it
 
 #### Scenario: A rule cannot reach storage
 - **WHEN** the rule context type is inspected by the architecture test
@@ -688,3 +688,29 @@ A keyless `COUNT(*)` over a linear chain that `COUNT_EXTEND_CHAIN` accepts, filt
 #### Scenario: Other filters keep the row plan
 - **WHEN** the same chain is optimized with `id(t1) = id(t2)`, an inequality of two inner nodes, nodes four hops apart, nodes of different tables, or an added property filter
 - **THEN** no `COUNT_EXTEND_CHAIN` is created and the trace names the declining filter
+
+### Requirement: Weighted join builds over weighted walks
+`WeightedRecursiveWalks` SHALL mark a hash join that lies on a path it weights, and whose build side holds a weighted walk extend, as a weighted build. Physical mapping SHALL weigh such a build only when its probe key is flat, it is not an intersection and it has no unique keys; otherwise the build stores each tuple once per unit of multiplicity.
+
+#### Scenario: A join over weighted walks builds weights
+- **WHEN** the comments of persons within two `knows` hops are joined on the build side of a flat-key hash join and returned under `ORDER BY ... LIMIT` with ties, counted and summed, or returned as plain rows, with only `WeightedRecursiveWalks` enabled, interpreted and eager, at 1 and 4 workers
+- **THEN** the explain output shows the join's build as `weighted`, and the rows equal the default sequence's without the rule, in the same order where the query orders them
+
+#### Scenario: A limit above the join keeps copies
+- **WHEN** the same join is consumed under `WITH ... LIMIT` before a count
+- **THEN** no build is shown as `weighted` and the rows equal the default sequence's
+
+### Requirement: Batch and byte join cost rule
+The built-in opt-in rule `BatchAndByteJoinCost`, placed before `JoinOrder` and off by default, SHALL make the join-order step cost every candidate plan, the hash-join candidate gate and the primary-key lookup-join candidate by estimated nanoseconds instead of native's sum of cardinalities, and SHALL change no plan itself. The estimate SHALL be the sum over extensions, hash joins, intersections, cross products and lookup joins of per-batch, per-row and per-byte terms (extension 605 ns per batch and 31 ns per neighbour read and per neighbour emitted, three bound tuples per batch below two neighbours each, two below eight, one otherwise, plus one batch per 2,048 neighbours; probe or intersection 423 ns per batch and 41 ns per key, per match and per eight payload bytes; build 2.5 ns per byte of an entry of 48 bytes, 16 per key and the payload widths, 24 for a variable-width value), over row estimates in which every extension multiplies its rate, a recursive extension keeps the planning estimate, `IS NOT NULL` keeps 0.9 and `<>` keeps one minus one over the distinct count. Below an inner join whose build the semi-mask optimizer would let mask its probe, a probe side whose pipeline starts with a scan of the key's node SHALL cost the build's share of that node table. The cardinalities and costs attached to the final plan SHALL stay native's. The option is selected through the engine option `optimizer.rules` (`BatchAndByteJoinCost`), the Python `optimizer_rules` list and the session's switched-on rule names.
+
+#### Scenario: Hand-checked extension, probe and build costs
+- **WHEN** the costs of `MATCH (p:Person)-[:knows]->(q:Person)` returning `p.firstName`, returning both first names, and of the four-node comment-person-person-post plan whose person probe a filtered person build masks, are evaluated with fixed statistics
+- **THEN** each extension, join and masked probe term equals the formula evaluated by hand
+
+#### Scenario: The profile changes a cycle plan and the default keeps native's
+- **WHEN** the tag-person-person-tag cycle `MATCH (t:Tag)<-[:hasInterest]-(p:Person)-[:knows]->(q:Person)-[:hasInterest]->(t) RETURN count(*)` is optimized with fixed statistics with and without the rule
+- **THEN** the default plan is the intersection `I(q._ID){E(p)S(t)}{E(q)S(p)}{E(q)S(t)}`, the rule's plan is the two-key hash join `HJ(q._ID,t._ID){E(t)E(q)S(p)}{E(q)S(t)}`, and the rule's trace says join order was costed by estimated batches and bytes
+
+#### Scenario: Same rows under both profiles
+- **WHEN** a cycle, a two-hop count with an inequality and a primary-key seed fan-out run over an in-memory graph with and without the rule
+- **THEN** the rows are equal

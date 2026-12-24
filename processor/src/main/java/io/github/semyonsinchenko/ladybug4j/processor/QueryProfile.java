@@ -44,6 +44,11 @@ public final class QueryProfile {
     EXPANSIONS,
     /** Rows a flatten exposed one at a time, or a sink materialized from factorized tuples. */
     FLATTENED_ROWS,
+    /**
+     * Runs of bound nodes a flat-bound extend captured at once from the parents its upstream extend
+     * of the same bound vector serves, instead of one capture per bound node.
+     */
+    BOUND_RUNS,
     /** Storage bytes read through page frames. */
     BYTES_READ,
     /** Storage bytes decompressed. */
@@ -115,6 +120,11 @@ public final class QueryProfile {
      * once per segment.
      */
     PREDICATE_DICTIONARY_VALUES,
+    /**
+     * Rows a node scan evaluated a string predicate on at their stored bytes, without copying the
+     * values into its vector.
+     */
+    PREDICATE_IN_PLACE_VALUES,
     /**
      * Committed edges of served bound nodes an extend never read because a temporal adjacency
      * proved them outside its owned window.

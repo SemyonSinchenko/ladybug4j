@@ -104,7 +104,7 @@ A hash join's build pipeline SHALL be a dependency of the pipeline holding its p
 - **THEN** the pipeline ending in the probe side's accumulate finishes first, the build pipeline starting at the expressions scan depends on it, and the probe pipeline starting at the accumulate's scan depends on both
 
 ### Requirement: Source-owned morsels and worker count
-Sources SHALL hand out coarse morsels (node-group or aligned sub-group ranges for node scans, one per primary-key scan, row ranges for accumulated-table scans), each source row in exactly one morsel, except the replicas of a heavy range that a node scan hands out for an extend's list slices (requirement "Hub lists split across workers"), whose expansions partition the range's edges instead; a worker ends a morsel before taking another. A source reporting exact work SHALL run `min(threads, ceil(work / W))` workers, at least one, `W` being the rows per worker, a 128th of it when an operator after the source may emit more rows than it reads; else `min(threads, source parallelism)`. With more than one thread a node scan splits every node table into aligned sub-group ranges aiming at eight morsels per thread (the default; a measurement setting turns it off); with one thread, or with the setting off, only a table with fewer node groups than threads is split, as native does.
+Sources SHALL hand out coarse morsels of the shapes in requirement "Morsel shapes and node-table splits", each source row in exactly one morsel except a heavy range's list-slice replicas (requirement "Hub lists split across workers"); a worker ends a morsel before taking another. A source reporting exact work SHALL run `min(threads, ceil(work / W))` workers, at least one, `W` being the rows per worker, a 128th of it after an operator that may expand; else `min(threads, source parallelism)`.
 
 #### Scenario: Exact-once coverage
 - **WHEN** a node scan over several node groups and a partial final group, over a table with fewer node groups than workers, and over several node tables runs with one, two, and many workers
@@ -730,7 +730,7 @@ A reader SHALL share one in-memory table per run with every other reader of that
 - **THEN** its rows equal those of the same query without spilling, and no spill file is left
 
 ### Requirement: Small expanding sources split their morsels
-When an expanding pipeline starts more workers than its source has morsels, a node scan without scan predicates or pushed predicates SHALL split each range into slices, slice `j` of `n` keeping of each batch the selected positions of rank `[s·j/n, s·(j+1)/n)`, and a one-chunk or tuple accumulated-table scan SHALL shrink its ranges: about four pieces per worker, each of at least half the expanding rows per worker, or of at least one row for the scan of an accumulate with the spread-rows flag (requirement "Spread accumulated rows"). No more workers SHALL start than morsels.
+When an expanding pipeline starts more workers than its source has morsels, a node scan without scan predicates or pushed predicates SHALL split each range into slices, slice `j` of `n` keeping of each batch the selected positions of rank `[s·j/n, s·(j+1)/n)`, and a one-chunk or tuple accumulated-table scan SHALL shrink its ranges: about four pieces per worker, each of at least half the expanding rows per worker, or of at least one row for the scan of an accumulate with the spread-rows flag (requirement "Spread accumulated rows"). When the node scan's first expanding extend splits lists (requirement "Hub lists split across workers"), the scan SHALL first replicate its heavy ranges and then, while its ranges' own morsels number fewer than four per worker, slice every own morsel the same way into about four pieces per worker in all, each of at least half the expanding rows per worker; replicas SHALL stay whole. No more workers SHALL start than morsels.
 
 #### Scenario: A small node scan is sliced
 - **WHEN** a node scan of 1,343 rows in one aligned range feeds an extend with eight workers and pieces of at least 64 rows
@@ -745,8 +745,20 @@ When an expanding pipeline starts more workers than its source has morsels, a no
 - **THEN** the range stays one morsel, the pipeline runs one worker, and the query returns the same rows as with one worker
 
 #### Scenario: Enough morsels stay whole
-- **WHEN** an expanding pipeline's node scan already has as many ranges as workers, or a range too small for two pieces
+- **WHEN** an expanding pipeline's node scan already has as many ranges as workers, or a range too small for two pieces, and its extend does not split lists
 - **THEN** no range is sliced
+
+#### Scenario: Hub replicas before the rank slices
+- **WHEN** a scan of 1,200 places, four of which (offsets 100-103) own about 71,300 relationships each and the rest a few, feeds a list-splitting extend under `MATCH (p:Place)<-[:Holds]-(i:Item) RETURN p.id, count(*)` with 1, 2, 4 and 8 workers
+- **THEN** the scan hands out 9, 19 and 25 morsels with 2, 4 and 8 workers, and the rows equal those of one worker
+
+#### Scenario: Few ranges per worker are sliced
+- **WHEN** a scan of 10,240 places in five ranges, each place owning four relationships, feeds a list-splitting extend with 2 and 4 workers
+- **THEN** the scan hands out 10 and 20 morsels, and the rows and the extend's expansions equal those of one worker
+
+#### Scenario: A predicate keeps the rank slices off
+- **WHEN** the same pattern with `WHERE p.id >= 0` runs with four workers
+- **THEN** the scan hands out its range and replicas only (4 morsels), and the rows equal those of one worker
 
 ### Requirement: Semi-masked node scan work
 A node scan under a semi mask SHALL report as its exact work the rows of its ranges, since it walks each range and skips the unmasked pages, and SHALL size the slices of a range by the range's masked offsets, the only rows the slices emit.
@@ -760,7 +772,7 @@ A node scan under a semi mask SHALL report as its exact work the rows of its ran
 - **THEN** the first range stays one morsel, the second becomes 10 slices, and the exact work of each is 1,343 rows
 
 ### Requirement: Hub lists split across workers
-An extend SHALL be marked at mapping to split lists when its estimated output reaches 32,768 rows and no scan of it reads through a temporal adjacency. When such an extend is the first operator of its pipeline that may expand, the source is a node scan, and only filters, node-label filters, projections and flattens lie between them, then before any worker starts, and only where no range was sliced by rows, the scan SHALL find its heavy ranges: those whose bound nodes' stored list rows in the extend's relationship tables (two list offsets per range and table) reach 262,144 and exceed one worker's share of all ranges' stored rows. Of a heavy range it SHALL read the list lengths, no list decoded, and mark every bound node whose list exceeds 8,192 rows, and that the table's semi mask keeps, in a replica mask. A list of `d` rows SHALL be cut into `n = min(workers, ceil(d / 8,192))` slices (one slice up to 8,192 rows), slice `j` keeping positions `[d·j/n, d·(j+1)/n)` and none when `j ≥ n`. A heavy range SHALL be handed out once as its own morsel, whose extend expands slice 0 of every list, and once more for each further slice of its longest marked list, as replicas that scan only the nodes of the replica mask, filters and owned predicates applied as before, and expand slice `j`; so every edge is expanded exactly once. The scan's exact work SHALL count each range once.
+An extend SHALL be marked at mapping to split lists when its estimated output reaches 32,768 rows and no scan of it reads through a temporal adjacency. When such an extend is the first operator of its pipeline that may expand, the source is a node scan, and only filters, node-label filters, projections and flattens lie between them, then before any worker starts, and before any range is sliced by rows, the scan SHALL find its heavy ranges: those whose bound nodes' stored list rows in the extend's relationship tables (two list offsets per range and table) reach 262,144 and exceed one worker's share of all ranges' stored rows. Of a heavy range it SHALL read the list lengths, no list decoded, and mark every bound node whose list exceeds 8,192 rows, and that the table's semi mask keeps, in a replica mask. A list of `d` rows SHALL be cut into `n = min(workers, ceil(d / 8,192))` pieces (one piece up to 8,192 rows), piece `p` keeping positions `[d·p/n, d·(p+1)/n)`. A heavy range whose longest marked list has `m` pieces SHALL be handed out once as its own morsel (slice 0) and once more for each slice `j` in `1..m-1`, as replicas that scan only the nodes of the replica mask, filters and owned predicates applied as before. Slice `j` of such a range SHALL expand piece `j` of every list that has more than `j` pieces and nothing of the others; so every edge is expanded exactly once. The scan's exact work SHALL count each range once.
 
 #### Scenario: A hub range is replicated per worker
 - **WHEN** 16 hubs at node offsets 0-15 of 4,096 accounts own lists of about 25,000 of the transfers each, and `MATCH (h:Account)-[t:Transfer]->(b:Account) WHERE h.hub AND t.u < 900 RETURN count(*), sum(t.cents)`, a grouped variant reading `b.id`, a variant returning rows, and a two-hop variant run with 1, 2 and 4 workers
@@ -809,7 +821,7 @@ A regular accumulate with the spread-rows flag whose payloads form one flat chun
 - **THEN** the pipeline over the spread rows runs four workers and hands out at least 16 morsels, while without the rule the pipeline of the primary-key scan runs one worker, and the rows are equal
 
 ### Requirement: Count chains split their arithmetic across workers
-A count-chain operator (`COUNT_EXTEND_CHAIN`, `COUNT_ANTI_EDGE_CHAIN`) SHALL compute every per-node level of its arithmetic over morsels of the level's node offsets, one execution vector capacity each, in `min(slots, morsels)` jobs, inline on the coordinator for one morsel. `COUNT_ANTI_EDGE_CHAIN` SHALL build its CSR copies of the negated relationship in one job, then add its three terms (prefix tuples, tuples whose ends are equal, tuples whose negated edge exists) over morsels of middle nodes: each job holds its own stamp arrays, leased once per job and released when the job ends on every path, and its own partial sums, the coordinator adds the partial sums with overflow checks, and the CSR copies and suffix counts are shared read-only. The count SHALL NOT depend on the worker count or the vector capacity.
+A count-chain operator (`COUNT_EXTEND_CHAIN`, `COUNT_ANTI_EDGE_CHAIN`) SHALL compute each per-node level over morsels of one vector capacity in `min(slots, morsels)` jobs, inline for one morsel. `COUNT_ANTI_EDGE_CHAIN` SHALL add its three terms (prefix tuples, equal-end tuples, tuples whose negated edge exists) over morsels of middle nodes, each job with its own stamp arrays (leased once, released on every path) and partial sums added with overflow checks, sharing the CSR copies and suffix counts read-only. The count SHALL NOT depend on the worker count or the vector capacity.
 
 #### Scenario: The anti-edge count is equal at every worker count
 - **WHEN** an anti-edge chain count runs over in-memory graphs of several morsels of middle nodes (random, a hub, every closing edge present, no closing edge present), over persons without relationship rows, and over one person with a self-loop, at one to four workers and at vector capacities of 1,024 and 2,048
@@ -818,3 +830,57 @@ A count-chain operator (`COUNT_EXTEND_CHAIN`, `COUNT_ANTI_EDGE_CHAIN`) SHALL com
 #### Scenario: Per-job state is allocated once per job
 - **WHEN** a warmed anti-edge chain count runs at three workers over two graphs of the same shape that differ only in their number of middle-node morsels
 - **THEN** the worker heap grows by at most a few objects per extra morsel
+
+### Requirement: Heavy tuple lists split across workers
+A tuple accumulated-table scan feeding an expanding pipeline with more than one worker, all of whose tables are resident in memory, SHALL cut the heavy lists of its list group with the most list rows `L`: with `S = max(8, ceil(L / (4 · workers)))`, a tuple whose list there holds `d > S` rows is cut into `k = ceil(d / S)` list slices, slice `j` keeping positions `[d·j/k, d·(j+1)/k)`. Slice 0 SHALL go with the tuple's range and each further slice SHALL be one more morsel.
+
+#### Scenario: Heavy tuple lists are cut
+- **WHEN** an LSQB q3-shaped query over 12 countries whose first owns 200 of 300 cities accumulates (country, city list) tuples and probes per city, with 1, 2, 4 and 8 workers
+- **THEN** each result equals that of one worker, and the expanding tuple scans hand out more than `min(12, 4 · workers)` morsels each
+
+### Requirement: Bound runs of chained extends
+A flat-bound, single-table, single-direction extend without temporal window, list slices, scan predicates or degree protocol, whose nearest upstream extend of the same bound vector (through extends only) has one scan, SHALL capture at once the parents that extend's current batch serves from the requested node on, and serve each requested node as its flat position plus `ALL(start, count)` of shared decoded batches, counting captures as `BOUND_RUNS`. Output batches stay single-parent.
+
+#### Scenario: Star around one node equals the row-by-row reference
+- **WHEN** a seeded graph with empty lists, short lists and lists of 2,047, 2,048, 4,100 and 5,000 children is queried for a three-relationship star count, star rows, grouped star counts, a star with a limit, an optional star, and a star around a node that an optional match may leave null, at one and four workers
+- **THEN** every result equals the reference computed edge by edge, and the chained extends report `BOUND_RUNS`
+
+#### Scenario: Heap per served bound node
+- **WHEN** a warmed star count whose chained extends serve bound runs runs over 4,000 and 40,000 bound nodes
+- **THEN** the heap allocated per extra bound node is zero within the allocation helper's tolerance
+
+### Requirement: Bound run fallback and accounting
+A bound run SHALL be captured again whenever its upstream extend decodes another batch. A node requested again whose children spanned two decoded batches, or a request out of the run's order, SHALL be captured alone as before. Results, `EXPANSIONS`, `SELECTED_ROWS` and `OUTPUT_ROWS` SHALL equal those of capturing every bound node alone.
+
+#### Scenario: Repeated bound node
+- **WHEN** an extend flattening another node sits between two extends of one bound node, so the last extend is asked for the same node once per batch of the middle one, and the last extend's lists span batches
+- **THEN** the rows equal the reference at one and three workers
+
+### Requirement: Count-chain CSR copies over morsels
+A count chain's CSR copy of one hop SHALL be built by the coordinator in two levels of `min(slots, morsels)` jobs over morsels of the hop's from-table offsets: the visible list lengths, a prefix sum on the coordinator, then each list at its prefix offset, so that jobs write disjoint ranges. A list served longer or shorter than its length SHALL fail the execution.
+
+#### Scenario: A copy holds every row once at any worker count
+- **WHEN** a hop over an in-memory graph of several morsels, with a hub and nodes without rows, is copied forward and backward at one and three slots
+- **THEN** every list holds exactly the hop's rows of its node, and no bytes stay reserved after the copies close
+
+#### Scenario: A cancelled copy releases its bytes
+- **WHEN** an execution is cancelled after the first job of a copy's length level ends
+- **THEN** the copy fails with the cancellation, and no bytes stay reserved
+
+### Requirement: Equal-ends copies read the opposite direction and are shared
+The equal-ends term of `COUNT_EXTEND_CHAIN` SHALL copy its first hop's rows grouped by the middle node from the opposite stored direction when the table stores it and by transposing the hop's own copy otherwise, and SHALL share that copy with a closing hop that reads the same rows the other way round.
+
+#### Scenario: The opposite direction stands in for a transpose
+- **WHEN** a hop's rows grouped by its to-node are copied from a table stored in both directions and from one stored forward only
+- **THEN** both copies hold the same lists
+
+#### Scenario: Shared and transposed copies count what the row plan counts
+- **WHEN** chain counts with unequal ends over a table stored forward only, and over a table stored both ways whose closing hop reads the first hop's rows the other way round (the LSQB q5 shape), run at one, three and eight workers
+- **THEN** each count equals the same query planned without the rewrite
+
+### Requirement: Morsel shapes and node-table splits
+Morsels SHALL be node-group or aligned sub-group ranges of a node scan, one per primary-key scan, and row ranges of an accumulated-table scan. With more than one thread a node scan SHALL split every node table into aligned sub-group ranges, about eight morsels per thread (a measurement setting turns it off), except a table whose enabled semi mask marks fewer than `W` offsets: it keeps one morsel per node group. Otherwise only a table of fewer node groups than threads is split, as in native.
+
+#### Scenario: A semi mask of few offsets keeps whole node groups
+- **WHEN** a node scan of eight full node groups is planned with the default setting for four and for eight threads, under an enabled semi mask marking fewer than `W` offsets, under one marking `W` offsets, under a mask not enabled, and without a mask, and a node scan of two node groups under a mask of one offset is planned for eight threads
+- **THEN** the scan under the few-offsets mask gets eight morsels, one per node group, at both thread counts; the others get eight morsels per thread; and the two-group scan is split into more than two morsels

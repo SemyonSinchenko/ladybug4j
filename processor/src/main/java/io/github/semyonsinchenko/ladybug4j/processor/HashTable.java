@@ -193,6 +193,9 @@ public final class HashTable implements OperatorSharedState {
   boolean spillEnabled;
   // Whether worker partitions lease in spillable scopes: a spilling table's and a pass table's.
   private boolean spillableScopes;
+  // A join table whose entries carry a walk weight: its state area is one INT64 column, the number
+  // of equal tuples the entry stands for; see enableWeights.
+  private boolean weighted;
   private int[] stateWidths;
   // The entry-region columns a spill writes after the hash: each list group's starts, each one's
   // counts, then the state columns, each an array of chunk-capacity rows from listStartBase.
@@ -480,6 +483,34 @@ public final class HashTable implements OperatorSharedState {
     this.spillableScopes = true;
   }
 
+  /**
+   * Makes a join table store each appended tuple once with its batch multiplicity as an {@code
+   * INT64} weight in its state area, instead of that many equal entries; {@link #weight} reads it.
+   * The table must have been created with {@link Long#BYTES} state bytes. Called once, before any
+   * worker opens its partitions and before {@link #enableJoinSpill}.
+   */
+  void enableWeights() {
+    if (stateBytes != Long.BYTES) {
+      throw new IllegalStateException(
+          "a weighted join table has one INT64 state column, not " + stateBytes + " bytes");
+    }
+    this.weighted = true;
+  }
+
+  /** Whether entries carry a weight; see {@link #enableWeights}. */
+  boolean weighted() {
+    return weighted;
+  }
+
+  /** The number of equal tuples {@code entry} stands for: its weight, or one without weights. */
+  long weight(long entry) {
+    if (!weighted) {
+      return 1;
+    }
+    Chunk chunk = chunk(entry);
+    return chunk.region.get(NativeLayouts.LE_LONG, chunk.stateBase + (localRow(entry) << 3));
+  }
+
   /** The operator this table belongs to. */
   int operatorId() {
     return operatorId;
@@ -490,7 +521,7 @@ public final class HashTable implements OperatorSharedState {
    * #finalizeState} defers the probe structure to {@link #planProbe}.
    */
   void enableJoinSpill(OperatorSpill spill) {
-    enableSpill(new int[0]);
+    enableSpill(weighted ? new int[] {Long.BYTES} : new int[0]);
     this.joinSpill = spill;
   }
 
@@ -574,6 +605,7 @@ public final class HashTable implements OperatorSharedState {
             0);
     pass.spillableScopes = true;
     pass.directAllowed = false;
+    pass.weighted = weighted;
     return pass;
   }
 
@@ -2719,6 +2751,15 @@ public final class HashTable implements OperatorSharedState {
         for (int g = 0; g < groups; g++) {
           copyListHeads(source, chunk, partition.lists[g], g, base, segment, lastSource, lastCopy);
         }
+        if (table.weighted) {
+          for (int t = 0; t < segment; t++) {
+            chunk.region.set(
+                NativeLayouts.LE_LONG,
+                chunk.stateBase + ((long) (base + t) << 3),
+                source.region.get(
+                    NativeLayouts.LE_LONG, source.stateBase + ((long) storedRows[t] << 3)));
+          }
+        }
         chunk.rows += segment;
         partition.rows += segment;
         done += segment;
@@ -3077,7 +3118,8 @@ public final class HashTable implements OperatorSharedState {
             payloads,
             payloadFlat,
             NO_LIST_COUNTS,
-            pendingHandles);
+            pendingHandles,
+            0);
       }
       for (int at = 0; at < pending; at++) {
         handles.setAtIndex(NativeLayouts.LE_LONG, pendingIndexes[kept[at]], pendingHandles[at]);
@@ -3306,6 +3348,11 @@ public final class HashTable implements OperatorSharedState {
             count + " tuples exceed the batch capacity " + batchCapacity);
       }
       ensureBatchScratch(count);
+      // A weighted table stores each tuple once with the copies as its weight.
+      long weight = table.weighted ? copies : 0;
+      if (table.weighted) {
+        copies = 1;
+      }
       int stored = keepTuples(keys, keyFlat, tuples, count);
       if (stored == 0) {
         return 0;
@@ -3325,7 +3372,8 @@ public final class HashTable implements OperatorSharedState {
             listViews,
             listPositions,
             listCounts,
-            copies);
+            copies,
+            weight);
         return stored;
       }
       // A counting sort by partition keeps each partition's tuples in batch order.
@@ -3358,7 +3406,8 @@ public final class HashTable implements OperatorSharedState {
               listViews,
               listPositions,
               listCounts,
-              copies);
+              copies,
+              weight);
         }
       }
       return stored;
@@ -3411,7 +3460,8 @@ public final class HashTable implements OperatorSharedState {
         VectorView[][] listViews,
         int[][] listPositions,
         int[] listCounts,
-        long copies) {
+        long copies,
+        long weight) {
       WorkerPartition partition = partition(p);
       for (int g = 0; g < listStarts.length; g++) {
         RowBuffer list = partition.lists[g];
@@ -3432,13 +3482,15 @@ public final class HashTable implements OperatorSharedState {
             payloads,
             payloadFlat,
             listCounts,
-            null);
+            null,
+            weight);
       }
     }
 
     /**
      * Appends {@code source[from, from + count)} to partition {@code p}; when {@code handlesOut} is
-     * set, the worker handle of each appended entry lands at {@code handlesOut[from + t]}.
+     * set, the worker handle of each appended entry lands at {@code handlesOut[from + t]}. A
+     * positive {@code weight} is written as every new entry's weight (a weighted join table).
      */
     private void appendEntries(
         int p,
@@ -3452,7 +3504,8 @@ public final class HashTable implements OperatorSharedState {
         VectorView[] payloads,
         int[] payloadFlat,
         int[] listCounts,
-        long[] handlesOut) {
+        long[] handlesOut,
+        long weight) {
       boolean trackIds = table.keyTypes[0] == KeyType.INTERNAL_ID;
       // Each per-entry loop is its own small method, so this method runs one
       // iteration per chunk and C2 never compiles it on stack replacement, whose size depended on
@@ -3490,6 +3543,9 @@ public final class HashTable implements OperatorSharedState {
         writeHashes(chunk.hashes, base, hashes, source, first, segment);
         if (listStarts.length > 0) {
           writeListHeads(chunk, base, segment, listStarts, listCounts);
+        }
+        if (weight > 0) {
+          writeWeights(chunk, base, segment, weight);
         }
         if (trackIds) {
           trackIds(partition, keys[0], keyPositions[0], segment);
@@ -3538,6 +3594,15 @@ public final class HashTable implements OperatorSharedState {
       for (int t = 0; t < count; t++) {
         hashOut.set(
             NativeLayouts.LE_LONG, (long) (base + t) << 3, hashes.getLong(source[first + t]));
+      }
+    }
+
+    /** Every new entry's weight, the state area's one {@code INT64} column. */
+    private static void writeWeights(Chunk chunk, int base, int count, long weight) {
+      MemorySegment region = chunk.region;
+      long at = chunk.stateBase + ((long) base << 3);
+      for (int t = 0; t < count; t++) {
+        region.set(NativeLayouts.LE_LONG, at + ((long) t << 3), weight);
       }
     }
 

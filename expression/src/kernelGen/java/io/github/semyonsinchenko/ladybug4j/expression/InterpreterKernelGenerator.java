@@ -825,24 +825,43 @@ public final class InterpreterKernelGenerator {
    */
   private static void vectorWord(StringBuilder out, int vectorOp) {
     String op =
-        switch (vectorOp) {
+        switch (vectorOp % DOUBLE_OPS) {
           case 0 -> "VectorArithmetic.ADD";
           case 1 -> "VectorArithmetic.SUBTRACT";
           default -> "VectorArithmetic.MULTIPLY";
         };
-    String operands =
-        "d0, at0 + ((long) lo << 3), d1, at1 + ((long) lo << 3), values$, (long) lo << 3, " + op;
+    String segments =
+        "d0, at0 + ((long) lo << 3), d1, at1 + ((long) lo << 3), values$, (long) lo << 3";
+    String operands = segments + ", " + op;
     out.append("      if (VectorArithmetic.ENABLED && hi - lo == 64) {\n");
-    out.append("        if (VectorArithmetic.int64Word(").append(operands).append(") != 0L) {\n");
-    out.append("          errors$.fail();\n");
-    out.append("        }\n");
+    if (vectorOp >= DOUBLE_OPS) {
+      String method =
+          switch (vectorOp - DOUBLE_OPS) {
+            case 0 -> "addDoubleWord";
+            case 1 -> "subtractDoubleWord";
+            default -> "multiplyDoubleWord";
+          };
+      out.append("        VectorArithmetic.")
+          .append(method)
+          .append("(")
+          .append(segments)
+          .append(");\n");
+    } else {
+      out.append("        if (VectorArithmetic.int64Word(").append(operands).append(") != 0L) {\n");
+      out.append("          errors$.fail();\n");
+      out.append("        }\n");
+    }
     out.append("      } else {\n");
   }
+
+  /** Added to a {@code VectorArithmetic} operation code for {@code DOUBLE} kernels. */
+  private static final int DOUBLE_OPS = 3;
 
   /**
    * The {@code VectorArithmetic} operation code of a kernel with a vector flavor, or {@code -1}:
    * {@code +}, {@code -} and {@code *} of two {@code INT64} columns (throw-free fallible
-   * definitions checked once per word), with the propagating null rule.
+   * definitions checked once per word) or of two {@code DOUBLE} columns (total definitions; codes
+   * offset by {@link #DOUBLE_OPS}), with the propagating null rule.
    */
   private static int vectorArithmetic(KernelDescriptor descriptor) {
     if (!descriptor.definition().owner().equals("ArithmeticDefinitions")
@@ -861,6 +880,14 @@ public final class InterpreterKernelGenerator {
         case "add" -> 0;
         case "subtract" -> 1;
         case "multiply" -> 2;
+        default -> -1;
+      };
+    }
+    if (type == PhysicalTypeId.DOUBLE && descriptor.total()) {
+      return switch (method) {
+        case "addDouble" -> DOUBLE_OPS;
+        case "subtractDouble" -> DOUBLE_OPS + 1;
+        case "multiplyDouble" -> DOUBLE_OPS + 2;
         default -> -1;
       };
     }

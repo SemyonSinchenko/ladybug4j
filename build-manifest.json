@@ -2576,6 +2576,16 @@
       },
       {
         "area": "optimizer",
+        "contract": "BatchByteCostModel",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-batch-byte-cost-model",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "join-order cost profile of the opt-in rule BatchAndByteJoinCost: estimated extension, probe, intersection and build nanoseconds from per-batch, per-row and per-byte constants over final-mode row estimates, semi-masked probes at the build's share of the scanned node table; not native"
+      },
+      {
+        "area": "optimizer",
         "contract": "CardinalityEstimator",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-optimizer-cardinality-estimator",
@@ -2832,6 +2842,14 @@
       },
       {
         "area": "optimizer",
+        "contract": "BatchAndByteJoinCost",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-rule-batch-and-byte-join-cost",
+        "ownership": [],
+        "supportedScope": "opt-in rule, off by default, before JoinOrder: join order costs a plan by estimated extension, probe and intersection batches, rows and hash-table bytes, from final-mode row estimates with planning's recursive estimate, instead of native's sum of cardinalities; the hash-join and lookup-join gates use the same costs; costs attached to the final plan stay native's; preserves results"
+      },
+      {
+        "area": "optimizer",
         "contract": "BatchFlatMatches",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-optimizer-rule-batch-flat-matches",
@@ -2918,7 +2936,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-optimizer-rule-weighted-recursive-walks",
         "ownership": [],
-        "supportedScope": "built-in rule, on by default, switched off by name, before FactorizationRewriter: a plain walk recursive extend without a limit, below only operators that honour batch multiplicity (no LIMIT or SKIP, no cross product or union), emits each source, destination and length once with its walk count as the multiplicity of its batch instead of one row per walk; preserves results"
+        "supportedScope": "built-in rule, on by default, switched off by name, before FactorizationRewriter: a plain walk recursive extend without a limit, below only operators that honour batch multiplicity (no LIMIT or SKIP, no cross product or union), emits each source, destination and length once with its walk count as the multiplicity of its batch instead of one row per walk; a hash join on such a path over a build with weighted walks stores each build tuple once with its multiplicity as a weight, which its flat-key probe emits as the multiplicity of each match; preserves results"
       },
       {
         "area": "optimizer",
@@ -5037,6 +5055,16 @@
           "WORKER_LOCAL"
         ],
         "supportedScope": "the runs of one predicate stage's rows per served parent, for stages over an extend's bound-side values"
+      },
+      {
+        "area": "storage",
+        "contract": "StringRangePredicate",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-string-range-predicate",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "prefix, suffix, substring, equality and inequality against a string literal, evaluated by a node scan on each value's bytes in its pinned dictionary page, without copying the values"
       },
       {
         "area": "storage",

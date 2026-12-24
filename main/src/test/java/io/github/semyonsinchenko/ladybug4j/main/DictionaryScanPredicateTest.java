@@ -259,6 +259,101 @@ class DictionaryScanPredicateTest {
     assertEquals(0, dictionaryValues, "unique values decode the rows");
   }
 
+  @Test
+  @Timeout(300)
+  void nearlyUniqueValuesAreEvaluatedOnTheirStoredBytes() {
+    // The dictionary path declines nearly unique values; a byte predicate then runs on the
+    // dictionary data pages without copying, and rows equal the row path's. Short values
+    // straddle page boundaries throughout the column, and about 1 % are null.
+    Path database =
+        NativeFixtures.path("node-scan/scan-multi-segment-string-db/scan-multi-segment-string-db");
+    Map<Long, String> values = values(database, "ms", "id", "s");
+    assertTrue(values.containsValue(null), "the fixture has null strings");
+    String some = values.get(55744L);
+    List<Case> cases =
+        List.of(
+            new Case("n.s STARTS WITH 'ab'", value -> value.startsWith("ab")),
+            new Case("n.s ENDS WITH 'a'", value -> value.endsWith("a")),
+            new Case("n.s CONTAINS 'jd'", value -> value.contains("jd")),
+            new Case("n.s = '" + some + "'", some::equals),
+            new Case("'" + some + "' = n.s", some::equals),
+            new Case("n.s <> '" + some + "'", value -> !some.equals(value)));
+    for (Case scenario : cases) {
+      long inPlace = 0;
+      for (String query : shapes("ms", "id", scenario.where())) {
+        inPlace +=
+            compareWithNulls(
+                database,
+                values,
+                query,
+                new Case(query, scenario.keeps()),
+                QueryProfile.Metric.PREDICATE_IN_PLACE_VALUES);
+      }
+      assertTrue(inPlace > 0, scenario.where() + " never ran on the stored bytes");
+    }
+  }
+
+  @Test
+  @Timeout(300)
+  void onlyValuesThatCrossAPageAreCopied() {
+    // The count shape projects nothing, so its scan copies string bytes only for the values that
+    // straddle a dictionary data page and are evaluated on a copy; the row path copies them all
+    // (841,799 bytes against 48,510 when this test was written, the rest being other decode
+    // copies both paths make).
+    Path database =
+        NativeFixtures.path("node-scan/scan-multi-segment-string-db/scan-multi-segment-string-db");
+    long columnBytes = 0;
+    for (String value : values(database, "ms", "id", "s").values()) {
+      columnBytes +=
+          value == null ? 0 : value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+    }
+    try (Database db =
+            CodegenModesTest.openMidScale(
+                database, CodegenOptions.defaults().withMode(CodegenOptions.Mode.INTERPRETED), 1);
+        Connection connection = db.connect()) {
+      PreparedStatement statement =
+          connection.prepare("MATCH (n:ms) WHERE n.s CONTAINS 'jd' RETURN count(*)");
+      CodegenModesTest.Outcome outcome = CodegenModesTest.run(connection, statement);
+      long copied =
+          scanMetric(statement.plan(), outcome.profile(), QueryProfile.Metric.BYTES_COPIED);
+      assertTrue(copied > 0, "no value crossed a page");
+      assertTrue(copied * 10 < columnBytes, copied + " of " + columnBytes + " bytes copied");
+    }
+  }
+
+  /**
+   * Steady state of the in-place path: a guard on the id keeps 10 or 30 windows of nearly unique
+   * strings for a byte predicate; the worker heap per extra window stays within the operators'
+   * batch shell budget.
+   */
+  @Tag(AllocationBudget.TAG)
+  @Test
+  @Timeout(300)
+  void theInPlacePathAllocatesNoHeapPerWindow() {
+    Path database =
+        NativeFixtures.path("node-scan/scan-multi-segment-string-db/scan-multi-segment-string-db");
+    String shape = "MATCH (n:ms) WHERE n.id < %d AND n.s CONTAINS 'jd' RETURN count(*)";
+    try (PipelineFixture fixture = PipelineFixture.open(database)) {
+      PhysicalPlan few = fixture.map(shape.formatted(10 * 2048));
+      PhysicalPlan many = fixture.map(shape.formatted(30 * 2048));
+      long budget = (long) many.operatorCount() * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
+      AllocationBudget.assertSteadyState(
+          "in-place string stage worker heap per extra window",
+          budget,
+          5,
+          () -> {
+            PipelineFixture.Measured small = fixture.measure(few, 1);
+            PipelineFixture.Measured large = fixture.measure(many, 1);
+            assertTrue(
+                scanMetric(
+                        many, large.run().profile(), QueryProfile.Metric.PREDICATE_IN_PLACE_VALUES)
+                    > 0,
+                many.explain());
+            return Math.max(0, (large.workerBytes() - small.workerBytes()) / 20);
+          });
+    }
+  }
+
   /**
    * Steady state of the dictionary path: a guard on the id keeps 10 or 30 windows of rows for the
    * name's dictionary stage; the worker heap per extra window stays within the operators' batch
@@ -321,6 +416,17 @@ class DictionaryScanPredicateTest {
    */
   private static long compareWithNulls(
       Path database, Map<Long, String> values, String query, Case scenario) {
+    return compareWithNulls(
+        database, values, query, scenario, QueryProfile.Metric.PREDICATE_DICTIONARY_VALUES);
+  }
+
+  /** {@link #compareWithNulls} returning the scans' sum of {@code metric}. */
+  private static long compareWithNulls(
+      Path database,
+      Map<Long, String> values,
+      String query,
+      Case scenario,
+      QueryProfile.Metric metric) {
     boolean isNull = scenario.where().contains("IS NULL") && !scenario.where().contains("NOT");
     List<String> expectedIds = new ArrayList<>();
     for (Map.Entry<Long, String> row : values.entrySet()) {
@@ -343,7 +449,7 @@ class DictionaryScanPredicateTest {
           PreparedStatement statement = connection.prepare(query);
           CodegenModesTest.Outcome outcome = CodegenModesTest.run(connection, statement);
           assertEquals(expected, outcome.rows(), query + " in " + mode + " at " + threads);
-          dictionaryValues += dictionaryValues(statement.plan(), outcome.profile());
+          dictionaryValues += scanMetric(statement.plan(), outcome.profile(), metric);
         }
       }
     }
@@ -351,11 +457,16 @@ class DictionaryScanPredicateTest {
   }
 
   private static long dictionaryValues(PhysicalPlan plan, QueryProfile profile) {
+    return scanMetric(plan, profile, QueryProfile.Metric.PREDICATE_DICTIONARY_VALUES);
+  }
+
+  private static long scanMetric(
+      PhysicalPlan plan, QueryProfile profile, QueryProfile.Metric metric) {
     long values = 0;
     for (var pipeline : plan.pipelines()) {
       for (PhysicalOperator operator : pipeline.operators()) {
         if (operator.type() == PhysicalOperatorType.SCAN_NODE_TABLE) {
-          values += profile.get(QueryProfile.Metric.PREDICATE_DICTIONARY_VALUES, operator.id());
+          values += profile.get(metric, operator.id());
         }
       }
     }

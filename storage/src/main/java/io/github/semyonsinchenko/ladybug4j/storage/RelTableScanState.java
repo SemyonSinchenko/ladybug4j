@@ -386,26 +386,15 @@ public final class RelTableScanState implements RelTableScan {
         };
     requireOpen();
     try {
-      if (bound.layout().form()
-          != io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form.INTERNAL_ID) {
-        throw new FormatException(
-            table.tableName() + ": bound vector is not an internal-ID column");
-      }
-      SelectionVector selection = bound.state().selection();
-      parentDomain = selection.domainCount();
-      int selected = (int) selection.selectedCount();
-      if (selected > bound.capacity()) {
-        throw new FormatException(
-            table.tableName() + ": bound selection of " + selected + " exceeds the batch capacity");
-      }
-      ensureBoundScratch(selected, bound.capacity());
+      SelectionVector selection =
+          beginCapture(bound, (int) bound.state().selection().selectedCount());
       long boundTableId = data.boundTableId();
       VectorView ids = bound.view();
       // A flat bound chunk may select a position past the vector's published row count, so the
       // bound is the vector's buffer rather than its window.
       int positionLimit = bound.capacity() - ids.base();
       int captured = 0;
-      if (selected == 1) {
+      if (selection.selectedCount() == 1) {
         // A flat bound batch: its one position needs no cursor.
         captured =
             captureBound(
@@ -424,19 +413,73 @@ public final class RelTableScanState implements RelTableScan {
                   bound, ids, position, positionLimit, skipUnmatched, boundTableId, captured);
         }
       }
-      boundOrder.sort(boundOffsets, boundPositions, captured);
-      boundCount = captured;
-      parentCursor = 0;
-      resumeRow = -1;
-      rangedParent = false;
-      headerGroup = null;
-      failed = false;
-      initialized = true;
+      finishCapture(captured);
     } catch (RuntimeException | Error failure) {
       endExpansionWindow();
       throw failure;
     }
-    // A bound batch inside the open window's CSR node group continues the window.
+    continueOrEndWindow();
+  }
+
+  @Override
+  public boolean capturesPositionRuns() {
+    return true;
+  }
+
+  @Override
+  public void init(ValueVector bound, int[] positions, int count) {
+    requireOpen();
+    try {
+      beginCapture(bound, count);
+      long boundTableId = data.boundTableId();
+      VectorView ids = bound.view();
+      int positionLimit = bound.capacity() - ids.base();
+      int captured = 0;
+      for (int i = 0; i < count; i++) {
+        captured =
+            captureBound(bound, ids, positions[i], positionLimit, true, boundTableId, captured);
+      }
+      finishCapture(captured);
+    } catch (RuntimeException | Error failure) {
+      endExpansionWindow();
+      throw failure;
+    }
+    continueOrEndWindow();
+  }
+
+  /**
+   * Checks the bound vector and a capture of {@code selected} parents, records the parent domain
+   * and grows the bound scratch; returns the bound selection.
+   */
+  private SelectionVector beginCapture(ValueVector bound, int selected) {
+    if (bound.layout().form()
+        != io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form.INTERNAL_ID) {
+      throw new FormatException(table.tableName() + ": bound vector is not an internal-ID column");
+    }
+    SelectionVector selection = bound.state().selection();
+    parentDomain = selection.domainCount();
+    if (selected < 0 || selected > bound.capacity()) {
+      throw new FormatException(
+          table.tableName() + ": bound selection of " + selected + " exceeds the batch capacity");
+    }
+    ensureBoundScratch(selected, bound.capacity());
+    return selection;
+  }
+
+  /** Orders the {@code captured} parents by offset and resets the expansion cursor. */
+  private void finishCapture(int captured) {
+    boundOrder.sort(boundOffsets, boundPositions, captured);
+    boundCount = captured;
+    parentCursor = 0;
+    resumeRow = -1;
+    rangedParent = false;
+    headerGroup = null;
+    failed = false;
+    initialized = true;
+  }
+
+  /** A bound batch inside the open window's CSR node group continues the window. */
+  private void continueOrEndWindow() {
     long group = boundCount == 0 ? -1 : boundOffsets[0] / NativeFormat.NODE_GROUP_SIZE;
     if (group < 0
         || group != boundOffsets[boundCount - 1] / NativeFormat.NODE_GROUP_SIZE
@@ -644,8 +687,9 @@ public final class RelTableScanState implements RelTableScan {
       long start = parentStart[parentCursor - headerFrom];
       long length = parentLength[parentCursor - headerFrom];
       if (listSlices > 1) {
-        long from = sliceFrom(length, listSlice);
-        long to = sliceFrom(length, listSlice + 1);
+        int slices = RelTableScan.listSlices(length, listSlices, listSliceRows);
+        long from = listSlice >= slices ? length : length * listSlice / slices;
+        long to = listSlice + 1 >= slices ? length : length * (listSlice + 1) / slices;
         start += from;
         length = to - from;
       }
@@ -1592,15 +1636,6 @@ public final class RelTableScanState implements RelTableScan {
     listSlice = slice;
     listSlices = maxSlices;
     listSliceRows = sliceRows;
-  }
-
-  /**
-   * The first position, relative to its list, of list slice {@code slice} of a list of {@code
-   * length} rows; the list's length for a slice past its last.
-   */
-  private long sliceFrom(long length, int slice) {
-    int slices = RelTableScan.listSlices(length, listSlices, listSliceRows);
-    return slice >= slices ? length : length * slice / slices;
   }
 
   @Override

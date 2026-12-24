@@ -325,6 +325,11 @@ final class HashTableFixture implements AutoCloseable {
   }
 
   void appendTo(HashTable.WorkerPartitions partitions, Object[][] rows, long firstId) {
+    appendTo(partitions, rows, firstId, 1);
+  }
+
+  /** {@link #appendTo} with every batch at multiplicity {@code copies}. */
+  void appendTo(HashTable.WorkerPartitions partitions, Object[][] rows, long firstId, long copies) {
     int[] tuples = new int[TestPlans.capacity()];
     for (int start = 0; start < rows.length; start += TestPlans.capacity()) {
       int count = Math.min(TestPlans.capacity(), rows.length - start);
@@ -345,7 +350,7 @@ final class HashTableFixture implements AutoCloseable {
           new VectorView[0][],
           new int[0][],
           new int[0],
-          1);
+          copies);
     }
   }
 

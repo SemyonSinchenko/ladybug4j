@@ -450,7 +450,7 @@ A pushed comparison SHALL skip a segment or a chunked group only when the persis
 - **THEN** no segment or group is skipped
 
 ### Requirement: Dictionary evaluation of string scan predicates and their value errors
-A node scan SHALL evaluate a predicate stage that reads only one `STRING` property once per referenced dictionary entry of a segment, keeping each row by its entry's outcome, a null row by the stage's outcome for null. It SHALL do so only where the segment has at most half as many entries as rows, and for a window either evaluate its referenced span, when that span is at most four times the window's non-null rows with at most half of it unevaluated, or, for a window of at least 64 non-null rows, evaluate only the distinct unevaluated entries the window references, gathered in ascending entry order, when they number at most three quarters of its non-null rows; a window that meets neither rule SHALL take the row path. The choice SHALL be made per window from exact counts of its rows and entries. An entry, or the null value, whose evaluation raises a value error SHALL keep that error and fail; the scan SHALL raise it at the first row, in row order, whose value it is, as the error the row path raises at that row, and an entry no row of a batch references SHALL raise nothing for that batch. Any other error (a memory limit, a cancellation) SHALL propagate at once. Rows, errors and sampling counts SHALL equal the row path's.
+A node scan SHALL evaluate a predicate stage that reads only one `STRING` property once per referenced dictionary entry of a segment, keeping each row by its entry's outcome, a null row by the stage's outcome for null. It SHALL do so only where the segment has at most half as many entries as rows, and for a window either evaluate its referenced span, when that span is at most four times the window's non-null rows with at most half of it unevaluated, or, for a window of at least 64 non-null rows, evaluate only the distinct unevaluated entries the window references, gathered in ascending entry order, when they number at most three quarters of its non-null rows; a window that meets neither rule SHALL take the row path, or, for a stage that has a byte-range form, evaluate its rows on their stored bytes (requirement "In-place evaluation of byte string scan predicates"). The choice SHALL be made per window from exact counts of its rows and entries. An entry, or the null value, whose evaluation raises a value error SHALL keep that error and fail; the scan SHALL raise it at the first row, in row order, whose value it is, as the error the row path raises at that row, and an entry no row of a batch references SHALL raise nothing for that batch. Any other error (a memory limit, a cancellation) SHALL propagate at once. Rows, errors and sampling counts SHALL equal the row path's.
 
 #### Scenario: Low-cardinality names
 - **WHEN** `MATCH (n:Person) WHERE n.firstName = '<v>' RETURN n.ID`, and the same with `<>`, `STARTS WITH`, `CONTAINS`, `<` and `IS NOT NULL`, run over the mid-scale fixture in interpreted and eager mode at one and four workers, projecting the id or counting
@@ -494,3 +494,28 @@ The decoded segments of a chunked node group's flat columns and of a CSR group's
 #### Scenario: Two scans of a CSR group share its segments
 - **WHEN** a CSR group's neighbour column is expanded by one scan and then by another, and the group's offset and length header columns are opened over two scans' page pins
 - **THEN** the first scan publishes the neighbour column's segments, the second reuses the same segment objects and decodes and emits the same counts, the two openings of the offset header share their segments, and the offset and length headers do not share each other's
+
+### Requirement: In-place evaluation of byte string scan predicates
+A node-scan stage over one `STRING` property that is `STARTS WITH`, `ENDS WITH` or `CONTAINS` with the property first, or `=` or `<>` in either order, against a non-null `STRING` literal SHALL have a byte-range form. When the dictionary path declines it for a batch, the scan SHALL evaluate each non-null row on its value's stored dictionary bytes through the kernel method the stage's evaluator calls, without copying it into the slot; a null row SHALL not pass. Rows and sampling counts SHALL equal the row path's, and the profile SHALL count `PREDICATE_IN_PLACE_VALUES`.
+
+#### Scenario: Nearly unique values evaluate on their stored bytes
+- **WHEN** `n.s STARTS WITH 'ab'`, `n.s ENDS WITH 'a'`, `n.s CONTAINS 'jd'`, `n.s = '<v>'`, `'<v>' = n.s` and `n.s <> '<v>'` run over a string column of nearly unique values in three segments with null rows, projecting the id or counting, in interpreted and eager mode at one and four workers
+- **THEN** the rows equal the non-null values the predicate keeps, and the scan's profile counts rows evaluated in place
+
+### Requirement: Page pins and copies of in-place string evaluation
+In-place evaluation SHALL validate every dictionary index and byte range before evaluating any row, pin one dictionary data page at a time only while evaluating the rows whose values lie in it, and hold no pin once the batch's evaluation returns. A value that crosses a page boundary SHALL be evaluated on a copy in decode scratch, counted as a decode copy. The slot SHALL then hold no rows; a later stage or the projection that reads it SHALL decode it at the surviving rows.
+
+#### Scenario: Only values that cross a page are copied
+- **WHEN** `MATCH (n:ms) WHERE n.s CONTAINS 'jd' RETURN count(*)` runs at one worker over that column
+- **THEN** the scan copies at least one byte (a value crossing a page) and fewer than a tenth of the column's value bytes
+
+#### Scenario: No heap per window
+- **WHEN** an id guard keeps 10 or 30 windows of that column for a `CONTAINS` stage
+- **THEN** the worker heap per extra window stays within the operators' batch shell budget
+
+### Requirement: Capture of bound position runs
+A relationship scan MAY capture an explicit run of bound positions instead of a bound vector's selection and SHALL say whether it does; the native and in-memory scans do. Such a capture SHALL skip nulls and other tables as the matching capture does, serve nodes in ascending offset order with equal offsets in run order, and reject a position outside the bound vector before any page read.
+
+#### Scenario: A run equals the same nodes captured from a selection
+- **WHEN** a relationship scan captures a run of positions of a bound batch holding nodes of its bound table, nodes of another table and a null
+- **THEN** it serves only the bound table's nodes, in offset order, with the same children as a matching capture of a selection over the same positions

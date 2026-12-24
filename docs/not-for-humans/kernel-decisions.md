@@ -276,8 +276,8 @@ mechanism needs no record. The rules today:
   End to end: `node-deep-int` 0.92, `fuse-repeated-call` 0.92 (with `-XX:MaxVectorSize=32`,
   flavor off: 1.00 and 0.99), `node-double` 0.95, `node-int128-sum` and `edge-aml-math` 1.00.
 - **Decision**: keep for `INT64` on 512-bit species (2026-12-23); `DOUBLE` removed (not at most
-  0.6 of `interpreter`; the prototype was not a fair implementation, draft
-  `116-vectorize-double-arithmetic-of-interpreter-dense-loops`). Re-open or remove when a `shipped`
+  0.6 of `interpreter`; the prototype was not a fair implementation, change
+  `116-vectorize-double-arithmetic-of-interpreter-dense-loops` shipped it on 2026-12-24). Re-open or remove when a `shipped`
   smoke on the gate machine is not at most 0.6 of `interpreter` for `INT64`, the `INT64` queries
   lose end to end beyond a noise twin, or a 256-bit host measures a win (then lower
   `MEASURED_BITS`). Not covered: fused stages (they keep their scalar loops) and a flat constant
@@ -353,3 +353,27 @@ mechanism needs no record. The rules today:
 - **Decision**: keep (2026-12-23). Re-open or remove when a smoke on the gate machine shows `ByMagic`
   slower than plain for any dividend width, or the end-to-end queries lose beyond a noise twin. Not
   covered: column divisors, batches below 64 selected rows (as in 057).
+
+## Vector `DOUBLE` arithmetic flavor of the interpreter's dense loops (change 116)
+
+- **Kernel**: `function.kernel.VectorArithmetic.addDoubleWord`, `subtractDoubleWord` and
+  `multiplyDoubleWord`, called directly (one method per operator, never an operator argument) by
+  the build-time generated dense loops of `DOUBLE` `+`, `-`, `*` (`addDouble`, `subtractDouble`,
+  `multiplyDouble`) over two unflat operands, on whole 64-row words, under the same
+  `VectorArithmetic.ENABLED` condition as the `INT64` flavor (change 081). A vector whose left
+  operand holds a NaN lane recomputes those lanes as `left + left`, the definitions' rule, so the
+  stored bits equal the scalar definitions' on every platform.
+- **Baseline**: the interpreter's generated dense loop with the flavor off (`interpreter` under
+  `-XX:MaxVectorSize=32`) and the benchmark's inline `vector` loop.
+- **Machine**: AWS `c7i.4xlarge` host C (AVX-512); JMH after the matrix with idle states restored; end to end
+  host B with C1E and C6 disabled (2026-12-24).
+- **JMH configuration**: `ArithmeticFlavorBenchmark`, smoke preset, `type=DOUBLE`, GC profiler.
+- **Result**: `shipped` 407-435 ns per 2,048-row batch against `interpreter` with the flavor off
+  1,999-2,266 ns (0.19-0.21) and the inline `vector` loop 310-382 ns; the interpreter's whole kernel
+  with the flavor on 862-1,075 ns (0.42-0.49 of off). `-XX:MaxVectorSize=32` also limits C2's
+  auto-vectorization of the scalar baseline to 256 bits. End to end (scenario `medium`, interpreted,
+  1 worker, 2 rounds, head against the head with the path off, noise twin 1.001): `node-double`
+  0.87, `edge-aml-math` 0.98, `INT64` controls 1.01-1.02.
+- **Decision**: keep on 512-bit species (2026-12-24). Re-open or remove when a `shipped` smoke on
+  the gate machine is not at most 0.6 of `interpreter` with the flavor off, `node-double` or
+  `edge-aml-math` lose beyond a noise twin, or a 256-bit host measures a win (then its own record).

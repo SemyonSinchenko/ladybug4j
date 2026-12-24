@@ -576,6 +576,8 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
     private final MaskBindings pathMasks;
     private final RowBuffer rows;
     private FrontierRuntime runtime;
+    // The destinations an unweighted shortest search ends at; null when it runs every level.
+    private ShortestDestinations destinations;
     private long enumerated;
     private long emitted;
     // The walk-count order of a weighted fill batch, reused across batches.
@@ -690,6 +692,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
                 runner.slots(),
                 capacity,
                 stepFactory(runner));
+        destinations = null;
         if (shortest != null) {
           // A node failing the node predicate is a destination, never an intermediate node.
           runtime.expandOnly(masks(pathMasks));
@@ -699,6 +702,7 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
             runtime.chooseDirections(
                 io.github.semyonsinchenko.ladybug4j.graph.FrontierRuntime.Direction.PER_LEVEL);
           }
+          destinations = ShortestDestinations.of(outputMasks, outputTables);
         }
         if (operator.enumerating()) {
           enumerate(runner, coordinator);
@@ -961,14 +965,18 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         LevelSink sink =
             (level, view) -> {
               runner.level(level, view);
-              if (level < operator.lowerBound()) return true;
-              return emitWalk(level, view, frontier, multiplicities, emitter, runner);
+              if (level >= operator.lowerBound()
+                  && !emitWalk(level, view, frontier, multiplicities, emitter, runner)) {
+                return false;
+              }
+              return destinations == null || !destinations.allReached(runtime);
             };
         forEachSource(
             runner,
             source,
             (table, offset) -> {
               fillSource(source, table, offset, withoutMultiplicity);
+              if (destinations != null) destinations.begin();
               runtime.run(source, runner, runner.control(), sink);
             });
         // A walk does not enumerate: each emitted row is one walk of the multiset.
@@ -1065,13 +1073,14 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
             source,
             (table, offset) -> {
               fillSource(source, table, offset, true);
+              if (destinations != null) destinations.begin();
               runtime.run(
                   source,
                   runner,
                   runner.control(),
                   (level, view) -> {
                     runner.level(level, view);
-                    return true;
+                    return destinations == null || !destinations.allReached(runtime);
                   });
               long remaining =
                   operator.limit() == Long.MAX_VALUE ? Long.MAX_VALUE : operator.limit() - emitted;

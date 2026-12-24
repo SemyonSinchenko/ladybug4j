@@ -57,6 +57,9 @@ class Database:
     ``["SpreadFanOut"]`` shares the work of a query that starts from one node looked up by its
     key and fans out over several relationships, such as the comments of one person's friends,
     among all threads instead of one.
+    ``["BatchAndByteJoinCost"]`` chooses the order of joins by an estimate of the work each
+    step does instead of the number of rows it produces; it is experimental and makes some
+    queries faster and others slower.
     ``spill_dir`` is a directory for temporary files that queries may write when they need
     more memory than allowed; it is created if missing, and without it such a query fails.
     ``max_spill`` limits the disk space of those files, as bytes or a size such as ``"4G"``,

@@ -180,48 +180,93 @@ final class InMemoryRelTableScan implements RelTableScan {
     int captured = 0;
     boundCursor.reset(selection);
     for (int position = boundCursor.next(); position >= 0; position = boundCursor.next()) {
-      if (position >= positionLimit) {
-        throw new IndexOutOfBoundsException(
-            table.tableName()
-                + ": bound selection position "
-                + position
-                + " is outside the bound vector's "
-                + positionLimit
-                + " rows");
-      }
-      if (skipUnmatched && bound.mayHaveNulls() && bound.isNull(position)) {
-        continue;
-      }
-      long tableId = ids.tableIdAt(position);
-      long offset = ids.offsetAt(position);
-      if (skipUnmatched && tableId != adjacency.boundTableId) {
-        continue;
-      }
-      if (tableId != adjacency.boundTableId) {
-        throw new FormatException(
-            table.tableName()
-                + ": bound node "
-                + tableId
-                + ":"
-                + offset
-                + " is not in the bound table "
-                + adjacency.boundTableId);
-      }
-      if (offset < 0 || offset >= adjacency.boundRows) {
-        throw new FormatException(
-            table.tableName()
-                + " "
-                + adjacency.direction.lowerName()
-                + ": bound node offset "
-                + offset
-                + " leaves the bound table's "
-                + adjacency.boundRows
-                + " rows");
-      }
-      boundPositions[captured] = position;
-      boundOffsets[captured] = offset;
-      captured++;
+      captured = capture(bound, ids, position, positionLimit, skipUnmatched, captured);
     }
+    finishCapture(captured);
+  }
+
+  @Override
+  public boolean capturesPositionRuns() {
+    return true;
+  }
+
+  @Override
+  public void init(ValueVector bound, int[] positions, int count) {
+    requireOpen();
+    if (bound.layout().form() != VectorLayout.Form.INTERNAL_ID) {
+      throw new FormatException(table.tableName() + ": bound vector is not an internal-ID column");
+    }
+    if (count < 0 || count > bound.capacity()) {
+      throw new FormatException(
+          table.tableName() + ": bound run of " + count + " exceeds the batch capacity");
+    }
+    parentDomain = bound.state().selection().domainCount();
+    if (boundPositions.length < bound.capacity()) {
+      boundPositions = new int[bound.capacity()];
+      boundOffsets = new long[bound.capacity()];
+      servedParents = new int[bound.capacity()];
+      prefixOffsets = new long[bound.capacity() + 1];
+    }
+    VectorView ids = bound.view();
+    int positionLimit = bound.capacity() - ids.base();
+    int captured = 0;
+    for (int i = 0; i < count; i++) {
+      captured = capture(bound, ids, positions[i], positionLimit, true, captured);
+    }
+    finishCapture(captured);
+  }
+
+  private int capture(
+      ValueVector bound,
+      VectorView ids,
+      int position,
+      int positionLimit,
+      boolean skipUnmatched,
+      int captured) {
+    if (position >= positionLimit) {
+      throw new IndexOutOfBoundsException(
+          table.tableName()
+              + ": bound selection position "
+              + position
+              + " is outside the bound vector's "
+              + positionLimit
+              + " rows");
+    }
+    if (skipUnmatched && bound.mayHaveNulls() && bound.isNull(position)) {
+      return captured;
+    }
+    long tableId = ids.tableIdAt(position);
+    long offset = ids.offsetAt(position);
+    if (skipUnmatched && tableId != adjacency.boundTableId) {
+      return captured;
+    }
+    if (tableId != adjacency.boundTableId) {
+      throw new FormatException(
+          table.tableName()
+              + ": bound node "
+              + tableId
+              + ":"
+              + offset
+              + " is not in the bound table "
+              + adjacency.boundTableId);
+    }
+    if (offset < 0 || offset >= adjacency.boundRows) {
+      throw new FormatException(
+          table.tableName()
+              + " "
+              + adjacency.direction.lowerName()
+              + ": bound node offset "
+              + offset
+              + " leaves the bound table's "
+              + adjacency.boundRows
+              + " rows");
+    }
+    boundPositions[captured] = position;
+    boundOffsets[captured] = offset;
+    return captured + 1;
+  }
+
+  private void finishCapture(int captured) {
     boundOrder.sort(boundOffsets, boundPositions, captured);
     boundCount = captured;
     parentCursor = 0;

@@ -641,7 +641,7 @@ final class HashJoinSipOptimizer extends NativePass {
   }
 
   /** Native {@code subPlanContainsFilter}: a filter or an index scan in the subtree. */
-  private static boolean containsFilterOrIndexScan(LogicalOperator root) {
+  static boolean containsFilterOrIndexScan(LogicalOperator root) {
     if (root instanceof Filter
         || (root instanceof ScanNodeTable scan && scan.scanType() != ScanNodeTableType.SCAN)) {
       return true;

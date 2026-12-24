@@ -77,6 +77,17 @@ public interface ScanRowFilter {
   }
 
   /**
+   * The byte-range form of stage {@code stage}, whose {@link #dictionarySlot} is set, or null: a
+   * predicate that never raises, whose outcome for a null value is not to pass, and that the scan
+   * may evaluate on the stored bytes of each row's value in place of {@link #filter}, keeping the
+   * same rows. The scan then counts the rows through {@link #countRows}, and the slot holds no rows
+   * afterwards.
+   */
+  default StringRangePredicate rangePredicate(int stage) {
+    return null;
+  }
+
+  /**
    * Counts {@code count} rows of stage {@code stage} of which {@code passing} passed, for a stage
    * the scan evaluated through {@link #filterValues}: the counts {@link #filter} would have taken.
    */

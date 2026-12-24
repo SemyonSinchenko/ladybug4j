@@ -764,6 +764,25 @@ final class JoinTestPlans {
       TopFactory top,
       boolean leftJoin,
       long probeMultiplicity) {
+    return singleKey(
+        buildChain, probe, flatProbe, payloads, rowLimit, top, leftJoin, probeMultiplicity, false);
+  }
+
+  /**
+   * {@link #singleKey(List, IdSource, boolean, boolean, long, TopFactory, boolean, long)} whose
+   * build stores weights when {@code weighted} ({@link HashTable#enableWeights}); its probe key is
+   * then flat.
+   */
+  static PhysicalPlan singleKey(
+      List<PhysicalOperator> buildChain,
+      IdSource probe,
+      boolean flatProbe,
+      boolean payloads,
+      long rowLimit,
+      TopFactory top,
+      boolean leftJoin,
+      long probeMultiplicity,
+      boolean weighted) {
     int sinkId = buildChain.size();
     if (probe.id != sinkId + 1) {
       throw new IllegalArgumentException("the probe source must have ID " + (sinkId + 1));
@@ -794,7 +813,10 @@ final class JoinTestPlans {
             List.of(),
             buildDescriptor,
             !flatProbe,
-            rowLimit);
+            rowLimit,
+            false,
+            -1,
+            weighted);
     List<PhysicalOperator> probeChain = new ArrayList<>();
     probeChain.add(probe);
     PhysicalOperator input = probe;
@@ -842,6 +864,81 @@ final class JoinTestPlans {
   }
 
   /**
+   * A single-key inner join whose flat probe tuples' matches are batched ({@code batchMatches}):
+   * the build stores slots 1 and 2 of chunk 0 as payloads, which the probe writes into the unflat
+   * new group, chunk 1, of its pipeline; the probe key is flat (a flatten over the source). The
+   * collector reads the key and both payloads. With {@code weighted} the build stores weights.
+   */
+  static PhysicalPlan batchedSingleKey(
+      List<PhysicalOperator> buildChain, IdSource probe, boolean weighted) {
+    int sinkId = buildChain.size();
+    if (probe.id != sinkId + 1) {
+      throw new IllegalArgumentException("the probe source must have ID " + (sinkId + 1));
+    }
+    LogicalTypeId[] buildTypes = {
+      LogicalTypeId.INTERNAL_ID, LogicalTypeId.INT64, LogicalTypeId.STRING
+    };
+    ResultSetDescriptor buildDescriptor =
+        new ResultSetDescriptor(List.of(chunk(false, buildTypes)));
+    ResultSetDescriptor probeDescriptor =
+        new ResultSetDescriptor(
+            List.of(
+                chunk(false, LogicalTypeId.INTERNAL_ID),
+                chunk(false, LogicalTypeId.INT64, LogicalTypeId.STRING)));
+    int joinId = probe.id + 2;
+    HashJoinBuild sink =
+        new HashJoinBuild(
+            sinkId,
+            joinId,
+            buildChain.getLast(),
+            List.of("k"),
+            List.of(new DataPos(0, 0)),
+            List.of("n", "s"),
+            List.of(new DataPos(0, 1), new DataPos(0, 2)),
+            List.of(INT64, STRING),
+            List.of(),
+            List.of(),
+            buildDescriptor,
+            false,
+            HashTable.NO_ROW_LIMIT,
+            false,
+            -1,
+            weighted);
+    Flatten flatten = new Flatten(probe.id + 1, probe, 0, new int[] {0});
+    List<DataPos> payloadOutputs = List.of(new DataPos(1, 0), new DataPos(1, 1));
+    HashJoinProbe join =
+        new HashJoinProbe(
+            joinId,
+            flatten,
+            sink,
+            List.of("k"),
+            List.of(new DataPos(0, 0)),
+            false,
+            payloadOutputs,
+            List.of(),
+            1,
+            false,
+            true,
+            "NONE",
+            new int[] {0, 1},
+            HashJoinProbe.Mode.INNER,
+            null);
+    List<DataPos> outputs = List.of(new DataPos(0, 0), new DataPos(1, 0), new DataPos(1, 1));
+    PhysicalOperator end =
+        collector()
+            .create(
+                join,
+                joinId + 1,
+                List.of(LogicalTypeId.INTERNAL_ID, LogicalTypeId.INT64, LogicalTypeId.STRING),
+                outputs,
+                probeDescriptor);
+    List<PhysicalOperator> build = new ArrayList<>(buildChain);
+    build.add(sink);
+    return twoPipelines(
+        build, buildDescriptor, List.of(probe, flatten, join, end), probeDescriptor);
+  }
+
+  /**
    * A single-key mark or count join over {@code buildChain}, laid out as {@link #singleKey}. A mark
    * join stores no payload and writes its {@code BOOL} mark at slot 1 of the key chunk. A count
    * join stores the build source's number column (slot 1) as its count and writes it at slot 1 of
@@ -853,6 +950,17 @@ final class JoinTestPlans {
       boolean flatProbe,
       HashJoinProbe.Mode mode,
       TopFactory top) {
+    return singleKeyMarkOrCount(buildChain, probe, flatProbe, mode, top, false);
+  }
+
+  /** {@link #singleKeyMarkOrCount} whose build stores weights when {@code weighted}. */
+  static PhysicalPlan singleKeyMarkOrCount(
+      List<PhysicalOperator> buildChain,
+      IdSource probe,
+      boolean flatProbe,
+      HashJoinProbe.Mode mode,
+      TopFactory top,
+      boolean weighted) {
     boolean mark = mode == HashJoinProbe.Mode.MARK;
     if (!mark && mode != HashJoinProbe.Mode.COUNT) {
       throw new IllegalArgumentException("a mark or count join, got " + mode);
@@ -890,7 +998,10 @@ final class JoinTestPlans {
             List.of(),
             buildDescriptor,
             !flatProbe,
-            HashTable.NO_ROW_LIMIT);
+            HashTable.NO_ROW_LIMIT,
+            false,
+            -1,
+            weighted);
     List<PhysicalOperator> probeChain = new ArrayList<>();
     probeChain.add(probe);
     PhysicalOperator input = probe;

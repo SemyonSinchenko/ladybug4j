@@ -1274,6 +1274,60 @@ class HashJoinTest {
   }
 
   /**
+   * {@link #budgetPlan} of a flat inner join whose build batches carry multiplicity 3 into a
+   * weighted table: each match's batch carries the weight as its multiplicity.
+   */
+  private PhysicalPlan weightedBudgetPlan(int probeBatches, boolean weighted) {
+    long[][] probe = new long[2048][];
+    for (int i = 0; i < probe.length; i++) {
+      probe[i] = JoinTestPlans.id(7, (i * 7L) % 3000);
+    }
+    IdSource build = IdSource.of(0, SelectionForm.ALL, true, dense(7, 0, 2000));
+    return JoinTestPlans.singleKey(
+        List.of(build, JoinTestPlans.multiplicity(1, build, 3)),
+        new IdSource(3, new long[][][] {probe}, null, SelectionForm.BITMASK, false, probeBatches),
+        true,
+        true,
+        HashTable.NO_ROW_LIMIT,
+        JoinTestPlans.counting(),
+        false,
+        1,
+        weighted);
+  }
+
+  @Tag("allocation")
+  @Test
+  void weightedProbeAllocationBudget() {
+    long budget = 3 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
+    for (boolean direct : new boolean[] {true, false}) {
+      String what = "weighted inner join, direct=" + direct;
+      try (TaskScheduler scheduler = TaskScheduler.create(1)) {
+        QueryProfile weighted = runAll(weightedBudgetPlan(1, true), options(1, direct), scheduler);
+        QueryProfile repeated = runAll(weightedBudgetPlan(1, false), options(1, direct), scheduler);
+        assertEquals(direct ? "DIRECT" : "CHAINED", weighted.joinVariant(2), what);
+        assertEquals("CHAINED", repeated.joinVariant(2), what + ": copies repeat the keys");
+        assertEquals(
+            repeated.get(QueryProfile.Metric.OUTPUT_ROWS, 5),
+            weighted.get(QueryProfile.Metric.OUTPUT_ROWS, 5),
+            what);
+        assertEquals(
+            3 * weighted.get(QueryProfile.Metric.MATCHES, 5),
+            repeated.get(QueryProfile.Metric.MATCHES, 5),
+            what + ": one match per weighted entry");
+      }
+      long owners =
+          perBatch(
+              weightedBudgetPlan(4, true),
+              weightedBudgetPlan(404, true),
+              options(1, direct),
+              5,
+              what,
+              budget);
+      assertEquals(0, owners, what + ": no native allocation per probe batch");
+    }
+  }
+
+  /**
    * A mark or count join whose probe tuples alternate between a key inside and one outside the
    * build's dense range; a count build stores each key once.
    */

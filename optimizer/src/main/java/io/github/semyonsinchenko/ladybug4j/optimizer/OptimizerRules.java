@@ -30,7 +30,8 @@ public final class OptimizerRules {
           new WeightedRecursiveWalks(),
           new DegreeCounts(),
           new TopKBoundaryFlatten(),
-          new SpreadFanOut());
+          new SpreadFanOut(),
+          new BatchAndByteJoinCost());
 
   /** The built-in rules that run unless switched off by name. */
   private static final Set<String> ON_BY_DEFAULT =
@@ -219,6 +220,10 @@ public final class OptimizerRules {
         && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
       // The rule's keys are withheld from join order, so it is chosen for the IDs it groups by.
       sequence = sequence.replace("JoinOrder", step.withheldAggregateKeys());
+    }
+    if (used.contains("BatchAndByteJoinCost")
+        && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
+      sequence = sequence.replace("JoinOrder", step.withBatchesAndBytes());
     }
     return sequence;
   }

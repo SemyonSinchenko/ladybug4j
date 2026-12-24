@@ -233,6 +233,17 @@ public final class PredicateForms {
   }
 
   /** An {@code EQUALS} comparison of two operands. */
+  /** Whether {@code predicate} is {@code x IS NOT NULL}. */
+  public static boolean isNotNullTest(BoundExpression predicate) {
+    return predicate.expressionType() == ExpressionType.IS_NOT_NULL;
+  }
+
+  /** Whether {@code predicate} is a two-operand {@code <>}. */
+  public static boolean isInequality(BoundExpression predicate) {
+    return predicate.expressionType() == ExpressionType.NOT_EQUALS
+        && predicate.children().size() == 2;
+  }
+
   public static boolean isEquality(BoundExpression predicate) {
     return predicate.expressionType() == ExpressionType.EQUALS && predicate.children().size() == 2;
   }

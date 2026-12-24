@@ -2796,3 +2796,14 @@ Scope: AWS c7i host B (Xeon 8488C), C1E and C6 disabled, warm, 4 rounds, LDBC-sh
 | ic09 | 5,039 | 8,902 | 611 | 0.07 | 901 | 1,360 | 350 | 0.26 |
 | ic11 | 12.60 | 13.44 | 9.26 | 0.69 | 10.99 | 5.69 | 5.20 | 0.91 |
 | hub-topk | 1,562 | 847 | 397 | 0.47 | 432 | 113.6 | 67.6 | 0.60 |
+
+### 102-116 — series head against the 101 tree (2026-12-24)
+Scope: AWS c7i.4xlarge (Xeon 8488C), C1E and C6 disabled, Temurin 25, interpreted, warm, two rounds per head cell, one round per same-host base cell; head = 102, 103, 104, 106, 108, 110, 111 (opt-in, off), 115 and 116 applied (105 and 107 not kept). Base = the 101 tree. Hosts of the class differ (temporal c02/c05 on host C 6-10 % slower than on host A for the same tree, LSQB within 1-2 %), so every ratio below is same host. Noise twins of the head 0.99-1.01 (geomean), single queries 0.93-1.05. Per-change cells are in each change's design.
+
+| LSQB SF1 | q1 | q2 | q3 | q4 | q5 | q6 | q7 | q8 | q9 | geomean |
+|---|---|---|---|---|---|---|---|---|---|---|
+| head / base, 1 worker | 1.01 | 0.89 | 0.99 | 0.80 | 0.85 | 0.81 | 0.97 | 0.97 | 0.96 | 0.91 |
+| head / base, 8 workers | 1.01 | 0.93 | 0.85 | 0.80 | 0.26 | 0.44 | 0.99 | 1.00 | 0.88 | 0.74 |
+| head / native, 8 workers | 0.30 | 1.29 | 0.32 | 1.88 | 0.21 | 0.02 | 1.44 | 1.93 | 0.20 | 0.43 |
+
+LDBC SF1 regression (30 queries), head / base on host B: geomean 0.957 at 1 worker and 0.979 at 8, single queries 0.76-1.06 (q15 0.76 and q22 0.78 at 1 worker; q01 1.06 at 8 workers, a 0.2 ms query). Temporal medium c02/c05 at 1 worker, head / base on host C: 0.98, 1.02, controls 1.04 and 1.04; a same-session attribution with each change's switch off (102, 103, 104, 105, 106, 108, 110, 116) moved no query beyond the head noise twin (0.93-1.04), so no change of the series is charged with a temporal cost. LDBC-shaped SF1 head / native at 8 workers: bi04 0.74, ic05 0.42, ic09 0.08, ic13 0.58.

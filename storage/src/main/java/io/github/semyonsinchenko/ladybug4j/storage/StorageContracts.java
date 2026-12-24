@@ -300,6 +300,17 @@ public final class StorageContracts {
           "the runs of one predicate stage's rows per served parent, for stages over an extend's "
               + "bound-side values");
 
+  /** A string scan predicate stage evaluated on the stored bytes of each value. */
+  public static final SupportEntry STRING_RANGE_PREDICATE =
+      implemented(
+          "storage",
+          "StringRangePredicate",
+          "LBJ-storage-string-range-predicate",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "prefix, suffix, substring, equality and inequality against a string literal, evaluated "
+              + "by a node scan on each value's bytes in its pinned dictionary page, without "
+              + "copying the values");
+
   /** The node-offset semi mask a scan intersects with. */
   public static final SupportEntry SEMI_MASK =
       implemented(
@@ -856,6 +867,7 @@ public final class StorageContracts {
         COLUMN_PREDICATE_SET,
         SCAN_ROW_FILTER,
         SERVED_PARENT_RUNS,
+        STRING_RANGE_PREDICATE,
         SEMI_MASK,
         COMMITTED_VISIBILITY,
         SCAN_METRICS,

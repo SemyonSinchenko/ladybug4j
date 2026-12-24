@@ -197,3 +197,14 @@ The kernel body extractor SHALL mark a definition body throw-free when it uses n
 #### Scenario: Throw-free marking
 - **WHEN** the kernel bodies are extracted
 - **THEN** the checked integer `+`, `-` and `*` bodies are throw-free and not total, the integer division and remainder bodies are neither, and every total body is throw-free
+
+### Requirement: Vector DOUBLE arithmetic flavour of interpreter dense loops
+The build-time interpreter kernels of `DOUBLE` `+`, `-`, `*` over two unflat operands SHALL evaluate each whole 64-row word of their dense loop with the `VectorArithmetic` word kernel of their operator under the `ENABLED` condition of the `INT64` flavour; other words and loops SHALL stay scalar. The word kernels SHALL store, bit for bit, the values of `addDouble`, `subtractDouble` and `multiplyDouble`, NaN left operands included.
+
+#### Scenario: DOUBLE word kernels equal the definitions bit for bit
+- **WHEN** `addDoubleWord`, `subtractDoubleWord` and `multiplyDoubleWord` run over finite values, signed zeros, infinities, extremes, and quiet and signalling NaNs of both signs with payloads, at unaligned byte offsets
+- **THEN** every stored value has the raw bits of the definition's result
+
+#### Scenario: DOUBLE dense loops with the flavour equal the per-row loops
+- **WHEN** the flavour is forced and `DOUBLE` `+`, `-`, `*` of two columns run over `ALL` and `BITMASK` selections, 0 %, 10 % and 100 % nulls, sliced bases and a tail, with NaN, infinite and negative-zero values
+- **THEN** the raw bits of every value and the nulls equal the per-row loops' over the same rows

@@ -53,6 +53,29 @@ public interface RelTableScan extends AutoCloseable {
   }
 
   /**
+   * Whether this scan captures explicit runs of bound positions through {@link #init(ValueVector,
+   * int[], int)}.
+   */
+  default boolean capturesPositionRuns() {
+    return false;
+  }
+
+  /**
+   * Captures {@code positions[0, count)} of {@code bound} as one bound batch, ignoring the vector's
+   * selection: null bound IDs and IDs of other node tables are skipped, as with {@link
+   * BoundCapture#MATCHING_NON_NULL}. Parents are served in ascending offset order, equal offsets in
+   * the given order, and the served positions and the published parent domain are those of {@code
+   * bound}'s chunk. Every position must lie inside the bound vector and {@code count} must not
+   * exceed its capacity.
+   *
+   * @throws UnsupportedOperationException unless {@link #capturesPositionRuns()}
+   */
+  default void init(ValueVector bound, int[] positions, int count) {
+    throw new UnsupportedOperationException(
+        getClass().getSimpleName() + " does not capture runs of bound positions");
+  }
+
+  /**
    * Writes the visible degree of each bound node {@code start + i}, {@code i < count}, into {@code
    * out} as a little-endian long at index {@code i}, honoring this scan's neighbor mask. A storage
    * that keeps list lengths reads only them where no row of a list is hidden. Called between bound

@@ -316,22 +316,25 @@ public class ArithmeticFlavorBenchmark {
     return failures;
   }
 
-  /**
-   * The flavor the interpreter's dense loops run on whole words ({@code VectorArithmetic}); it
-   * covers {@code INT64} only, so a {@code DOUBLE} trial measures the interpreter's loop.
-   */
+  /** The flavor the interpreter's dense loops run on whole words ({@code VectorArithmetic}). */
   @Benchmark
   public long shipped() {
-    if (doubles) {
-      return interpreter() ? 1L : 0L;
-    }
     boolean all = selection == null;
     long failures = 0;
     for (int w = 0; w < WORDS; w++) {
       long lanes = all ? -1L : selectionWords.getAtIndex(LONG, w);
       long valid = leftValid.getAtIndex(LONG, w) & rightValid.getAtIndex(LONG, w) & lanes;
       long at = (long) (w << 6) << 3;
-      long overflow = VectorArithmetic.int64Word(left, at, right, at, out, at, opCode);
+      long overflow = 0L;
+      if (doubles) {
+        switch (opCode) {
+          case 0 -> VectorArithmetic.addDoubleWord(left, at, right, at, out, at);
+          case 1 -> VectorArithmetic.subtractDoubleWord(left, at, right, at, out, at);
+          default -> VectorArithmetic.multiplyDoubleWord(left, at, right, at, out, at);
+        }
+      } else {
+        overflow = VectorArithmetic.int64Word(left, at, right, at, out, at, opCode);
+      }
       failures |= overflow & valid;
       outValid.setAtIndex(LONG, w, valid);
     }
