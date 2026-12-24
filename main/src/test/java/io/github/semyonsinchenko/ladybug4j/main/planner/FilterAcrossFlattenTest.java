@@ -36,7 +36,9 @@ class FilterAcrossFlattenTest {
 
   private static final String LOOP = "MATCH (a:del)<-[:dr]-(m:del)-[:dr]->(b:del)";
 
-  private static final String NOT_EQUAL = LOOP + " WHERE a <> b RETURN count(*)";
+  // The second count keeps the row plan: a lone count(*) under a <> b is counted by the chain
+  // rewrite, which evaluates no filter.
+  private static final String NOT_EQUAL = LOOP + " WHERE a <> b RETURN count(*), count(m)";
   private static final String LESS = LOOP + " WHERE a.id < b.id RETURN count(*)";
   private static final String GREATER_NOT_EQUAL =
       LOOP + " WHERE a.id > 3 AND a <> b RETURN count(*)";
@@ -164,7 +166,7 @@ class FilterAcrossFlattenTest {
   void theInMemoryChainReturnsTheHandCounts() {
     InMemoryStorage storage = CsrDeletesInMemory.storage();
     assertEquals(
-        List.of(List.of(34L)),
+        List.of(List.of(34L, 34L)),
         InMemoryQueries.execute(storage, InMemoryStatistics.of(storage), NOT_EQUAL));
     assertEquals(
         List.of(List.of(17L)),

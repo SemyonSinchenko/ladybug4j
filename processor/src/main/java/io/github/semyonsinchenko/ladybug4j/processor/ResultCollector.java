@@ -804,6 +804,7 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
         consumer = null;
         return;
       }
+      table.flushCopies();
       shared.publish(worker.workerIndex(), table);
       table = null;
     }

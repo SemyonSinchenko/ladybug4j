@@ -69,6 +69,14 @@ public final class FactorizedTableScan implements PhysicalOperator {
    */
   private final int weightColumn;
 
+  /**
+   * Whether the table holds the rows of a fan-out from a one-row seed (opt-in rule {@code
+   * SpreadFanOut}): a pipeline of fewer ranges than workers slices them down to single rows, and
+   * the scan reports no exact work, so the expanding-work rule, which counts source rows, does not
+   * cap the workers of rows that each fan out far.
+   */
+  private final boolean spreadRows;
+
   private final int hash;
 
   /** A scan writing every column densely into {@code chunkPosition}. */
@@ -88,7 +96,8 @@ public final class FactorizedTableScan implements PhysicalOperator {
         false,
         null,
         List.copyOf(arms),
-        -1);
+        -1,
+        false);
   }
 
   FactorizedTableScan(int id, RowBufferSource child, int chunkPosition, int[] outputScope) {
@@ -120,7 +129,8 @@ public final class FactorizedTableScan implements PhysicalOperator {
         false,
         null,
         List.of(child),
-        columns);
+        columns,
+        false);
   }
 
   /**
@@ -149,7 +159,28 @@ public final class FactorizedTableScan implements PhysicalOperator {
         nullRowWhenEmpty,
         shape,
         List.of(child),
-        -1);
+        -1,
+        false);
+  }
+
+  /**
+   * A dense scan of every column of {@code child} into {@code chunkPosition} whose rows spread
+   * across workers one row per slice ({@link #spreadRows}).
+   */
+  static FactorizedTableScan spreading(
+      int id, RowBufferSource child, int chunkPosition, int[] outputScope) {
+    return new FactorizedTableScan(
+        id,
+        child,
+        filled(child.tableLayouts().size(), chunkPosition),
+        new int[0],
+        outputScope,
+        identity(child.tableLayouts().size()),
+        false,
+        null,
+        List.of(child),
+        -1,
+        true);
   }
 
   private FactorizedTableScan(
@@ -162,7 +193,8 @@ public final class FactorizedTableScan implements PhysicalOperator {
       boolean nullRowWhenEmpty,
       FactorizedTable.Shape shape,
       List<RowBufferSource> sources,
-      int weightColumn) {
+      int weightColumn,
+      boolean spreadRows) {
     if (sources.size() > 1 && shape != null) {
       throw new IllegalArgumentException("a union scan reads dense tables");
     }
@@ -191,6 +223,10 @@ public final class FactorizedTableScan implements PhysicalOperator {
       throw new IllegalArgumentException("a weighted scan reads one dense table");
     }
     this.weightColumn = weightColumn;
+    if (spreadRows && (this.shape != null || sources.size() > 1 || weightColumn >= 0)) {
+      throw new IllegalArgumentException("a spreading scan reads one dense table");
+    }
+    this.spreadRows = spreadRows;
     this.hash = 31 * id + type().stableCode();
   }
 
@@ -447,14 +483,14 @@ public final class FactorizedTableScan implements PhysicalOperator {
   @Override
   public int splitMorsels(ExecutionContext context, int workers, int minimumRows) {
     RowRanges ranges = (RowRanges) context.sharedState(id);
-    ranges.split(workers, shape == null ? minimumRows : 1);
+    ranges.split(workers, shape == null && !spreadRows ? minimumRows : 1);
     return (int) Math.min(Integer.MAX_VALUE, ranges.rangeCount());
   }
 
   /** The rows of a one-chunk scan; a tuple scan's batches follow the stored lists. */
   @Override
   public long exactWork(ExecutionContext context) {
-    return shape != null ? -1 : ((RowRanges) context.sharedState(id)).rows();
+    return shape != null || spreadRows ? -1 : ((RowRanges) context.sharedState(id)).rows();
   }
 
   @Override
@@ -864,6 +900,7 @@ public final class FactorizedTableScan implements PhysicalOperator {
         + " columns="
         + scannedNames()
         + (nullRowWhenEmpty ? " null row when empty" : "")
+        + (spreadRows ? " spread rows" : "")
         + (chunks.length == 1
             ? " out=chunk " + chunks[0]
             : " out=chunks " + java.util.Arrays.toString(columnChunks) + " one tuple per batch");

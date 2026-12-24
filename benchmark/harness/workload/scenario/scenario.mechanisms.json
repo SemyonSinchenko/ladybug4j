@@ -45,6 +45,8 @@
   "node-zone-double-5e-1": "segment statistics prune node groups: DOUBLE bounds, half the node groups",
   "node-zone-int128-1e-3": "segment statistics prune node groups: INT128 bounds",
   "node-zone-decimal-1e-3": "segment statistics prune node groups: DECIMAL(38, 3) bounds",
+  "node-zone-cast-int32-none": "a widening cast of the property compared with a constant past its bounds: INT32 statistics",
+  "node-zone-cast-decimal-none": "a widening cast of the property compared with a constant past its bounds: DECIMAL(18, 2) statistics",
   "fuse-string-output": "a string-producing projection over half the nodes",
   "fuse-list-output": "a list built per row over half the nodes",
   "fuse-struct-output": "a struct built and read per row over half the nodes",

@@ -1,0 +1,175 @@
+{
+  "schema": "ladybug4j.matrix-plan/1",
+  "name": "gate-081-100-c4",
+  "description": "Changes 081-100, final confirmation on one host (AWS c7i host C): the integrated tree (head: every change of 081-100, with 087's split default, 089's 64-row gather minimum and 091's 2-node first header window) against git HEAD of 2026-12-23 (base) on the LDBC SF1 regression queries that moved in earlier sessions (q02, q04, q08, q09, q12, q13, q25, q29) at 1, 4 and 8 workers, with a head noise twin at every worker count. 081: scenario medium arithmetic and fuse queries, interpreted at 1 worker, head (vector flavor on with 512-bit species, DOUBLE operators in one method each) against base, with a head noise twin. 087: edge-aml-math (1.10 split against no split at 4 workers in gate-081-100-c3, whose tree had the shared-operator DOUBLE vector path) with node-double and node-pass-50 at 4 workers, default against the split off, with a noise twin. Two rounds interleaved (low-usage session).",
+  "rounds": 2,
+  "windows": {
+    "warmupMin": "10s",
+    "warmupMax": "40s",
+    "runs": 10,
+    "measureMin": "4s",
+    "measureMax": "40s",
+    "forkTimeout": "1800s"
+  },
+  "trees": {
+    "head": ".",
+    "base": "../l4j-base81"
+  },
+  "workloads": {
+    "ldbc": {
+      "dataset": "ldbc-snb-sf1",
+      "queries": "benchmark/harness/workload/ldbc-regression.queries.json",
+      "select": [
+        "q02",
+        "q04",
+        "q08",
+        "q09",
+        "q12",
+        "q13",
+        "q25",
+        "q29"
+      ]
+    },
+    "arith": {
+      "dataset": "scenario-medium",
+      "queries": "benchmark/harness/workload/scenario/scenario.queries.json",
+      "select": [
+        "node-double",
+        "node-deep-int",
+        "node-int128-sum",
+        "edge-aml-math",
+        "fuse-repeated-call",
+        "fuse-partial-regex"
+      ]
+    },
+    "aml": {
+      "dataset": "scenario-medium",
+      "queries": "benchmark/harness/workload/scenario/scenario.queries.json",
+      "select": [
+        "edge-aml-math",
+        "node-double",
+        "node-pass-50"
+      ]
+    }
+  },
+  "cells": [
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "noise"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 4,
+      "cpus": "2-6"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 4,
+      "cpus": "2-6",
+      "tree": "base"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 4,
+      "cpus": "2-6",
+      "label": "noise"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9",
+      "tree": "base"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9",
+      "label": "noise"
+    },
+    {
+      "workload": "arith",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "arith",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "arith",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "noise"
+    },
+    {
+      "workload": "aml",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 4,
+      "cpus": "2-6"
+    },
+    {
+      "workload": "aml",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 4,
+      "cpus": "2-6",
+      "label": "nosplit",
+      "engineOptions": {
+        "scheduler.splitEveryNodeTable": "false"
+      }
+    },
+    {
+      "workload": "aml",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 4,
+      "cpus": "2-6",
+      "label": "noise"
+    }
+  ]
+}

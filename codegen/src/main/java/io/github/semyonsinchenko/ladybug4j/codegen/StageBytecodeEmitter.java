@@ -610,12 +610,9 @@ final class StageBytecodeEmitter {
       List<Runnable> loads = loads(temps, types);
       boolean wideOutput = node.kernel().wideOutput();
       int divisorSlot = constantDivisorSlot(node);
-      if (wideOutput) {
-        invoke(node, "Low", loads, types, locals.value());
-        invoke(node, "High", loads, types, locals.high());
-      } else if (divisorSlot >= 0) {
-        // The constant divisor's reciprocal, computed when the constants were bound: a high
-        // multiply per row instead of a division the JIT cannot strength-reduce.
+      if (divisorSlot >= 0) {
+        // The constant divisor's reciprocal, computed when the constants were bound: high
+        // multiplies per row instead of a division the JIT cannot strength-reduce.
         int[] reciprocal = divisorLocals.get(divisorSlot);
         List<Runnable> magicLoads = new ArrayList<>(loads);
         List<Class<?>> magicTypes = new ArrayList<>(types);
@@ -623,7 +620,15 @@ final class StageBytecodeEmitter {
         magicTypes.add(long.class);
         magicLoads.add(() -> cob.iload(reciprocal[1]));
         magicTypes.add(int.class);
-        invoke(node, "ByMagic", magicLoads, magicTypes, locals.value());
+        if (wideOutput) {
+          invoke(node, "ByMagicLow", magicLoads, magicTypes, locals.value());
+          invoke(node, "ByMagicHigh", magicLoads, magicTypes, locals.high());
+        } else {
+          invoke(node, "ByMagic", magicLoads, magicTypes, locals.value());
+        }
+      } else if (wideOutput) {
+        invoke(node, "Low", loads, types, locals.value());
+        invoke(node, "High", loads, types, locals.high());
       } else {
         invoke(node, "", loads, types, locals.value());
       }
@@ -643,6 +648,24 @@ final class StageBytecodeEmitter {
       }
       StageIR.Node divisor = ir.nodes().get(node.inputs().get(1));
       return divisor.constant() ? divisor.slot() : -1;
+    }
+
+    /**
+     * Whether a fallible node may run on every lane of a word-form body, with its failure checked
+     * once per word: its definition never throws on any input bit pattern and at most records a
+     * failure in the sink, so a null or unselected lane's garbage costs nothing but a failure the
+     * word's per-row re-run discards. The fixed-width signed divisions and remainders by a constant
+     * divisor run their {@code ByMagic} overload, a high multiply, or for a divisor without a
+     * reciprocal the plain overload, which replaces a zero divisor before dividing.
+     */
+    boolean deferrable(StageIR.Node node) {
+      KernelDescriptor kernel = node.kernel();
+      if (kernel == null || kernel.wideOutput()) {
+        return false;
+      }
+      return kernel.throwFree()
+          || constantDivisorSlot(node) >= 0
+              && kernel.definition().owner().equals("ArithmeticDefinitions");
     }
 
     /**
@@ -802,7 +825,7 @@ final class StageBytecodeEmitter {
         int result) {
       KernelMethod definition = node.kernel().definition();
       boolean fallible =
-          node.kernel().errorBehavior() != ErrorBehavior.NEVER && !suffix.equals("Low");
+          node.kernel().errorBehavior() != ErrorBehavior.NEVER && !suffix.endsWith("Low");
       List<Class<?>> parameters = new ArrayList<>(types);
       if (fallible) {
         parameters.add(ErrorSink.class);
@@ -836,6 +859,10 @@ final class StageBytecodeEmitter {
               definition.method() + suffix + "Failure",
               types,
               FunctionValueException.class);
+      if (wordMode && deferrable(node)) {
+        // Checked once per word after the dense loop (RunWriter.denseLoop).
+        return;
+      }
       int slot = failSlot[node.id()];
       Label ok = cob.newLabel();
       Label recorded = cob.newLabel();
@@ -1217,6 +1244,12 @@ final class StageBytecodeEmitter {
     private int sel = -1;
     private int keep = -1;
 
+    /**
+     * The set-bit loop of the current word, entered from the dense loop when a word-form body
+     * recorded a failure.
+     */
+    private Label perRow;
+
     RunWriter(Partition.Run run, CodeBuilder cob) {
       super(cob, FRAME);
       this.run = run;
@@ -1384,6 +1417,7 @@ final class StageBytecodeEmitter {
         }
       }
       Label afterLoops = cob.newLabel();
+      perRow = cob.newLabel();
       if (dense) {
         Label sparse = cob.newLabel();
         cob.iload(denseFlag).ifeq(sparse);
@@ -1392,6 +1426,7 @@ final class StageBytecodeEmitter {
         cob.labelBinding(sparse);
         cob.iload(denseFlag).ifne(afterLoops);
       }
+      cob.labelBinding(perRow);
       setBitLoop(w);
       cob.labelBinding(afterLoops);
       for (int nodeId : outputs) {
@@ -1457,6 +1492,14 @@ final class StageBytecodeEmitter {
       cob.labelBinding(increment);
       cob.iinc(row, 1).goto_(head);
       cob.labelBinding(exit);
+      if (word != null && word.deferred()) {
+        // A failure of any lane, garbage or not, re-runs the word in the per-row form over its
+        // selected rows: that form skips null rows and records the first real failure at its row,
+        // and the word form has written nothing (a word filter has no output or scratch value).
+        cob.aload(frame).getfield(CD_FRAME, "errors", CD_SINK);
+        cob.invokevirtual(CD_SINK, "takeFailure", MethodTypeDesc.of(ConstantDescs.CD_boolean));
+        cob.ifne(perRow);
+      }
       if (word != null) {
         cob.lload(sel).lload(keep).land().lload(valid).land().lstore(sel);
         int step = stepLocal.get(word.step());
@@ -1564,7 +1607,7 @@ final class StageBytecodeEmitter {
 
     /** A rows run the dense loop evaluates a word at a time: its one refinement and its leaves. */
     private record WordFilter(
-        int step, Set<Integer> columns, Set<Integer> constants, Flavor flavor) {}
+        int step, Set<Integer> columns, Set<Integer> constants, Flavor flavor, boolean deferred) {}
 
     /**
      * The compare-to-bitmask flavor of a word filter: the run is one signed 32- or 64-bit
@@ -1599,6 +1642,7 @@ final class StageBytecodeEmitter {
       Set<Integer> local = new LinkedHashSet<>();
       Set<Integer> wordColumns = new LinkedHashSet<>();
       Set<Integer> wordConstants = new LinkedHashSet<>();
+      boolean deferred = false;
       for (StageIR.Event event : events.subList(0, events.size() - 1)) {
         if (event.action() instanceof StageIR.RefineSelection) {
           return null;
@@ -1607,9 +1651,8 @@ final class StageBytecodeEmitter {
         if (node.op() != StageIR.Op.CALL
             || node.domain() == StageIR.FLAT
             || guardOwner[node.id()] >= 0
-            || node.fallible()
+            || node.fallible() && !deferrable(node)
             || node.kernel().nullRule() != NullRule.PROPAGATE
-            || node.kernel().errorBehavior() != ErrorBehavior.NEVER
             || !wordValue(node.physicalType())) {
           return null;
         }
@@ -1628,6 +1671,7 @@ final class StageBytecodeEmitter {
             return null;
           }
         }
+        deferred |= node.fallible();
         local.add(node.id());
       }
       StageIR.Node refined = ir.nodes().get(refine.node());
@@ -1635,7 +1679,11 @@ final class StageBytecodeEmitter {
         return null;
       }
       return new WordFilter(
-          refine.step(), wordColumns, wordConstants, vectorFlavors ? flavor(refined) : null);
+          refine.step(),
+          wordColumns,
+          wordConstants,
+          vectorFlavors && !deferred ? flavor(refined) : null,
+          deferred);
     }
 
     /** The flavor of a word filter whose one node is {@code refined}, or {@code null}. */

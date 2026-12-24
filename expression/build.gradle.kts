@@ -93,6 +93,12 @@ tasks.named("check") {
     dependsOn("checkInterpreterKernels")
 }
 
+// Every test JVM of this module runs the interpreter's vector arithmetic flavor whatever the host's
+// species width, so its differential and allocation tests cover it on any CPU.
+tasks.withType<Test>().configureEach {
+    systemProperty("ladybug4j.forceVectorArithmetic", "true")
+}
+
 tasks.named<Test>("test") {
     // The kernel tests read the native expression fixtures from the root project.
     inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v49/expression"))

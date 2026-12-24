@@ -2215,7 +2215,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-optimizer-pass-count-rel-table-optimizer",
       "ownership": [],
-      "supportedScope": "first run: the anti-edge chain rewrite (COUNT_ANTI_EDGE_CHAIN) of a keyless COUNT(*) over the LSQB q9 shape, the extend chain rewrite (COUNT_EXTEND_CHAIN) of a keyless COUNT(*) over an unfiltered linear chain of two or more single-label extensions, and the basic COUNT_REL_TABLE rewrite of a keyless COUNT(*) or COUNT(rel._ID) over one unfiltered single-label extension from a property-free scan; the trace names the condition that declined each chain rewrite; placeholder sub-rules: reachable count, active-bound count, sorted-offset count, constant-SUM count, second-run degree top-k"
+      "supportedScope": "first run: the anti-edge chain rewrite (COUNT_ANTI_EDGE_CHAIN) of a keyless COUNT(*) over the LSQB q9 shape, the extend chain rewrite (COUNT_EXTEND_CHAIN) of a keyless COUNT(*) over an unfiltered linear chain of two or more single-label extensions (also two or three under an internal-ID inequality of its end nodes of one table, counted as all paths minus the equal-end ones), and the basic COUNT_REL_TABLE rewrite of a keyless COUNT(*) or COUNT(rel._ID) over one unfiltered single-label extension from a property-free scan; the trace names the condition that declined each chain rewrite; placeholder sub-rules: reachable count, active-bound count, sorted-offset count, constant-SUM count, second-run degree top-k"
     },
     {
       "area": "optimizer",
@@ -2416,6 +2416,14 @@
       "diagnosticId": "LBJ-optimizer-rule-generated-top-k",
       "ownership": [],
       "supportedScope": "opt-in rule, off by default, after TimeRespectingResultForm: marks each top-k order-by, so code generation builds the generated top-k stage for its sink; chooses the backend only and preserves results"
+    },
+    {
+      "area": "optimizer",
+      "contract": "SpreadFanOut",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-optimizer-rule-spread-fan-out",
+      "ownership": [],
+      "supportedScope": "opt-in rule, off by default, before FactorizationRewriter: the first extension of a one-table primary-key seed, reached through filters, projections and node label filters, below a further extension of the same pipeline and outside any subtree a semi mask may target, is materialized with its neighbour flattened in an accumulate whose scan hands out single-row slices to every worker; preserves results"
     },
     {
       "area": "optimizer",

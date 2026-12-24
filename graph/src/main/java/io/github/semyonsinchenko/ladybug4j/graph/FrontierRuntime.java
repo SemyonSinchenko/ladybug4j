@@ -32,9 +32,28 @@ import java.util.concurrent.atomic.AtomicLong;
  * shells. One inline round counts as one job. Borrowed scans may additionally allocate up to {@code
  * DataChunkPool.borrowShellBudgetBytes(neighbour vector count)} per neighbour batch. Callback and
  * executor implementations must satisfy their own allocation budgets.
+ *
+ * <p>A first-visit run may expand a level bottom-up ({@link #chooseDirections}): every node no
+ * earlier level reached scans its own lists and takes the first neighbour of the level as its one
+ * parent, instead of the level's entries scanning theirs. The levels are the same in both
+ * directions; only the parent records differ (one per node instead of every edge of its level).
  */
 public final class FrontierRuntime implements AutoCloseable {
   public static final int DEFAULT_SPARSE_THRESHOLD = 1000;
+
+  /** How the levels of a first-visit run choose between top-down and bottom-up expansion. */
+  public enum Direction {
+    /** Every level expands from its entries. */
+    TOP_DOWN,
+    /**
+     * A level expands bottom-up when the unvisited nodes and their list entries are fewer than the
+     * level's own list entries, counted exactly from per-node degrees.
+     */
+    PER_LEVEL,
+    /** Every level that may expand bottom-up does: a test seam for equality with top-down. */
+    BOTTOM_UP
+  }
+
   private static final long STAMP_STRIDE = 1L << 31;
   private static final long RECORD_POSITION_MASK = (1L << 40) - 1;
   private static final int MAX_RECORD_BUFFERS = 1 << 23;
@@ -67,6 +86,23 @@ public final class FrontierRuntime implements AutoCloseable {
   private final AtomicLong cursor = new AtomicLong();
   private final LevelJob expandJob = this::expand;
   private final LevelJob applyJob = this::apply;
+  private final LevelJob bottomUpJob = this::expandBottomUp;
+
+  /**
+   * Whether a level may expand bottom-up: a first-visit run without multiplicity, state slots or
+   * edge steps whose every relationship step scans both directions, so each top-down scan has a
+   * mirror that reads the same edges from the other end.
+   */
+  private final boolean bottomUpCapable;
+
+  private Direction direction = Direction.TOP_DOWN;
+  // Per-node degree over every scan leaving the node, by graph node table; built at the first run
+  // that may go bottom-up and kept for the runtime's life.
+  private ScratchBuffers.Allocation degreeAllocation;
+  private MemorySegment[] degrees;
+  private long totalEdges, totalNodes, visitedEdges, visitedNodes, frontierEdges;
+  private boolean bottomUp;
+  private long bottomUpLevels;
   private long epoch;
   private long stamp;
   private int level;
@@ -208,7 +244,74 @@ public final class FrontierRuntime implements AutoCloseable {
     }
     sparseAllocation = sparse;
     morselCount = morsels;
+    bottomUpCapable = bottomUpCapable(policy, graph, slots[0]);
     enumerator = recordParents ? new PathEnumerator(this) : null;
+  }
+
+  private static boolean bottomUpCapable(RecursiveRun policy, RecursiveGraph graph, Slot slot) {
+    if (policy.activation() != Activation.FIRST_VISIT
+        || policy.trackMultiplicity()
+        || !policy.stateSlots().isEmpty()) return false;
+    for (RecursiveGraph.RelStep step : graph.steps())
+      if (step.directions().size() != 2) return false;
+    for (Scan scan : slot.scans) if (scan.step != null) return false;
+    return true;
+  }
+
+  /**
+   * Chooses how later runs expand their levels. A run that cannot expand bottom-up (see the class
+   * comment) expands top-down whatever is chosen. A bottom-up level records one parent per reached
+   * node, so a caller that enumerates every shortest path keeps {@link Direction#TOP_DOWN}.
+   * Coordinator only, between runs.
+   */
+  public void chooseDirections(Direction direction) {
+    ensureOpen();
+    if (running) throw new IllegalStateException("runtime is running");
+    this.direction = Objects.requireNonNull(direction, "direction");
+  }
+
+  /** The levels expanded bottom-up over the runtime's life. */
+  public long bottomUpLevels() {
+    return bottomUpLevels;
+  }
+
+  /** Builds every node's degree over the scans leaving it, once, with the scans of slot 0. */
+  private void buildDegrees() {
+    long bytes = 0;
+    for (Node node : nodes) bytes = Math.addExact(bytes, Math.multiplyExact(node.size, 8));
+    degreeAllocation = ScratchBuffers.allocate(bytes, governor, scope);
+    degrees = new MemorySegment[nodes.length];
+    long position = 0;
+    Slot slot = slots[0];
+    MemorySegment scratch = slot.boundOffsets;
+    for (int t = 0; t < nodes.length; t++) {
+      Node node = nodes[t];
+      MemorySegment degree = degreeAllocation.segment().asSlice(position, node.size * 8);
+      position += node.size * 8;
+      degree.fill((byte) 0);
+      degrees[t] = degree;
+      totalNodes += node.size;
+      for (Scan scan : slot.scans) {
+        if (scan.source != t) continue;
+        for (long start = 0; start < node.size; start += vectorCapacity) {
+          int count = (int) Math.min(vectorCapacity, node.size - start);
+          scan.scan.degrees(start, count, scratch);
+          for (int i = 0; i < count; i++) {
+            long value = get(scratch, i);
+            put(degree, start + i, get(degree, start + i) + value);
+            totalEdges += value;
+          }
+        }
+      }
+    }
+  }
+
+  /** Whether the next level expands bottom-up. */
+  private boolean expandsBottomUp() {
+    if (degrees == null) return false;
+    if (direction == Direction.BOTTOM_UP) return true;
+    long unvisited = (totalEdges - visitedEdges) + (totalNodes - visitedNodes);
+    return unvisited < frontierEdges;
   }
 
   private static long ceil(long n, long divisor) {
@@ -291,6 +394,8 @@ public final class FrontierRuntime implements AutoCloseable {
       }
       buildingDense = false;
       buildingEntries = 0;
+      if (direction != Direction.TOP_DOWN && bottomUpCapable && degrees == null) buildDegrees();
+      visitedEdges = visitedNodes = frontierEdges = 0;
       initialize(sources);
       entries = buildingEntries;
       dense = buildingDense;
@@ -308,12 +413,15 @@ public final class FrontierRuntime implements AutoCloseable {
         if (!more || level == policy.maxLevel() || stop()) return;
         for (Slot slot : slots) slot.reset();
         cursor.set(0);
+        bottomUp = direction != Direction.TOP_DOWN && expandsBottomUp();
+        if (bottomUp) bottomUpLevels++;
         if (dense) {
           dispatchedLevels++;
-          executor.run(slots.length, expandJob);
+          executor.run(slots.length, bottomUp ? bottomUpJob : expandJob);
         } else {
           inlineLevels++;
-          expand(0);
+          if (bottomUp) expandBottomUp(0);
+          else expand(0);
         }
         if (stop()) return;
         cursor.set(0);
@@ -330,6 +438,12 @@ public final class FrontierRuntime implements AutoCloseable {
           dense = buildingDense;
         }
         if (stop()) return;
+        if (degrees != null) {
+          frontierEdges = 0;
+          for (Slot slot : slots) frontierEdges += slot.activatedEdges;
+          visitedEdges += frontierEdges;
+          visitedNodes += entries;
+        }
         for (Slot slot : slots) {
           edgesScanned += slot.edges;
           stepCalls += slot.stepCalls;
@@ -376,6 +490,12 @@ public final class FrontierRuntime implements AutoCloseable {
         put(node.stamps, offset, stamp);
         if (node.visited != null) put(node.visited, offset, epoch);
         appendSparse(t, offset, 0);
+        if (degrees != null) {
+          long degree = get(degrees[t], offset);
+          frontierEdges += degree;
+          visitedEdges += degree;
+          visitedNodes++;
+        }
       }
       if (node.multiplicity != null)
         put(
@@ -642,6 +762,103 @@ public final class FrontierRuntime implements AutoCloseable {
     }
   }
 
+  /**
+   * Expands one level bottom-up: claims node-range morsels of every table and batches the nodes no
+   * earlier level reached as bound nodes of the scans leaving their table. Inline on slot 0 for a
+   * sparse level, whose apply reads only slot 0's buckets.
+   */
+  private void expandBottomUp(int slotIndex) {
+    Slot slot = slots[slotIndex];
+    IterationControl current = control.forSlot(slotIndex);
+    long claim;
+    while (!stop(current) && (claim = cursor.getAndIncrement()) < morselCount) {
+      int t = 0;
+      while (claim >= morselBase[t + 1]) t++;
+      Node node = nodes[t];
+      long start = (claim - morselBase[t]) * morselSize[t];
+      long end = Math.min(node.size, start + morselSize[t]);
+      int count = 0;
+      for (long offset = start; offset < end; offset++) {
+        if (get(node.visited, offset) == epoch) continue;
+        put(slot.boundOffsets, count++, offset);
+        if (count == vectorCapacity) {
+          bottomUpBound(slot, t, count, current);
+          if (stop(current)) return;
+          count = 0;
+        }
+      }
+      if (count > 0) bottomUpBound(slot, t, count, current);
+    }
+  }
+
+  /**
+   * Scans the lists of {@code count} unvisited bound nodes of {@code table} and records, for each,
+   * the first neighbour that is an entry of the level (and may expand) as its parent, in scan
+   * order.
+   */
+  private void bottomUpBound(Slot slot, int table, int count, IterationControl current) {
+    slot.bound.selectAll(count);
+    slot.bound.vector(0).setBaseAndCount(0, count);
+    final long boundTableId = tableIds[table];
+    for (int i = 0; i < count; i++) put(slot.boundTables, i, boundTableId);
+    final long[] found = slot.found;
+    java.util.Arrays.fill(found, 0, (count + 63) >>> 6, 0L);
+    final Node bound = nodes[table];
+    for (int s = 0; s < slot.scans.length; s++) {
+      Scan scan = slot.scans[s];
+      if (scan.source != table || stop(current)) continue;
+      scan.scan.init(slot.bound.vector(0));
+      final Node frontier = nodes[scan.target];
+      final long frontierTableId = tableIds[scan.target];
+      final io.github.semyonsinchenko.ladybug4j.storage.SemiMask mask = expandable(scan.target);
+      int rows;
+      while (!stop(current) && (rows = scan.scan.next(scan.neighbours)) >= 0) {
+        slot.edges += rows;
+        slot.batches++;
+        PackedChildSlices slices = scan.neighbours.state().packedSlices();
+        MemorySegment parentRows = slot.parentRows;
+        for (int p = 0; p < slices.parentCount(); p++) {
+          int parent = slices.parentPosition(p);
+          long begin = slices.parentChildStart(p);
+          long end = begin + slices.parentChildCount(p);
+          for (long r = begin; r < end; r++) parentRows.setAtIndex(LE_INT, r, parent);
+        }
+        slot.selection.reset(scan.neighbours.state().selection());
+        MemorySegment targets = scan.neighbours.vector(0).idOffsetData();
+        MemorySegment targetTables = scan.neighbours.vector(0).tableIdData();
+        int row;
+        while ((row = slot.selection.next()) >= 0) {
+          int position = parentRows.getAtIndex(LE_INT, row);
+          if ((found[position >>> 6] & (1L << position)) != 0) continue;
+          if (get(targetTables, row) != frontierTableId)
+            throw new IllegalArgumentException("neighbour tableId");
+          long neighbour = get(targets, row);
+          checkOffset(frontier, neighbour);
+          if (get(frontier.stamps, neighbour) != stamp
+              || (mask != null && !mask.isMasked(neighbour))) continue;
+          found[position >>> 6] |= 1L << position;
+          long offset = get(slot.boundOffsets, position);
+          Bucket bucket =
+              slot.buckets[bound.partitionBase + (int) (offset >>> bound.partitionShift)];
+          if (bucket.size == 0)
+            slot.touched[slot.touchedCount++] =
+                bound.partitionBase + (int) (offset >>> bound.partitionShift);
+          bucket.ensure();
+          int index = bucket.size++;
+          bucket.peak = Math.max(bucket.peak, bucket.size);
+          put(bucket.data, index, offset);
+          if (recordParents) {
+            long base = bucket.capacity;
+            put(bucket.data, base + index, scan.target);
+            put(bucket.data, base + bucket.capacity + index, neighbour);
+            put(bucket.data, base + 2L * bucket.capacity + index, scan.edgeRelTable);
+            put(bucket.data, base + 3L * bucket.capacity + index, get(scan.edgeOffsets, row));
+          }
+        }
+      }
+    }
+  }
+
   private void apply(int slotIndex) {
     Slot slot = slots[slotIndex];
     IterationControl current = control.forSlot(slotIndex);
@@ -692,6 +909,7 @@ public final class FrontierRuntime implements AutoCloseable {
           writer.bitmapWords += 2;
           writer.entries++;
         } else appendSparse(table, offset, next);
+        if (degrees != null) writer.activatedEdges += get(degrees[table], offset);
       }
       if (node.multiplicity != null) {
         long value = get(data, (long) bucket.capacity + i);
@@ -1047,6 +1265,7 @@ public final class FrontierRuntime implements AutoCloseable {
     }
     for (Node node : nodes) node.close();
     release(sparseAllocation);
+    release(degreeAllocation);
     scope.close();
     if (failure != null) throw failure;
   }
@@ -1367,7 +1586,9 @@ public final class FrontierRuntime implements AutoCloseable {
     DataChunk bound;
     ScratchBuffers.Allocation parents;
     MemorySegment parentRows, boundOffsets, boundTables;
-    long entries, edges, stepCalls, rowsIn, rowsOut, batches, bitmapWords;
+    long entries, edges, stepCalls, rowsIn, rowsOut, batches, bitmapWords, activatedEdges;
+    // One bit per bound row of a bottom-up batch: the row already found its parent.
+    final long[] found = new long[(vectorCapacity + 63) >>> 6];
 
     Slot(int slot, int partitions, ReadSnapshot snapshot, EdgeStepFactory factory) {
       buckets = new Bucket[partitions];
@@ -1401,7 +1622,7 @@ public final class FrontierRuntime implements AutoCloseable {
     }
 
     void reset() {
-      entries = edges = stepCalls = rowsIn = rowsOut = batches = bitmapWords = 0;
+      entries = edges = stepCalls = rowsIn = rowsOut = batches = bitmapWords = activatedEdges = 0;
       for (int i = 0; i < touchedCount; i++) buckets[touched[i]].size = 0;
       touchedCount = 0;
     }

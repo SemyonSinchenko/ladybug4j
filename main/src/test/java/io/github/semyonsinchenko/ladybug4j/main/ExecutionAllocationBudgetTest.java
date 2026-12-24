@@ -142,7 +142,8 @@ class ExecutionAllocationBudgetTest {
   @Test
   @Timeout(300)
   void aFilterAcrossAFlattenAllocatesNoHeapPerBatch() {
-    String query = "MATCH (a:del)<-[:dr]-(m:del)-[:dr]->(b:del) WHERE a <> b RETURN count(*)";
+    String query =
+        "MATCH (a:del)<-[:dr]-(m:del)-[:dr]->(b:del) WHERE a <> b RETURN count(*), count(m)";
     try (PipelineFixture fixture =
         PipelineFixture.open(NativeFixtures.path("csr-scan/csr-deletes-db/csr-deletes-db"))) {
       PhysicalPlan plan = fixture.map(query);

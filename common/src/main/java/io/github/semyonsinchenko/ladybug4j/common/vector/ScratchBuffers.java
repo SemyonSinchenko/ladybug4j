@@ -43,6 +43,33 @@ public final class ScratchBuffers {
   }
 
   /**
+   * Allocates {@code bytes} of {@link MemoryPurpose#SCRATCH} memory like {@link #allocate} without
+   * zeroing it (a region member still arrives zeroed): the caller zeroes every byte it reads before
+   * writing, such as a hash-table chunk whose value columns each append overwrites. With assertions
+   * on (every test run) the bytes are filled with a nonzero pattern, so a caller that reads a byte
+   * it did not zero or write sees garbage. On failure nothing stays allocated or reserved.
+   */
+  public static Allocation allocateUnzeroed(
+      long bytes, MemoryGovernor governor, MemoryScope scope) {
+    MemoryOwner owner =
+        MemoryOwner.allocate(
+            VectorAllocators.allocator(), bytes, MemoryPurpose.SCRATCH, governor, scope);
+    try {
+      BufferLease lease = owner.lease();
+      assert poisoned(lease.segment());
+      return new Allocation(owner, lease);
+    } catch (RuntimeException | Error failure) {
+      owner.close();
+      throw failure;
+    }
+  }
+
+  private static boolean poisoned(MemorySegment segment) {
+    segment.fill((byte) 0xA5);
+    return true;
+  }
+
+  /**
    * Allocates like {@link #allocate} the replacement of scratch that grew; see {@link
    * MemoryOwner#allocateGrown}.
    */

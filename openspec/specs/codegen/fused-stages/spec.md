@@ -506,3 +506,18 @@ the worker state is created, never a lookup in a collection of boxed values.
 - **WHEN** a trusted indexed publication writes a repeated, descending or out-of-domain position in the
   checked-lease lifetime mode
 - **THEN** it fails as an untrusted indexed publication fails, and the previous selection stays installed
+
+### Requirement: Word-form filters over throw-free fallible nodes
+A generated filter run with no projection or scratch value whose nodes are fixed-width, single-word and null-propagating SHALL take the word form (every lane of a dense word computed, the comparison's bits collected in a word, the inputs' validity words applied once) also when some of its nodes may fail, provided each such node is deferrable: its definition is throw-free, or it is a fixed-width signed division or remainder by a stage constant that runs the reciprocal overload. Such a node SHALL skip its per-row failure branch in the word form; the run SHALL take the error sink once per word and, when any lane recorded a failure, evaluate that word in the per-row form over its selected rows before applying any of the word's result bits. A failure recorded only on null lanes SHALL be discarded; the batch SHALL record and report exactly the failures, rows and error the per-row form records and the scalar operators raise.
+
+#### Scenario: Garbage overflows under nulls are discarded
+- **WHEN** a filter `(x * 3 + y % 7) % 2 = 1` over `INT64` columns runs over batches of every selection form whose null rows hold values that overflow `x * 3`
+- **THEN** the generated stage takes the word form, raises no error, and its selection and selected-row count equal the scalar operators'
+
+#### Scenario: A real failure after a garbage one
+- **WHEN** a selected valid row overflows after a null row overflowed in the same word or an earlier word, including at the first and the last row of the batch, or the divisor is the constant 0 after a null row
+- **THEN** the generated stage fails with the scalar operators' error message, and a batch whose failing row is unselected fails in neither
+
+#### Scenario: Non-deferrable fallible nodes keep the per-row form
+- **WHEN** a filter divides by a column
+- **THEN** the run keeps the per-row form

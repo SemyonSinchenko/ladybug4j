@@ -75,6 +75,76 @@ class DictionaryScanPredicateTest {
     assertTrue(dictionaryValues > 0, "LOWER never took the dictionary path");
   }
 
+  @Test
+  @Timeout(300)
+  void mediumCardinalityValuesEvaluateOnlyTheirReferencedEntries() {
+    // 2,000 distinct addresses over 300,000 comments: a 2,048-row window references about 1,300
+    // entries spread over the whole dictionary, more than half its rows, so the window path
+    // declines; the referenced entries alone are few enough, and later windows reuse them.
+    Path database = NativeFixtures.midScaleDatabase();
+    Map<Long, String> addresses = values(database, "Comment", "id", "locationIP");
+    String common = mostCommon(addresses);
+    List<Case> cases =
+        List.of(
+            new Case("n.locationIP = '" + common + "'", common::equals),
+            new Case("n.locationIP STARTS WITH '1'", value -> value.startsWith("1")),
+            new Case(
+                "lower(n.locationIP) CONTAINS '.1'",
+                value -> value.toLowerCase(java.util.Locale.ROOT).contains(".1")));
+    for (Case scenario : cases) {
+      long dictionaryValues = 0;
+      for (String query : shapes("Comment", "id", scenario.where())) {
+        dictionaryValues += compare(database, addresses, query, scenario.keeps());
+      }
+      assertTrue(dictionaryValues > 0, scenario.where() + " never took the dictionary path");
+    }
+  }
+
+  /** Raises a conversion error for exactly the addresses ending in 7. */
+  private static final String ADDRESS_RAISES_FOR_7 =
+      "CASE WHEN n.locationIP ENDS WITH '7' THEN CAST(n.locationIP AS DATE)"
+          + " > date('2000-01-01')"
+          + " ELSE n.locationIP < '5' END";
+
+  @Test
+  @Timeout(300)
+  void aRowReferencingAFailingGatheredEntryRaisesTheRowPathError() {
+    Path database = NativeFixtures.midScaleDatabase();
+    String dictionary = "MATCH (n:Comment) WHERE " + ADDRESS_RAISES_FOR_7 + " RETURN n.id";
+    String rows =
+        "MATCH (n:Comment) WHERE "
+            + ADDRESS_RAISES_FOR_7.replace("ENDS WITH '7'", "ENDS WITH '7' AND n.id > -1")
+            + " RETURN n.id";
+    for (CodegenOptions.Mode mode :
+        List.of(CodegenOptions.Mode.INTERPRETED, CodegenOptions.Mode.EAGER)) {
+      try (Database db =
+              CodegenModesTest.openMidScale(database, CodegenOptions.defaults().withMode(mode), 1);
+          Connection connection = db.connect()) {
+        String expected = failure(connection, rows);
+        assertEquals(expected, failure(connection, dictionary), mode.toString());
+      }
+    }
+  }
+
+  @Test
+  @Timeout(300)
+  void gatheredEntriesNoKeptRowReferencesNeverRaise() {
+    Path database = NativeFixtures.midScaleDatabase();
+    Map<Long, String> addresses = values(database, "Comment", "id", "locationIP");
+    assertTrue(addresses.values().stream().anyMatch(value -> value.endsWith("7")));
+    long dictionaryValues = 0;
+    for (String query :
+        shapes("Comment", "id", "NOT n.locationIP ENDS WITH '7' AND " + ADDRESS_RAISES_FOR_7)) {
+      dictionaryValues +=
+          compare(
+              database,
+              addresses,
+              query,
+              value -> !value.endsWith("7") && value.compareTo("5") < 0);
+    }
+    assertTrue(dictionaryValues > 0, "the raising stage never took the dictionary path");
+  }
+
   /** Raises a conversion error for exactly the names ending in 7 ({@code First007}, ...). */
   private static final String RAISES_FOR_7 =
       "CASE WHEN n.firstName ENDS WITH '7' THEN CAST(n.firstName AS DATE)"
@@ -200,8 +270,22 @@ class DictionaryScanPredicateTest {
   void theDictionaryPathAllocatesNoHeapPerWindow() {
     Path database = NativeFixtures.midScaleDatabase();
     String common = mostCommon(values(database, "Person", "ID", "firstName"));
-    String shape =
-        "MATCH (n:Person) WHERE n.ID < %d AND n.firstName = '" + common + "' RETURN count(*)";
+    assertSteadyDictionaryWindows(
+        database,
+        "MATCH (n:Person) WHERE n.ID < %d AND n.firstName = '" + common + "' RETURN count(*)");
+  }
+
+  /** The same for a stage whose first windows evaluate only their referenced entries. */
+  @Tag(AllocationBudget.TAG)
+  @Test
+  @Timeout(300)
+  void theReferencedEntriesPathAllocatesNoHeapPerWindow() {
+    assertSteadyDictionaryWindows(
+        NativeFixtures.midScaleDatabase(),
+        "MATCH (n:Comment) WHERE n.id < %d AND lower(n.locationIP) CONTAINS '.1' RETURN count(*)");
+  }
+
+  private static void assertSteadyDictionaryWindows(Path database, String shape) {
     try (PipelineFixture fixture = PipelineFixture.open(database)) {
       PhysicalPlan few = fixture.map(shape.formatted(10 * 2048));
       PhysicalPlan many = fixture.map(shape.formatted(30 * 2048));

@@ -23,7 +23,11 @@ public final class RegexFunctions {
 
   private RegexFunctions() {}
 
-  /** {@code REGEXP_FULL_MATCH} and {@code =~}: RE2's {@code FullMatch}. */
+  /**
+   * {@code REGEXP_FULL_MATCH} and {@code =~}: RE2's {@code FullMatch}. A literal pattern, or a
+   * literal followed by {@code .*}, is decided from the value's bytes when they are ASCII, and by
+   * the regex machine otherwise, with the same result.
+   */
   public static boolean fullMatch(
       MemorySegment data,
       long start,
@@ -33,7 +37,16 @@ public final class RegexFunctions {
       int patternLength,
       RegexCache cache) {
     Utf8Matcher matcher = cache.matcher(pattern, patternStart, patternLength, true);
-    return matcher != null && matcher.find(cache.subject(data, start, length), length, 0, true);
+    if (matcher == null) {
+      return false;
+    }
+    if (cache.shortcut() != RegexCache.SHORTCUT_NONE) {
+      int decided = cache.literalFullMatch(data, start, length);
+      if (decided != RegexCache.UNDECIDED) {
+        return decided == 1;
+      }
+    }
+    return matcher.find(cache.subject(data, start, length), length, 0, true);
   }
 
   /** {@code REGEXP_MATCHES}: RE2's {@code PartialMatch}. */

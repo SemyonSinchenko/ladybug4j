@@ -439,6 +439,61 @@ public final class Int128Definitions {
     return FunctionValueException.runtime("Modulo by zero.");
   }
 
+  // The ByMagic overloads take the divisor's DivisorMagic.int128Reciprocal and int128Shift after
+  // the operands; a zero reciprocal runs the plain overload, whose failures stay where they were.
+  // Every other divisor has a magnitude in [2, 2^63), so neither zero nor overflow can occur.
+
+  public static long divideInt128ByMagicLow(
+      long leftLow, long leftHigh, long rightLow, long rightHigh, long magic, int shift) {
+    return magic == 0
+        ? Int128Definitions.divideInt128Low(leftLow, leftHigh, rightLow, rightHigh)
+        : DivisorMagic.int128QuotientLow(leftLow, leftHigh, rightLow, magic, shift);
+  }
+
+  public static long divideInt128ByMagicHigh(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long magic,
+      int shift,
+      ErrorSink errors) {
+    return magic == 0
+        ? Int128Definitions.divideInt128High(leftLow, leftHigh, rightLow, rightHigh, errors)
+        : DivisorMagic.int128QuotientHigh(leftLow, leftHigh, rightLow, magic, shift);
+  }
+
+  public static FunctionValueException divideInt128ByMagicHighFailure(
+      long leftLow, long leftHigh, long rightLow, long rightHigh, long magic, int shift) {
+    return Int128Definitions.divideInt128HighFailure(leftLow, leftHigh, rightLow, rightHigh);
+  }
+
+  public static long moduloInt128ByMagicLow(
+      long leftLow, long leftHigh, long rightLow, long rightHigh, long magic, int shift) {
+    return magic == 0
+        ? Int128Definitions.moduloInt128Low(leftLow, leftHigh, rightLow, rightHigh)
+        : DivisorMagic.int128RemainderLow(leftLow, leftHigh, rightLow, magic, shift);
+  }
+
+  public static long moduloInt128ByMagicHigh(
+      long leftLow,
+      long leftHigh,
+      long rightLow,
+      long rightHigh,
+      long magic,
+      int shift,
+      ErrorSink errors) {
+    // The remainder's magnitude is below 2^63, so its high word extends its low word's sign.
+    return magic == 0
+        ? Int128Definitions.moduloInt128High(leftLow, leftHigh, rightLow, rightHigh, errors)
+        : DivisorMagic.int128RemainderLow(leftLow, leftHigh, rightLow, magic, shift) >> 63;
+  }
+
+  public static FunctionValueException moduloInt128ByMagicHighFailure(
+      long leftLow, long leftHigh, long rightLow, long rightHigh, long magic, int shift) {
+    return Int128Definitions.moduloInt128HighFailure(leftLow, leftHigh, rightLow, rightHigh);
+  }
+
   public static long negateInt128Low(long operandLow, long operandHigh) {
     return Int128Math.negateLow(operandLow);
   }

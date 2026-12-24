@@ -1,7 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
+import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
+import java.lang.foreign.MemorySegment;
 
 /**
  * The outcomes of one dictionary stage of a node scan ({@link ScanRowFilter#dictionarySlot}) for
@@ -37,6 +40,13 @@ final class DictionaryVerdicts {
   private RuntimeException[] failures = new RuntimeException[0];
   private int failedCount;
   private int[] entryKept = HeapScratch.emptyInts();
+  // One bit per entry of the dictionary being decided on: the referenced entries of one segment
+  // run, set while counting or gathering them and cleared before the call returns.
+  private long[] marks = new long[0];
+  // The gathered entries of one segment run, ascending.
+  private long[] gathered = new long[0];
+  // Per segment run of one call: whether it evaluates its referenced entries only.
+  private boolean[] runGathers = new boolean[0];
 
   /** Names the stage, and the output slot its dictionary entries are evaluated in, for a call. */
   void bind(ScanRowFilter rowFilter, int stage, DataChunk output, int slot) {
@@ -166,6 +176,107 @@ final class DictionaryVerdicts {
   /** The value error of a null value, or null when its evaluation did not raise. */
   RuntimeException nullFailure() {
     return nullVerdict == NULL_RAISES ? nullFailure : null;
+  }
+
+  /**
+   * The number of distinct entries that rows {@code [from, to)} reference, by their {@code indexes}
+   * (one 8-byte slot per row, validated) and {@code validity}, and that are not evaluated yet for
+   * {@code segment} of {@code column}: every entry when the verdicts cover another segment.
+   */
+  int unevaluatedReferenced(
+      Column column,
+      int segment,
+      long entries,
+      MemorySegment indexes,
+      MemorySegment validity,
+      int from,
+      int to) {
+    boolean covered = covers(column, segment);
+    ensureMarks(entries);
+    int distinct = 0;
+    for (int row = from; row < to; row++) {
+      if (!Validity.isValid(validity, row)) {
+        continue;
+      }
+      long entry = indexes.get(NativeLayouts.LE_LONG, (long) row * 8);
+      if (covered && evaluated(entry)) {
+        continue;
+      }
+      int word = (int) (entry >>> 6);
+      long bit = 1L << entry;
+      if ((marks[word] & bit) == 0) {
+        marks[word] |= bit;
+        distinct++;
+      }
+    }
+    clearMarks(indexes, validity, from, to);
+    return distinct;
+  }
+
+  /**
+   * Gathers, ascending into {@link #gathered()}, the distinct entries rows {@code [from, to)}
+   * reference that are not evaluated yet; the verdicts must cover the run's segment. Returns their
+   * count.
+   */
+  int gatherUnevaluated(
+      long entries, MemorySegment indexes, MemorySegment validity, int from, int to) {
+    ensureMarks(entries);
+    int firstWord = Integer.MAX_VALUE;
+    int lastWord = -1;
+    for (int row = from; row < to; row++) {
+      if (!Validity.isValid(validity, row)) {
+        continue;
+      }
+      long entry = indexes.get(NativeLayouts.LE_LONG, (long) row * 8);
+      if (!evaluated(entry)) {
+        int word = (int) (entry >>> 6);
+        marks[word] |= 1L << entry;
+        firstWord = Math.min(firstWord, word);
+        lastWord = Math.max(lastWord, word);
+      }
+    }
+    if (gathered.length < to - from) {
+      gathered = new long[Math.max(to - from, gathered.length * 2)];
+    }
+    int count = 0;
+    for (int word = firstWord; word <= lastWord; word++) {
+      long bits = marks[word];
+      marks[word] = 0L;
+      while (bits != 0) {
+        gathered[count++] = ((long) word << 6) + Long.numberOfTrailingZeros(bits);
+        bits &= bits - 1;
+      }
+    }
+    return count;
+  }
+
+  /** The entries {@link #gatherUnevaluated} gathered last. */
+  long[] gathered() {
+    return gathered;
+  }
+
+  /** Reusable per-run choices of one call, at least {@code runs} long. */
+  boolean[] runGathers(int runs) {
+    if (runGathers.length < runs) {
+      runGathers = new boolean[Math.max(runs, runGathers.length * 2)];
+    }
+    return runGathers;
+  }
+
+  private void ensureMarks(long entries) {
+    int words = Math.toIntExact((entries + 63) >>> 6);
+    if (marks.length < words) {
+      marks = new long[Math.max(words, marks.length * 2)];
+    }
+  }
+
+  private void clearMarks(MemorySegment indexes, MemorySegment validity, int from, int to) {
+    for (int row = from; row < to; row++) {
+      if (Validity.isValid(validity, row)) {
+        long entry = indexes.get(NativeLayouts.LE_LONG, (long) row * 8);
+        marks[(int) (entry >>> 6)] = 0L;
+      }
+    }
   }
 
   /** Reusable kept-value scratch of at least {@code values} entries. */

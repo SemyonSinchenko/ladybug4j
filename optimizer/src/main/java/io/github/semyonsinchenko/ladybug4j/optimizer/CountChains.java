@@ -58,10 +58,16 @@ final class CountChains {
   // ---------------------------------------------------------------------------------------------
   // Extend chain.
 
-  /** Native {@code tryRewriteExtendChainCount}. */
+  /**
+   * Native {@code tryRewriteExtendChainCount}, which Ladybug4j extends to a chain under filters
+   * that are all {@code NOT_EQUALS} of the internal IDs of the same two nodes of one table: an end
+   * node and the node two or three hops from it. The count then subtracts the paths whose two nodes
+   * are the same row instead of enumerating rows to filter them.
+   */
   static Match extendChain(LogicalOperator input, AggregateFunctionExpression count) {
     List<Extend> extensions = new ArrayList<>();
-    String declined = collectExtendChain(input, extensions);
+    List<Filter> filters = new ArrayList<>();
+    String declined = collect(input, extensions, null, filters);
     if (declined != null) {
       return Match.decline(declined);
     }
@@ -72,7 +78,54 @@ final class CountChains {
     if (path.declined() != null) {
       return Match.decline(path.declined());
     }
-    return Match.of(new CountExtendChain(path.hops(), path.rels(), path.nodes(), count));
+    if (filters.isEmpty()) {
+      return Match.of(new CountExtendChain(path.hops(), path.rels(), path.nodes(), count));
+    }
+    BoundExpression inequality = filters.getFirst().predicate();
+    PropertyExpression[] ids = internalIdInequality(inequality);
+    String a = ids[0].variableUniqueName();
+    String b = ids[1].variableUniqueName();
+    for (Filter filter : filters) {
+      PropertyExpression[] other = internalIdInequality(filter.predicate());
+      String c = other[0].variableUniqueName();
+      String d = other[1].variableUniqueName();
+      if (!(c.equals(a) && d.equals(b)) && !(c.equals(b) && d.equals(a))) {
+        return Match.decline(
+            "the filters "
+                + inequality.render()
+                + " and "
+                + filter.predicate().render()
+                + " differ");
+      }
+    }
+    // Walk from the end node the inequality names, so its other node sits at offset two or three.
+    String lastName = path.nodes().getLast().uniqueName();
+    if (lastName.equals(a) || lastName.equals(b)) {
+      path = path(extensions, lastName);
+      if (path.declined() != null) {
+        return Match.decline(path.declined());
+      }
+    }
+    String first = path.nodes().getFirst().uniqueName();
+    if (!first.equals(a) && !first.equals(b)) {
+      return Match.decline("the filter " + inequality.render() + " names no end of the chain");
+    }
+    String other = first.equals(a) ? b : a;
+    int span = -1;
+    for (int k = 1; k < path.nodes().size(); k++) {
+      if (path.nodes().get(k).uniqueName().equals(other)) {
+        span = k;
+      }
+    }
+    if (span != 2 && span != 3) {
+      return Match.decline(
+          "the filter " + inequality.render() + " is not between nodes two or three hops apart");
+    }
+    if (path.hops().getFirst().fromTableId() != path.hops().get(span - 1).toTableId()) {
+      return Match.decline("the filter " + inequality.render() + " compares different tables");
+    }
+    return Match.of(
+        new CountExtendChain(path.hops(), path.rels(), path.nodes(), List.of(inequality), count));
   }
 
   /**
@@ -88,7 +141,7 @@ final class CountChains {
   static Match extendTree(LogicalOperator input, AggregateFunctionExpression count) {
     List<Extend> extensions = new ArrayList<>();
     List<Extend> optional = new ArrayList<>();
-    String declined = collect(input, extensions, optional);
+    String declined = collect(input, extensions, optional, null);
     if (declined != null) {
       return Match.decline(declined);
     }
@@ -263,25 +316,20 @@ final class CountChains {
 
   /**
    * Native {@code collect}: projections, plain node scans, extensions and inner node-ID joins only;
-   * every other operator can change the row count.
+   * every other operator can change the row count. When {@code optional} is not null, it also
+   * accepts the left join of a one-relationship {@code OPTIONAL MATCH} (its extension added to
+   * {@code optional}) and the accumulate below its probe side. When {@code endFilters} is not null,
+   * it also accepts filters whose predicate is an internal-ID inequality, added to it.
    */
-  private static String collectExtendChain(LogicalOperator operator, List<Extend> out) {
-    return collect(operator, out, null);
-  }
-
-  /**
-   * {@link #collectExtendChain}, also accepting, when {@code optional} is not null, the left join
-   * of a one-relationship {@code OPTIONAL MATCH} (its extension added to {@code optional}) and the
-   * accumulate below its probe side.
-   */
-  private static String collect(LogicalOperator operator, List<Extend> out, List<Extend> optional) {
+  private static String collect(
+      LogicalOperator operator, List<Extend> out, List<Extend> optional, List<Filter> endFilters) {
     if (operator instanceof Projection projection) {
-      return collect(projection.child(), out, optional);
+      return collect(projection.child(), out, optional, endFilters);
     }
     if (optional != null
         && operator instanceof Accumulate accumulate
         && accumulate.accumulateType() == AccumulateType.REGULAR) {
-      return collect(accumulate.child(), out, optional);
+      return collect(accumulate.child(), out, optional, endFilters);
     }
     if (optional != null && operator instanceof HashJoin join && join.joinType() == JoinType.LEFT) {
       Extend leaf = optionalExtension(join);
@@ -291,7 +339,7 @@ final class CountChains {
             + " is not a one-relationship OPTIONAL MATCH";
       }
       optional.add(leaf);
-      return collect(join.probe(), out, optional);
+      return collect(join.probe(), out, optional, endFilters);
     }
     if (operator instanceof ScanNodeTable scan) {
       return plainScan(scan);
@@ -301,7 +349,7 @@ final class CountChains {
         return "the extension " + extend.printExpressions() + " carries pushed predicates";
       }
       out.add(extend);
-      return collect(extend.child(), out, optional);
+      return collect(extend.child(), out, optional, endFilters);
     }
     if (operator instanceof HashJoin join) {
       if (join.joinType() != JoinType.INNER
@@ -309,10 +357,14 @@ final class CountChains {
           || !join.valueConditions().isEmpty()) {
         return "the hash join " + join.printExpressions() + " is not an inner join on one node";
       }
-      String probe = collect(join.probe(), out, optional);
-      return probe != null ? probe : collect(join.build(), out, optional);
+      String probe = collect(join.probe(), out, optional, endFilters);
+      return probe != null ? probe : collect(join.build(), out, optional, endFilters);
     }
     if (operator instanceof Filter filter) {
+      if (endFilters != null && internalIdInequality(filter.predicate()) != null) {
+        endFilters.add(filter);
+        return collect(filter.child(), out, optional, endFilters);
+      }
       return "the filter " + filter.predicate().render() + " is in the chain";
     }
     return "the chain holds " + operator.type().printName();

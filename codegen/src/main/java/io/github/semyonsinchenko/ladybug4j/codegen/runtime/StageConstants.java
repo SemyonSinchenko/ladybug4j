@@ -25,8 +25,9 @@ public final class StageConstants {
   private final Object[] objects;
 
   /**
-   * The {@link DivisorMagic} reciprocal of each signed integer slot, for the {@code ByMagic}
-   * division and remainder definitions; zero, the plain overload's marker, for the others.
+   * The {@link DivisorMagic} reciprocal of each signed integer slot ({@code int128Reciprocal} for a
+   * two-word slot), for the {@code ByMagic} division and remainder definitions; zero, the plain
+   * overload's marker, for the others.
    */
   private final long[] divisorMagics;
 
@@ -61,6 +62,8 @@ public final class StageConstants {
         case Int128 words -> {
           longs[slot] = words.low();
           highs[slot] = words.high();
+          divisorMagics[slot] = DivisorMagic.int128Reciprocal(words.low(), words.high());
+          divisorShifts[slot] = DivisorMagic.int128Shift(words.low(), words.high());
         }
         case Utf8Constant text -> objects[slot] = text;
         case SourceRef source -> objects[slot] = source;

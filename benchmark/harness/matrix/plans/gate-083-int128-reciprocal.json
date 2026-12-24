@@ -1,0 +1,120 @@
+{
+  "schema": "ladybug4j.matrix-plan/1",
+  "name": "gate-083-int128-reciprocal",
+  "description": "Change 083: INT128 division and remainder by a constant through the reciprocal of the normalized divisor (head) against the committed tree without it (base): scenario-medium node-int128-filter (a.big % 1000003) and node-int128-div (a.big / 1000000007), node-decimal and node-int128-sum as controls, at 1 and 8 workers, interpreted and eager, against native, a head noise twin per mode at 1 worker, 4 rounds interleaved.",
+  "rounds": 4,
+  "windows": {
+    "warmupMin": "10s",
+    "warmupMax": "60s",
+    "runs": 10,
+    "measureMin": "5s",
+    "measureMax": "60s",
+    "forkTimeout": "900s"
+  },
+  "trees": {
+    "head": ".",
+    "base": "../l4j-base"
+  },
+  "workloads": {
+    "scenario": {
+      "dataset": "scenario-medium",
+      "queries": "benchmark/harness/workload/scenario/scenario.queries.json",
+      "select": [
+        "node-int128-filter",
+        "node-int128-div",
+        "node-decimal",
+        "node-int128-sum"
+      ]
+    }
+  },
+  "cells": [
+    {
+      "workload": "scenario",
+      "engine": "native",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "noise"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "eager",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "eager",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "eager",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "noise"
+    },
+    {
+      "workload": "scenario",
+      "engine": "native",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9",
+      "tree": "base"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "eager",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "eager",
+      "threads": 8,
+      "cpus": "2-9",
+      "tree": "base"
+    }
+  ]
+}

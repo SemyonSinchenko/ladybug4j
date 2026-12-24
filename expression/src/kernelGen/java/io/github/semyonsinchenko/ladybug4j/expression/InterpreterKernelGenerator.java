@@ -33,7 +33,9 @@ import java.util.Set;
  *   <li>a kernel over one or two fixed-width or Boolean operands has one dense loop per operand
  *       flatness combination, chosen once per batch from the batch's exact facts. It walks 64-row
  *       words with a counted inner loop over linear addresses, builds Boolean and validity results
- *       in registers, and for a filter writes the survivors in the same pass;
+ *       in registers, and for a filter writes the survivors in the same pass. A throw-free fallible
+ *       definition takes its error sink once per word and re-runs a failing word's selected valid
+ *       lanes, so null and unselected lanes cannot fail;
  *   <li>every kernel has per-row loops over each selection form for the batches no dense loop
  *       takes, writing Boolean and validity outputs a word at a time through {@link RowOutput};
  *   <li>a structural kernel that writes through an output writer keeps per-row loops only.
@@ -195,6 +197,9 @@ public final class InterpreterKernelGenerator {
       if (descriptor.hasReciprocalDivisorOverload()) {
         imports.add("io.github.semyonsinchenko.ladybug4j.function.kernel.DivisorMagic");
       }
+      if (vectorArithmetic(descriptor) >= 0) {
+        imports.add("io.github.semyonsinchenko.ladybug4j.function.kernel.VectorArithmetic");
+      }
       constants = Math.max(constants, descriptor.constants().size());
       if (writer(descriptor) == null && descriptor.outputType() == PhysicalTypeId.BOOL) {
         filters.add("case " + i);
@@ -331,11 +336,13 @@ public final class InterpreterKernelGenerator {
         .append(descriptor.outputType())
         .append("\n\n");
     if (dense) {
-      out.append("  /** Whether the definition is total, so dense loops may read every lane. */\n");
-      out.append("  private static final boolean TOTAL")
+      out.append(
+          "  /** Whether dense loops may read every lane: the definition is total, or its failures"
+              + " are checked once per word. */\n");
+      out.append("  private static final boolean EVERY_LANE")
           .append(suffix)
           .append(" = ")
-          .append(descriptor.total())
+          .append(descriptor.total() || deferredCheck(descriptor))
           .append(";\n\n");
     }
     int constants = descriptor.constants().size();
@@ -391,8 +398,31 @@ public final class InterpreterKernelGenerator {
    * KernelLoops.RECIPROCAL_MIN_ROWS} selected rows.
    */
   private static void reciprocalDivisor(StringBuilder out, PhysicalTypeId divisorType) {
-    String divisor = flatValue(divisorType, "divisor$");
     out.append("    final Operand divisor$ = operands[1];\n");
+    if (divisorType == PhysicalTypeId.INT128) {
+      // Two little-endian words, low first; read only when the reciprocal is used.
+      String row = "(((long) divisor$.base + divisor$.fixedRow) << 4)";
+      String low = "divisor$.data.get(NativeLayouts.LE_LONG, " + row + ")";
+      String high = "divisor$.data.get(NativeLayouts.LE_LONG, " + row + " + 8)";
+      out.append("    final boolean reciprocal$ =\n");
+      out.append(
+          "        divisor$.flat && selection.selectedCount() >="
+              + " KernelLoops.RECIPROCAL_MIN_ROWS;\n");
+      out.append("    final long magic$ =\n");
+      out.append("        reciprocal$ ? DivisorMagic.int128Reciprocal(")
+          .append(low)
+          .append(", ")
+          .append(high)
+          .append(") : 0L;\n");
+      out.append("    final int shift$ =\n");
+      out.append("        magic$ == 0L ? 0 : DivisorMagic.int128Shift(")
+          .append(low)
+          .append(", ")
+          .append(high)
+          .append(");\n");
+      return;
+    }
+    String divisor = flatValue(divisorType, "divisor$");
     out.append("    final long magic$ =\n");
     out.append(
         "        divisor$.flat && selection.selectedCount() >= KernelLoops.RECIPROCAL_MIN_ROWS\n");
@@ -493,7 +523,9 @@ public final class InterpreterKernelGenerator {
           .append(
               descriptor.total()
                   ? "ALL and BITMASK selections (total definition)"
-                  : "ALL selections without nulls (fallible definition)")
+                  : deferredCheck(descriptor)
+                      ? "ALL and BITMASK selections (fallible definition checked per word)"
+                      : "ALL selections without nulls (fallible definition)")
           .append("; ");
     }
     return loops
@@ -521,7 +553,7 @@ public final class InterpreterKernelGenerator {
       }
     }
     // Every dense loop reads the first operand unflat.
-    out.append("    if (!o0.flat\n        && KernelLoops.dense(selection, TOTAL")
+    out.append("    if (!o0.flat\n        && KernelLoops.dense(selection, EVERY_LANE")
         .append(suffix)
         .append(", ")
         .append(nulls)
@@ -720,7 +752,146 @@ public final class InterpreterKernelGenerator {
       out.append("      long valid$ = 0L;\n");
     }
     out.append("      long bits$ = 0L;\n");
+    boolean deferred = deferredCheck(descriptor);
+    int vectorOp = vectorArithmetic(descriptor);
+    boolean vector = vectorOp >= 0 && !flatness[0] && !flatness[1] && !reciprocal;
+    if (vector) {
+      vectorWord(out, vectorOp);
+    }
     out.append("      for (int position = lo; position < hi; position++) {\n");
+    out.append(
+        lane(
+            descriptor,
+            flatness,
+            reciprocal,
+            "        ",
+            deferred ? KernelEmitter.DEFERRED_CHECK : failureHandler()));
+    if (booleanResult) {
+      out.append("        bits$ |= (result ? 1L : 0L) << position;\n");
+    } else {
+      out.append("        values$.set(")
+          .append(layout(output))
+          .append(", (long) position")
+          .append(shift(output) == 0 ? "" : " << " + shift(output))
+          .append(", result);\n");
+    }
+    if (!propagate) {
+      out.append("        valid$ |= (valid ? 1L : 0L) << position;\n");
+    }
+    out.append("      }\n");
+    if (vector) {
+      out.append("      }\n");
+    }
+    if (deferred) {
+      // A failure recorded in this word may come from an unselected or null lane: re-run the
+      // selected valid lanes in position order, which raises the error the per-row loop raises.
+      out.append("      if (errors$.takeFailure()) {\n");
+      out.append("        long failing$ = selected$ & valid$;\n");
+      out.append("        while (failing$ != 0L) {\n");
+      out.append(
+          "          final int position = (w << 6) + Long.numberOfTrailingZeros(failing$);\n");
+      out.append("          failing$ &= failing$ - 1;\n");
+      out.append(lane(descriptor, flatness, reciprocal, "          ", failureHandler()));
+      out.append("        }\n");
+      out.append("      }\n");
+    }
+    out.append("      nulls$ |= selected$ & ~valid$;\n");
+    out.append("      kept$ =\n");
+    out.append("          KernelLoops.finishWord(\n");
+    out.append("              mode,\n");
+    out.append("              kept$,\n");
+    out.append("              w,\n");
+    out.append("              lo,\n");
+    out.append("              hi,\n");
+    out.append("              selected$,\n");
+    out.append("              bits$,\n");
+    out.append("              valid$,\n");
+    out.append("              ").append(booleanResult ? "values$" : "null").append(",\n");
+    out.append("              validity$,\n");
+    out.append("              survivors);\n");
+    out.append("    }\n");
+    out.append("    if (result$ && nulls$ != 0L) {\n");
+    out.append("      out.declareMayHaveNulls();\n");
+    out.append("    }\n");
+    out.append("    return kept$;\n");
+    out.append("  }\n\n");
+  }
+
+  /**
+   * Opens the vector flavor of a whole word for {@link #vectorArithmetic} kernels: when the flavor
+   * is enabled and the word's 64 rows lie inside the batch, {@code VectorArithmetic} computes every
+   * lane and an overflow lane records one failure, which the word's deferred re-run turns into the
+   * per-row error; otherwise the scalar lane loop that follows (closed by the caller) runs.
+   */
+  private static void vectorWord(StringBuilder out, int vectorOp) {
+    String op =
+        switch (vectorOp) {
+          case 0 -> "VectorArithmetic.ADD";
+          case 1 -> "VectorArithmetic.SUBTRACT";
+          default -> "VectorArithmetic.MULTIPLY";
+        };
+    String operands =
+        "d0, at0 + ((long) lo << 3), d1, at1 + ((long) lo << 3), values$, (long) lo << 3, " + op;
+    out.append("      if (VectorArithmetic.ENABLED && hi - lo == 64) {\n");
+    out.append("        if (VectorArithmetic.int64Word(").append(operands).append(") != 0L) {\n");
+    out.append("          errors$.fail();\n");
+    out.append("        }\n");
+    out.append("      } else {\n");
+  }
+
+  /**
+   * The {@code VectorArithmetic} operation code of a kernel with a vector flavor, or {@code -1}:
+   * {@code +}, {@code -} and {@code *} of two {@code INT64} columns (throw-free fallible
+   * definitions checked once per word), with the propagating null rule.
+   */
+  private static int vectorArithmetic(KernelDescriptor descriptor) {
+    if (!descriptor.definition().owner().equals("ArithmeticDefinitions")
+        || descriptor.inputTypes().size() != 2
+        || !descriptor.constants().isEmpty()
+        || descriptor.nullRule() != NullRule.PROPAGATE) {
+      return -1;
+    }
+    PhysicalTypeId type = descriptor.outputType();
+    if (descriptor.inputTypes().get(0) != type || descriptor.inputTypes().get(1) != type) {
+      return -1;
+    }
+    String method = descriptor.definition().method();
+    if (type == PhysicalTypeId.INT64 && deferredCheck(descriptor)) {
+      return switch (method) {
+        case "add" -> 0;
+        case "subtract" -> 1;
+        case "multiply" -> 2;
+        default -> -1;
+      };
+    }
+    return -1;
+  }
+
+  /**
+   * Whether a dense loop over a fallible kernel checks its error sink once per word rather than
+   * after every lane: the propagating null rule and throw-free bodies, so the loop may evaluate the
+   * definition on unselected and null lanes and discard their failures.
+   */
+  private static boolean deferredCheck(KernelDescriptor descriptor) {
+    return !descriptor.total()
+        && descriptor.throwFree()
+        && descriptor.nullRule() == NullRule.PROPAGATE;
+  }
+
+  /**
+   * One lane of a dense loop at {@code position}: reads the unflat operands, declares {@code
+   * result} and {@code valid}, and evaluates the definition, handling a failure with {@code
+   * onFailure}.
+   */
+  private static String lane(
+      KernelDescriptor descriptor,
+      boolean[] flatness,
+      boolean reciprocal,
+      String indent,
+      KernelEmitter.FailureHandler onFailure) {
+    StringBuilder out = new StringBuilder();
+    int arity = descriptor.inputTypes().size();
+    boolean propagate = descriptor.nullRule() == NullRule.PROPAGATE;
     List<String> arguments = new ArrayList<>();
     List<String> validities = new ArrayList<>();
     for (int i = 0; i < arity; i++) {
@@ -731,13 +902,15 @@ public final class InterpreterKernelGenerator {
         continue;
       }
       if (type == PhysicalTypeId.BOOL) {
-        out.append("        final boolean p")
+        out.append(indent)
+            .append("final boolean p")
             .append(i)
             .append(" = ((e")
             .append(i)
             .append(" >>> position) & 1L) != 0;\n");
       } else {
-        out.append("        final ")
+        out.append(indent)
+            .append("final ")
             .append(javaType(type))
             .append(" p")
             .append(i)
@@ -767,56 +940,17 @@ public final class InterpreterKernelGenerator {
       arguments.add("shift$");
       rendered = descriptor.reciprocalDivisorOverload();
     }
-    String resultType = resultType(output);
-    out.append("        ")
+    String resultType = resultType(descriptor.outputType());
+    out.append(indent)
         .append(resultType)
         .append(" result = ")
         .append(defaultValue(resultType))
         .append(";\n");
-    out.append("        boolean valid = false;\n");
+    out.append(indent).append("boolean valid = false;\n");
     out.append(
         KernelEmitter.render(
-            rendered,
-            arguments,
-            validities,
-            "result",
-            "valid",
-            "errors$",
-            "        ",
-            failureHandler()));
-    if (booleanResult) {
-      out.append("        bits$ |= (result ? 1L : 0L) << position;\n");
-    } else {
-      out.append("        values$.set(")
-          .append(layout(output))
-          .append(", (long) position")
-          .append(shift(output) == 0 ? "" : " << " + shift(output))
-          .append(", result);\n");
-    }
-    if (!propagate) {
-      out.append("        valid$ |= (valid ? 1L : 0L) << position;\n");
-    }
-    out.append("      }\n");
-    out.append("      nulls$ |= selected$ & ~valid$;\n");
-    out.append("      kept$ =\n");
-    out.append("          KernelLoops.finishWord(\n");
-    out.append("              mode,\n");
-    out.append("              kept$,\n");
-    out.append("              w,\n");
-    out.append("              lo,\n");
-    out.append("              hi,\n");
-    out.append("              selected$,\n");
-    out.append("              bits$,\n");
-    out.append("              valid$,\n");
-    out.append("              ").append(booleanResult ? "values$" : "null").append(",\n");
-    out.append("              validity$,\n");
-    out.append("              survivors);\n");
-    out.append("    }\n");
-    out.append("    if (result$ && nulls$ != 0L) {\n");
-    out.append("      out.declareMayHaveNulls();\n");
-    out.append("    }\n");
-    out.append("    return kept$;\n");
-    out.append("  }\n\n");
+            rendered, arguments, validities, "result", "valid", "errors$", indent, onFailure));
+    return out.toString();
   }
 
   /**

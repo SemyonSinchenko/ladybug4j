@@ -63,7 +63,7 @@ Optional matches SHALL execute as a first clause, as unnested legs, as correlate
 
 #### Scenario: No marked accumulate
 - **WHEN** a logical accumulate is built, and an unmarked optional accumulate over a node-table scan is mapped
-- **THEN** the accumulate holds only its accumulate type, its flat expressions, child, and schema, and mapping succeeds as for a regular accumulate
+- **THEN** the accumulate holds only its accumulate type, its flat expressions, child, its spread-rows flag, and schema, and mapping succeeds as for a regular accumulate
 
 ### Requirement: Multi-part plans execute on the existing operators
 A plan of several query parts SHALL map onto the existing physical operators only. A WITH boundary SHALL add a pipeline cut only where its part's plan has a sink (aggregate, distinct, order-by or top-k, or the build side of the join the next part adds). A plain carried projection, filter, multiplicity reducer, and limit SHALL stream in the pipeline of the operators below them, with no per-row or per-batch allocation beyond those operators' shells.
@@ -340,15 +340,19 @@ A `RECURSIVE_EXTEND` mapped from an extend marked with weighted walks SHALL stor
 - **THEN** the extend emits one row per distinct (source, destination, length) and the collected rows are exactly the multiplicity walk's rows, each as often as there are walks
 
 ### Requirement: Degree mode of a relationship scan
-A relationship scan in degree mode (the `DegreeCount` alternative, no adjacency, no scan predicates, no list splitting) SHALL emit, for each bound node of its input batch whose visible degree over the scan's tables is positive, one batch whose neighbour group holds one row and whose multiplicity is the input multiplicity times that degree, and SHALL emit nothing for a bound node of degree zero. It SHALL read the degrees of one batch's bound nodes with one ranged degree read when they are nodes of one table within a span of the scan's capacity, and node by node otherwise. A product of multiplicity and degree that overflows `long` SHALL fail with an arithmetic error, never wrap.
+A relationship scan in degree mode (the `DegreeCount` alternative, no adjacency, no scan predicates, no list splitting) SHALL emit, for each bound node of its input batch whose visible degree over the scan's tables is positive, one batch whose neighbour group holds one row and whose multiplicity is the input multiplicity times that degree, and SHALL emit nothing for a bound node of degree zero. It SHALL read the degrees of one batch's bound nodes with one ranged degree read when they are nodes of one table within a span of the scan's capacity, and node by node otherwise. A product of multiplicity and degree that overflows `long` SHALL fail with an arithmetic error, never wrap. A relationship scan in degree-column mode (the `DegreeColumn` alternative, under the same conditions, with an unflat or flat bound group not flattened by the scan) SHALL instead emit each input batch once: it SHALL write every selected bound node's degree into the degree slot of the bound group, narrow the bound group's selection, in position order, to the nodes of positive degree, skip a batch none of whose nodes has one, give the neighbour group one row, keep the input multiplicity, and restore the input selection before pulling the next batch.
 
 #### Scenario: Degrees weigh the aggregate
 - **WHEN** a degree-mode scan feeds an aggregate over bound-side values
 - **THEN** every aggregate counts each bound node as many times as it has visible neighbours, and nodes without neighbours contribute nothing
 
 #### Scenario: No object per bound node
-- **WHEN** a warmed degree-mode plan runs over a graph with four times the bound nodes at the same degree
+- **WHEN** a warmed degree-mode plan, and a warmed degree-column plan, runs over a graph with four times the bound nodes at the same degree
 - **THEN** the worker heap bytes of an execution do not grow with the extra bound nodes beyond the per-morsel constant, and every execution leases the same number of native owners
+
+#### Scenario: A degree column sums to the row count
+- **WHEN** a degree-column scan feeds a grouped count, rewritten as a sum of its degree slot, over bound nodes with and without neighbours, at 1 and 4 workers
+- **THEN** each group's count equals its count in the decoding plan, and a group whose bound nodes all have degree zero makes no row
 
 ### Requirement: Top-k boundary check at a flatten
 A top-k sink worker whose first key has the boundary pre-filter SHALL offer its boundary to the operators of its pipeline worker. A flatten with a top-k boundary key SHALL, for each input batch while a boundary is offered and set, keep only the batch's selected rows whose key orders at or before the boundary under the top-k's order of its first key (ties kept), flatten only those, skip a batch that keeps none, count the dropped rows as top-k boundary rejections of the flatten, and restore its input's selection unchanged. Without an offered or set boundary it SHALL flatten every row.

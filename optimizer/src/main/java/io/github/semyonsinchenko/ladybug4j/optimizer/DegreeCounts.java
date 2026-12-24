@@ -1,14 +1,23 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PathExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.VariableExpression;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative;
+import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.DegreeColumnCandidate;
 import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.DegreeCountCandidate;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -25,8 +34,18 @@ import java.util.Set;
  * marked extension emits one batch per bound node with that many as its multiplicity, which the
  * aggregate applies to every aggregate as it applies any batch multiplicity. Between the aggregate
  * and the extension only projections and filters are looked through.
+ *
+ * <p>When the aggregate has keys and every aggregate is a non-distinct {@code count(*)}, the
+ * extension instead writes each bound node's degree into an {@code INT64} column of the bound
+ * group, which it keeps unflat, and drops the bound nodes without neighbours; the aggregate sums
+ * that column as a 128-bit integer and a projection above casts each sum back to {@code INT64}
+ * under the count's name. A group's degree sum is its row count, so the cast cannot overflow. Full
+ * batches of bound nodes then reach the projections and the aggregate instead of one batch per
+ * bound node.
  */
 final class DegreeCounts implements OptimizerRule {
+
+  private static final FunctionRegistry REGISTRY = FunctionRegistry.builtIn();
 
   @Override
   public String name() {
@@ -45,6 +64,10 @@ final class DegreeCounts implements OptimizerRule {
 
   private static LogicalOperator mark(LogicalOperator operator, RuleContext context) {
     if (operator instanceof Aggregate aggregate) {
+      LogicalOperator column = degreeColumn(aggregate, context);
+      if (column != null) {
+        return column;
+      }
       Set<String> read = new HashSet<>();
       collect(aggregate.keys(), read);
       collect(aggregate.payloads(), read);
@@ -91,6 +114,120 @@ final class DegreeCounts implements OptimizerRule {
   }
 
   /**
+   * The degree-column form of {@code aggregate} when every aggregate is a non-distinct {@code
+   * count(*)} and an extension below qualifies, else {@code null}.
+   */
+  private static LogicalOperator degreeColumn(Aggregate aggregate, RuleContext context) {
+    // Without keys an empty input still makes one row, whose sum would be null where the count is
+    // zero; with keys every group holds a bound node of positive degree.
+    if (aggregate.aggregates().isEmpty() || aggregate.keys().isEmpty()) {
+      return null;
+    }
+    for (AggregateFunctionExpression function : aggregate.aggregates()) {
+      if (function.distinct()
+          || AggregateKind.of(function.overload()) != AggregateKind.COUNT_STAR) {
+        return null;
+      }
+    }
+    Set<String> read = new HashSet<>();
+    collect(aggregate.keys(), read);
+    collect(aggregate.payloads(), read);
+    Extend extend = qualifyingExtend(aggregate.child(), read);
+    if (extend == null) {
+      return null;
+    }
+    VariableExpression degree =
+        VariableExpression.derived(
+            extend.rel().uniqueName() + "#degree",
+            "degree(" + extend.rel().variableName() + ")",
+            LogicalType.of(LogicalTypeId.INT64),
+            extend.rel());
+    LogicalOperator input = withDegreeColumn(aggregate.child(), extend, degree, context);
+    FunctionOverload sum = sumOverload();
+    List<AggregateFunctionExpression> sums = new ArrayList<>();
+    List<BoundExpression> outputs = new ArrayList<>(aggregate.keys());
+    outputs.addAll(aggregate.payloads());
+    for (AggregateFunctionExpression function : aggregate.aggregates()) {
+      AggregateFunctionExpression summed =
+          function.rebound(function.uniqueName() + "#degrees", sum, List.of(degree));
+      sums.add(summed);
+      outputs.add(
+          ScalarFunctionExpression.castOf(
+              summed,
+              REGISTRY.integerCast(summed.type().id(), LogicalTypeId.INT64).orElseThrow(),
+              LogicalType.of(LogicalTypeId.INT64),
+              function.uniqueName()));
+    }
+    context.reason(Describe.operator(extend) + ": degree column");
+    Aggregate summedAggregate =
+        new Aggregate(
+            aggregate.keys(), aggregate.payloads(), sums, input, aggregate.alternatives(), null);
+    return new LogicalOperator.Projection(outputs, summedAggregate);
+  }
+
+  /** The non-distinct {@code SUM} over {@code INT64}. */
+  private static FunctionOverload sumOverload() {
+    for (FunctionOverload overload : REGISTRY.lookup("SUM").orElseThrow().overloads()) {
+      if (!overload.distinct() && overload.parameterTypes().equals(List.of(LogicalTypeId.INT64))) {
+        return overload;
+      }
+    }
+    throw new IllegalStateException("no SUM over INT64");
+  }
+
+  /**
+   * The extension reached from {@code operator} through projections and filters whose expressions,
+   * with {@code read}, read neither its neighbour nor its relationship, or {@code null}.
+   */
+  private static Extend qualifyingExtend(LogicalOperator operator, Set<String> read) {
+    if (operator instanceof LogicalOperator.Projection projection) {
+      Set<String> more = new HashSet<>(read);
+      collect(projection.expressions(), more);
+      return qualifyingExtend(projection.child(), more);
+    }
+    if (operator instanceof LogicalOperator.Filter filter) {
+      Set<String> more = new HashSet<>(read);
+      collect(filter.predicate(), more);
+      return qualifyingExtend(filter.child(), more);
+    }
+    return operator instanceof Extend extend && countsDegrees(extend, read) ? extend : null;
+  }
+
+  /**
+   * {@code operator} with {@code extend} writing {@code degree} and every projection on the way
+   * passing it on.
+   */
+  private static LogicalOperator withDegreeColumn(
+      LogicalOperator operator, Extend extend, BoundExpression degree, RuleContext context) {
+    if (operator instanceof LogicalOperator.Projection projection) {
+      List<BoundExpression> expressions = new ArrayList<>(projection.expressions());
+      expressions.add(degree);
+      return new LogicalOperator.Projection(
+          expressions, withDegreeColumn(projection.child(), extend, degree, context));
+    }
+    if (operator instanceof LogicalOperator.Filter filter) {
+      return filter.withChildren(
+          List.of(withDegreeColumn(filter.child(), extend, degree, context)));
+    }
+    if (operator != extend) {
+      throw new IllegalStateException("degree column path lost its extension");
+    }
+    List<PhysicalAlternative> alternatives = new ArrayList<>(extend.alternatives());
+    alternatives.add(new DegreeColumnCandidate(degree));
+    return new Extend(
+        extend.boundNode(),
+        extend.nbrNode(),
+        extend.rel(),
+        extend.direction(),
+        extend.extendFromSource(),
+        extend.properties(),
+        extend.pushedPredicates(),
+        mark(extend.child(), context),
+        alternatives,
+        null);
+  }
+
+  /**
    * Whether {@code extend} reads nothing of its neighbour or relationship and nothing above does.
    */
   private static boolean countsDegrees(Extend extend, Set<String> read) {
@@ -98,7 +235,11 @@ final class DegreeCounts implements OptimizerRule {
         && extend.pushedPredicates().isEmpty()
         && !read.contains(extend.nbrNode().uniqueName())
         && !read.contains(extend.rel().uniqueName())
-        && extend.alternatives().stream().noneMatch(DegreeCountCandidate.class::isInstance);
+        && extend.alternatives().stream()
+            .noneMatch(
+                alternative ->
+                    alternative instanceof DegreeCountCandidate
+                        || alternative instanceof DegreeColumnCandidate);
   }
 
   private static LogicalOperator withChildren(LogicalOperator operator, RuleContext context) {

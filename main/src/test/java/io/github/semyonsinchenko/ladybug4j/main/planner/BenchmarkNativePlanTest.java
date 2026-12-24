@@ -84,6 +84,12 @@ class BenchmarkNativePlanTest {
    */
   private static final Set<String> OUTSIDE_LOOKUP_SCOPE = Set.of("q30");
 
+  /**
+   * Recorded shapes whose whole plan the JVM-specific count-chain rewrite replaces (a keyless count
+   * of a chain whose ends must differ); their join shape is compared with that rewrite left out.
+   */
+  private static final Set<String> COUNT_CHAIN_SHAPES = Set.of("lsqb-q6");
+
   /** Recorded shapes whose native enumeration truncates, checked for their property instead. */
   private static final Set<String> TRUNCATED_SHAPES = Set.of("lsqb-q3");
 
@@ -209,6 +215,9 @@ class BenchmarkNativePlanTest {
       BoundStatement statement = database.bind(query);
       PlannerStatistics statistics = database.collector.collect(statement);
       PassSequence passes = PassSequence.nativeOrder().replace("ExistenceRewriter", IDENTITY);
+      if (COUNT_CHAIN_SHAPES.contains(name)) {
+        passes = passes.replace("CountRelTableOptimizer", IDENTITY);
+      }
       LogicalPlan chosen =
           Optimizer.optimize(statement, Optional.of(statistics), statistics.snapshotId(), passes)
               .plan();

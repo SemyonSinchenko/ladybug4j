@@ -506,6 +506,22 @@ class SchedulerHandOffsTest {
         NodeScanMorsels.plan(List.of(new SizedTable(smallRows)), 4, true).morselCount());
   }
 
+  /**
+   * One thread keeps one morsel per node group with or without splitting every table: a table of
+   * one partial node group stays one morsel, where four threads split it.
+   */
+  @Test
+  void oneThreadDoesNotSplitNodeGroups() {
+    int rows = 100_000;
+    for (boolean splitEveryTable : new boolean[] {false, true}) {
+      NodeScanMorsels morsels =
+          NodeScanMorsels.plan(List.of(new SizedTable(rows)), 1, splitEveryTable);
+      assertEquals(1, morsels.morselCount(), "split every table: " + splitEveryTable);
+      assertEquals(rows, morsels.rows());
+    }
+    assertTrue(NodeScanMorsels.plan(List.of(new SizedTable(rows)), 4, true).morselCount() > 1);
+  }
+
   @Test
   void aCountedRootRunsFewerWorkersAndAHandOffOfTheirSize() {
     ResultHandOff<Object> handOff = new ResultHandOff<>(4);

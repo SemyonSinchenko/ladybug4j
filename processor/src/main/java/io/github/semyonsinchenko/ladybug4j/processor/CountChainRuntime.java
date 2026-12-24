@@ -396,6 +396,263 @@ final class CountChainRuntime {
   }
 
   /**
+   * The paths along {@code hops} whose node 0 and node {@code span} (two or three) are the same row
+   * of one node table: the term a chain count subtracts for an inequality of those two nodes. With
+   * {@code W[w]} the paths of the hops after {@code span} from {@code w} (1 without such hops),
+   * every middle row {@code (n1, n_{span-1})} (for a span of two, {@code n1} itself) contributes
+   * {@code Σ_w m_first(n1, w) * m_last(n_{span-1}, w) * W[w]}, where {@code m} counts visible rows,
+   * parallel ones included. The first hop's rows are copied grouped by {@code n1} (a transpose of
+   * its copy), the last closing hop's by {@code n2} for a span of three; the middle hop is scanned
+   * by morsels of {@code n1} offsets, each job marking {@code n1}'s rows in its own stamp array
+   * over the end table: a version and {@code m_first(n1, w) * W[w]} per row {@code w}.
+   */
+  long equalEndsCount(List<Hop> hops, int span) {
+    if (span != 2 && span != 3) {
+      throw new IllegalArgumentException("an equal-ends count closes two or three hops");
+    }
+    Hop middle = hops.get(1);
+    long middleSize = middle.from().cardinality();
+    long endSize = hops.getFirst().from().cardinality();
+    long morsels = (middleSize + capacity - 1) / capacity;
+    if (morsels == 0 || endSize == 0) {
+      return 0;
+    }
+    ScratchBuffers.Allocation weights =
+        span < hops.size() ? suffixCounts(hops.subList(span, hops.size())) : null;
+    try (Adjacency firstByMiddle = transposed(hops.getFirst());
+        Adjacency lastRows = span == 3 ? adjacency(hops.get(2)) : null) {
+      MemorySegment w = weights == null ? null : weights.segment();
+      int jobs = (int) Math.min(runner.slots(), morsels);
+      AtomicLong cursor = new AtomicLong();
+      long[] totals = new long[jobs];
+      run(
+          morsels,
+          jobs,
+          slot ->
+              totals[slot] =
+                  equalEndsJob(
+                      slot,
+                      middle,
+                      cursor,
+                      morsels,
+                      middleSize,
+                      firstByMiddle,
+                      lastRows,
+                      w,
+                      endSize));
+      long total = 0;
+      for (long partial : totals) {
+        total = add(total, partial);
+      }
+      return total;
+    } finally {
+      release(weights);
+    }
+  }
+
+  private long equalEndsJob(
+      int slot,
+      Hop middle,
+      AtomicLong cursor,
+      long morsels,
+      long middleSize,
+      Adjacency firstByMiddle,
+      Adjacency lastRows,
+      MemorySegment weights,
+      long endSize) {
+    WorkerContext worker = runner.worker(slot);
+    ScratchBuffers.Allocation stamps =
+        ScratchBuffers.allocate(
+            Math.multiplyExact(endSize, 16L), worker.governor(), runner.execution().queryScope());
+    try {
+      return equalEndsMorsels(
+          slot,
+          middle,
+          cursor,
+          morsels,
+          middleSize,
+          firstByMiddle,
+          lastRows,
+          weights,
+          stamps.segment());
+    } finally {
+      release(stamps);
+    }
+  }
+
+  private long equalEndsMorsels(
+      int slot,
+      Hop middle,
+      AtomicLong cursor,
+      long morsels,
+      long middleSize,
+      Adjacency firstByMiddle,
+      Adjacency lastRows,
+      MemorySegment weights,
+      MemorySegment stamps) {
+    SlotScan scan = slotScan(slot, middle);
+    final MemorySegment boundOffsets = scan.boundOffsets;
+    final long toSize = middle.to().cardinality();
+    long total = 0;
+    long stamped = -1;
+    long morsel;
+    while ((morsel = cursor.getAndIncrement()) < morsels) {
+      if (runner.control(slot).stopRequested()) {
+        return 0;
+      }
+      long start = morsel * capacity;
+      int count = (int) Math.min(capacity, middleSize - start);
+      for (int i = 0; i < count; i++) {
+        boundOffsets.setAtIndex(LE_LONG, i, start + i);
+      }
+      scan.bound.selectAll(count);
+      scan.bound.vector(0).setBaseAndCount(0, count);
+      scan.scan.init(scan.bound.vector(0));
+      while (scan.scan.next(scan.neighbours) >= 0) {
+        if (runner.control(slot).stopRequested()) {
+          return 0;
+        }
+        PackedChildSlices slices = scan.neighbours.state().packedSlices();
+        final MemorySegment targets = scan.neighbours.vector(0).idOffsetData();
+        int parents = slices.parentCount();
+        for (int p = 0; p < parents; p++) {
+          long n1 = start + slices.parentPosition(p);
+          // A parent's rows may continue in the next batch; parents come in offset order.
+          if (n1 != stamped) {
+            stampEnds(firstByMiddle, n1, weights, stamps);
+            stamped = n1;
+          }
+          long begin = slices.parentChildStart(p);
+          long end = begin + slices.parentChildCount(p);
+          for (long r = begin; r < end; r++) {
+            long w = targets.getAtIndex(LE_LONG, r);
+            if (Long.compareUnsigned(w, toSize) >= 0) {
+              throw outOfRange(middle, w, toSize);
+            }
+            total =
+                lastRows == null
+                    ? add(total, stampedPaths(stamps, w, n1 + 1))
+                    : add(total, sharedEnds(lastRows, w, stamps, n1 + 1));
+          }
+        }
+      }
+    }
+    return total;
+  }
+
+  /**
+   * Marks the end rows {@code w} of {@code n1} with version {@code n1 + 1} and the sum of {@code
+   * W[w]} over {@code n1}'s rows to {@code w} (1 each without weights).
+   */
+  private static void stampEnds(
+      Adjacency byMiddle, long n1, MemorySegment weights, MemorySegment stamps) {
+    final MemorySegment targets = byMiddle.targets();
+    final long version = n1 + 1;
+    long end = byMiddle.starts().getAtIndex(LE_LONG, n1 + 1);
+    long sign = 0;
+    for (long i = byMiddle.starts().getAtIndex(LE_LONG, n1); i < end; i++) {
+      long w = targets.getAtIndex(LE_LONG, i);
+      long weight = weights == null ? 1L : weights.getAtIndex(LE_LONG, w);
+      long paths =
+          stamps.getAtIndex(LE_LONG, 2 * w) == version
+              ? stamps.getAtIndex(LE_LONG, 2 * w + 1) + weight
+              : weight;
+      sign |= paths;
+      stamps.setAtIndex(LE_LONG, 2 * w, version);
+      stamps.setAtIndex(LE_LONG, 2 * w + 1, paths);
+    }
+    if (sign < 0) {
+      throw new AggregateOverflowException("count overflow: equal-end paths exceed INT64");
+    }
+  }
+
+  private static long stampedPaths(MemorySegment stamps, long w, long version) {
+    return stamps.getAtIndex(LE_LONG, 2 * w) == version ? stamps.getAtIndex(LE_LONG, 2 * w + 1) : 0;
+  }
+
+  /** The stamped paths summed over the closing hop's rows {@code (n2, x)}. */
+  private static long sharedEnds(Adjacency lastRows, long n2, MemorySegment stamps, long version) {
+    final MemorySegment targets = lastRows.targets();
+    long end = lastRows.starts().getAtIndex(LE_LONG, n2 + 1);
+    long sum = 0;
+    long sign = 0;
+    for (long i = lastRows.starts().getAtIndex(LE_LONG, n2); i < end; i++) {
+      long x = targets.getAtIndex(LE_LONG, i);
+      if (stamps.getAtIndex(LE_LONG, 2 * x) == version) {
+        sum += stamps.getAtIndex(LE_LONG, 2 * x + 1);
+        sign |= sum;
+      }
+    }
+    if (sign < 0) {
+      throw new AggregateOverflowException("count overflow: equal-end paths exceed INT64");
+    }
+    return sum;
+  }
+
+  /**
+   * The rows of {@code hop} grouped by their to-node: a CSR over the to-table whose lists hold
+   * from-table offsets, built by a counting transpose of {@link #adjacency}'s copy, which it
+   * releases. Needs only the hop's own stored direction.
+   */
+  Adjacency transposed(Hop hop) {
+    long size = hop.to().cardinality();
+    try (Adjacency rows = adjacency(hop)) {
+      long fromSize = hop.from().cardinality();
+      long edges = rows.starts().getAtIndex(LE_LONG, fromSize);
+      ScratchBuffers.Allocation offsets = null;
+      ScratchBuffers.Allocation neighbours = null;
+      try {
+        offsets = ScratchBuffers.allocate(Math.multiplyExact(size + 1, 8L), governor, scope);
+        neighbours =
+            ScratchBuffers.allocate(Math.multiplyExact(Math.max(edges, 1), 8L), governor, scope);
+        transpose(rows, fromSize, size, edges, offsets.segment(), neighbours.segment());
+        Adjacency transposed = new Adjacency(offsets, neighbours);
+        offsets = null;
+        neighbours = null;
+        return transposed;
+      } finally {
+        release(neighbours);
+        release(offsets);
+      }
+    }
+  }
+
+  private void transpose(
+      Adjacency rows,
+      long fromSize,
+      long size,
+      long edges,
+      MemorySegment starts,
+      MemorySegment targets) {
+    final MemorySegment sourceStarts = rows.starts();
+    final MemorySegment sourceTargets = rows.targets();
+    checkStop();
+    for (long i = 0; i < edges; i++) {
+      long w = sourceTargets.getAtIndex(LE_LONG, i);
+      starts.setAtIndex(LE_LONG, w + 1, starts.getAtIndex(LE_LONG, w + 1) + 1);
+    }
+    for (long w = 0; w < size; w++) {
+      starts.setAtIndex(
+          LE_LONG, w + 1, starts.getAtIndex(LE_LONG, w + 1) + starts.getAtIndex(LE_LONG, w));
+    }
+    checkStop();
+    // Fill through starts[w] as a cursor, then shift the advanced cursors back by one list.
+    for (long v = 0; v < fromSize; v++) {
+      long end = sourceStarts.getAtIndex(LE_LONG, v + 1);
+      for (long i = sourceStarts.getAtIndex(LE_LONG, v); i < end; i++) {
+        long w = sourceTargets.getAtIndex(LE_LONG, i);
+        long position = starts.getAtIndex(LE_LONG, w);
+        targets.setAtIndex(LE_LONG, position, v);
+        starts.setAtIndex(LE_LONG, w, position + 1);
+      }
+    }
+    for (long w = size; w > 0; w--) {
+      starts.setAtIndex(LE_LONG, w, starts.getAtIndex(LE_LONG, w - 1));
+    }
+    starts.setAtIndex(LE_LONG, 0, 0L);
+  }
+
+  /**
    * A copy of the rows of {@code hop}, a hop from a table to itself, as a CSR over the from-table:
    * {@code offsets} holds {@code n + 1} prefix offsets and {@code neighbours} the target offsets of
    * each from-node in scan order, without deduplication. Built through slot 0, by the coordinator
@@ -484,15 +741,30 @@ final class CountChainRuntime {
   }
 
   /** A leased CSR copy: prefix {@code offsets} and {@code neighbours}; see {@link #adjacency}. */
-  record Adjacency(ScratchBuffers.Allocation offsets, ScratchBuffers.Allocation neighbours)
-      implements AutoCloseable {
+  /**
+   * A CSR copy: list starts and list targets. The two segments are taken from their leases once, at
+   * construction, because {@code segment()} synchronizes on the lease owner and every worker reads
+   * the lists per row; they stay valid until {@link #close} releases the leases.
+   */
+  static final class Adjacency implements AutoCloseable {
+    private final ScratchBuffers.Allocation offsets;
+    private final ScratchBuffers.Allocation neighbours;
+    private final MemorySegment starts;
+    private final MemorySegment targets;
+
+    Adjacency(ScratchBuffers.Allocation offsets, ScratchBuffers.Allocation neighbours) {
+      this.offsets = offsets;
+      this.neighbours = neighbours;
+      this.starts = offsets.segment();
+      this.targets = neighbours.segment();
+    }
 
     MemorySegment starts() {
-      return offsets.segment();
+      return starts;
     }
 
     MemorySegment targets() {
-      return neighbours.segment();
+      return targets;
     }
 
     @Override

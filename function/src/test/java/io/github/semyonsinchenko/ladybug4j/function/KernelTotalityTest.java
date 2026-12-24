@@ -75,6 +75,7 @@ class KernelTotalityTest {
                 "",
                 "left + right",
                 true,
+                true,
                 true));
   }
 

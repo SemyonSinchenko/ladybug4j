@@ -207,7 +207,7 @@ public sealed interface LogicalOperator {
       schema =
           checked(
               schema,
-              OperatorSchemas.extend(child.schema(), boundNode, nbrNode, properties),
+              OperatorSchemas.extend(child.schema(), boundNode, nbrNode, properties, alternatives),
               LogicalOperatorType.EXTEND);
     }
 
@@ -1843,12 +1843,16 @@ public sealed interface LogicalOperator {
 
   /**
    * Native {@code LogicalAccumulate} without a mark: materializes its child, the probe side of a
-   * probe-to-build SIP join, and keeps every in-scope expression.
+   * probe-to-build SIP join, and keeps every in-scope expression. With {@code spreadRows} (beyond
+   * native, opt-in rule {@code SpreadFanOut}) the child is a fan-out from a one-row seed whose rows
+   * are all flat, and the scan above hands its rows out in slices of single rows across every
+   * worker instead of by the expanding-work rule.
    */
   record Accumulate(
       AccumulateType accumulateType,
       List<BoundExpression> flatExpressions,
       LogicalOperator child,
+      boolean spreadRows,
       Schema schema)
       implements LogicalOperator {
 
@@ -1862,7 +1866,7 @@ public sealed interface LogicalOperator {
     }
 
     public Accumulate(AccumulateType accumulateType, LogicalOperator child) {
-      this(accumulateType, List.of(), child, null);
+      this(accumulateType, List.of(), child, false, null);
     }
 
     /**
@@ -1875,7 +1879,13 @@ public sealed interface LogicalOperator {
         AccumulateType accumulateType,
         List<BoundExpression> flatExpressions,
         LogicalOperator child) {
-      this(accumulateType, flatExpressions, child, null);
+      this(accumulateType, flatExpressions, child, false, null);
+    }
+
+    /** A regular accumulate of {@code child} whose rows spread across workers. */
+    public static Accumulate spreading(
+        List<BoundExpression> flatExpressions, LogicalOperator child) {
+      return new Accumulate(AccumulateType.REGULAR, flatExpressions, child, true, null);
     }
 
     @Override
@@ -1893,12 +1903,12 @@ public sealed interface LogicalOperator {
       if (sameChildren(children(), children)) {
         return this;
       }
-      return new Accumulate(accumulateType, flatExpressions, children.getFirst());
+      return new Accumulate(accumulateType, flatExpressions, children.getFirst(), spreadRows, null);
     }
 
     @Override
     public String printExpressions() {
-      return "";
+      return spreadRows ? "spread rows" : "";
     }
   }
 
@@ -2034,6 +2044,12 @@ public sealed interface LogicalOperator {
    * node an earlier hop reached. A chain has {@code fromNodes} {@code 0, 1, ..., n - 1}. An {@code
    * optional} hop (an {@code OPTIONAL MATCH} of one relationship) ends at a leaf and counts at
    * least one row per from-node; a chain has none.
+   *
+   * <p>A linear chain may absorb one conjunct {@code NOT_EQUALS(a._ID, b._ID)} (Ladybug4j only)
+   * where {@code a} is {@code nodes.get(0)} and {@code b} is {@code nodes.get(span)} for a {@link
+   * #unequalEndsSpan} of two or three, both of one table: {@code absorbedPredicates} then holds it,
+   * and the count is the chain count minus the paths in which the two are the same row. Otherwise
+   * {@code absorbedPredicates} is empty.
    */
   record CountExtendChain(
       List<CountChainHop> hops,
@@ -2041,6 +2057,7 @@ public sealed interface LogicalOperator {
       List<NodeExpression> nodes,
       List<Integer> fromNodes,
       List<Boolean> optional,
+      List<BoundExpression> absorbedPredicates,
       AggregateFunctionExpression countExpression,
       Schema schema)
       implements LogicalOperator {
@@ -2051,6 +2068,7 @@ public sealed interface LogicalOperator {
       nodes = List.copyOf(nodes);
       fromNodes = List.copyOf(fromNodes);
       optional = List.copyOf(optional);
+      absorbedPredicates = List.copyOf(absorbedPredicates);
       Objects.requireNonNull(countExpression, "countExpression");
       if (hops.size() < 2
           || rels.size() != hops.size()
@@ -2062,6 +2080,22 @@ public sealed interface LogicalOperator {
                 + " hop, and one more node than hops");
       }
       requireTree(hops, fromNodes, "COUNT_EXTEND_CHAIN");
+      if (!absorbedPredicates.isEmpty()) {
+        for (int k = 0; k < hops.size(); k++) {
+          if (fromNodes.get(k) != k || optional.get(k)) {
+            throw new PlannerInvariantException(
+                "COUNT_EXTEND_CHAIN absorbs an end-node inequality only for a linear chain");
+          }
+        }
+        int span = unequalEndsSpan(absorbedPredicates, nodes);
+        if (absorbedPredicates.size() != 1
+            || (span != 2 && span != 3)
+            || hops.getFirst().fromTableId() != hops.get(span - 1).toTableId()) {
+          throw new PlannerInvariantException(
+              "COUNT_EXTEND_CHAIN absorbs one internal-ID inequality of its first node and the"
+                  + " node two or three hops on, of the same table");
+        }
+      }
       for (int k = 0; k < hops.size(); k++) {
         if (optional.get(k) && fromNodes.contains(k + 1)) {
           throw new PlannerInvariantException(
@@ -2081,14 +2115,66 @@ public sealed interface LogicalOperator {
         List<RelExpression> rels,
         List<NodeExpression> nodes,
         AggregateFunctionExpression countExpression) {
+      this(hops, rels, nodes, List.of(), countExpression);
+    }
+
+    /**
+     * A linear chain that absorbs {@code absorbedPredicates}: empty, or the one end-node
+     * inequality.
+     */
+    public CountExtendChain(
+        List<CountChainHop> hops,
+        List<RelExpression> rels,
+        List<NodeExpression> nodes,
+        List<BoundExpression> absorbedPredicates,
+        AggregateFunctionExpression countExpression) {
       this(
           hops,
           rels,
           nodes,
           chainFromNodes(hops.size()),
           java.util.Collections.nCopies(hops.size(), false),
+          absorbedPredicates,
           countExpression,
           null);
+    }
+
+    /** Whether the count subtracts the paths whose end nodes are the same row. */
+    public boolean unequalEnds() {
+      return !absorbedPredicates.isEmpty();
+    }
+
+    /**
+     * The index in {@code nodes} of the node the absorbed inequality compares with the first node,
+     * 0 without one.
+     */
+    public int unequalEndsSpan() {
+      return unequalEndsSpan(absorbedPredicates, nodes);
+    }
+
+    private static int unequalEndsSpan(
+        List<BoundExpression> absorbedPredicates, List<NodeExpression> nodes) {
+      if (absorbedPredicates.isEmpty()) {
+        return 0;
+      }
+      BoundExpression inequality = absorbedPredicates.getFirst();
+      if (inequality.children().size() != 2
+          || !(inequality.children().get(0) instanceof PropertyExpression a)
+          || !(inequality.children().get(1) instanceof PropertyExpression b)) {
+        return -1;
+      }
+      String first = nodes.getFirst().uniqueName();
+      if (!first.equals(a.variableUniqueName()) && !first.equals(b.variableUniqueName())) {
+        return -1;
+      }
+      String other =
+          first.equals(a.variableUniqueName()) ? b.variableUniqueName() : a.variableUniqueName();
+      for (int k = 1; k < nodes.size(); k++) {
+        if (nodes.get(k).uniqueName().equals(other)) {
+          return k;
+        }
+      }
+      return -1;
     }
 
     /**
@@ -2101,7 +2187,7 @@ public sealed interface LogicalOperator {
         List<Integer> fromNodes,
         List<Boolean> optional,
         AggregateFunctionExpression countExpression) {
-      this(hops, rels, nodes, fromNodes, optional, countExpression, null);
+      this(hops, rels, nodes, fromNodes, optional, List.of(), countExpression, null);
     }
 
     /** Whether hop {@code k} starts at node {@code k} for every hop and no hop is optional. */

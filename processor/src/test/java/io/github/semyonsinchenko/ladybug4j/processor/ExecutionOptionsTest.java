@@ -82,8 +82,8 @@ class ExecutionOptionsTest {
     assertEquals(1 << 16, options.withVectorCapacity(1 << 16).vectorCapacity());
     assertEquals(3, options.withVectorCapacity(4096).withRowsPerWorker(3).rowsPerWorker());
     assertEquals(4096, options.withVectorCapacity(4096).withRowsPerWorker(3).vectorCapacity());
-    assertEquals(false, ExecutionOptions.withThreads(3).splitEveryNodeTable());
-    assertEquals(true, options.withSplitEveryNodeTable(true).splitEveryNodeTable());
+    assertEquals(true, ExecutionOptions.withThreads(3).splitEveryNodeTable());
+    assertEquals(false, options.withSplitEveryNodeTable(false).splitEveryNodeTable());
     assertEquals(3, options.withRowsPerWorker(3).withSplitEveryNodeTable(true).rowsPerWorker());
     for (int capacity : new int[] {0, 512, 1025, 3000, 1 << 17}) {
       IllegalArgumentException failure =

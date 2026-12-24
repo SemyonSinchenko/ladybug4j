@@ -1,0 +1,144 @@
+{
+  "schema": "ladybug4j.matrix-plan/1",
+  "name": "gate-081-100-c3",
+  "description": "Changes 081-100, third run on one host (AWS c7i host C): the tree with every change merged (head). 087: node scans split every node table by default when they run more than one thread; scenario medium (22 queries) and LDBC SF1 regression (30 queries) at 4 workers, default against scheduler.splitEveryNodeTable=false, with a default noise twin. 081: the vector arithmetic flavor of the interpreter dense loops (on with 512-bit vector species): scenario arithmetic and fuse queries, interpreted at 1 worker, head and base (the same cells ran on this host in gate-081-100-c2 without the flavor), and head with -XX:MaxVectorSize=32 (flavor off, an indicator only: it narrows every vector loop). Two rounds interleaved (low-usage session). Extra: JMH smoke of Int128ConstantDivisorBenchmark (083 after the one-word remainder path) and ArithmeticFlavorBenchmark.",
+  "rounds": 2,
+  "windows": {
+    "warmupMin": "10s",
+    "warmupMax": "40s",
+    "runs": 10,
+    "measureMin": "4s",
+    "measureMax": "40s",
+    "forkTimeout": "1800s"
+  },
+  "trees": {
+    "head": ".",
+    "base": "../l4j-base81"
+  },
+  "workloads": {
+    "sc": {
+      "dataset": "scenario-medium",
+      "queries": "benchmark/harness/workload/scenario/scenario.queries.json",
+      "select": [
+        "node-int128-filter",
+        "node-int128-div",
+        "node-decimal",
+        "node-int128-sum",
+        "fuse-partial-regex",
+        "str-regex",
+        "node-zone-cast-int32-none",
+        "node-zone-cast-decimal-none",
+        "node-project",
+        "node-bool",
+        "node-deep-int",
+        "node-double",
+        "node-pass-90",
+        "node-pass-50",
+        "node-pass-10",
+        "node-pass-01",
+        "fuse-repeated-call",
+        "edge-aml-math",
+        "str-contains-unique",
+        "str-prefix-unique",
+        "str-eq-utf8",
+        "str-lower-utf8"
+      ]
+    },
+    "ldbc": {
+      "dataset": "ldbc-snb-sf1",
+      "queries": "benchmark/harness/workload/ldbc-regression.queries.json"
+    },
+    "arith": {
+      "dataset": "scenario-medium",
+      "queries": "benchmark/harness/workload/scenario/scenario.queries.json",
+      "select": [
+        "node-double",
+        "node-deep-int",
+        "node-int128-sum",
+        "edge-aml-math",
+        "fuse-repeated-call",
+        "fuse-partial-regex"
+      ]
+    }
+  },
+  "cells": [
+    {
+      "workload": "sc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 4,
+      "cpus": "2-6"
+    },
+    {
+      "workload": "sc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 4,
+      "cpus": "2-6",
+      "label": "nosplit",
+      "engineOptions": {
+        "scheduler.splitEveryNodeTable": "false"
+      }
+    },
+    {
+      "workload": "sc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 4,
+      "cpus": "2-6",
+      "label": "noise"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 4,
+      "cpus": "2-6"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 4,
+      "cpus": "2-6",
+      "label": "nosplit",
+      "engineOptions": {
+        "scheduler.splitEveryNodeTable": "false"
+      }
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 4,
+      "cpus": "2-6",
+      "label": "noise"
+    },
+    {
+      "workload": "arith",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "arith",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "arith",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "mvs32",
+      "jvmArgs": [
+        "-XX:MaxVectorSize=32"
+      ]
+    }
+  ]
+}

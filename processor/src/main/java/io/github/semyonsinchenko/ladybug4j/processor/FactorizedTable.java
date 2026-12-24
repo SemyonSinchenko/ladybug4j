@@ -253,6 +253,14 @@ final class FactorizedTable implements AutoCloseable {
     return copied;
   }
 
+  /** Records the appended bytes the buffers still hold back; see {@link RowBuffer#flushCopies}. */
+  void flushCopies() {
+    tuples.flushCopies();
+    for (RowBuffer list : lists) {
+      list.flushCopies();
+    }
+  }
+
   MemoryScope scope() {
     return tuples.scope();
   }

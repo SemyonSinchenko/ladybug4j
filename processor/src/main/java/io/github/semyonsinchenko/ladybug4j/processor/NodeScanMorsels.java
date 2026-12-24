@@ -66,7 +66,7 @@ final class NodeScanMorsels implements OperatorSharedState {
     for (int t = 0; t < tables.size(); t++) {
       NodeTableSource table = tables.get(t);
       int groups = table.numNodeGroups();
-      if (groups > 0 && (groups < maxThreads || splitEveryTable)) {
+      if (groups > 0 && (groups < maxThreads || (splitEveryTable && maxThreads > 1))) {
         long totalRows = 0;
         for (int g = 0; g < groups; g++) {
           totalRows += table.numRowsInNodeGroup(g);

@@ -29,7 +29,8 @@ public final class OptimizerRules {
           new DistinctRecursiveWalks(),
           new WeightedRecursiveWalks(),
           new DegreeCounts(),
-          new TopKBoundaryFlatten());
+          new TopKBoundaryFlatten(),
+          new SpreadFanOut());
 
   /** The built-in rules that run unless switched off by name. */
   private static final Set<String> ON_BY_DEFAULT =

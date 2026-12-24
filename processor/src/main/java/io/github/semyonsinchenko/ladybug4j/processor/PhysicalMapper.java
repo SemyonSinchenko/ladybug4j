@@ -62,8 +62,10 @@ import io.github.semyonsinchenko.ladybug4j.storage.RelTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyBounds;
 import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyKey;
 import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyStore;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -1587,7 +1589,24 @@ public final class PhysicalMapper {
     boolean degreesOnly =
         candidates.isEmpty()
             && extend.alternatives().stream()
-                .anyMatch(PhysicalAlternative.DegreeCountCandidate.class::isInstance);
+                .anyMatch(
+                    alternative ->
+                        alternative instanceof PhysicalAlternative.DegreeCountCandidate
+                            || alternative instanceof PhysicalAlternative.DegreeColumnCandidate);
+    DataPos degreeColumn = null;
+    for (PhysicalAlternative alternative : extend.alternatives()) {
+      if (degreesOnly
+          && !flattensBound
+          && alternative instanceof PhysicalAlternative.DegreeColumnCandidate column) {
+        degreeColumn = layout.position(column.degree());
+      }
+    }
+    if (degreeColumn == null
+        && extend.alternatives().stream()
+            .anyMatch(PhysicalAlternative.DegreeColumnCandidate.class::isInstance)) {
+      throw new PlannerInvariantException(
+          "extend " + extend.rel().variableName() + " cannot write its degree column");
+    }
     scans = degreesOnly ? scans : withTemporalAdjacency(extend, scans, candidates);
     boolean splitsLists =
         !degreesOnly
@@ -1610,7 +1629,8 @@ public final class PhysicalMapper {
                 layout.flatChunks(extend.schema()),
                 storage.temporalAdjacency(),
                 splitsLists,
-                degreesOnly));
+                degreesOnly,
+                degreeColumn));
     for (ScanPredicates.Candidate owned : physical.scanPredicates().ordered()) {
       ownedFilters.add(candidateFilters.get(owned));
     }
@@ -2033,6 +2053,9 @@ public final class PhysicalMapper {
         description.append(", optional ").append(chain.optional());
       }
     }
+    if (chain.unequalEnds()) {
+      description.append(", unequal nodes 0 and ").append(chain.unequalEndsSpan());
+    }
     CountExtendChain physical =
         register(
             new CountExtendChain(
@@ -2040,6 +2063,7 @@ public final class PhysicalMapper {
                 preparedHops.get(chain),
                 fromNodes,
                 optional,
+                chain.unequalEndsSpan(),
                 VectorLayouts.of(chain.countExpression()),
                 chain.countExpression().uniqueName(),
                 description.toString()));
@@ -2680,6 +2704,17 @@ public final class PhysicalMapper {
     ResultCollector collector =
         collector(childTop, false, names, payloads, input, childLayout, shape);
     accumulateCollectors.put(accumulate, collector);
+    if (accumulate.spreadRows()
+        && distinctChunks.size() == 1
+        && singleState.isEmpty()
+        && accumulate.accumulateType() == AccumulateType.REGULAR) {
+      return register(
+          FactorizedTableScan.spreading(
+              nextId(),
+              collector,
+              distinctChunks.iterator().next(),
+              PipelineLayout.groupsInScope(output)));
+    }
     return register(
         new FactorizedTableScan(
             nextId(),
@@ -4205,9 +4240,10 @@ public final class PhysicalMapper {
    * The storage column predicate of a pushed conjunct whose semantics storage reproduces exactly:
    * an {@code INT64}, {@code DATE}, timestamp, {@code FLOAT}, {@code DOUBLE}, {@code INT128} or
    * {@code DECIMAL} property compared with a constant of its type (a literal, or a cast of a
-   * literal to the property's type evaluated here through the cast definitions), or a {@code
-   * STRING} property equal to a string literal. Any other shape, and a cast whose evaluation fails,
-   * is not pushed; the retained filter applies it.
+   * literal to the property's type evaluated here through the cast definitions), a {@code STRING}
+   * property equal to a string literal, or a property under a widening cast compared with a
+   * constant of the cast's type ({@link #castColumnPredicate}). Any other shape, and a cast whose
+   * evaluation fails, is not pushed; the retained filter applies it.
    */
   static Optional<ColumnPredicate> columnPredicate(PushedPredicate pushed) {
     if (!(pushed.conjunct() instanceof ScalarFunctionExpression function)
@@ -4218,17 +4254,19 @@ public final class PhysicalMapper {
     BoundExpression right = function.children().get(1);
     String operator = function.overload().name().toUpperCase(java.util.Locale.ROOT);
     boolean flipped = false;
-    if (!(left instanceof PropertyExpression) && right instanceof PropertyExpression) {
+    if (!columnSide(left, pushed.property()) && columnSide(right, pushed.property())) {
       BoundExpression swap = left;
       left = right;
       right = swap;
       flipped = true;
     }
-    if (!(left instanceof PropertyExpression property)
-        || !property.uniqueName().equals(pushed.property().uniqueName())
-        || !PredicateForms.isConstantOfType(right, property)) {
+    if (!columnSide(left, pushed.property())
+        || !PredicateForms.isConstantOfType(right, left.type())) {
       return Optional.empty();
     }
+    boolean cast = !(left instanceof PropertyExpression);
+    PropertyExpression property =
+        cast ? (PropertyExpression) left.children().getFirst() : (PropertyExpression) left;
     BoundValue constant;
     try {
       constant = ConstantFolder.evaluate(right);
@@ -4249,6 +4287,9 @@ public final class PhysicalMapper {
         };
     if (code < 0) {
       return Optional.empty();
+    }
+    if (cast) {
+      return castColumnPredicate(code, property.type(), constant);
     }
     LogicalTypeId type = property.type().id();
     return switch (constant) {
@@ -4275,8 +4316,7 @@ public final class PhysicalMapper {
           when type == LogicalTypeId.STRING && code == ColumnPredicate.EQUALS ->
           Optional.of(ColumnPredicate.stringEquals(value.value().copyBytes()));
       // A timestamp property compared with a constant of its own type compares the stored INT64
-      // values. A cast property is no PropertyExpression and never
-      // reaches this point.
+      // values. A cast property took castColumnPredicate above.
       case BoundValue.TimestampValue value when value.type() == type ->
           Optional.of(ColumnPredicate.compare(code, value.value()));
       case BoundValue.IntegerValue _,
@@ -4298,5 +4338,84 @@ public final class PhysicalMapper {
           BoundValue.ListValue _ ->
           Optional.empty();
     };
+  }
+
+  /**
+   * Whether {@code operand} is {@code property} itself or {@code property} under a widening cast.
+   */
+  private static boolean columnSide(BoundExpression operand, PropertyExpression property) {
+    return (operand instanceof PropertyExpression found
+            && found.uniqueName().equals(property.uniqueName()))
+        || PredicateForms.isWideningCastOf(operand, property);
+  }
+
+  /**
+   * The column predicate of {@code CAST(property) <code> constant} for a widening cast ({@link
+   * PredicateForms#widens}), over the uncast property: the constant cast back to the property's
+   * type, with the operator adjusted where that rounds. A decimal constant with more fraction
+   * digits than the property's scale rounds up for {@code <} and {@code >=} and down for {@code <=}
+   * and {@code >} ({@code x * k < u} holds exactly when {@code x < ceil(u / k)}); an equality with
+   * a constant that does not cast back exactly is never true and an inequality always true, so
+   * neither pushes. A constant outside the property type's range makes every comparison constant
+   * for the whole type, and nothing is pushed.
+   */
+  static Optional<ColumnPredicate> castColumnPredicate(
+      int code, LogicalType propertyType, BoundValue constant) {
+    if (propertyType.extraTypeInfo() instanceof LogicalType.DecimalTypeInfo decimal) {
+      if (!(constant instanceof BoundValue.DecimalValue value)) {
+        return Optional.empty();
+      }
+      BigInteger unscaled = twoWords(value.low(), value.high());
+      BigInteger factor = BigInteger.TEN.pow(value.scale() - decimal.scale());
+      BigInteger remainder = unscaled.mod(factor);
+      BigInteger floor = unscaled.subtract(remainder).divide(factor);
+      BigInteger ceiling = remainder.signum() == 0 ? floor : floor.add(BigInteger.ONE);
+      boolean exact = remainder.signum() == 0;
+      BigInteger bound =
+          switch (code) {
+            case ColumnPredicate.EQUALS, ColumnPredicate.NOT_EQUALS -> exact ? floor : null;
+            case ColumnPredicate.LESS_THAN, ColumnPredicate.GREATER_THAN_EQUALS -> ceiling;
+            default -> floor;
+          };
+      BigInteger limit = BigInteger.TEN.pow(decimal.precision()).subtract(BigInteger.ONE);
+      if (bound == null || bound.abs().compareTo(limit) > 0) {
+        return Optional.empty();
+      }
+      return Optional.of(
+          propertyType.physicalType() == PhysicalTypeId.INT128
+              ? ColumnPredicate.compareWide(
+                  code, bound.longValue(), bound.shiftRight(Long.SIZE).longValue())
+              : ColumnPredicate.compare(code, bound.longValueExact()));
+    }
+    BigInteger value;
+    if (constant instanceof BoundValue.IntegerValue integer) {
+      value =
+          integer.type() == LogicalTypeId.UINT64
+              ? new BigInteger(Long.toUnsignedString(integer.value()))
+              : BigInteger.valueOf(integer.value());
+    } else if (constant instanceof BoundValue.Int128Value wide) {
+      value = twoWords(wide.low(), wide.high());
+    } else {
+      return Optional.empty();
+    }
+    int bits = propertyType.physicalType().width() * Byte.SIZE;
+    boolean unsigned =
+        EnumSet.of(LogicalTypeId.UINT8, LogicalTypeId.UINT16, LogicalTypeId.UINT32)
+            .contains(propertyType.id());
+    BigInteger min = unsigned ? BigInteger.ZERO : BigInteger.ONE.shiftLeft(bits - 1).negate();
+    BigInteger max =
+        (unsigned ? BigInteger.ONE.shiftLeft(bits) : BigInteger.ONE.shiftLeft(bits - 1))
+            .subtract(BigInteger.ONE);
+    if (value.compareTo(min) < 0 || value.compareTo(max) > 0) {
+      return Optional.empty();
+    }
+    return Optional.of(ColumnPredicate.compare(code, value.longValueExact()));
+  }
+
+  /** The signed 128-bit integer of two two's complement words. */
+  private static BigInteger twoWords(long low, long high) {
+    return BigInteger.valueOf(high)
+        .shiftLeft(Long.SIZE)
+        .add(new BigInteger(Long.toUnsignedString(low)));
   }
 }

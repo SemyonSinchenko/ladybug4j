@@ -1323,6 +1323,8 @@ public final class PlanValidator {
         for (RelExpression rel : chain.rels()) {
           extendedRels.merge(rel.uniqueName(), 1, Integer::sum);
         }
+        // An unequal-ends chain absorbs its end-node inequality.
+        filters.addAll(chain.absorbedPredicates());
       }
       case CountAntiEdgeChain chain -> {
         for (RelExpression rel : chain.rels()) {

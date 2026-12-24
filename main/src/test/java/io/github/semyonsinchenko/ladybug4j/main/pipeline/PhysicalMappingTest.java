@@ -773,8 +773,8 @@ class PhysicalMappingTest {
 
   /**
    * "Optional accumulate stays deferred" and "Accumulate carries no mark": a logical accumulate has
-   * only its type, its flat expressions, child and schema, so a marked accumulate never reaches
-   * mapping and needs no rejection.
+   * only its type, its flat expressions, child, the spread-rows flag of {@code SpreadFanOut} and
+   * its schema, so a marked accumulate never reaches mapping and needs no rejection.
    */
   @Test
   void accumulateCarriesNoMark() {
@@ -782,7 +782,8 @@ class PhysicalMappingTest {
     for (var component : LogicalOperator.Accumulate.class.getRecordComponents()) {
       components.add(component.getName());
     }
-    assertEquals(List.of("accumulateType", "flatExpressions", "child", "schema"), components);
+    assertEquals(
+        List.of("accumulateType", "flatExpressions", "child", "spreadRows", "schema"), components);
   }
 
   /**

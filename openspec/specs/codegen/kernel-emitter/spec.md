@@ -142,7 +142,7 @@ A compiled filter stage whose run is one signed comparison of a plain 32- or 64-
 - **THEN** the two keys differ
 
 ### Requirement: Constant divisors use their reciprocal
-The signed integer division and remainder definitions (`INT64`, `INT32`, `INT16`, `INT8`) SHALL each have a `ByMagic` overload taking, after the operands, the divisor's multiply-shift reciprocal and shift (`DivisorMagic`), equal to the plain definition in value and failure for every operand. A divisor without a reciprocal (0, 1, -1, the 64-bit minimum) SHALL have reciprocal 0, and the overload SHALL then run the plain definition. `StageConstants` SHALL compute the reciprocal of every signed integer slot when the constants are bound. A fused stage node whose descriptor has the overload and whose divisor is a stage constant SHALL call the overload with its slot's reciprocal, read from the constants once per stage method into locals before any loop; a column divisor and the unsigned widths SHALL call the plain definition. A build-time interpreter kernel with the overload SHALL compute the reciprocal once per batch when its divisor operand is flat and the batch selects at least `KernelLoops.RECIPROCAL_MIN_ROWS` (64) rows, and pass reciprocal 0 otherwise, so the choice is made per batch from exact facts. No divisor value enters the class bytes.
+The signed integer division and remainder definitions (`INT64`, `INT32`, `INT16`, `INT8`) SHALL each have a `ByMagic` overload taking, after the operands, the divisor's multiply-shift reciprocal and shift (`DivisorMagic`), equal to the plain definition in value and failure for every operand. A divisor without a reciprocal (0, 1, -1, the 64-bit minimum) SHALL have reciprocal 0, and the overload SHALL then run the plain definition. The `INT128` division and remainder definitions SHALL each have a `ByMagic` pair (`ByMagicLow`, `ByMagicHigh`, and the failure method of the high word) taking, after the operands, the reciprocal of the divisor's normalized magnitude for a 2-by-1 word division and its normalizing shift (`DivisorMagic.int128Reciprocal`, `int128Shift`), equal to the plain definitions in both words and in failure for every operand; only a divisor whose magnitude is in `[2, 2^63)` SHALL have a non-zero reciprocal, and the pair SHALL otherwise run the plain definitions. `StageConstants` SHALL compute the reciprocal of every signed integer slot, `INT128` slots included, when the constants are bound. A fused stage node whose descriptor has the overload and whose divisor is a stage constant SHALL call the overload with its slot's reciprocal, read from the constants once per stage method into locals before any loop; a column divisor and the unsigned widths SHALL call the plain definition. A build-time interpreter kernel with the overload SHALL compute the reciprocal once per batch when its divisor operand is flat and the batch selects at least `KernelLoops.RECIPROCAL_MIN_ROWS` (64) rows, and pass reciprocal 0 otherwise, so the choice is made per batch from exact facts. No divisor value enters the class bytes.
 
 #### Scenario: Reciprocal overloads equal the plain definitions
 - **WHEN** every signed width's division and remainder runs plain and by reciprocal over edge and random dividends and divisors, the divisors without a reciprocal included
@@ -160,6 +160,40 @@ The signed integer division and remainder definitions (`INT64`, `INT32`, `INT16`
 - **WHEN** divisions and remainders by 7, -3, 16 and 100 run over the full range of every signed width, nulls included, in interpreted, eager and adaptive modes at 1 and 3 workers
 - **THEN** every result equals the truncated quotient and the dividend-signed remainder, and the eager stage runs generated
 
-#### Scenario: The interpreter kernel takes the reciprocal per batch
-- **WHEN** the generated interpreter kernels of the signed divisions and remainders are inspected, and the integer-width queries run in interpreted mode
-- **THEN** every row calls the `ByMagic` overload with a reciprocal computed once per batch from a flat divisor, and the results equal the plain definitions'
+#### Scenario: INT128 divisions by a constant
+- **WHEN** `INT128` divisions and remainders run plain and by reciprocal over edge dividends (`INT128_MIN`, `INT128_MAX`, powers of two, word boundaries) and random ones, by divisors inside and outside `[2, 2^63)` in magnitude, and a fused stage computes `x / c` and `x % c` over an `INT128` column for such constants against the interpreter kernels over batches of more than 64 selected rows
+- **THEN** both words and failures equal the plain definitions, the stage calls the `ByMagicLow` and `ByMagicHigh` overloads, its results equal the interpreter kernels', and `INT128_MIN / -1` fails both with the same error
+
+### Requirement: Vector arithmetic flavour of interpreter dense loops
+The build-time interpreter kernels of `INT64` `+`, `-`, `*` over two unflat operands SHALL evaluate each whole 64-row word of their dense loop with the `VectorArithmetic` word kernel when `VectorArithmetic.ENABLED` holds, and partial words, flat operands and per-row loops SHALL use the scalar loops. `ENABLED` SHALL hold only when the preferred `LongVector` species is at least 512 bits wide or the test-only system property `ladybug4j.forceVectorArithmetic` is `true`. The `INT64` word kernel SHALL store the definitions' wrapped values and return exactly the lanes on which the definition records a failure; a word with any such lane SHALL raise, through the dense loop's per-word re-run of the selected valid lanes in position order, the error the per-row loop raises, and SHALL discard a failure on a null or unselected lane.
+
+#### Scenario: Word kernels equal the definitions
+- **WHEN** `int64Word` runs each operation over random, near-2^31, extreme and `Long.MIN_VALUE` operands at unaligned byte offsets
+- **THEN** every stored value equals the definition's, and the overflow word has a bit exactly where the definition records a failure
+
+#### Scenario: Dense loops with the flavour equal the per-row loops
+- **WHEN** the flavour is forced and `INT64` `+`, `-`, `*` of two columns run over `ALL` and `BITMASK` selections, 0 %, 10 % and 100 % nulls, sliced bases and a tail, with overflowing values under nulls, unselected rows and rows before the base
+- **THEN** values and nulls equal the per-row loops' over the same rows, and no error is raised
+
+#### Scenario: A real overflow after garbage lanes
+- **WHEN** the flavour is forced and a selected valid row overflows after garbage overflows in earlier lanes and words
+- **THEN** the dense loop raises the per-row loop's error, with the same row and message
+
+#### Scenario: The flavour is on only for the measured species
+- **WHEN** the preferred species is narrower than 512 bits and the property is not set
+- **THEN** `VectorArithmetic.ENABLED` is false and the dense loops run only their scalar lane loops
+
+### Requirement: Dense loops check throw-free fallible kernels once per word
+The kernel body extractor SHALL mark a definition body throw-free when it uses no division or remainder and calls only the JDK methods a total body may call and its error sink's `fail()`; a total body is a throw-free body without a sink. A generated interpreter kernel over a fallible overload with the propagating null rule whose bodies are all throw-free SHALL run its dense loops over `ALL` and `BITMASK` selections whether or not an operand may hold a null: it evaluates every lane of a 64-row word without a per-lane check of the error sink, takes the sink once per word, and when the word recorded a failure re-runs the word's selected valid lanes in position order with the per-row failure check. A failure recorded only on null or unselected lanes SHALL be discarded; a failure on a selected valid lane SHALL raise the error the per-row loops raise, at the same row. Other fallible overloads SHALL keep the dense loop only over `ALL` selections without nulls.
+
+#### Scenario: Garbage lanes do not fail
+- **WHEN** a checked `INT64` `+`, `-` or `*` runs over an `ALL` or `BITMASK` selection whose null and unselected lanes hold values that overflow, with an unflat or a constant right operand
+- **THEN** the results equal those of the same rows evaluated through an `INDEXED` selection, which runs only the per-row loops, and no error is raised
+
+#### Scenario: A real failure raises the per-row error
+- **WHEN** a selected valid row overflows after null and unselected lanes overflowed in the same and earlier words, including at the first row of a word and the last row of the batch
+- **THEN** the dense loop raises the same error, with the same message and row, as the per-row loops over an `INDEXED` selection of the same rows
+
+#### Scenario: Throw-free marking
+- **WHEN** the kernel bodies are extracted
+- **THEN** the checked integer `+`, `-` and `*` bodies are throw-free and not total, the integer division and remainder bodies are neither, and every total body is throw-free

@@ -170,7 +170,7 @@ public final class RelTableScanState implements RelTableScan {
   // following nodes. nodeWindowEnds[k] is the end of node nodeWindowFirst + k - 1 (the start of
   // node nodeWindowFirst + k). Entries are validated when a node is served, as before, so a
   // corrupt header of a node the query never serves still fails nothing.
-  static final int NODE_WINDOW_MIN = 16;
+  static final int NODE_WINDOW_MIN = 2;
   private static final int NODE_WINDOW_MAX = 256;
   private final long[] nodeWindowEnds = new long[NODE_WINDOW_MAX + 1];
   private final long[] nodeWindowLengths = new long[NODE_WINDOW_MAX];

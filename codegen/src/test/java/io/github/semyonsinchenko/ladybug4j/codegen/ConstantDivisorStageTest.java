@@ -7,14 +7,24 @@ import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.ref;
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.region;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
+import io.github.semyonsinchenko.ladybug4j.processor.RegionHarness;
+import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.MethodModel;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.util.List;
+import java.util.SplittableRandom;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -106,5 +116,127 @@ class ConstantDivisorStageTest {
       }
     }
     assertTrue(methodsCallingTheOverload > 0);
+  }
+
+  private static final LogicalType INT128 = LogicalType.of(LogicalTypeId.INT128);
+
+  private static ExpressionStageRegion int128QuotientAndRemainder(Int128 divisor) {
+    ExpressionDescription big = TestRegions.ref(INT128, 0, 0);
+    ExpressionDescription constant =
+        new ExpressionDescription.Literal(INT128, divisor, TestRegions.source("d"));
+    return region(
+        TestRegions.projection(
+            1,
+            TestRegions.computed(TestRegions.call("/", INT128, big, constant), 0, 1, false),
+            TestRegions.computed(TestRegions.call("%", INT128, big, constant), 0, 2, false)));
+  }
+
+  /** An {@code INT128} constant divisor calls the two-word reciprocal overloads. */
+  @Test
+  void anInt128ConstantDivisorCallsTheReciprocalOverloads() {
+    List<String> calls = invoked(int128QuotientAndRemainder(new Int128(1_000_003L, 0L)));
+    for (String overload :
+        List.of(
+            "Int128Definitions.divideInt128ByMagicLow",
+            "Int128Definitions.divideInt128ByMagicHigh",
+            "Int128Definitions.moduloInt128ByMagicLow",
+            "Int128Definitions.moduloInt128ByMagicHigh",
+            "StageConstants.divisorMagicAt")) {
+      assertTrue(calls.contains(overload), overload + " in " + calls);
+    }
+    assertFalse(calls.contains("Int128Definitions.divideInt128Low"), calls.toString());
+  }
+
+  /**
+   * Generated quotients and remainders by an {@code INT128} constant equal the interpreted ones,
+   * whose kernel takes the reciprocal per batch over at least 64 selected rows, for divisors with
+   * and without a reciprocal and dividends across the whole range; the overflow of {@code
+   * INT128_MIN / -1} fails both with the same error.
+   */
+  @Test
+  void int128ConstantDivisorsMatchTheInterpretedKernels() {
+    int rows = 160;
+    Object[] dividends = new Object[rows];
+    long[][] edges = {
+      {0, Long.MIN_VALUE},
+      {-1L, Long.MAX_VALUE},
+      {1, Long.MIN_VALUE},
+      {0, 0},
+      {1, 0},
+      {-1L, -1L},
+      {Long.MIN_VALUE, 0},
+      {Long.MIN_VALUE, -1L},
+      {-1L, 0},
+      {0, 1},
+      {0, -1L}
+    };
+    SplittableRandom random = new SplittableRandom(0x083L);
+    for (int i = 0; i < rows; i++) {
+      if (i < edges.length) {
+        dividends[i] = new Int128(edges[i][0], edges[i][1]);
+      } else if (i % 17 == 0) {
+        dividends[i] = null;
+      } else {
+        dividends[i] = new Int128(random.nextLong(), random.nextLong() >> random.nextInt(64));
+      }
+    }
+    List<RegionHarness.ChunkSpec> chunks =
+        List.of(
+            new RegionHarness.ChunkSpec(
+                false,
+                List.of(LogicalTypeId.INT128, LogicalTypeId.INT128, LogicalTypeId.INT128),
+                List.of(1, 2),
+                false));
+    Int128[] divisors = {
+      new Int128(7, 0),
+      new Int128(-3L, -1L),
+      new Int128(1_000_003L, 0),
+      new Int128(-1_000_000_007L, -1L),
+      new Int128(Long.MAX_VALUE, 0),
+      new Int128(1, 0),
+      new Int128(-1L, -1L),
+      new Int128(Long.MIN_VALUE, 0),
+      new Int128(5, 1)
+    };
+    for (Int128 divisor : divisors) {
+      ExpressionStageRegion region = int128QuotientAndRemainder(divisor);
+      for (SelectionForm form : SelectionForm.values()) {
+        int[] positions = new int[rows - 8];
+        for (int i = 0; i < positions.length; i++) {
+          positions[i] = i + 3;
+        }
+        RegionHarness.Spec spec =
+            new RegionHarness.Spec(
+                region,
+                chunks,
+                List.of(
+                    new RegionHarness.Batch(
+                        List.of(
+                            new RegionHarness.ChunkBatch(
+                                rows,
+                                0,
+                                form,
+                                positions,
+                                0,
+                                new Object[][] {dividends, new Object[rows], new Object[rows]})))),
+                List.of(new DataPos(0, 1), new DataPos(0, 2)));
+        RegionHarness.Run scalar = RegionHarness.run(spec, StageBindings.NONE, 1);
+        RegionHarness.Run generated =
+            RegionHarness.run(spec, TestStages.bind(TestStages.compile(region)), 1);
+        String what = divisor + " " + form;
+        if (scalar.failure() != null) {
+          // INT128_MIN / -1 overflows; both evaluators fail with the same error.
+          assertEquals(-1L, divisor.low(), () -> what + " scalar: " + scalar.failure());
+          assertEquals(
+              scalar.failure().getMessage(),
+              generated.failure() == null ? null : generated.failure().getMessage(),
+              what);
+          continue;
+        }
+        assertNull(generated.failure(), () -> what + " generated: " + generated.failure());
+        assertEquals(scalar.snapshots(), generated.snapshots(), what);
+        assertTrue(generated.profile().get(QueryProfile.Metric.GENERATED_BATCHES, 1) > 0, what);
+      }
+    }
   }
 }

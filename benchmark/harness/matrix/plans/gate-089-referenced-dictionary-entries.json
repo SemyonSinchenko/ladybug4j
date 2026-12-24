@@ -1,0 +1,168 @@
+{
+  "schema": "ladybug4j.matrix-plan/1",
+  "name": "gate-089-referenced-dictionary-entries",
+  "description": "Change 089: a node-scan dictionary stage evaluates only the distinct unevaluated entries a window references (gathered) when the referenced span is too wide or too unevaluated for the span rule and those entries number at most three quarters of the window's non-null rows, instead of taking the row path (head), against the committed tree without it (base) and native: scenario-medium string predicates (str-*, unique or low-cardinality columns: expected unchanged, control) and LDBC SF1 dictionary probes over Person.firstName, Person.lastName, Comment.locationIP (medium cardinality: the target) and Comment.browserUsed (few values: control), at 1 and 8 workers interpreted, eager at 1 worker, head noise twin at 1 worker, 4 rounds interleaved.",
+  "rounds": 4,
+  "windows": {
+    "warmupMin": "10s",
+    "warmupMax": "60s",
+    "runs": 10,
+    "measureMin": "5s",
+    "measureMax": "60s",
+    "forkTimeout": "900s"
+  },
+  "workloads": {
+    "scenario": {
+      "dataset": "scenario-medium",
+      "queries": "benchmark/harness/workload/scenario/scenario.queries.json",
+      "select": [
+        "str-contains-unique",
+        "str-prefix-unique",
+        "str-eq-utf8",
+        "str-lower-utf8",
+        "str-regex",
+        "str-edge-contains"
+      ]
+    },
+    "probes": {
+      "dataset": "ldbc-snb-sf1",
+      "queries": "benchmark/harness/workload/bounds/ldbc-dictionary-probes.queries.json"
+    }
+  },
+  "trees": {
+    "head": ".",
+    "base": "../l4j-base"
+  },
+  "cells": [
+    {
+      "workload": "scenario",
+      "engine": "native",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "scenario",
+      "engine": "native",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9",
+      "tree": "base"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "eager",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "eager",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "scenario",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "noise"
+    },
+    {
+      "workload": "probes",
+      "engine": "native",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "probes",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "probes",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "probes",
+      "engine": "native",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "workload": "probes",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "workload": "probes",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9",
+      "tree": "base"
+    },
+    {
+      "workload": "probes",
+      "engine": "ladybug4j",
+      "mode": "eager",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "probes",
+      "engine": "ladybug4j",
+      "mode": "eager",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "probes",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "noise"
+    }
+  ]
+}

@@ -222,3 +222,14 @@ String order (the native `string_t` comparison), string equality and the candida
 #### Scenario: Word-wise search equals a naive search
 - **WHEN** needles are searched in haystacks where the needle's first byte recurs, sits beside bytes that a zero-byte word test flags falsely, and starts at unaligned offsets
 - **THEN** `CONTAINS` agrees with a naive search on every pair
+
+### Requirement: Literal full-match patterns skip the regex machine
+`REGEXP_FULL_MATCH` and `=~` with a pattern that, after backslash pairs are halved, is a literal of printable ASCII characters other than the metacharacters `\ . + * ? ( ) | [ ] { } ^ $`, or such a literal (possibly empty) followed by `.*`, SHALL decide a value from its bytes while every byte read is ASCII: a literal pattern matches only its own bytes, and a literal followed by `.*` matches a value that starts with the literal and has no `\n` after it. A value whose bytes reach a non-ASCII byte before the answer is known SHALL be matched by the regex machine. The result SHALL equal the regex machine's for every value, including line terminators, multi-byte characters and invalid UTF-8.
+
+#### Scenario: The byte test agrees with the regex machine
+- **WHEN** the patterns `a.*`, `abc`, `ab`, `.*`, the empty pattern, `a`, `b c.*` and `aé.*` fully match random values built from ASCII letters, a space, `\n`, `\r`, `é`, an overlong `a`, an overlong `\n`, a truncated lead byte, a stray continuation byte and an overlong four-byte `\n`, read from an offset inside a larger buffer
+- **THEN** every result equals the vendored RE2/J machine's anchored match of the same bytes
+
+#### Scenario: Only literal and literal-prefix patterns take the byte test
+- **WHEN** the patterns `a.*`, `.*`, `ab c-#.*`, `abc`, the empty pattern, `a\.*`, `a.+`, `(?s)a.*`, `é.*`, `a[b].*`, `a.*b`, a pattern with a tab, and the invalid `a(` are compiled
+- **THEN** the first five take the byte test and the others do not

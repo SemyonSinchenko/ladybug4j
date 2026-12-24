@@ -693,6 +693,12 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         if (shortest != null) {
           // A node failing the node predicate is a destination, never an intermediate node.
           runtime.expandOnly(masks(pathMasks));
+          // One parent per node suffices for one shortest path per destination; every tied path
+          // needs every parent edge, which only top-down levels record.
+          if (!shortest.allPaths()) {
+            runtime.chooseDirections(
+                io.github.semyonsinchenko.ladybug4j.graph.FrontierRuntime.Direction.PER_LEVEL);
+          }
         }
         if (operator.enumerating()) {
           enumerate(runner, coordinator);

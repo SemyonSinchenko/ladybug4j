@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionWriter;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
@@ -162,8 +163,17 @@ public final class ScanRelTable implements PredicateScan {
   private final TemporalAdjacencyStore adjacencyStore;
   private final boolean splitsLists;
 
+  /** The layout of a degree column: non-null {@code INT64}. */
+  private static final VectorLayout DEGREE_LAYOUT = VectorLayout.fixedWidth(8, false);
+
   /** Whether the extend carries each bound node's degree as multiplicity; see the constructor. */
   private final boolean degreesOnly;
+
+  /**
+   * Where the extend writes each bound node's degree, in the bound group, or {@code null}; see the
+   * constructor.
+   */
+  private final DataPos degreeColumn;
 
   private final int hash;
 
@@ -302,6 +312,56 @@ public final class ScanRelTable implements PredicateScan {
       TemporalAdjacencyStore adjacencyStore,
       boolean splitsLists,
       boolean degreesOnly) {
+    this(
+        id,
+        child,
+        relName,
+        direction,
+        scans,
+        bound,
+        chunkPosition,
+        outputScope,
+        scanPredicates,
+        flattensBound,
+        flatChunks,
+        adjacencyStore,
+        splitsLists,
+        degreesOnly,
+        null);
+  }
+
+  /**
+   * As above; with a {@code degreeColumn} (which requires {@code degreesOnly} and no {@code
+   * flattensBound}) the extend reads each input batch of bound nodes whole: it writes every
+   * selected bound node's degree into that {@code INT64} slot of the bound group, narrows the bound
+   * group's selection to the nodes with neighbours, and emits the batch once with its neighbour
+   * group one undecoded row and the input's multiplicity.
+   */
+  ScanRelTable(
+      int id,
+      PhysicalOperator child,
+      String relName,
+      String direction,
+      List<RelScan> scans,
+      DataPos bound,
+      int chunkPosition,
+      int[] outputScope,
+      List<ScanPredicates.Candidate> scanPredicates,
+      boolean flattensBound,
+      Set<Integer> flatChunks,
+      TemporalAdjacencyStore adjacencyStore,
+      boolean splitsLists,
+      boolean degreesOnly,
+      DataPos degreeColumn) {
+    if (degreeColumn != null
+        && (!degreesOnly
+            || flattensBound
+            || degreeColumn.chunkPosition() != bound.chunkPosition())) {
+      throw new IllegalArgumentException(
+          "extend "
+              + relName
+              + " writes a degree column only reading degrees over its unflat bound group");
+    }
     if (degreesOnly && (splitsLists || !scanPredicates.isEmpty())) {
       throw new IllegalArgumentException(
           "extend " + relName + " reads degrees only; it owns no predicate and splits no list");
@@ -322,6 +382,7 @@ public final class ScanRelTable implements PredicateScan {
     }
     this.splitsLists = splitsLists;
     this.degreesOnly = degreesOnly;
+    this.degreeColumn = degreeColumn;
     this.adjacencyStore = adjacencyStore;
     this.id = id;
     this.flatChunks = Set.copyOf(flatChunks);
@@ -391,6 +452,9 @@ public final class ScanRelTable implements PredicateScan {
         + adjacencyDescription()
         + (flattensBound ? " flatBound" : "")
         + (degreesOnly ? " degrees" : "")
+        + (degreeColumn == null
+            ? ""
+            : "=" + degreeColumn.chunkPosition() + ":" + degreeColumn.vectorPosition())
         + " out=chunk "
         + chunkPosition;
   }
@@ -558,6 +622,10 @@ public final class ScanRelTable implements PredicateScan {
     private long[] boundDegrees = new long[0];
     private final java.lang.foreign.MemorySegment degreeScratch;
     private final ScratchBuffers.Allocation degreeScratchAllocation;
+    // Degree column (degreeColumn): the vector the degrees are written to, and whether the bound
+    // group's selection was narrowed and must be restored before the next pull.
+    private final ValueVector degrees;
+    private boolean narrowed;
     private int listSlice;
     private int listSlices = 1;
     private long listSliceRows = Long.MAX_VALUE;
@@ -577,7 +645,8 @@ public final class ScanRelTable implements PredicateScan {
       this.current = scans.size();
       this.windowed = flattensBound && scans.size() == 1;
       this.slicesLists = splitsLists && worker.pipeline().slicesListsOf(ScanRelTable.this);
-      this.savedBound = flattensBound ? new SavedSelection(boundChunk.capacity()) : null;
+      this.savedBound =
+          flattensBound || degreeColumn != null ? new SavedSelection(boundChunk.capacity()) : null;
       this.degreeScratchAllocation =
           degreesOnly
               ? ScratchBuffers.allocate(
@@ -585,6 +654,18 @@ public final class ScanRelTable implements PredicateScan {
               : null;
       this.degreeScratch =
           degreesOnly ? degreeScratchAllocation.segment() : java.lang.foreign.MemorySegment.NULL;
+      if (degreeColumn != null) {
+        this.degrees =
+            ValueVector.allocate(
+                DEGREE_LAYOUT,
+                boundChunk.capacity(),
+                boundChunk.state(),
+                worker.governor(),
+                worker.scope());
+        boundChunk.setVector(degreeColumn.vectorPosition(), degrees);
+      } else {
+        this.degrees = null;
+      }
       if (flattensBound) {
         // Operators above are created after this point and bind the bound group as flat.
         boundChunk.setFlatSingleValue(0);
@@ -655,6 +736,9 @@ public final class ScanRelTable implements PredicateScan {
 
     @Override
     boolean next() {
+      if (degreeColumn != null) {
+        return nextDegreeColumn();
+      }
       if (degreesOnly) {
         return nextDegree();
       }
@@ -702,6 +786,62 @@ public final class ScanRelTable implements PredicateScan {
         output.reset(1);
         worker.resultSet().setMultiplicity(Math.multiplyExact(inputMultiplicity, degree));
         profile.add(QueryProfile.Metric.EXPANSIONS, operatorId, degree);
+        profile.add(
+            QueryProfile.Metric.OUTPUT_ROWS,
+            operatorId,
+            SelectionEdits.tupleCount(chunks, outputScope, worker.resultSet().multiplicity()));
+        return true;
+      }
+    }
+
+    /**
+     * The degree-column protocol ({@code degreeColumn}): the next input batch with a bound node
+     * that has neighbours, its degrees written into {@link #degrees} at the bound positions, the
+     * bound group's selection narrowed to those nodes, and the neighbour group one undecoded row.
+     * The input's selection is restored before every pull.
+     */
+    private boolean nextDegreeColumn() {
+      while (true) {
+        if (narrowed) {
+          savedBound.restore(boundChunk);
+          narrowed = false;
+        }
+        if (!input.getNextTuple()) {
+          return false;
+        }
+        savedBound.save(boundChunk);
+        boundSize = savedBound.selected();
+        readBoundDegrees();
+        int domain = boundChunk.state().selection().domainCount();
+        degrees.setBaseAndCount(0, boundChunk.capacity());
+        long expansions = 0;
+        int kept = 0;
+        for (int i = 0; i < boundSize; i++) {
+          long degree = boundDegrees[i];
+          if (degree != 0) {
+            degrees.setLong(savedBound.position(i), degree);
+            expansions += degree;
+            kept++;
+          }
+        }
+        if (kept == 0) {
+          continue;
+        }
+        if (kept < boundSize) {
+          // A flat bound group holds one position, so only an unflat one is narrowed.
+          SelectionWriter writer = boundChunk.selectionWriter();
+          java.lang.foreign.MemorySegment positions = writer.beginIndexed(domain, kept);
+          int written = 0;
+          for (int i = 0; i < boundSize; i++) {
+            if (boundDegrees[i] != 0) {
+              positions.setAtIndex(NativeLayouts.LE_INT, written++, savedBound.position(i));
+            }
+          }
+          writer.publishTrusted(kept);
+          narrowed = true;
+        }
+        output.reset(1);
+        profile.add(QueryProfile.Metric.EXPANSIONS, operatorId, expansions);
         profile.add(
             QueryProfile.Metric.OUTPUT_ROWS,
             operatorId,

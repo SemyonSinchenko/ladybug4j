@@ -69,7 +69,8 @@ final class FlattenRules {
               childSchema, keysAndPayloads(distinct.keys(), distinct.payloads()));
       case OrderBy orderBy -> OperatorSchemas.orderByFlattens(childSchema, orderBy.keys());
       case Limit ignored -> OperatorSchemas.limitFlattens(childSchema);
-      case Extend extend -> OperatorSchemas.extendFlattens(childSchema, extend.boundNode());
+      case Extend extend ->
+          OperatorSchemas.extendFlattens(childSchema, extend.boundNode(), extend.alternatives());
       case HashJoin join ->
           childIndex == 0
               ? OperatorSchemas.hashJoinProbeFlattens(childSchema, join)

@@ -14,8 +14,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Native {@code v0.22.1} narrows zone-map push-down through CAST to statistics-preserving casts;
- * Ladybug4j pushes no CAST predicate at all. {@link PredicateForms#isColumnPredicate} is the one
- * gate of filter push-down into storage column predicates and of the plan validator.
+ * Ladybug4j pushes a CAST of the property only for a widening to a different type, so a cast to the
+ * property's own type is none. {@link PredicateForms#isColumnPredicate} is the one gate of filter
+ * push-down into storage column predicates and of the plan validator.
  */
 class CastPredicatePushDownTest {
 

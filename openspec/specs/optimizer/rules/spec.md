@@ -183,29 +183,6 @@ A single-table node scan with a primary-key equality to a constant SHALL become 
 - **WHEN** a scan's equality property has no ART index, or the statistics report mode `SCAN`
 - **THEN** the scan and its filter stay, and the trace says why
 
-### Requirement: Zone-map predicate hints
-The optimizer SHALL attach pushed predicates to node scans and extensions for every filter conjunct the column-predicate conversion accepts: a comparison of an operator's own property (without a cast) with a constant of its type in either operand order, and `IS NULL`/`IS NOT NULL`. A constant of its type is a literal (timestamp constants folded from `timestamp('…')` or string casts included) or a cast of a literal to the property's type that the binder left unfolded, such as `CAST(1000, INT128)` or `CAST(1000, DOUBLE)`; the physical mapper evaluates the cast through the cast definitions. Column predicates cover `INT64`, `DATE`, timestamp, `FLOAT`, `DOUBLE`, `INT128` and `DECIMAL` properties compared with a constant of their exact type and `STRING` equality; `INTERVAL` and `UINT128` properties get none. The filter applying each conjunct SHALL remain.
-
-#### Scenario: Hint attached
-- **WHEN** a query filtering `c.length > 100` is optimized
-- **THEN** the scan of `c` carries the pushed predicate `c.length > 100`, and a filter still applies it
-
-#### Scenario: Timestamp window on an extension
-- **WHEN** `MATCH (a:Account)-[t:Transfer]->(:Account) WHERE t.ts >= timestamp('2024-06-01 00:00:00') AND t.ts < timestamp('2024-06-02 00:00:00') RETURN count(*)` is optimized
-- **THEN** the extension carries both pushed predicates over `t.ts`, and filters still apply them
-
-#### Scenario: No hint
-- **WHEN** a filter compares two properties, uses `CONTAINS`, compares a `DATE` property with a `TIMESTAMP` constant, or compares `t.i > interval('1 day')` over an `INTERVAL` property
-- **THEN** no pushed predicate is attached for it, and the filter applies the comparison
-
-#### Scenario: A cast literal of the property's type
-- **WHEN** `a.seq < 2000` over an `INT128` property, `a.seen < 1000` over a `DOUBLE` property, or `a.level < CAST(2000 AS DECIMAL(38, 3))` over a `DECIMAL(38, 3)` property is mapped
-- **THEN** the scan carries one pushed predicate for it, and a filter still applies the comparison
-
-#### Scenario: A cast of the property is no hint
-- **WHEN** `a.balance > 100` compares a `DECIMAL(18, 2)` property through the binder's widening cast, or `a.risk < 5` an `INT32` property through its cast to `INT64`
-- **THEN** no pushed predicate is attached for it
-
 ### Requirement: Projection pushdown
 After the other pushdowns, the optimizer SHALL remove from scans and extensions every property no operator above uses, keeping internal IDs needed by joins, masks or results and what an expressions scan reads in its accumulate.
 
@@ -432,7 +409,7 @@ An optimizer rule SHALL have a unique name, a placement and a rewrite from plan 
 
 #### Scenario: Built-in rules are listed
 - **WHEN** the built-in rules are listed
-- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, each with its placement; `WeightedRecursiveWalks` and `TopKBoundaryFlatten` are on by default and the others off; and no pass of the default sequence appears in it
+- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, each with its placement; `WeightedRecursiveWalks` and `TopKBoundaryFlatten` are on by default and the others off; and no pass of the default sequence appears in it
 
 #### Scenario: A rule cannot reach storage
 - **WHEN** the rule context type is inspected by the architecture test
@@ -614,7 +591,7 @@ The built-in rule `WeightedRecursiveWalks`, on by default, placed before `Factor
 - **THEN** the extend is shown as `distinct-walks`, not `weighted-walks`, and the rows equal the default sequence's
 
 ### Requirement: Degree counts rule
-The built-in opt-in rule `DegreeCounts`, placed before `FactorizationRewriter`, SHALL attach the `DegreeCount` physical alternative to an extension (no properties, no pushed predicates) below an aggregate when the operators between them are projections and filters only and neither the extension's neighbour nor its relationship is read by any of them or by the aggregate's keys, payloads and aggregate arguments. Every other operator between the aggregate and the extension SHALL stop the look, and an extension with no aggregate above it SHALL stay unmarked.
+The built-in opt-in rule `DegreeCounts`, placed before `FactorizationRewriter`, SHALL attach the `DegreeCount` physical alternative to an extension (no properties, no pushed predicates) below an aggregate when the operators between them are projections and filters only and neither the extension's neighbour nor its relationship is read by any of them or by the aggregate's keys, payloads and aggregate arguments. Every other operator between the aggregate and the extension SHALL stop the look, and an extension with no aggregate above it SHALL stay unmarked. When such an aggregate has at least one key and every aggregate is a non-distinct `count(*)`, the rule SHALL instead attach the `DegreeColumn` alternative with an `INT64` degree variable placed in the extension's bound group, which the extension then reads unflat, pass the variable through every projection on the way, replace each `count(*)` by a non-distinct `SUM` of the variable, and cast each sum back to `INT64` under the count's name in a projection above the aggregate.
 
 #### Scenario: A neighbour count per bound node reads degrees
 - **WHEN** comments are counted per creator under `ORDER BY ... LIMIT`, aggregated with `count`, `sum`, `avg`, `min`, `max` and `count(DISTINCT ...)` over bound-side values, filtered on bound-side properties, or counted over an undirected extension, with the rule enabled at 1 and 4 workers
@@ -623,6 +600,14 @@ The built-in opt-in rule `DegreeCounts`, placed before `FactorizationRewriter`, 
 #### Scenario: A read neighbour or relationship keeps the decoding extension
 - **WHEN** the aggregate or a filter on the way reads a neighbour property or a relationship property, or no aggregate is above the extension
 - **THEN** the scan is not shown with `degrees` and the rows equal the default sequence's
+
+#### Scenario: Grouped row counts take the degree column
+- **WHEN** comments are counted per creator under `ORDER BY ... LIMIT`, per bound-side property with two counts, per bound node after a bound-side filter, over an undirected extension, and per a `WITH` expression of a bound-side property, with the rule enabled at 1 and 4 workers
+- **THEN** the explain output shows the extension's scan with `degrees=` and a chunk and slot, and the rows equal the default sequence's, in the same order where the query orders them
+
+#### Scenario: Other aggregates and ungrouped counts keep the multiplicity form
+- **WHEN** a count without keys, a count beside a `sum`, a `count` of a bound-side value, or a `count(DISTINCT ...)` is planned with the rule enabled, or every bound node of a grouped count has degree zero
+- **THEN** the first four show `degrees` without `=`, every result equals the default sequence's, and the grouped count over degree-zero nodes returns no row
 
 ### Requirement: Top-k boundary flatten rule
 The built-in rule `TopKBoundaryFlatten`, on by default, placed after `TimeRespectingResultForm`, SHALL mark, for every top-k (an order-by with a limit) whose first key is a property expression, the first flatten of the group holding that property that a walk down the top-k's pipeline reaches through projections, filters, flattens, extends, semi maskers, node label filters and the probe side of hash joins and intersections. Any other operator SHALL stop the walk, and a top-k whose first key is not a property SHALL mark nothing.
@@ -634,3 +619,72 @@ The built-in rule `TopKBoundaryFlatten`, on by default, placed after `TimeRespec
 #### Scenario: Other first keys and aggregates leave the flatten unmarked
 - **WHEN** the top-k's first key is an arithmetic expression, or an aggregate lies between the top-k and the flatten
 - **THEN** no flatten shows `topKBoundary` and the rows equal the default sequence's
+
+### Requirement: Spread fan-out rule
+The built-in opt-in rule `SpreadFanOut`, placed before `FactorizationRewriter`, SHALL wrap an extension in a regular accumulate with the spread-rows flag, with the extension's neighbour ID as its flat expression, when the extension's child reaches, through filters, projections and node label filters only, a primary-key scan of one node table, and another extension or an intersection lies above it in the same pipeline, reached through filters, projections, node label filters, extensions and the probe side of hash joins and intersections. The rule SHALL leave alone every extension inside a subtree whose scans a join's semi masks may target: the probe side of a join or intersection whose semi maskers sit on its build side, and the build side of one whose maskers sit on its probe side. Every other operator between the two extensions SHALL stop the look, and a primary-key seed whose first extension nothing extends further SHALL stay unwrapped.
+
+#### Scenario: One seed fanning out through several extensions
+- **WHEN** the comments of the friends of one person, found by its primary key in the pattern or by an equality on its key in `WHERE`, are returned as rows, counted per friend under `ORDER BY ... LIMIT`, or extended once more and aggregated, with the rule enabled at 1, 2, 3 and 4 workers
+- **THEN** the explain output shows one accumulated-table scan with `spread rows`, and the rows equal the default sequence's, in the same order where the query orders them
+
+#### Scenario: Empty fan-out and limit
+- **WHEN** the seed has no friends, the key matches no node, or the rows are returned under `LIMIT` without `ORDER BY`, with the rule enabled at 1 to 4 workers
+- **THEN** the first two return no rows, and the third as many rows as the default sequence's
+
+#### Scenario: The cut lands above the first hop
+- **WHEN** the comments of one person's friends are counted per friend with the rule enabled
+- **THEN** the pipeline of the accumulate's collector holds the primary-key scan and the first extension, the neighbour's group flat in its own chunk, and the second extension reads the spread rows in another pipeline
+
+#### Scenario: Other seeds and single hops stay unwrapped
+- **WHEN** the seed is filtered on a property that is not its primary key, or nothing extends the first hop's neighbour
+- **THEN** no scan is shown with `spread rows` and the rows equal the default sequence's
+
+### Requirement: Zone-map predicate hints through widening casts
+The optimizer SHALL attach pushed predicates to node scans and extensions for every filter conjunct the column-predicate conversion accepts: a comparison of an operator's own property with a constant of its type in either operand order, a comparison of the property under a widening cast with a constant of the cast's type in either operand order, and `IS NULL`/`IS NOT NULL`. A constant of a type is a literal (timestamp constants folded from `timestamp('…')` or string casts included) or a cast of a literal to that type that the binder left unfolded, such as `CAST(1000, INT128)` or `CAST(1000, DOUBLE)`; the physical mapper evaluates the cast through the cast definitions. A widening cast is a cast to a different type that keeps every value's order and never fails, over a property whose statistics a zone map reads exactly: a signed integer of at most 64 bits to a wider signed integer, an unsigned integer of at most 32 bits to a wider unsigned or a wider signed integer, and a `DECIMAL` to a `DECIMAL` with no fewer fraction and no fewer integer digits; a cast to the property's own type, from `UINT64` or `UINT128`, or to a floating type is none. For a widening cast the physical mapper SHALL push the comparison over the uncast property with the constant cast back to the property's type: an exact cast keeps the operator; a decimal constant with more fraction digits than the property's scale rounds up for `<` and `>=` and down for `<=` and `>`; an `=` or `<>` with a constant that does not cast back exactly, and any comparison with a constant outside the property type's range, push nothing. Column predicates cover `INT64`, `DATE`, timestamp, `FLOAT`, `DOUBLE`, `INT128` and `DECIMAL` properties compared with a constant of their exact type, the widening casts above, and `STRING` equality; `INTERVAL` and `UINT128` properties get none. The filter applying each conjunct SHALL remain, and a pushed predicate SHALL never skip a zone that holds a row the conjunct keeps.
+
+#### Scenario: Hint attached
+- **WHEN** a query filtering `c.length > 100` is optimized
+- **THEN** the scan of `c` carries the pushed predicate `c.length > 100`, and a filter still applies it
+
+#### Scenario: Timestamp window on an extension
+- **WHEN** `MATCH (a:Account)-[t:Transfer]->(:Account) WHERE t.ts >= timestamp('2024-06-01 00:00:00') AND t.ts < timestamp('2024-06-02 00:00:00') RETURN count(*)` is optimized
+- **THEN** the extension carries both pushed predicates over `t.ts`, and filters still apply them
+
+#### Scenario: No hint
+- **WHEN** a filter compares two properties, uses `CONTAINS`, compares a `DATE` property with a `TIMESTAMP` constant, or compares `t.i > interval('1 day')` over an `INTERVAL` property
+- **THEN** no pushed predicate is attached for it, and the filter applies the comparison
+
+#### Scenario: A cast literal of the property's type
+- **WHEN** `a.seq < 2000` over an `INT128` property, `a.seen < 1000` over a `DOUBLE` property, or `a.level < CAST(2000 AS DECIMAL(38, 3))` over a `DECIMAL(38, 3)` property is mapped
+- **THEN** the scan carries one pushed predicate for it, and a filter still applies the comparison
+
+#### Scenario: A widening cast of the property pushes the constant cast back
+- **WHEN** `n.risk < 5` and `5 > n.risk` over an `INT32` property, `n.small <> 7` over `INT16`, `n.tiny < 200` over `UINT8`, `n.count > 5` over `UINT32`, `n.id < CAST(5 AS INT128)` over `INT64`, `n.balance > 100` over `DECIMAL(18, 2)` and `n.short > 12` over `DECIMAL(4, 1)` are mapped
+- **THEN** each scan carries one integer-domain column predicate over the uncast property with the same operator and the constant at the property's scale (`< 5`, `< 5`, `<> 7`, `< 200`, `> 5`, `< 5`, `> 10000`, `> 120`), and a filter still applies each comparison
+
+#### Scenario: A decimal constant with more fraction digits rounds toward the operator
+- **WHEN** `n.balance` over `DECIMAL(18, 2)` is compared with `CAST(100.125 AS DECIMAL(10, 3))` by `>`, `<=`, `<` and `>=`, and `n.short` over `DECIMAL(4, 1)` by `>` with `CAST(-1.25 AS DECIMAL(5, 2))`
+- **THEN** the column predicates are `> 10012`, `<= 10012`, `< 10013`, `>= 10013` and `> -13`
+
+#### Scenario: A constant that does not cast back pushes nothing
+- **WHEN** `n.risk < 5000000000` over `INT32`, `n.tiny < 300` and `n.tiny > -1` over `UINT8`, `n.id < 200000000000000000000000` over `INT64`, `n.short = CAST(1.25 AS DECIMAL(5, 2))` and `n.short <> CAST(1.25 AS DECIMAL(5, 2))` over `DECIMAL(4, 1)`, `n.huge > 5` over `UINT64` and `n.risk < 5.5` are mapped
+- **THEN** no column predicate is pushed for them, and the filter applies each comparison
+
+#### Scenario: A pushed widening hint never skips a qualifying zone
+- **WHEN** every widening of `INT8`, `INT16`, `INT32`, `INT64`, `UINT8`, `UINT16` and `UINT32` to a wider integer and of one- and two-word decimals to more fraction and integer digits is compared by each operator with constants at, beside and beyond the property type's bounds, small values and random values, and the pushed predicate is checked against random zones and zones at the bounds
+- **THEN** every zone the predicate skips holds no sampled value whose cast compares true with the constant
+
+### Requirement: Chain count with unequal nodes
+A keyless `COUNT(*)` over a linear chain that `COUNT_EXTEND_CHAIN` accepts, filtered only by the internal-ID inequality of one end node and the node two or three hops from it, both of one table, SHALL become `COUNT_EXTEND_CHAIN`: the chain's paths minus those in which the two nodes are the same row. Any other filter keeps the row plan.
+
+#### Scenario: Chain with unequal ends
+- **WHEN** `COUNT(*)` over `(t1:T)<-[:I]-(m:P)<-[:K]-(c:P)-[:I]->(t2:T)` with `id(t1) <> id(t2)` (also reversed, and as `t1 <> t2`), and over two hops with `t1 <> t2`, is optimized over a graph with parallel rows and a self-loop
+- **THEN** each plan's input is a `COUNT_EXTEND_CHAIN` whose trace names the unequal ends and whose count at one and three workers equals the plan without the rewrite and the hand count
+
+#### Scenario: Inequality of an end and an inner node
+- **WHEN** `COUNT(*)` over `(p1:P)-[:K]->(p2:P)-[:K]->(p3:P)-[:I]->(t:T)` with `id(p1) <> id(p3)`, written from either end, and longer chains whose inequality spans two or three hops from an end, are optimized
+- **THEN** each becomes a `COUNT_EXTEND_CHAIN` whose count equals the plan without the rewrite
+
+#### Scenario: Other filters keep the row plan
+- **WHEN** the same chain is optimized with `id(t1) = id(t2)`, an inequality of two inner nodes, nodes four hops apart, nodes of different tables, or an added property filter
+- **THEN** no `COUNT_EXTEND_CHAIN` is created and the trace names the declining filter

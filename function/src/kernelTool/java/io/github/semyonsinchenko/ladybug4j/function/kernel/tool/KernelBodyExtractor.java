@@ -278,7 +278,7 @@ public final class KernelBodyExtractor {
         throw fail(owner, name, "cannot locate the returned expression");
       }
       String resultText = source.substring((int) start, (int) end);
-      TotalityScanner totality = new TotalityScanner();
+      TotalityScanner totality = new TotalityScanner(sinkNames(parameterNames, parameterTypes));
       for (StatementTree statement : statements) {
         totality.scan(statement, null);
       }
@@ -292,7 +292,8 @@ public final class KernelBodyExtractor {
               statementText,
               resultText,
               sink,
-              !sink && totality.total));
+              !sink && totality.throwFree,
+              totality.throwFree));
     }
   }
 
@@ -553,6 +554,8 @@ public final class KernelBodyExtractor {
           .append(body.fallible())
           .append(", ")
           .append(body.total())
+          .append(", ")
+          .append(body.throwFree())
           .append("));\n");
     }
     out.append("    return java.util.Map.copyOf(bodies);\n");
@@ -583,7 +586,8 @@ public final class KernelBodyExtractor {
           .append(")->")
           .append(body.returnType())
           .append(body.fallible() ? " fallible" : "")
-          .append(body.total() ? " total\n" : "\n");
+          .append(body.total() ? " total" : "")
+          .append(body.throwFree() ? " throw-free\n" : "\n");
       if (!body.statements().isEmpty()) {
         canonical.append(body.statements()).append('\n');
       }
@@ -636,7 +640,8 @@ public final class KernelBodyExtractor {
       String statements,
       String resultExpression,
       boolean fallible,
-      boolean total) {}
+      boolean total,
+      boolean throwFree) {}
 
   /**
    * The JDK methods a total definition may call: each returns a value for every argument bit
@@ -669,18 +674,29 @@ public final class KernelBodyExtractor {
           "Short.toUnsignedLong");
 
   /**
-   * Decides whether a definition body is total: it uses no integer or floating division or
-   * remainder (whose operand types the scan does not resolve), and calls only {@link #TOTAL_CALLS},
-   * so evaluating it on any bit pattern of its inputs neither throws nor records a failure. Dense
-   * kernel loops read unselected and null lanes only for total definitions.
+   * Decides whether a definition body is throw-free: it uses no integer or floating division or
+   * remainder (whose operand types the scan does not resolve), and calls only {@link #TOTAL_CALLS}
+   * and its error sink's {@code fail()}, so evaluating it on any bit pattern of its inputs returns
+   * a value and throws nothing; it may record a failure. A throw-free body without a sink is total.
+   * Dense kernel loops read unselected and null lanes for total definitions, and for throw-free
+   * fallible ones whose failures they check once per word.
    */
   private static final class TotalityScanner extends TreeScanner<Void, Void> {
-    boolean total = true;
+    private final Set<String> sinkCalls;
+    boolean throwFree = true;
+
+    TotalityScanner(Set<String> sinkNames) {
+      Set<String> calls = new java.util.HashSet<>();
+      for (String name : sinkNames) {
+        calls.add(name + ".fail");
+      }
+      this.sinkCalls = Set.copyOf(calls);
+    }
 
     @Override
     public Void visitBinary(BinaryTree node, Void unused) {
       if (node.getKind() == Tree.Kind.DIVIDE || node.getKind() == Tree.Kind.REMAINDER) {
-        total = false;
+        throwFree = false;
       }
       return super.visitBinary(node, unused);
     }
@@ -689,15 +705,16 @@ public final class KernelBodyExtractor {
     public Void visitCompoundAssignment(CompoundAssignmentTree node, Void unused) {
       if (node.getKind() == Tree.Kind.DIVIDE_ASSIGNMENT
           || node.getKind() == Tree.Kind.REMAINDER_ASSIGNMENT) {
-        total = false;
+        throwFree = false;
       }
       return super.visitCompoundAssignment(node, unused);
     }
 
     @Override
     public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
-      if (!TOTAL_CALLS.contains(node.getMethodSelect().toString())) {
-        total = false;
+      String call = node.getMethodSelect().toString();
+      if (!TOTAL_CALLS.contains(call) && !sinkCalls.contains(call)) {
+        throwFree = false;
       }
       return super.visitMethodInvocation(node, unused);
     }

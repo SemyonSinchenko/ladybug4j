@@ -75,6 +75,31 @@ final class OperatorSchemas {
   }
 
   /** Ladybug4j makes native's implicit flatten of the extension's bound group explicit. */
+  /**
+   * The degree expression of an extension's {@link PhysicalAlternative.DegreeColumnCandidate}, or
+   * {@code null} without one.
+   */
+  static BoundExpression degreeColumn(List<PhysicalAlternative> alternatives) {
+    for (PhysicalAlternative alternative : alternatives) {
+      if (alternative instanceof PhysicalAlternative.DegreeColumnCandidate column) {
+        return column.degree();
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The groups an extension flattens: its bound group, unless the extension writes degrees into it
+   * ({@link PhysicalAlternative.DegreeColumnCandidate}), which reads the bound group unflat.
+   */
+  static SortedSet<Integer> extendFlattens(
+      Schema child, NodeExpression boundNode, List<PhysicalAlternative> alternatives) {
+    if (degreeColumn(alternatives) != null) {
+      return new TreeSet<>();
+    }
+    return extendFlattens(child, boundNode);
+  }
+
   static SortedSet<Integer> extendFlattens(Schema child, NodeExpression boundNode) {
     SortedSet<Integer> result = new TreeSet<>();
     int pos = child.groupPos(boundNode.internalId());
@@ -298,12 +323,21 @@ final class OperatorSchemas {
       Schema child,
       NodeExpression boundNode,
       NodeExpression nbrNode,
-      List<PropertyExpression> properties) {
+      List<PropertyExpression> properties,
+      List<PhysicalAlternative> alternatives) {
     if (child.inScope(nbrNode.internalId())) {
       throw new PlannerInvariantException(
           "EXTEND rebinds " + nbrNode.internalId().uniqueName() + "; cycles close by join");
     }
     SchemaBuilder schema = new SchemaBuilder(child);
+    BoundExpression degree = degreeColumn(alternatives);
+    if (degree != null) {
+      int boundPos = child.groupPos(boundNode.internalId());
+      if (boundPos < 0) {
+        throw new PlannerInvariantException("EXTEND degree column without its bound node");
+      }
+      schema.insertToGroupAndScope(degree, boundPos);
+    }
     int pos = schema.createGroup();
     schema.insertToGroupAndScope(nbrNode.internalId(), pos);
     for (PropertyExpression property : properties) {

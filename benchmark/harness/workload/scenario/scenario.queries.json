@@ -186,6 +186,14 @@
       "cypher": "MATCH (a:Account) WHERE a.level < CAST(2000 AS DECIMAL(38, 3)) RETURN count(*), sum(a.p1)"
     },
     {
+      "name": "node-zone-cast-int32-none",
+      "cypher": "MATCH (a:Account) WHERE a.risk >= 100 RETURN count(*), sum(a.p1)"
+    },
+    {
+      "name": "node-zone-cast-decimal-none",
+      "cypher": "MATCH (a:Account) WHERE a.balance > 10000000 RETURN count(*), sum(a.p1)"
+    },
+    {
       "name": "fuse-string-output",
       "cypher": "MATCH (a:Account) WHERE a.score > 0.5 RETURN max(concat(upper(a.city), '-', a.kind))"
     },

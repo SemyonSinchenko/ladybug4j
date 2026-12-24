@@ -221,6 +221,68 @@ mechanism needs no record. The rules today:
   keys, where one pass per row over several keys may pay. A record showing such a win is needed to
   turn the rule on by default.
 
+## Vector arithmetic flavor of the interpreter's dense loops on 512-bit species (change 081)
+
+- **Kernel**: `function.kernel.VectorArithmetic.int64Word`, called by the build-time generated
+  dense loops of `INT64` `+`, `-`, `*` (`ArithmeticDefinitions.add`, `subtract`, `multiply`)
+  when both operands are unflat. (A `DOUBLE` word kernel was removed at the gate; see Decision.) Chosen per word from exact batch facts: a whole
+  64-row word (`hi - lo == 64`) of a dense loop, so every selection form and null share that runs
+  the dense loop takes it, and partial words and the per-row loops stay scalar. `INT64` `+` and `-`
+  use the definitions' sign test on lanes; `*` marks candidate lanes (an operand outside
+  `[-2^31, 2^31)`) with one unsigned compare and checks only candidates with the scalar
+  `Math.multiplyHigh` test, so the returned overflow word equals the definitions'. A word with an
+  overflow lane sets the error sink, and the dense loop's existing per-word re-run raises the
+  per-row error on the first selected valid lane. `DOUBLE` blends `left + left` into NaN left lanes,
+  the definitions' NaN rule. On only where `LongVector.SPECIES_PREFERRED` is at least 512 bits
+  (`VectorArithmetic.ENABLED`, a class constant); the test-only property
+  `ladybug4j.forceVectorArithmetic` turns it on elsewhere.
+- **Baseline**: the interpreter's generated dense loop (`interpreter`) and the plain scalar word
+  loop with per-word overflow flags (`wordFlags`) of the same benchmark.
+- **Machine**: AWS `c7i.4xlarge` (Xeon Platinum 8488C, AVX-512, 512-bit preferred species), C1E and
+  C6 disabled, Temurin JDK 25.0.4.1.
+- **JMH configuration**: `ArithmeticFlavorBenchmark`, smoke preset (one fork, 3 iterations), GC
+  profiler; the tree before the interpreter's dense loop covered nullable and `BITMASK` batches.
+- **Grid**: 2,048-row batches of two unflat nullable columns; `INT64` and `DOUBLE`; `+`, `-`, `*`;
+  `ALL` and `BITMASK` (every second row) selections; 0 % and 10 % nulls.
+- **Result** (ns per batch):
+
+  | Loop | Case | ns |
+  |---|---|---|
+  | interpreter | `INT64` `+` `ALL` 0 % / 10 % nulls | 2,704 / 13,152 |
+  | interpreter | `INT64` `+` `BITMASK` 0 % / 10 % | 2,270 / 6,935 |
+  | interpreter | `INT64` `*` `ALL` 0 % | 3,200 |
+  | interpreter | `DOUBLE`, every operation and form | 2,120-2,390 |
+  | `wordFlags` | `INT64` | 3,524-3,646 |
+  | `wordFlags` | `DOUBLE` | 970-1,043 |
+  | `vector` | `INT64` `+`, `-`, every form | 968-1,046 |
+  | `vector` | `INT64` `*` (candidate test only) | 1,140-1,197 |
+  | `vector` | `DOUBLE`, every form | 335-410 |
+
+  Once the interpreter's dense loop covers nullable and `BITMASK` batches with one error check per
+  word, its cost is the `ALL`/0 % one in every form (about 2,700 ns `INT64`, 2,200 ns `DOUBLE`), so
+  the vector loop is about 0.37 of it for `INT64` `+`/`-`, 0.37 for `*` and 0.16-0.19 for `DOUBLE`.
+  Laptop (256-bit species, loaded, provisional): the vector loop was no faster than the scalar loop
+  (`+` 1.2-1.5 µs against 0.9-1.2 µs), hence the 512-bit condition. No allocation in either loop.
+  The `vector` loop's `*` check is a candidate test only; the shipped kernel adds the exact check
+  on candidate lanes, which the benchmark data (operands below 2^31) never reaches; `shipped`
+  measures the kernel itself.
+- **Gate** (AWS c7i.4xlarge host C, same JMH preset; scenario `medium`, interpreted, 1 worker,
+  2 rounds, head / the tree before 081 and 098, noise twin 1.007): `shipped` `INT64` `+`/`-`
+  398-434 ns and `*` 576-579 ns against `interpreter` 895-1,241 ns (0.44 and 0.52). `shipped`
+  `DOUBLE` 1,284-1,331 ns against `interpreter` 1,204-1,357 ns, while the benchmark's inline
+  `vector` loop ran 293-328 ns; the first form of the `DOUBLE` kernel passed its operator to one
+  shared method, which C2 compiled without intrinsics where a query used two operators
+  (`node-double` 1.80 of base), and one method per operator removed that loss but not the gap.
+  End to end: `node-deep-int` 0.92, `fuse-repeated-call` 0.92 (with `-XX:MaxVectorSize=32`,
+  flavor off: 1.00 and 0.99), `node-double` 0.95, `node-int128-sum` and `edge-aml-math` 1.00.
+- **Decision**: keep for `INT64` on 512-bit species (2026-12-23); `DOUBLE` removed (not at most
+  0.6 of `interpreter`; the prototype was not a fair implementation, draft
+  `116-vectorize-double-arithmetic-of-interpreter-dense-loops`). Re-open or remove when a `shipped`
+  smoke on the gate machine is not at most 0.6 of `interpreter` for `INT64`, the `INT64` queries
+  lose end to end beyond a noise twin, or a 256-bit host measures a win (then lower
+  `MEASURED_BITS`). Not covered: fused stages (they keep their scalar loops) and a flat constant
+  operand.
+
 ## Constant divisors through their reciprocal (change 057)
 
 - **Kernel**: the `ByMagic` overloads of the signed integer division and remainder definitions
@@ -254,3 +316,40 @@ mechanism needs no record. The rules today:
 - **Decision**: keep, on for every signed constant divisor (2026-12-20); one flavor chosen per
   stage (constant slot) or per batch (flat divisor, at least 64 rows), never per row. Change 057
   design D1-D5 and MATRIX-057.
+
+## `INT128` constant divisors through the normalized reciprocal (change 083)
+
+- **Kernel**: the `ByMagic` pairs of the `INT128` division and remainder definitions
+  (`Int128Definitions.divideInt128ByMagic{Low,High}`, `moduloInt128ByMagic{Low,High}`) with
+  `DivisorMagic.int128Reciprocal`/`int128Shift` (Möller and Granlund's reciprocal of the normalized
+  divisor): per word, one or two 2-by-1 steps of two multiplies and two corrections instead of
+  Knuth's algorithm D with hardware divisions. Only divisors of magnitude `[2, 2^63)` have a
+  reciprocal; reciprocal 0 runs the plain definitions. Bound as the 057 kernels are: per stage from
+  a constant slot, per batch from a flat divisor over at least 64 selected rows. Plain Java; no
+  Vector API.
+- **Baseline**: the plain definitions (`Int128Math.divideLow`/`remainderLow` and their high words).
+- **Machine**: AWS `c7i.4xlarge` (Xeon Platinum 8488C), C1E and C6 disabled, Temurin JDK 25.0.4.1.
+- **JMH configuration**: `Int128ConstantDivisorBenchmark`, smoke preset (one fork, 3 iterations), GC
+  profiler, 2,048 two-word dividends of at most 64 or 100 bits, divisors 1,000,003, 1,000,000,007
+  and -97.
+- **Grid**: divide and modulo, plain against `ByMagic`. End to end: scenario-medium
+  `node-int128-filter` (`a.big % 1000003 < 1000`), `node-int128-div` (`a.big / 1000000007 > 0`),
+  controls `node-decimal`, `node-int128-sum`, interpreted and eager at 1 worker, interpreted at 8.
+- **Result** (ns per 2,048 values, the tree with the one-word remainder path; 64-bit / 100-bit
+  dividends):
+
+  | Loop | plain | `ByMagic` | ratio |
+  |---|---|---|---|
+  | divide | 14,490-14,510 / 40,320-40,590 | 10,160-10,430 / 18,750-25,930 | 0.72 / 0.46-0.64 |
+  | modulo | 5,760-8,620 / 35,550-36,160 | 5,705-5,710 / 27,690-28,660 | 0.66-0.99 / 0.78-0.81 |
+
+  The first AWS run, without the one-word path, measured the reciprocal modulo at 16,020-16,180 ns
+  for 64-bit dividends against plain 6,280-9,430: a one-word dividend's plain remainder is one
+  hardware division, cheaper than two 2-by-1 steps. `DivisorMagic.int128RemainderLow` now takes `%`
+  when the dividend fits one signed word, which the reciprocal path then ties or beats. End to end
+  (AWS c7i host A, 2 rounds, head / tree before, noise twin 1.00): `node-int128-div` 0.73
+  interpreted and 0.81 eager at 1 worker, 0.86 at 8; `node-int128-filter` 0.94, 0.98 and 0.92;
+  controls 0.97-1.05. No allocation in either loop.
+- **Decision**: keep (2026-12-23). Re-open or remove when a smoke on the gate machine shows `ByMagic`
+  slower than plain for any dividend width, or the end-to-end queries lose beyond a noise twin. Not
+  covered: column divisors, batches below 64 selected rows (as in 057).

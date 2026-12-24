@@ -134,12 +134,15 @@ class PipelineExecutionTest {
           "only non-empty batches are emitted");
       assertEquals(visible.size(), run.profile().get(QueryProfile.Metric.OUTPUT_ROWS, scan));
       long groups = table.numNodeGroups();
-      long expectedMorsels = groups < threads ? subGroupMorsels(table, threads) : groups;
+      // More than one thread splits every table by default; one thread keeps a morsel per group.
+      long expectedMorsels = threads > 1 ? subGroupMorsels(table, threads) : groups;
       assertEquals(expectedMorsels, run.profile().get(QueryProfile.Metric.MORSELS, scan));
     }
   }
 
-  /** Native sub-group morsel count: ranges aligned to 2048 aiming at 8 morsels per thread. */
+  /**
+   * Sub-group morsel count: ranges aligned to 2048 aiming at 8 morsels per thread, within groups.
+   */
   private static long subGroupMorsels(NodeTable table, int threads) {
     long total = 0;
     for (int group = 0; group < table.numNodeGroups(); group++) {
@@ -147,7 +150,7 @@ class PipelineExecutionTest {
     }
     long target = (long) threads * 8;
     long size = (total + target - 1) / target;
-    size = Math.max(2048, (size + 2047) / 2048 * 2048);
+    size = Math.min(Math.max(2048, (size + 2047) / 2048 * 2048), NativeFormat.NODE_GROUP_SIZE);
     long morsels = 0;
     for (int group = 0; group < table.numNodeGroups(); group++) {
       morsels += (table.numRowsInNodeGroup(group) + size - 1) / size;

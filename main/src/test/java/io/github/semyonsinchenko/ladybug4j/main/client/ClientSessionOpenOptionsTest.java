@@ -209,7 +209,8 @@ class ClientSessionOpenOptionsTest {
           "DistinctRecursiveWalks",
           "WeightedRecursiveWalks",
           "DegreeCounts",
-          "TopKBoundaryFlatten"
+          "TopKBoundaryFlatten",
+          "SpreadFanOut"
         },
         ClientSession.optInOptimizerRules());
     try (ClientSession session =

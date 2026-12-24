@@ -292,6 +292,41 @@ class ShortestPathQueriesTest {
     }
   }
 
+  /**
+   * One undirected shortest path per destination has the shortest length, with and without a node
+   * predicate: the search may expand levels bottom-up, which records one parent per node.
+   * Undirected path elements are not supported, so the rows carry lengths only; the graph module's
+   * runtime tests check the parent edges.
+   */
+  @Test
+  void undirectedSingleShortestPathsHaveTheShortestLength() {
+    try (InMemoryTables tables = tables()) {
+      InMemoryStorage storage = InMemoryStorage.of(tables);
+      String[] predicates = {"", " (r, n | WHERE n.x = 1)"};
+      for (int p = 0; p < predicates.length; p++) {
+        Predicate<Integer> node = p == 0 ? n -> true : n -> NODE_X[n] == 1;
+        Map<List<Integer>, List<Path>> expected =
+            shortest(simplePaths(4, true, e -> true, node), false);
+        List<String> rows = new ArrayList<>();
+        for (List<Path> paths : expected.values()) {
+          Path path = paths.getFirst();
+          rows.add(
+              "[" + path.source() + ", " + path.destination() + ", " + path.edges().size() + "]");
+        }
+        rows.sort(null);
+        String single =
+            "MATCH (a:N)-[e:E* SHORTEST 1..4"
+                + predicates[p]
+                + "]-(b:N) RETURN a.id, b.id, length(e);";
+        for (int threads : new int[] {1, 3}) {
+          List<String> actual = execute(storage, single, threads);
+          actual.sort(null);
+          assertEquals(rows, actual, single);
+        }
+      }
+    }
+  }
+
   /** Native {@code bindVariableLengthRelBound} and the weight checks, with native's texts. */
   @Test
   void bindingErrorsUseNativeTexts() {

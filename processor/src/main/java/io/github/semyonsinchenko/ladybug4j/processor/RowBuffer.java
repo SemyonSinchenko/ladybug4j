@@ -73,6 +73,9 @@ final class RowBuffer implements AutoCloseable {
 
   static final long INITIAL_STRING_BYTES = 16 * 1024;
 
+  /** Deferred appended bytes reach the shared memory metrics at least every this many bytes. */
+  static final long COPY_FLUSH_BYTES = 1L << 20;
+
   /** The first string-byte allocation of a hash-table buffer, per row of its first allocation. */
   static final long HASH_TABLE_STRING_BYTES_PER_ROW = 8;
 
@@ -102,8 +105,6 @@ final class RowBuffer implements AutoCloseable {
     // reused across batches; it never closes or accounts borrowed ones.
     NestedValues nested;
     final boolean lentNested;
-    // The logical bytes of the store's buffers borrowed from a hash-table chunk; zero otherwise.
-    long borrowedStoreBytes;
     ValueVector store;
     // The cached read view of the store; dropped whenever the store changes.
     VectorView storeView;
@@ -129,6 +130,17 @@ final class RowBuffer implements AutoCloseable {
   private long rows;
   private long capacity;
   private long copiedBytes;
+  // Appended bytes not yet added to the shared memory metrics: an append records into this
+  // writer-local counter, flushed at COPY_FLUSH_BYTES, by flushCopies() and at close, so a sink
+  // that appends one tuple at a time does not update the shared counter per row. Result-batch
+  // buffers record each append at once (deferCopies false), since they outlive the execution.
+  private final boolean deferCopies;
+  private long pendingCopies;
+  // The bytes of the governed buffers of non-nested columns and of the first group, kept as a
+  // running sum where a buffer is allocated, grown or released, so allocatedBytes() walks only
+  // the nested columns, whose stores grow on their own.
+  private long flatBytes;
+  private final boolean hasNested;
   private boolean closed;
   // The buffer group of the first allocation: one owner whose slices are the first
   // buffers of every non-nested column; null until the first rows, with fewer than two such
@@ -153,7 +165,8 @@ final class RowBuffer implements AutoCloseable {
         INITIAL_STRING_BYTES,
         false,
         false,
-        null);
+        null,
+        false);
   }
 
   /**
@@ -173,7 +186,16 @@ final class RowBuffer implements AutoCloseable {
       long initialStringBytes,
       NestedValues[] lent) {
     return new RowBuffer(
-        layouts, governor, scope, copies, initialRows, initialStringBytes, false, false, lent);
+        layouts,
+        governor,
+        scope,
+        copies,
+        initialRows,
+        initialStringBytes,
+        false,
+        false,
+        lent,
+        true);
   }
 
   /**
@@ -203,7 +225,8 @@ final class RowBuffer implements AutoCloseable {
         MemorySizes.checkedMultiply(initialRows, HASH_TABLE_STRING_BYTES_PER_ROW),
         true,
         false,
-        null);
+        null,
+        false);
   }
 
   /**
@@ -222,7 +245,8 @@ final class RowBuffer implements AutoCloseable {
         INITIAL_STRING_BYTES,
         true,
         false,
-        null);
+        null,
+        false);
   }
 
   /**
@@ -310,7 +334,8 @@ final class RowBuffer implements AutoCloseable {
             MemorySizes.checkedMultiply(rows, HASH_TABLE_STRING_BYTES_PER_ROW),
             true,
             true,
-            null);
+            null,
+            false);
     long[] sizes = chunkBufferBytes(layouts, rows);
     int member = firstMember;
     int n = 0;
@@ -320,15 +345,12 @@ final class RowBuffer implements AutoCloseable {
         if (column.form.nested()) {
           int treeMembers = ValueVector.chunkTreeBytes(column.layout, (int) rows).length;
           MemoryOwner.Member[] members = new MemoryOwner.Member[treeMembers];
-          long borrowed = 0;
           for (int i = 0; i < treeMembers; i++) {
-            members[i] = new MemoryOwner.Member(regionOwner, offsets[member++], sizes[n]);
-            borrowed += sizes[n++];
+            members[i] = new MemoryOwner.Member(regionOwner, offsets[member++], sizes[n++]);
           }
           column.store =
               ValueVector.allocateChunkTree(
                   column.layout, (int) rows, members, 0, governor, scope, (int) rows);
-          column.borrowedStoreBytes = borrowed;
           continue;
         }
         borrowFixed(column, region, offsets, sizes, member, n);
@@ -344,6 +366,39 @@ final class RowBuffer implements AutoCloseable {
     }
     buffer.capacity = rows;
     return buffer;
+  }
+
+  /**
+   * Zeroes the members of a hash-table chunk laid out as {@link #forHashTableChunk} lays them out
+   * that an append reads before it writes: validity (appends OR their bits in), packed booleans,
+   * string offsets and nested trees. Fixed-width and internal-ID values are left as they are, since
+   * every append writes each appended row's value, null or not, and no reader looks past the
+   * appended rows.
+   */
+  static void zeroReadBeforeWritten(
+      List<VectorLayout> layouts,
+      long rows,
+      MemorySegment region,
+      long[] offsets,
+      int firstMember) {
+    long[] sizes = chunkBufferBytes(layouts, rows);
+    int member = firstMember;
+    int n = 0;
+    for (VectorLayout layout : layouts) {
+      ValueForm form = ValueForm.of(layout);
+      int members =
+          form.nested()
+              ? 1 + ValueVector.chunkTreeBytes(layout, Math.toIntExact(rows)).length
+              : 1 + fixedMembers(form);
+      // Fixed-width and internal-ID values: written for every appended row.
+      boolean valuesWritten = !form.nested() && form != ValueForm.BOOLEAN && form != ValueForm.UTF8;
+      int zeroed = valuesWritten ? 1 : members;
+      for (int i = 0; i < zeroed; i++) {
+        region.asSlice(offsets[member + i], sizes[n + i]).fill((byte) 0);
+      }
+      member += members;
+      n += members;
+    }
   }
 
   /** The fixed-size buffers after validity of a scalar chunk column: values and/or offsets. */
@@ -378,7 +433,8 @@ final class RowBuffer implements AutoCloseable {
       long initialStringBytes,
       boolean packedBooleans,
       boolean borrowedRegion,
-      NestedValues[] lent) {
+      NestedValues[] lent,
+      boolean resultBatch) {
     if (initialRows < 1) {
       throw new IllegalArgumentException("initialRows must be positive: " + initialRows);
     }
@@ -389,10 +445,14 @@ final class RowBuffer implements AutoCloseable {
     this.governor = governor;
     this.scope = scope;
     this.metrics = copies;
+    this.deferCopies = !resultBatch;
     this.columns = new Column[layouts.size()];
+    boolean nested = false;
     for (int c = 0; c < columns.length; c++) {
       columns[c] = new Column(layouts.get(c), governor, lent == null ? null : lent[c]);
+      nested |= columns[c].form.nested();
     }
+    this.hasNested = nested;
   }
 
   long rows() {
@@ -471,16 +531,65 @@ final class RowBuffer implements AutoCloseable {
     }
     rows += count;
     dropStoreViews();
-    metrics.recordCopy(CopyReason.RESULT, copiedBytes - before);
+    recordAppended(copiedBytes - before);
   }
 
+  private void recordAppended(long bytes) {
+    if (!deferCopies) {
+      metrics.recordCopy(CopyReason.RESULT, bytes);
+      return;
+    }
+    pendingCopies += bytes;
+    if (pendingCopies >= COPY_FLUSH_BYTES) {
+      flushCopies();
+    }
+  }
+
+  /**
+   * Adds the appended bytes not yet recorded to the shared memory metrics; called by the writer
+   * when it hands the buffer on, and by {@link #close()}.
+   */
+  void flushCopies() {
+    if (pendingCopies > 0) {
+      metrics.recordCopy(CopyReason.RESULT, pendingCopies);
+      pendingCopies = 0;
+    }
+  }
+
+  /**
+   * Sets the validity bits of the appended rows; the bits of rows not yet appended are zero. A view
+   * without nulls fills the run at once, and a nullable view collects each target byte's bits in a
+   * register and ORs it in once.
+   */
   private void appendValidity(Column column, VectorView view, int[] rowsOf, int count) {
     MemorySegment validity = column.validity.segment;
-    boolean nullable = view.mayHaveNulls();
-    for (int i = 0; i < count; i++) {
-      if (!nullable || view.isValid(rowsOf[i])) {
-        Validity.setValid(validity, rows + i);
+    if (count == 0) {
+      return;
+    }
+    if (!view.mayHaveNulls()) {
+      Validity.fillRange(validity, rows, rows + count, true);
+      return;
+    }
+    long target = rows;
+    long pendingByte = target >>> 3;
+    int pending = 0;
+    for (int i = 0; i < count; i++, target++) {
+      long at = target >>> 3;
+      if (at != pendingByte) {
+        orByte(validity, pendingByte, pending);
+        pendingByte = at;
+        pending = 0;
       }
+      if (view.isValid(rowsOf[i])) {
+        pending |= 1 << (int) (target & 7);
+      }
+    }
+    orByte(validity, pendingByte, pending);
+  }
+
+  private static void orByte(MemorySegment bitmap, long at, int bits) {
+    if (bits != 0) {
+      bitmap.set(ValueLayout.JAVA_BYTE, at, (byte) (bitmap.get(ValueLayout.JAVA_BYTE, at) | bits));
     }
   }
 
@@ -876,7 +985,8 @@ final class RowBuffer implements AutoCloseable {
             INITIAL_STRING_BYTES,
             true,
             false,
-            null);
+            null,
+            false);
     try {
       int count = Math.toIntExact(rows);
       for (Column column : buffer.columns) {
@@ -905,6 +1015,7 @@ final class RowBuffer implements AutoCloseable {
       }
       buffer.rows = rows;
       buffer.capacity = rows;
+      buffer.flatBytes = buffer.flatBytesByWalk();
       return buffer;
     } catch (IndexOutOfBoundsException malformed) {
       RuntimeException cleanup = Cleanup.close(buffer, null);
@@ -1084,17 +1195,41 @@ final class RowBuffer implements AutoCloseable {
    * traversal scratch; borrowed slices count with their lender.
    */
   long allocatedBytes() {
-    long total = firstLease == null ? 0 : firstLease.segment().byteSize();
+    if (!hasNested) {
+      return flatBytes;
+    }
+    long total = flatBytes;
     for (Column column : columns) {
-      total += size(column.values) + size(column.offsets) + size(column.bytes);
-      total += size(column.validity);
       if (column.store != null) {
         // A chunk tree's borrowed members are the chunk's bytes, counted with its owner.
-        total += column.store.allocatedTreeBytes() - column.borrowedStoreBytes;
+        total += column.store.ownedTreeBytes();
       }
       if (column.nested != null && !column.lentNested) {
         total += column.nested.accountedScratchBytes();
       }
+    }
+    return total;
+  }
+
+  /** {@link #allocatedBytes()} recomputed from every buffer; a check of the running sum. */
+  long allocatedBytesByWalk() {
+    long total = flatBytesByWalk();
+    for (Column column : columns) {
+      if (column.store != null) {
+        total += column.store.ownedTreeBytes();
+      }
+      if (column.nested != null && !column.lentNested) {
+        total += column.nested.accountedScratchBytes();
+      }
+    }
+    return total;
+  }
+
+  private long flatBytesByWalk() {
+    long total = firstLease == null ? 0 : firstLease.segment().byteSize();
+    for (Column column : columns) {
+      total += size(column.values) + size(column.offsets) + size(column.bytes);
+      total += size(column.validity);
     }
     return total;
   }
@@ -1267,12 +1402,14 @@ final class RowBuffer implements AutoCloseable {
       metrics.recordCopy(CopyReason.GROW, used);
     }
     boolean leftFirstGroup = buffer.borrowed && buffer.lease == firstLease;
+    flatBytes -= size(buffer);
     release(buffer);
     buffer.owner = owner;
     buffer.lease = lease;
     buffer.segment = segment;
     buffer.offset = 0;
     buffer.borrowed = false;
+    flatBytes += segment.byteSize();
     if (leftFirstGroup && --firstMembers == 0) {
       closeFirstGroup();
     }
@@ -1280,6 +1417,7 @@ final class RowBuffer implements AutoCloseable {
 
   private void closeFirstGroup() {
     if (firstLease != null) {
+      flatBytes -= firstLease.segment().byteSize();
       firstLease.close();
       firstOwner.close();
       firstLease = null;
@@ -1344,6 +1482,7 @@ final class RowBuffer implements AutoCloseable {
         ScratchBuffers.allocate(MemorySizes.roundedAllocationBytes(offsets[n]), governor, scope);
     firstOwner = allocation.owner();
     firstLease = allocation.lease();
+    flatBytes += firstLease.segment().byteSize();
     for (int i = 0; i < n; i++) {
       borrow(buffers[i], firstLease, offsets[i], members[i]);
     }
@@ -1373,6 +1512,7 @@ final class RowBuffer implements AutoCloseable {
       return;
     }
     closed = true;
+    flushCopies();
     for (Column column : columns) {
       release(column.values);
       release(column.offsets);
@@ -1388,5 +1528,6 @@ final class RowBuffer implements AutoCloseable {
       }
     }
     closeFirstGroup();
+    flatBytes = 0;
   }
 }

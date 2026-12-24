@@ -147,7 +147,8 @@ class OptimizerRulesTest {
             "DistinctRecursiveWalks",
             "WeightedRecursiveWalks",
             "DegreeCounts",
-            "TopKBoundaryFlatten"),
+            "TopKBoundaryFlatten",
+            "SpreadFanOut"),
         OptimizerRules.builtInOptInNames());
     List<OptimizerRule.Placement> placements = new ArrayList<>();
     for (OptimizerRule rule : OptimizerRules.builtInOptIn()) {
@@ -164,7 +165,8 @@ class OptimizerRulesTest {
             OptimizerRule.Placement.before("FactorizationRewriter"),
             OptimizerRule.Placement.before("FactorizationRewriter"),
             OptimizerRule.Placement.before("FactorizationRewriter"),
-            OptimizerRule.Placement.after("TimeRespectingResultForm")),
+            OptimizerRule.Placement.after("TimeRespectingResultForm"),
+            OptimizerRule.Placement.before("FactorizationRewriter")),
         placements);
     List<String> passes = names(PassSequence.nativeOrder().passes());
     for (String name : OptimizerRules.builtInOptInNames()) {
@@ -404,7 +406,7 @@ class OptimizerRulesTest {
             + " CountExtendTrees, AdaptiveConjunctOrder,"
             + " BatchFlatMatches,"
             + " DistinctRecursiveWalks, WeightedRecursiveWalks, DegreeCounts,"
-            + " TopKBoundaryFlatten",
+            + " TopKBoundaryFlatten, SpreadFanOut",
         invalid(OptimizerRules.of(List.of("NoSuchRule"), List.of())));
     assertEquals(
         "optimizer rule 'TimeRespectingOrderedSteps' is enabled twice",

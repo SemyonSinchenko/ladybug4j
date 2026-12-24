@@ -2887,6 +2887,57 @@ public final class ValueVector implements AutoCloseable {
     return total;
   }
 
+  /**
+   * The governed bytes of the owners this vector tree holds, each distinct owner once at its
+   * allocated size: unlike {@link #allocatedTreeBytes}, this includes an owner's rounding beyond
+   * its members and excludes members borrowed from a lender, such as a hash-table chunk's slices. A
+   * retired owner whose release a slice still defers is not counted. Memory accounting only.
+   */
+  public long ownedTreeBytes() {
+    ensureOpen();
+    long total = 0;
+    if (borrowedBuffers) {
+      // Over borrowed members only the UTF-8 data region is this vector's own; see closeOwners.
+      if (layout.form() == VectorLayout.Form.UTF8) {
+        total = valueBuffer.owner().size();
+      }
+    } else {
+      // Buffers of one vector may share a group owner; vectors never share one.
+      total = ownerBytes(valueBuffer, total, null, null, null, null);
+      total = ownerBytes(validityBuffer, total, valueBuffer, null, null, null);
+      total = ownerBytes(offsetBuffer, total, valueBuffer, validityBuffer, null, null);
+      total = ownerBytes(tableIdBuffer, total, valueBuffer, validityBuffer, offsetBuffer, null);
+      total =
+          ownerBytes(
+              idOffsetBuffer, total, valueBuffer, validityBuffer, offsetBuffer, tableIdBuffer);
+    }
+    for (ValueVector child : children) {
+      total = MemorySizes.checkedAdd(total, child.ownedTreeBytes());
+    }
+    return total;
+  }
+
+  private static long ownerBytes(
+      MemoryOwner.Member member,
+      long total,
+      MemoryOwner.Member a,
+      MemoryOwner.Member b,
+      MemoryOwner.Member c,
+      MemoryOwner.Member d) {
+    if (member == null
+        || sameOwner(member, a)
+        || sameOwner(member, b)
+        || sameOwner(member, c)
+        || sameOwner(member, d)) {
+      return total;
+    }
+    return MemorySizes.checkedAdd(total, member.owner().size());
+  }
+
+  private static boolean sameOwner(MemoryOwner.Member member, MemoryOwner.Member other) {
+    return other != null && other.owner() == member.owner();
+  }
+
   /** Whether {@link #close()} has won; closed vectors reject every access. */
   public boolean isClosed() {
     return closed;

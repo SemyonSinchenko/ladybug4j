@@ -1,0 +1,86 @@
+{
+  "schema": "ladybug4j.matrix-plan/1",
+  "name": "gate-095-small-build-fixed-costs",
+  "description": "Change 095: a join hash table's first chunk of 32 rows instead of 256, a sparse semi mask (an off-heap offset list of up to 1,024 entries, at most 1/8 of the bitmap's bytes) for small builds, and a masked node scan that applies the mask before segment statistics (head), against the committed tree without them (base) and native: LDBC SF1 regression q02, q04, q06, q12, q16, q18, q25 and q29 (small hash-join builds whose semi masks drive node scans, from change 072) at 1 and 8 workers, head noise twin at 1 worker, 4 rounds interleaved.",
+  "rounds": 4,
+  "windows": {
+    "warmupMin": "10s",
+    "warmupMax": "60s",
+    "runs": 10,
+    "measureMin": "5s",
+    "measureMax": "60s",
+    "forkTimeout": "900s"
+  },
+  "workloads": {
+    "ldbc": {
+      "dataset": "ldbc-snb-sf1",
+      "queries": "benchmark/harness/workload/ldbc-regression.queries.json",
+      "select": [
+        "q02",
+        "q04",
+        "q06",
+        "q12",
+        "q16",
+        "q18",
+        "q25",
+        "q29"
+      ]
+    }
+  },
+  "trees": {
+    "head": ".",
+    "base": "../l4j-base"
+  },
+  "cells": [
+    {
+      "workload": "ldbc",
+      "engine": "native",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "native",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 8,
+      "cpus": "2-9",
+      "tree": "base"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "noise"
+    }
+  ]
+}

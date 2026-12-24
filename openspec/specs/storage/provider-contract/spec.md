@@ -41,7 +41,7 @@ Node and relationship scans SHALL apply checkpointed committed visibility (per-v
 - **THEN** it fails with the stable unsupported-feature diagnostic before any read
 
 ### Requirement: Selection and semi-mask intersection
-A node scan SHALL accept pushed column predicates and an enabled semi mask, intersect them with committed visibility, and use chunked-group merged statistics (zone maps) to skip whole chunked groups before any page read. A range whose mask holds no masked offset MUST be skipped without column I/O, the scan moving from it straight to the next masked offset, and predicate-driven scans MUST agree with native results.
+A node scan SHALL accept pushed column predicates and an enabled semi mask, intersect them with committed visibility, and use chunked-group merged statistics (zone maps) to skip whole chunked groups before any page read. Within a chunked group it SHALL apply visibility, then the semi mask, then segment statistics, so that segment statistics see only masked rows. A range whose mask holds no masked offset MUST be skipped without column I/O, the scan moving from it straight to the next masked offset, and predicate-driven scans MUST agree with native results.
 
 #### Scenario: Zone-map skip avoids decoding
 - **WHEN** a scan carries a pushed predicate proven false by a chunked group's merged statistics
@@ -54,6 +54,10 @@ A node scan SHALL accept pushed column predicates and an enabled semi mask, inte
 #### Scenario: A sparse mask is jumped over
 - **WHEN** a scan of 9,000 rows runs with a semi mask of one to four offsets, at window edges, anywhere, and at the last row
 - **THEN** it emits exactly the masked rows, each once and in offset order
+
+#### Scenario: The semi mask drops rows before segment statistics
+- **WHEN** a scan of 6,000 rows in three segments carries a pushed predicate `v > 4500` and a semi mask of four offsets, two of which satisfy it
+- **THEN** it emits those two rows, counts every unmasked row as dropped by the semi mask, and counts only the two masked rows that fail the predicate as dropped by predicates
 
 ### Requirement: Scan accounting
 Every node and relationship scan SHALL count its I/O and copies (pages read and skipped with reason, chunked groups and segments skipped, bytes read, decompressed, and copied with a stable copy reason, values decoded, morsels or batches emitted, rows dropped by visibility, selection, masks, or predicates) and expose the counters per scan and in inspection reports. Repeated identical scans MUST report identical counters, and no copy SHALL go uncounted.
@@ -446,7 +450,7 @@ A pushed comparison SHALL skip a segment or a chunked group only when the persis
 - **THEN** no segment or group is skipped
 
 ### Requirement: Dictionary evaluation of string scan predicates and their value errors
-A node scan SHALL evaluate a predicate stage that reads only one `STRING` property once per referenced dictionary entry of a segment, keeping each row by its entry's outcome, a null row by the stage's outcome for null. It SHALL do so only where the segment has at most half as many entries as rows, and a window's referenced entries span at most four times its non-null rows with at most half unevaluated. An entry, or the null value, whose evaluation raises a value error SHALL keep that error and fail; the scan SHALL raise it at the first row, in row order, whose value it is, as the error the row path raises at that row, and an entry no row of a batch references SHALL raise nothing for that batch. Any other error (a memory limit, a cancellation) SHALL propagate at once. Rows, errors and sampling counts SHALL equal the row path's.
+A node scan SHALL evaluate a predicate stage that reads only one `STRING` property once per referenced dictionary entry of a segment, keeping each row by its entry's outcome, a null row by the stage's outcome for null. It SHALL do so only where the segment has at most half as many entries as rows, and for a window either evaluate its referenced span, when that span is at most four times the window's non-null rows with at most half of it unevaluated, or, for a window of at least 64 non-null rows, evaluate only the distinct unevaluated entries the window references, gathered in ascending entry order, when they number at most three quarters of its non-null rows; a window that meets neither rule SHALL take the row path. The choice SHALL be made per window from exact counts of its rows and entries. An entry, or the null value, whose evaluation raises a value error SHALL keep that error and fail; the scan SHALL raise it at the first row, in row order, whose value it is, as the error the row path raises at that row, and an entry no row of a batch references SHALL raise nothing for that batch. Any other error (a memory limit, a cancellation) SHALL propagate at once. Rows, errors and sampling counts SHALL equal the row path's.
 
 #### Scenario: Low-cardinality names
 - **WHEN** `MATCH (n:Person) WHERE n.firstName = '<v>' RETURN n.ID`, and the same with `<>`, `STARTS WITH`, `CONTAINS`, `<` and `IS NOT NULL`, run over the mid-scale fixture in interpreted and eager mode at one and four workers, projecting the id or counting
@@ -472,8 +476,16 @@ A node scan SHALL evaluate a predicate stage that reads only one `STRING` proper
 - **WHEN** the `CASE` predicate alone runs at one worker in interpreted and eager mode, and the same predicate made to read a second property so that it takes the row path
 - **THEN** both raise the same error, naming the same first failing value
 
+#### Scenario: Medium-cardinality values evaluate only their referenced entries
+- **WHEN** `n.locationIP = '<most common value>'`, `n.locationIP STARTS WITH '1'` and `lower(n.locationIP) CONTAINS '.1'` run over the `Comment` table of the mid-scale fixture, whose first windows reference about two thirds of a 2,000-entry dictionary, in interpreted and eager mode at one and four workers
+- **THEN** the rows equal the values the predicate keeps, and the scan's profile counts dictionary values evaluated
+
+#### Scenario: A gathered failing entry raises at its first row
+- **WHEN** a `CASE` predicate over `n.locationIP` whose evaluation raises for values ending in 7 runs at one worker in interpreted and eager mode, alone and made to read a second property so that it takes the row path, and the same predicate behind `NOT n.locationIP ENDS WITH '7'`
+- **THEN** the first two raise the same error naming the same first failing value, and the third raises nothing and keeps the values the predicate keeps
+
 #### Scenario: No allocation per window
-- **WHEN** a warm execution runs a dictionary stage over 10 and over 30 windows of rows of one table
+- **WHEN** a warm execution runs a dictionary stage over 10 and over 30 windows of rows of one table, once with windows that evaluate their span and once with windows that evaluate gathered entries
 - **THEN** the worker allocates at most the batch shell budget per operator per extra window
 
 ### Requirement: Shared decoded column segments

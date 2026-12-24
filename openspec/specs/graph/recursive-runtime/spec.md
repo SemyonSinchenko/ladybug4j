@@ -125,7 +125,7 @@ A run SHALL observe a stop request at least before each level, once per morsel, 
 - **THEN** every worker ends after at most its current neighbour batch, and the partial level is never reported
 
 ### Requirement: Parent recording
-A run MAY record parents: for every entry of level `L + 1`, one record per passing edge from level `L` (parent entry, relationship ID, level), listed by descending level. Under first-visit activation a node SHALL record all edges of the level that first reaches it. Records SHALL live in primitive `EXECUTION` buffers, reused across runs and released when the runtime closes. A run MAY restrict expansion above the sources to a node mask; nodes outside it are still reached and recorded.
+A run MAY record parents: for every entry of level `L + 1`, one record per passing edge from level `L` (parent entry, relationship ID, level), listed by descending level. Under first-visit activation a node SHALL record all edges of the level that first reaches it, except at a level expanded bottom-up, where it SHALL record exactly one such edge. Records SHALL live in primitive `EXECUTION` buffers, reused across runs and released when the runtime closes. A run MAY restrict expansion above the sources to a node mask; nodes outside it are still reached and recorded.
 
 #### Scenario: Parents of a diamond
 - **WHEN** a walk run with parent recording starts from node 0 of the graph `0 → 1`, `0 → 2`, `1 → 3`, `2 → 3`, and is repeated 1000 times on one runtime instance
@@ -190,3 +190,26 @@ The weighted shortest search SHALL find, per source, the lowest total weight ove
 #### Scenario: Exact under the hop bound
 - **WHEN** a destination's cheapest path has more hops than the maximum level and a costlier path fits
 - **THEN** the search returns the costlier path's cost, the lowest within the bound
+
+### Requirement: Bottom-up levels
+A first-visit run without multiplicity, state slots or edge step, whose every relationship step scans both directions, MAY expand a level bottom-up: every node no earlier level reached scans its own lists and takes the first neighbour, in scan order, that is an entry of the level and may expand under the run's node mask, as its one parent. The runtime SHALL choose the direction per level from exact counts: bottom-up when the list entries of the unvisited nodes plus their number are fewer than the list entries of the level's entries, each from per-node degrees summed over the scans leaving the node; top-down otherwise, and always when the caller chose top-down. Levels, their order and the run's reachable set SHALL be the same in both directions; a single shortest-path search without every tied path SHALL use the per-level choice, and a search for every tied shortest path SHALL expand top-down.
+
+#### Scenario: Bottom-up levels equal top-down levels
+- **WHEN** first-visit runs over both directions of a seeded random multigraph with self-loops, a hub graph and a two-component graph run top-down, with the per-level choice and with every level bottom-up, with and without parent recording, sparse thresholds 0 and 1000, and 1 and 4 workers, and once more with a node mask
+- **THEN** every run reports the levels of the top-down run, every enumerated destination has the top-down shortest length, every parent record names an edge between the node and an entry of the previous level, and a node of a bottom-up level has one record
+
+#### Scenario: The per-level choice goes bottom-up on a dense level
+- **WHEN** a run with the per-level choice starts from the hub of a 3,000-node star whose second level holds nearly every node
+- **THEN** at least one level expands bottom-up
+
+#### Scenario: Runs that cannot go bottom-up stay top-down
+- **WHEN** every level is asked to expand bottom-up in a first-visit run over one direction of a relationship table
+- **THEN** no level expands bottom-up
+
+#### Scenario: Bottom-up runs allocate per run, not per node
+- **WHEN** forced bottom-up runs with parent recording repeat over stars of 600 and 6,000 nodes with 2 workers
+- **THEN** each run's heap allocation stays within the per-job dispatch allowance, and the two graph sizes allocate the same within the object tolerance
+
+#### Scenario: Undirected single shortest paths keep their lengths
+- **WHEN** undirected `SHORTEST 1..4` queries, with and without a node predicate, run at 1 and 3 workers
+- **THEN** each source and destination appears once with the length of a plain-Java reference's shortest paths

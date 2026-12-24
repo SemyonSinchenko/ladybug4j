@@ -161,3 +161,14 @@ A consumer whose growth bound also covers any batches adding a declared number o
 #### Scenario: Small batches check once per covered rows
 - **WHEN** a consumer whose growth bound covers 100 rows checks before ten batches of 10 rows and then one more row, and before batches after its grant or share changed, a seal was requested, or a check found it over its grant
 - **THEN** it measures its bytes at the first batch and at the 101st row, and at every batch of the other cases
+
+### Requirement: Grant checks read maintained byte sums
+A row buffer SHALL keep the bytes of its non-nested buffers and its first buffer group as a running sum, updated where it allocates, grows, restores or releases a buffer, so a consumer's grant check reads them without walking the buffers; only nested value stores, which grow on their own, MAY be walked. The sum SHALL equal a walk over every buffer at every point a consumer reads it. Appended bytes SHALL be recorded in the shared memory metrics from a writer-local count, at least every 1 MiB, when the writer hands the buffer on, and when the buffer closes, so the recorded totals of an execution are unchanged; a result batch's buffer SHALL record each append at once.
+
+#### Scenario: Running sum equals the walk
+- **WHEN** randomized batches of 1 to 1,024 rows of string, fixed-width, internal-ID and Boolean columns are appended to row buffers whose first allocation holds 1, 64 or 2,048 rows
+- **THEN** after every append the buffer's allocated bytes equal the walk over its buffers, and after close both are zero
+
+#### Scenario: Deferred copies are all recorded
+- **WHEN** those appends run and the buffer closes
+- **THEN** before close the shared result-copy counter trails the buffer's appended bytes by less than 1 MiB, and after close it has grown by exactly the appended bytes

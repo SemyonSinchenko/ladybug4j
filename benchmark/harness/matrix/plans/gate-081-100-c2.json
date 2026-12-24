@@ -1,0 +1,323 @@
+{
+  "schema": "ladybug4j.matrix-plan/1",
+  "name": "gate-081-100-c2",
+  "description": "Changes 081-100, second run on one host (AWS c7i host C): the tree with every change merged (head, with measurement-only system properties that are off by default and not committed: ladybug4j.buildPenalty, ladybug4j.stringBuildPenalty, ladybug4j.intersections) against git HEAD of 2026-12-23 (base) and native. 095: LDBC SF1 regression q02, q04, q06, q12, q16, q18, q25, q29 at 1 and 8 workers with a head noise twin at 1 worker. 084: LSQB SF1 q3 with the rule SpreadFanOut on and off at 1, 4 and 8 workers. 100: an oracle bound of build-side costing on LDBC-shaped bi04, ic04, ic06, ic12 (default, string build penalty 2, build penalty 4) and LSQB q2 (default, intersections off) at 1 and 8 workers. 098: scenario-medium arithmetic and fuse queries, interpreted and eager, head and base at 1 worker. 091: the first CSR header window after a jump at 2 instead of 16 (measurement-only system property ladybug4j.nodeWindowMin) on the LDBC and oracle selections at 1 worker. Three rounds interleaved (low-usage session).",
+  "rounds": 3,
+  "windows": {
+    "warmupMin": "10s",
+    "warmupMax": "40s",
+    "runs": 10,
+    "measureMin": "4s",
+    "measureMax": "40s",
+    "forkTimeout": "1800s"
+  },
+  "trees": {
+    "head": ".",
+    "base": "../l4j-base81"
+  },
+  "workloads": {
+    "ldbc": {
+      "dataset": "ldbc-snb-sf1",
+      "queries": "benchmark/harness/workload/ldbc-regression.queries.json",
+      "select": [
+        "q02",
+        "q04",
+        "q06",
+        "q12",
+        "q16",
+        "q18",
+        "q25",
+        "q29"
+      ]
+    },
+    "q3": {
+      "dataset": "hf-lsqb-sf1",
+      "queries": "benchmark/harness/workload/lsqb/lsqb.queries.json",
+      "select": [
+        "lsqb-q3"
+      ]
+    },
+    "q2": {
+      "dataset": "hf-lsqb-sf1",
+      "queries": "benchmark/harness/workload/lsqb/lsqb.queries.json",
+      "select": [
+        "lsqb-q2"
+      ]
+    },
+    "oracle": {
+      "dataset": "ldbc-snb-sf1",
+      "queries": "benchmark/harness/workload/ldbc-shapes/ldbc-shapes.queries.json",
+      "parameters": "benchmark/harness/workload/ldbc-shapes/parameters.json",
+      "select": [
+        "bi04-country-tag-pairs",
+        "ic04-friend-post-tags",
+        "ic06-fof-tag-cooccurrence",
+        "ic12-friend-expert-replies"
+      ]
+    },
+    "arith": {
+      "dataset": "scenario-medium",
+      "queries": "benchmark/harness/workload/scenario/scenario.queries.json",
+      "select": [
+        "node-double",
+        "node-deep-int",
+        "node-int128-sum",
+        "edge-aml-math",
+        "fuse-repeated-call",
+        "fuse-partial-regex"
+      ]
+    }
+  },
+  "cells": [
+    {
+      "workload": "ldbc",
+      "engine": "native",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "ldbc",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "ldbc",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "ldbc",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "noise"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "native",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "ldbc",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "ldbc",
+      "threads": 8,
+      "cpus": "2-9",
+      "tree": "base"
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "q3",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "q3",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "spread",
+      "engineOptions": {
+        "optimizer.rules": "SpreadFanOut"
+      }
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "q3",
+      "threads": 4,
+      "cpus": "2-6"
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "q3",
+      "threads": 4,
+      "cpus": "2-6",
+      "label": "spread",
+      "engineOptions": {
+        "optimizer.rules": "SpreadFanOut"
+      }
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "q3",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "q3",
+      "threads": 8,
+      "cpus": "2-9",
+      "label": "spread",
+      "engineOptions": {
+        "optimizer.rules": "SpreadFanOut"
+      }
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "oracle",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "oracle",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "sp2",
+      "jvmArgs": [
+        "-Dladybug4j.stringBuildPenalty=2"
+      ]
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "oracle",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "bp4",
+      "jvmArgs": [
+        "-Dladybug4j.buildPenalty=4"
+      ]
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "q2",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "q2",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "nointer",
+      "jvmArgs": [
+        "-Dladybug4j.intersections=false"
+      ]
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "oracle",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "oracle",
+      "threads": 8,
+      "cpus": "2-9",
+      "label": "sp2",
+      "jvmArgs": [
+        "-Dladybug4j.stringBuildPenalty=2"
+      ]
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "oracle",
+      "threads": 8,
+      "cpus": "2-9",
+      "label": "bp4",
+      "jvmArgs": [
+        "-Dladybug4j.buildPenalty=4"
+      ]
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "q2",
+      "threads": 8,
+      "cpus": "2-9"
+    },
+    {
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "workload": "q2",
+      "threads": 8,
+      "cpus": "2-9",
+      "label": "nointer",
+      "jvmArgs": [
+        "-Dladybug4j.intersections=false"
+      ]
+    },
+    {
+      "workload": "arith",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "arith",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "arith",
+      "engine": "ladybug4j",
+      "mode": "eager",
+      "threads": 1,
+      "cpus": "2,3"
+    },
+    {
+      "workload": "arith",
+      "engine": "ladybug4j",
+      "mode": "eager",
+      "threads": 1,
+      "cpus": "2,3",
+      "tree": "base"
+    },
+    {
+      "workload": "ldbc",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "w2",
+      "jvmArgs": [
+        "-Dladybug4j.nodeWindowMin=2"
+      ]
+    },
+    {
+      "workload": "oracle",
+      "engine": "ladybug4j",
+      "mode": "interpreted",
+      "threads": 1,
+      "cpus": "2,3",
+      "label": "w2",
+      "jvmArgs": [
+        "-Dladybug4j.nodeWindowMin=2"
+      ]
+    }
+  ]
+}

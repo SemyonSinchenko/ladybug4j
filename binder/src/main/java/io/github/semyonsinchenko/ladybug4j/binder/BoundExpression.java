@@ -966,6 +966,15 @@ public sealed interface BoundExpression {
       Objects.requireNonNull(span, "span");
     }
 
+    /**
+     * A variable an optimizer rewrite introduces, at the source position of {@code origin}: an
+     * operator's derived column such as an extension's degree column.
+     */
+    public static VariableExpression derived(
+        String uniqueName, String variableName, LogicalType type, BoundExpression origin) {
+      return new VariableExpression(uniqueName, variableName, type, null, origin.span());
+    }
+
     @Override
     public ExpressionType expressionType() {
       return ExpressionType.VARIABLE;

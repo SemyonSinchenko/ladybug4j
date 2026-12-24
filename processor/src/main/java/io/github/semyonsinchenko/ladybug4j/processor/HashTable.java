@@ -112,6 +112,14 @@ public final class HashTable implements OperatorSharedState {
   static final int FIRST_CHUNK_ROWS = 256;
 
   /**
+   * The first chunk rows of a join table's worker partition: a build spreads its rows over every
+   * partition of every worker, so a build of a few dozen rows opened one zeroed 256-row chunk per
+   * touched partition (LDBC SF1 q04: 28 rows, 2.4 % of the samples in that allocation). The ladder
+   * doubles from here, so a large build adds three small chunks per partition.
+   */
+  static final int JOIN_FIRST_CHUNK_ROWS = 32;
+
+  /**
    * The slots a worker's aggregate directory opens with: 1 024 slots and 512 handles, 12 KiB
    * rounded to a 16 KiB allocation. The directory doubles from here up to the configured maximum,
    * so a query with few groups never zero-fills the maximum.
@@ -173,6 +181,10 @@ public final class HashTable implements OperatorSharedState {
   final int chunkShift;
   final long chunkMask;
   private final int maxChunkRows;
+
+  /** {@link #JOIN_FIRST_CHUNK_ROWS} for a join table, else {@link #FIRST_CHUNK_ROWS}. */
+  private final int firstChunkRows;
+
   private final int partitionMask;
   private final int partitionCount;
 
@@ -323,6 +335,7 @@ public final class HashTable implements OperatorSharedState {
     this.chunkShift = context.options().joinChunkShift();
     this.chunkMask = (1L << chunkShift) - 1;
     this.maxChunkRows = chunkShift >= 20 ? MAX_CHUNK_ROWS : 1 << chunkShift;
+    this.firstChunkRows = equality == KeyEquality.JOIN ? JOIN_FIRST_CHUNK_ROWS : FIRST_CHUNK_ROWS;
     this.partitionCount = 1 << partitionBits;
     this.logicalKeyTypes = List.copyOf(keyTypes);
     this.partitionMask = partitionCount - 1;
@@ -1039,24 +1052,65 @@ public final class HashTable implements OperatorSharedState {
     MemorySegment table = partition.directory;
     long slotMask = slots - 1;
     for (int c = 0; c < partition.chunkCount; c++) {
-      MemorySegment hashes = partition.hashes[c];
-      MemorySegment nexts = partition.nexts[c];
-      long used = partition.chunkRows[c];
-      for (long local = 0; local < used; local++) {
-        long reference = ((long) c << chunkShift) | local;
-        long hash = hashes.get(NativeLayouts.LE_LONG, local << 3);
-        long slot = hash & slotMask;
-        long word = table.getAtIndex(NativeLayouts.LE_LONG, slot);
-        if (uniqueKeys) {
-          requireNewKey(p, reference, hash, (word & REFERENCE_MASK) - 1, nested);
-        }
-        nexts.set(NativeLayouts.LE_LONG, local << 3, word & REFERENCE_MASK);
-        long tag = 1L << (TAG_BASE + (int) (hash >>> 60));
-        table.setAtIndex(
-            NativeLayouts.LE_LONG, slot, (word & ~REFERENCE_MASK) | tag | (reference + 1));
+      int used = Math.toIntExact(partition.chunkRows[c]);
+      long firstReference = (long) c << chunkShift;
+      if (uniqueKeys) {
+        chainUnique(p, table, slotMask, partition.hashes[c], partition.nexts[c], used, c, nested);
+      } else {
+        chain(table, slotMask, partition.hashes[c], partition.nexts[c], used, firstReference);
       }
     }
     partition.slotMask = slotMask;
+  }
+
+  /**
+   * Pushes the {@code used} entries of one chunk onto their chains, last in first out. The chunk's
+   * hash and link arrays are sliced to the used rows once, so the loop reads and writes them by a
+   * counted index.
+   */
+  private static void chain(
+      MemorySegment table,
+      long slotMask,
+      MemorySegment hashArray,
+      MemorySegment nextArray,
+      int used,
+      long firstReference) {
+    MemorySegment hashes = hashArray.asSlice(0, (long) used << 3);
+    MemorySegment nexts = nextArray.asSlice(0, (long) used << 3);
+    for (int local = 0; local < used; local++) {
+      long hash = hashes.getAtIndex(NativeLayouts.LE_LONG, local);
+      long slot = hash & slotMask;
+      long word = table.getAtIndex(NativeLayouts.LE_LONG, slot);
+      nexts.setAtIndex(NativeLayouts.LE_LONG, local, word & REFERENCE_MASK);
+      long tag = 1L << (TAG_BASE + (int) (hash >>> 60));
+      table.setAtIndex(
+          NativeLayouts.LE_LONG,
+          slot,
+          (word & ~REFERENCE_MASK) | tag | (firstReference + local + 1));
+    }
+  }
+
+  /** {@link #chain} for a build whose keys must be unique: each entry checks its chain first. */
+  private void chainUnique(
+      int p,
+      MemorySegment table,
+      long slotMask,
+      MemorySegment hashes,
+      MemorySegment nexts,
+      int used,
+      int c,
+      NestedValues[] nested) {
+    for (int local = 0; local < used; local++) {
+      long reference = ((long) c << chunkShift) | local;
+      long hash = hashes.getAtIndex(NativeLayouts.LE_LONG, local);
+      long slot = hash & slotMask;
+      long word = table.getAtIndex(NativeLayouts.LE_LONG, slot);
+      requireNewKey(p, reference, hash, (word & REFERENCE_MASK) - 1, nested);
+      nexts.setAtIndex(NativeLayouts.LE_LONG, local, word & REFERENCE_MASK);
+      long tag = 1L << (TAG_BASE + (int) (hash >>> 60));
+      table.setAtIndex(
+          NativeLayouts.LE_LONG, slot, (word & ~REFERENCE_MASK) | tag | (reference + 1));
+    }
   }
 
   /**
@@ -1218,10 +1272,11 @@ public final class HashTable implements OperatorSharedState {
   /**
    * The capacity of a worker partition's next chunk, {@code previous} being the capacity of its
    * last chunk, or 0 before the first. The request is twice {@code previous}, {@value
-   * #FIRST_CHUNK_ROWS} rows first, at most the maximum rows. Below its chunk size the allocator
-   * rounds a buffer group up to a power of two, so the chunk gets the most rows that fit the
-   * rounded size of that request. A request of the maximum rows that would round up fills the next
-   * smaller power of two instead, so the steady-state chunks of a large table waste no rounding.
+   * #FIRST_CHUNK_ROWS} rows first ({@value #JOIN_FIRST_CHUNK_ROWS} for a join table), at most the
+   * maximum rows. Below its chunk size the allocator rounds a buffer group up to a power of two, so
+   * the chunk gets the most rows that fit the rounded size of that request. A request of the
+   * maximum rows that would round up fills the next smaller power of two instead, so the
+   * steady-state chunks of a large table waste no rounding.
    *
    * <p>Every worker partition grows through the same few capacities, so each is computed once per
    * table and remembered; called when a chunk opens, never per entry.
@@ -1243,7 +1298,7 @@ public final class HashTable implements OperatorSharedState {
   private int computeNextChunkCapacity(int previous) {
     int wanted =
         previous == 0
-            ? Math.min(FIRST_CHUNK_ROWS, maxChunkRows)
+            ? Math.min(firstChunkRows, maxChunkRows)
             : (int) Math.min(2L * previous, maxChunkRows);
     long requested = chunkGroupBytes(wanted);
     long target = MemorySizes.roundedAllocationBytes(requested);
@@ -3580,12 +3635,13 @@ public final class HashTable implements OperatorSharedState {
       long[] keyBytes = RowBuffer.chunkBufferBytes(table.keyLayouts, capacity);
       long[] offsets = table.chunkOffsets(capacity);
       ScratchBuffers.Allocation allocation =
-          ScratchBuffers.allocate(offsets[offsets.length - 1], governor, scope);
+          ScratchBuffers.allocateUnzeroed(offsets[offsets.length - 1], governor, scope);
       MemoryOwner owner = allocation.owner();
       BufferLease lease = allocation.lease();
       RowBuffer keys = null;
       RowBuffer payloads;
       try {
+        zeroReadBeforeWritten(lease.segment(), capacity, offsets, keyBytes.length);
         keys =
             RowBuffer.forHashTableChunk(
                 table.keyLayouts, governor, scope, capacity, owner, lease, offsets, 1);
@@ -3624,6 +3680,23 @@ public final class HashTable implements OperatorSharedState {
         partition.nextChunkBytes = table.chunkGroupBytes(table.nextChunkCapacity(capacity));
       }
       return chunk;
+    }
+
+    /**
+     * Zeroes what a new chunk's appends read before they write: the list heads and state of its
+     * entry region (an aggregate's state starts at zero, and stored-entry copies write no list
+     * heads) and the key and payload members of {@link RowBuffer#zeroReadBeforeWritten}. The hash
+     * of every appended entry is written by its append and its chain link by the build, so neither
+     * array, nor the fixed-width key and payload values, is zeroed.
+     */
+    private void zeroReadBeforeWritten(
+        MemorySegment region, int capacity, long[] offsets, int keyMembers) {
+      long longs = (long) capacity << 3;
+      long entryHeads = table.chained ? 2 * longs : longs;
+      region.asSlice(entryHeads, offsets[1] - entryHeads).fill((byte) 0);
+      RowBuffer.zeroReadBeforeWritten(table.keyLayouts, capacity, region, offsets, 1);
+      RowBuffer.zeroReadBeforeWritten(
+          table.payloadLayouts, capacity, region, offsets, 1 + keyMembers);
     }
 
     /** Releases partition {@code p}'s chunks and list stores, once; returns a close failure. */

@@ -131,6 +131,62 @@ class NodeScanZoneMapTest {
     }
   }
 
+  /**
+   * A semi mask is intersected before the segment statistics: the statistics checks walk only
+   * masked rows, so the mask's drop counter takes the rows it rejects first and the predicate
+   * counter only masked rows of irrelevant segments.
+   */
+  @Test
+  void theSemiMaskRunsBeforeSegmentStatistics() {
+    int rows = 6000;
+    long[] values = new long[rows];
+    for (int i = 0; i < rows; i++) {
+      values[i] = i;
+    }
+    SyntheticScanTable.Opened opened =
+        SyntheticScanTable.named("masked-segments")
+            .column(
+                "v",
+                SyntheticScanTable.INT64_TYPE,
+                values,
+                null,
+                SyntheticScanTable.SegmentCodec.BITPACKED)
+            .segmentsPerChunk(3)
+            .build(tempDir);
+    try (PageFile file = opened.file();
+        opened) {
+      NodeTable table = opened.table();
+      Map<Integer, ColumnPredicateSet> predicates = new HashMap<>();
+      predicates.put(
+          0,
+          ColumnPredicateSet.of(
+              List.of(ColumnPredicate.compare(ColumnPredicate.GREATER_THAN, 4500))));
+      SemiMask mask = TestSemiMasks.create(table.cardinality() - 1);
+      mask.mask(10);
+      mask.mask(2050);
+      mask.mask(4100);
+      mask.mask(5999);
+      mask.enable();
+      try (NodeTableScanState scan = TestReads.scan(table, List.of(0), predicates, mask)) {
+        DataChunk chunk = chunkFor(scan);
+        try {
+          // Window [0, 2048) keeps offset 10 and [2048, 4096) offset 2050, both in segments the
+          // statistics prove irrelevant; window [4096, 6000) keeps 4100 and 5999 in segment 3.
+          assertTrue(scan.next(chunk));
+          assertEquals(2, chunk.rowCount());
+          assertEquals(4100, chunk.vector(0).getLong(0));
+          assertEquals(5999, chunk.vector(0).getLong(1));
+          assertFalse(scan.next(chunk));
+          assertEquals(2047 + 2047 + 1902, scan.metrics().rowsDroppedBySemiMask());
+          assertEquals(2, scan.metrics().rowsDroppedByPredicates());
+        } finally {
+          chunk.close();
+        }
+      }
+      mask.close();
+    }
+  }
+
   @Test
   void segmentLevelZoneMapDropsOnlyIrrelevantSegments() {
     // 6000 values in three 2000-value segments; values 4000..5999 live in segment 3 only.

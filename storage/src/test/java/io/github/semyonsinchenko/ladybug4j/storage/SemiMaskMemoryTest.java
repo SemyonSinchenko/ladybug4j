@@ -33,12 +33,24 @@ class SemiMaskMemoryTest {
       SemiMask mask = SemiMask.create(offsets - 1, governor, scope);
       long heap = THREADS.getThreadAllocatedBytes(thread) - before;
       assertTrue(heap < 1024, heap + " heap bytes for a mask of " + offsets + " offsets");
-      assertEquals(((offsets - 1) / 64 + 1) * Long.BYTES, mask.byteSize());
+      // A mask over a large table starts as a list of offsets.
+      assertEquals(SemiMask.SPARSE_MAX_ENTRIES * (long) Long.BYTES, mask.byteSize());
       assertTrue(governor.outstandingBytes() >= mask.byteSize(), "the words are governed");
       mask.mask(offsets - 1);
       mask.enable();
       assertEquals(1, mask.getNumMaskedNodes());
       assertTrue(mask.isMasked(offsets - 1));
+      // Overflowing the list allocates the governed bitmap, still no heap sized by the table.
+      before = THREADS.getThreadAllocatedBytes(thread);
+      for (int i = 0; i <= SemiMask.SPARSE_MAX_ENTRIES; i++) {
+        mask.mask((long) i * 7919);
+      }
+      heap = THREADS.getThreadAllocatedBytes(thread) - before;
+      assertTrue(heap < 1024, heap + " heap bytes to turn the mask into a bitmap");
+      assertEquals(((offsets - 1) / 64 + 1) * Long.BYTES, mask.byteSize());
+      assertTrue(governor.outstandingBytes() >= mask.byteSize(), "the words are governed");
+      mask.enable();
+      assertEquals(SemiMask.SPARSE_MAX_ENTRIES + 2, mask.getNumMaskedNodes());
       mask.close();
       mask.close();
       assertEquals(0, governor.outstandingBytes(), "closing returns the words");

@@ -438,4 +438,107 @@ class CountChainQueriesTest {
       }
     }
   }
+
+  // ---------------------------------------------------------------------------------------------
+  // The anti-edge count across workers: morsels of 1024 middle nodes, one to four workers.
+
+  /** The anti-edge count at 1 to 4 workers and morsels of 1024 and 2048 nodes, all equal. */
+  private static long antiEdgeCountAcrossWorkers(InMemoryTables antiTables, String cypher) {
+    InMemoryStorage antiStorage = InMemoryStorage.of(antiTables);
+    PlannerStatistics antiStatistics = InMemoryStatistics.of(antiStorage);
+    LogicalPlan rewritten = optimize(antiStorage, antiStatistics, cypher, true).plan();
+    assertEquals(LogicalOperatorType.COUNT_ANTI_EDGE_CHAIN, countInput(rewritten).type());
+    long reference =
+        count(antiStorage, optimize(antiStorage, antiStatistics, cypher, false).plan(), 1);
+    PhysicalPlan physical = PhysicalMapper.map(rewritten, antiStorage.view());
+    for (int capacity : new int[] {1024, 2048}) {
+      for (int threads = 1; threads <= 4; threads++) {
+        List<List<Object>> rows =
+            InMemoryQueries.execute(
+                antiStorage,
+                physical,
+                ExecutionOptions.withThreads(threads).withVectorCapacity(capacity));
+        assertEquals(
+            reference,
+            rows.getFirst().getFirst(),
+            cypher + ", " + threads + " workers, morsels of " + capacity);
+      }
+    }
+    return reference;
+  }
+
+  private static final String Q9_COUNT = Q9 + " RETURN count(*)";
+
+  @Test
+  void theAntiEdgeCountSplitAcrossWorkersMatchesThePlainPlan() {
+    Random random = new Random(86);
+    int persons = 3000;
+    int[][] knows = new int[4 * persons][];
+    for (int e = 0; e < knows.length; e++) {
+      knows[e] = new int[] {random.nextInt(persons), random.nextInt(persons)};
+    }
+    int[][] interests = new int[persons][];
+    for (int e = 0; e < persons; e++) {
+      interests[e] = new int[] {random.nextInt(persons), random.nextInt(2)};
+    }
+    try (InMemoryTables antiTables = antiTables(knows, interests, persons)) {
+      assertTrue(antiEdgeCountAcrossWorkers(antiTables, Q9_COUNT) > 0);
+      antiEdgeCountAcrossWorkers(
+          antiTables,
+          "MATCH (p1:P)-[:K]-(p2:P)-[:K]-(p3:P)-[:I]->(t:T) WHERE NOT (p1)-[:K]-(p3)"
+              + " AND id(p1) <> id(p3) RETURN count(*)");
+    }
+  }
+
+  @Test
+  void edgeShapedGraphsCountAcrossWorkers() {
+    int hubPersons = 1500;
+    int[][] hub = new int[2 * (hubPersons - 1)][];
+    for (int p = 1; p < hubPersons; p++) {
+      hub[2 * (p - 1)] = new int[] {0, p};
+      hub[2 * (p - 1) + 1] = new int[] {p, 0};
+    }
+    // A complete directed graph: every two-hop chain's closing edge exists.
+    int complete = 20;
+    int[][] all = new int[complete * (complete - 1)][];
+    int e = 0;
+    for (int a = 0; a < complete; a++) {
+      for (int b = 0; b < complete; b++) {
+        if (a != b) {
+          all[e++] = new int[] {a, b};
+        }
+      }
+    }
+    // A layered chain i -> i + 1: no chain's closing edge exists.
+    int chain = 2500;
+    int[][] layered = new int[chain - 1][];
+    for (int p = 0; p + 1 < chain; p++) {
+      layered[p] = new int[] {p, p + 1};
+    }
+    int[][] everyoneInterested = new int[chain][];
+    for (int p = 0; p < chain; p++) {
+      everyoneInterested[p] = new int[] {p, p % 2};
+    }
+    // Persons without a K row: nothing to count.
+    try (InMemoryTables empty = antiTables(new int[0][], new int[0][], 5)) {
+      assertEquals(0, antiEdgeCountAcrossWorkers(empty, Q9_COUNT));
+    }
+    try (InMemoryTables single = antiTables(new int[][] {{0, 0}}, new int[][] {{0, 1}}, 1)) {
+      assertEquals(0, antiEdgeCountAcrossWorkers(single, Q9_COUNT));
+    }
+    try (InMemoryTables hubTables =
+        antiTables(hub, java.util.Arrays.copyOf(everyoneInterested, hubPersons), hubPersons)) {
+      // p1 -> 0 -> p3 for every p1 != p3 among the spokes, none joined by K.
+      assertEquals(
+          (long) (hubPersons - 1) * (hubPersons - 2),
+          antiEdgeCountAcrossWorkers(hubTables, Q9_COUNT));
+    }
+    try (InMemoryTables allAnti =
+        antiTables(all, java.util.Arrays.copyOf(everyoneInterested, complete), complete)) {
+      assertEquals(0, antiEdgeCountAcrossWorkers(allAnti, Q9_COUNT));
+    }
+    try (InMemoryTables noneAnti = antiTables(layered, everyoneInterested, chain)) {
+      assertEquals(chain - 2, antiEdgeCountAcrossWorkers(noneAnti, Q9_COUNT));
+    }
+  }
 }

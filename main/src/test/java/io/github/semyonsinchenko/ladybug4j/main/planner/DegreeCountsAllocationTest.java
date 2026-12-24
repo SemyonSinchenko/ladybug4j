@@ -29,8 +29,9 @@ import org.junit.jupiter.api.Timeout;
 
 /**
  * A warmed degree-counting extension (opt-in rule {@code DegreeCounts}) allocates no Java object
- * per bound node, although it emits one batch per bound node, and every execution of one prepared
- * plan leases the same buffers.
+ * per bound node, in the multiplicity form, which emits one batch per bound node, and in the
+ * degree-column form, which emits full batches, and every execution of one prepared plan leases the
+ * same buffers.
  *
  * <p>Two graphs differ in their node count, four times as many in the second, with the same number
  * of edges per node; the heap difference of a warmed execution is what the extra bound nodes cost.
@@ -38,7 +39,13 @@ import org.junit.jupiter.api.Timeout;
 @Timeout(300)
 class DegreeCountsAllocationTest {
 
-  private static final String QUERY = "MATCH (a:P)-[:R]->(b:P) RETURN a.id % 7, count(*)";
+  /** Counts only: the degree-column form, full batches of bound nodes. */
+  private static final String COLUMN = "MATCH (a:P)-[:R]->(b:P) RETURN a.id % 7, count(*)";
+
+  /** A sum beside the count: the multiplicity form, one batch per bound node. */
+  private static final String MULTIPLICITY =
+      "MATCH (a:P)-[:R]->(b:P) RETURN a.id % 7, count(*), sum(a.id)";
+
   private static final PassSequence DEGREES =
       OptimizerRules.only(List.of("DegreeCounts")).sequence();
 
@@ -58,17 +65,18 @@ class DegreeCountsAllocationTest {
   }
 
   /** Worker heap bytes and native owners of each of {@code runs} executions. */
-  private static long[][] measure(InMemoryTables tables, int runs) {
+  private static long[][] measure(InMemoryTables tables, String query, int runs) {
     InMemoryStorage storage = InMemoryStorage.of(tables);
     PhysicalPlan plan =
         InMemoryQueries.map(
             storage,
             InMemoryStatistics.of(storage),
-            QUERY,
+            query,
             ParameterValues.empty(),
             "UTC",
             DEGREES);
     assertTrue(plan.explain().contains(" degrees"), plan.explain());
+    assertEquals(query.equals(COLUMN), plan.explain().contains(" degrees="), plan.explain());
     MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
     long[][] measured = new long[runs][];
     try (TaskScheduler scheduler = TaskScheduler.create(1);
@@ -100,15 +108,25 @@ class DegreeCountsAllocationTest {
   @Test
   @Tag("allocation")
   void warmedExecutionsAllocateNothingPerBoundNodeAndLeaseTheSameBuffers() {
+    check(MULTIPLICITY);
+  }
+
+  @Test
+  @Tag("allocation")
+  void warmedDegreeColumnExecutionsAllocateNothingPerBoundNode() {
+    check(COLUMN);
+  }
+
+  private static void check(String query) {
     int fewNodes = 3000;
     int manyNodes = 12000;
     long[][] few;
     long[][] many;
     try (InMemoryTables tables = graph(fewNodes)) {
-      few = measure(tables, 30);
+      few = measure(tables, query, 30);
     }
     try (InMemoryTables tables = graph(manyNodes)) {
-      many = measure(tables, 30);
+      many = measure(tables, query, 30);
     }
     long fewBytes = minimumOfLast(few, 10, 0);
     long manyBytes = minimumOfLast(many, 10, 0);

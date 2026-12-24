@@ -178,6 +178,39 @@ class CountChainAllocationTest {
     }
   }
 
+  /** A three-hop chain under an inequality of its end nodes, both over {@code B}. */
+  private static final String UNEQUAL_ENDS =
+      "MATCH (b0:B)-[:R]->(b1:B)-[:R]->(b2:B)-[:R]->(b3:B) WHERE id(b0) <> id(b3) RETURN count(*)";
+
+  /**
+   * The equal-ends term copies the first and last hops and scans the middle one by morsels with a
+   * stamp array per job: extra edges cost no more than per-batch shells, and every warmed execution
+   * leases the same copies and stamps.
+   */
+  @Test
+  @Tag("allocation")
+  void warmedUnequalEndCountsAllocateNothingPerEdgeAndLeaseTheSameVectors() {
+    long[][] few;
+    long[][] many;
+    try (InMemoryTables tables = graph(1)) {
+      few = measure(tables, 30, UNEQUAL_ENDS, PassSequence.nativeOrder());
+    }
+    try (InMemoryTables tables = graph(8)) {
+      many = measure(tables, 30, UNEQUAL_ENDS, PassSequence.nativeOrder());
+    }
+    // R read three times for the chain count, twice for the copies and once for the middle scan.
+    long extraBatches = 6L * 7 * NODES / 2048;
+    long fewBytes = minimumOfLast(few, 10, 0);
+    long manyBytes = minimumOfLast(many, 10, 0);
+    assertTrue(
+        manyBytes - fewBytes <= 128 * extraBatches,
+        "extra edges cost " + (manyBytes - fewBytes) + " bytes over ~" + extraBatches + " batches");
+    for (int run = 10; run < few.length; run++) {
+      assertEquals(few[10][1], few[run][1], "owners of run " + run);
+      assertEquals(few[10][1], many[run][1], "owners of run " + run + " with more edges");
+    }
+  }
+
   private static long minimumOfLast(long[][] runs, int count, int column) {
     long minimum = Long.MAX_VALUE;
     for (int run = runs.length - count; run < runs.length; run++) {

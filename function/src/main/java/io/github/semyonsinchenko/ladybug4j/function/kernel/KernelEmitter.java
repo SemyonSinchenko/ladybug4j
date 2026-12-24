@@ -43,6 +43,13 @@ public final class KernelEmitter {
     String onFailure(String failureCall);
   }
 
+  /**
+   * The handler of a caller that checks the error sink itself after a group of calls, as a dense
+   * loop does once per word: the emitter renders no check after the definition, so a recorded
+   * failure stays in the sink until the caller takes it.
+   */
+  public static final FailureHandler DEFERRED_CHECK = failureCall -> "";
+
   private KernelEmitter() {}
 
   /**
@@ -317,6 +324,9 @@ public final class KernelEmitter {
       String sink,
       String indent,
       FailureHandler onFailure) {
+    if (onFailure == DEFERRED_CHECK) {
+      return;
+    }
     String call =
         body.owner()
             + "."

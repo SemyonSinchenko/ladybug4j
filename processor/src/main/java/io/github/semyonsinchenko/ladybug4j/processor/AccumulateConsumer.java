@@ -122,6 +122,7 @@ final class AccumulateConsumer extends SpillableConsumer implements AutoCloseabl
     if (open == null || open.tuples().rows() == 0) {
       return;
     }
+    open.flushCopies();
     AccumulateRun run = new AccumulateRun(home, sealed.size(), open, openScope);
     open = null;
     openScope = null;

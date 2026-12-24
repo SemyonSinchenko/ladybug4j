@@ -33,7 +33,7 @@ A lookup SHALL return every stored entry whose keys equal the probe's keys exact
 - **THEN** lookups return the same entries as with an even spread and with one partition, and the empty partitions hold zero bytes
 
 ### Requirement: Entry layout and chunk allocation
-Stored columns SHALL follow processor/pipeline-runtime "Arrow-shaped operator state" (internal IDs as table-ID and offset arrays, strings as `int64` offsets plus bytes); hashes and state slots are little-endian arrays. A chunk SHALL hold its fixed-size buffers (chain links only for chained tables) in one allocation with one owner, filling the allocator's rounded size within the row bound; only string bytes and variable nested stores own memory separately, growing geometrically.
+Stored columns SHALL follow processor/pipeline-runtime "Arrow-shaped operator state" (internal IDs as table-ID and offset arrays, strings as `int64` offsets plus bytes); hashes and state slots are little-endian arrays. A chunk SHALL hold its fixed-size buffers (chain links only for chained tables) in one allocation with one owner, filling the allocator's rounded size within the row bound, a join table's first chunk of a partition starting from 32 rows and any other table's from 256; only string bytes and variable nested stores own memory separately, growing geometrically.
 
 #### Scenario: Partition columns read as Arrow
 - **WHEN** the key, payload, and hash buffers of a built partition are wrapped as Arrow vectors without copying
@@ -50,6 +50,10 @@ Stored columns SHALL follow processor/pipeline-runtime "Arrow-shaped operator st
 #### Scenario: Chunks fill their rounded allocation
 - **WHEN** a worker partition opens chunks until its capacity reaches the row bound
 - **THEN** no chunk could hold one more row within the same rounded allocation size, and chunks at the row bound use a power-of-two size without rounding
+
+#### Scenario: A small join build opens a small chunk
+- **WHEN** a join table with one `INT64` key and a grouping table with the same key open their first chunk, and the join table then takes 5,000 entries into one partition
+- **THEN** the join table's first chunk holds fewer than 256 rows and the grouping table's at least 256, the join partition grows over several chunks, and every entry is found by its key
 
 ### Requirement: Per-worker build and per-partition merge
 Each worker SHALL append into its own partitions without synchronization. Finalize SHALL merge, once, each partition of every worker into that table partition without copying entries, and the finalized table SHALL be immutable and readable by any thread; readers borrow it and SHALL NOT retain it after the execution. Per-entry state SHALL be a fixed byte count declared at construction, zero on append, addressed by entry reference, surviving the merge; zero state bytes allocate no state.
@@ -255,3 +259,18 @@ A worker's partitions SHALL seal on request: the directory resets, chunks append
 #### Scenario: Seal, spill and restore round trip
 - **WHEN** a worker's partitions with fixed-width, string, internal-ID and nested keys and string state are sealed, written and restored
 - **THEN** every restored chunk's hashes, keys, payloads, states and strings equal the originals, and the originals' bytes returned to the governor when they were written
+
+### Requirement: A chunk zeroes only what its appends read
+A new hash-table chunk SHALL be allocated without zero-filling and SHALL zero exactly the bytes an append reads before it writes them: the validity bitmaps of its key and payload columns, packed boolean values, string offsets, nested value trees, and the list heads and state area of its entry region. The hash array, the chain links (written for every entry by the chained build) and the fixed-width and internal-ID key and payload values (written for every appended row, null or not) SHALL NOT be zero-filled. No reader SHALL read a row past a chunk's appended rows. While assertions are enabled, an unzeroed scratch allocation SHALL arrive filled with a nonzero pattern, so every test of a hash join, aggregate or distinct runs over chunks whose skipped bytes hold garbage.
+
+#### Scenario: Results over poisoned chunks
+- **WHEN** the hash-join, aggregate and distinct operator tests run with assertions enabled, so every new chunk's bytes start as a nonzero pattern before the chunk zeroes what it reads
+- **THEN** every result equals its hand-checked or reference value, including null keys and payloads, boolean and string columns, list payload groups and aggregate state
+
+#### Scenario: A chunk that skips zeroing a read member fails the tests
+- **WHEN** a chunk skips zeroing its validity bitmaps, or its entry region's state area
+- **THEN** the aggregate operator tests fail with wrong groups or states
+
+#### Scenario: An unzeroed scratch allocation is poisoned under assertions
+- **WHEN** a test allocates unzeroed scratch with assertions enabled
+- **THEN** every byte reads as the poison pattern, while a zeroed allocation of the same size reads as zero

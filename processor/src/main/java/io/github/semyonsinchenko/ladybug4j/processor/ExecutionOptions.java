@@ -43,10 +43,11 @@ import java.time.Duration;
  *     ExecutionRegion.Settings.defaults} of the query's effective memory limit
  * @param rowsPerWorker a pipeline whose source reports its exact work, the rows its morsels cover,
  *     runs {@code min(maxThreads, ceil(work / rowsPerWorker))} workers, at least one
- * @param splitEveryNodeTable whether a node-table scan splits every table into row ranges aiming at
- *     {@code NodeScanMorsels.MORSELS_PER_THREAD_TARGET} morsels per thread, not only a table with
- *     fewer node groups than {@code maxThreads} (native's rule, the default {@code false}); a
- *     measurement seam, not a user setting
+ * @param splitEveryNodeTable whether a node-table scan with more than one thread splits every table
+ *     into row ranges aiming at {@code NodeScanMorsels.MORSELS_PER_THREAD_TARGET} morsels per
+ *     thread, not only a table with fewer node groups than {@code maxThreads} (native's rule, kept
+ *     with {@code false} and always with one thread); the default {@link
+ *     #DEFAULT_SPLIT_EVERY_NODE_TABLE}; a measurement seam, not a user setting
  * @param vectorCapacity the row capacity of every execution vector and data chunk, a power of two
  *     in [{@value #MIN_VECTOR_CAPACITY}, {@value #MAX_VECTOR_CAPACITY}]; every operator, storage
  *     scan, and recursive runtime of the execution sizes its batches and per-batch scratch from it.
@@ -112,6 +113,12 @@ public record ExecutionOptions(
 
   /** The measured rows per worker: 16 k beat 64 k in the worker-count gate. */
   public static final int DEFAULT_ROWS_PER_WORKER = 1 << 14;
+
+  /**
+   * Node scans split every table when they run more than one thread: no measured suite lost at 4 or
+   * 8 workers, and short queries lost at one worker, which keeps native's rule.
+   */
+  public static final boolean DEFAULT_SPLIT_EVERY_NODE_TABLE = true;
 
   /** The largest rows per worker a measurement may set: 128 node groups. */
   public static final int MAX_ROWS_PER_WORKER = 1 << 24;
@@ -232,7 +239,7 @@ public record ExecutionOptions(
         true,
         null,
         DEFAULT_ROWS_PER_WORKER,
-        false,
+        DEFAULT_SPLIT_EVERY_NODE_TABLE,
         DEFAULT_VECTOR_CAPACITY,
         TimeRespectingSettings.DEFAULTS);
   }

@@ -15,12 +15,13 @@ import java.lang.foreign.MemorySegment;
  * <p>A dense loop walks the result positions {@code [from, to)} one 64-row word at a time: an outer
  * loop over words, and a counted inner loop over the word's lanes that reads every operand at
  * {@code base + (position << k)} and accumulates Boolean results in a register. It reads every lane
- * of the range, so it runs only when that reads nothing a per-row loop would not: over an {@code
- * ALL} selection when the definition is total or no operand may hold a null, and over a {@code
- * BITMASK} selection only when the definition is total, and only when every bitmap it loads or
- * stores a word at a time is padded through the range ({@link #wordsReadable}), so no helper inside
- * the loop has an end-of-buffer path. Words without a selected lane are skipped; the results of
- * unselected lanes are discarded.
+ * of the range, so it runs over unselected and null lanes only when evaluating them is harmless:
+ * the definition is total, or it is throw-free and the loop checks its error sink once per word and
+ * re-runs a word that recorded a failure over its selected valid lanes, raising exactly the per-row
+ * loop's error. Otherwise it runs only over an {@code ALL} selection when no operand may hold a
+ * null. It runs only when every bitmap it loads or stores a word at a time is padded through the
+ * range ({@link #wordsReadable}), so no helper inside the loop has an end-of-buffer path. Words
+ * without a selected lane are skipped; the results of unselected lanes are discarded.
  *
  * <p>Lifetime: stateless.
  */
@@ -45,18 +46,19 @@ final class KernelLoops {
   private KernelLoops() {}
 
   /**
-   * Whether the batch runs a dense loop: the selection form and the definition's totality allow
+   * Whether the batch runs a dense loop: the selection form and whether the kernel may evaluate
+   * every lane ({@code everyLane}: a total definition, or a fallible one checked per word) allow
    * reading every lane of the range, and a result output sits at base zero, so its words are the
    * result positions' words.
    */
   static boolean dense(
-      SelectionVector selection, boolean total, boolean mayHaveNulls, VectorView out) {
+      SelectionVector selection, boolean everyLane, boolean mayHaveNulls, VectorView out) {
     if (out != null && out.base() != 0) {
       return false;
     }
     return switch (selection.form()) {
-      case ALL -> total || !mayHaveNulls;
-      case BITMASK -> total;
+      case ALL -> everyLane || !mayHaveNulls;
+      case BITMASK -> everyLane;
       case INDEXED -> false;
     };
   }

@@ -104,6 +104,23 @@ public sealed interface PhysicalAlternative {
     }
   }
 
+  /**
+   * An extension whose neighbour and relationship nothing above reads, below an aggregate whose
+   * every aggregate counts rows: it keeps its bound group unflat and writes each bound node's
+   * degree into {@code degree}, an {@code INT64} expression of the bound group, dropping the bound
+   * nodes without neighbours; the aggregate above sums the degrees instead of counting rows.
+   */
+  record DegreeColumnCandidate(BoundExpression degree) implements PhysicalAlternative {
+    public DegreeColumnCandidate {
+      Objects.requireNonNull(degree, "degree");
+    }
+
+    @Override
+    public String render() {
+      return "DegreeColumn(" + degree.uniqueName() + ")";
+    }
+  }
+
   /** A keyless count of rows or internal IDs over an unfiltered pattern: a direct count. */
   record DirectCountCandidate() implements PhysicalAlternative {
     @Override

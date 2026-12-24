@@ -22,7 +22,7 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
- * The word form of a filter run: a filter over error-free, null-propagating fixed-width nodes
+ * The word form of a filter run: a filter over throw-free, null-propagating fixed-width nodes
  * computes every row of a dense word without a validity or result branch and applies the inputs'
  * validity words once. Against the scalar operators over seeded batches of every selection form,
  * with nulls over garbage values, buffer bases that are not word-aligned, partial tail words, a
@@ -118,16 +118,13 @@ class WordFilterStageTest {
                     call("GREATER_THAN", w(), literal(LogicalTypeId.INT64, 0L))),
                 0));
     assertFalse(wordForm(threeValued));
-    // Checked INT64 addition may raise, so its filter keeps the per-row form.
+    // Division by a column may divide by zero in the general overload, so its filter keeps the
+    // per-row form; checked arithmetic that never throws takes the word form
+    // (DeferredWordFailureStageTest).
     ExpressionStageRegion fallible =
         region(
             filter(
-                1,
-                call(
-                    "GREATER_THAN",
-                    call("+", w(), literal(LogicalTypeId.INT64, 1L)),
-                    literal(LogicalTypeId.INT64, 0L)),
-                0));
+                1, call("GREATER_THAN", call("/", w(), w()), literal(LogicalTypeId.INT64, 0L)), 0));
     assertFalse(wordForm(fallible));
   }
 

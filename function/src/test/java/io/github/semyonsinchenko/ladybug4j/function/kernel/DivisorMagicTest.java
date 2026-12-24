@@ -166,4 +166,134 @@ class DivisorMagicTest {
       }
     }
   }
+
+  /** INT128 divisors: every 64-bit divisor of the shared list, plus wide and edge divisors. */
+  private static List<long[]> int128Divisors() {
+    List<long[]> divisors = new ArrayList<>();
+    for (long d : divisors(Long.MIN_VALUE, Long.MAX_VALUE)) {
+      divisors.add(new long[] {d, d >> 63});
+    }
+    // Positive 2^63 .. 2^64 - 1 (high word 0, low word negative) and wider magnitudes.
+    divisors.add(new long[] {Long.MIN_VALUE, 0});
+    divisors.add(new long[] {-1L, 0});
+    divisors.add(new long[] {-7L, 0});
+    divisors.add(new long[] {0, 1});
+    divisors.add(new long[] {5, 1});
+    divisors.add(new long[] {0, Long.MIN_VALUE});
+    divisors.add(new long[] {-1L, Long.MAX_VALUE});
+    divisors.add(new long[] {1, -2});
+    SplittableRandom random = new SplittableRandom(SEED + 2);
+    for (int i = 0; i < 40; i++) {
+      divisors.add(new long[] {random.nextLong(), random.nextLong() >> random.nextInt(64)});
+    }
+    return divisors;
+  }
+
+  private static List<long[]> int128Dividends() {
+    List<long[]> dividends = new ArrayList<>();
+    for (long x : dividends(Long.MIN_VALUE, Long.MAX_VALUE)) {
+      dividends.add(new long[] {x, x >> 63});
+    }
+    long[][] edges = {
+      {0, Long.MIN_VALUE}, // INT128_MIN
+      {1, Long.MIN_VALUE},
+      {-1L, Long.MAX_VALUE}, // INT128_MAX
+      {-2L, Long.MAX_VALUE},
+      {0, 1},
+      {0, -1L},
+      {Long.MIN_VALUE, 0},
+      {Long.MIN_VALUE, -1L},
+      {-1L, 0},
+      {1, -1L},
+      {0, 1L << 62},
+      {0, -(1L << 62)},
+    };
+    for (long[] edge : edges) {
+      dividends.add(edge);
+    }
+    for (int k = 0; k < 127; k += 3) {
+      long low = k < 64 ? 1L << k : 0;
+      long high = k < 64 ? 0 : 1L << (k - 64);
+      dividends.add(new long[] {low, high});
+      dividends.add(new long[] {-low, low == 0 ? -high : ~high});
+    }
+    SplittableRandom random = new SplittableRandom(SEED + 3);
+    for (int i = 0; i < 400; i++) {
+      dividends.add(new long[] {random.nextLong(), random.nextLong() >> random.nextInt(64)});
+    }
+    return dividends;
+  }
+
+  @Test
+  void int128AgreesWithThePlainOverloads() {
+    for (long[] d : int128Divisors()) {
+      long magic = DivisorMagic.int128Reciprocal(d[0], d[1]);
+      int shift = DivisorMagic.int128Shift(d[0], d[1]);
+      for (long[] x : int128Dividends()) {
+        String what = "(" + x[0] + ", " + x[1] + ") by (" + d[0] + ", " + d[1] + ")";
+        ErrorSink plain = new ErrorSink();
+        ErrorSink reduced = new ErrorSink();
+        assertEquals(
+            Int128Definitions.divideInt128Low(x[0], x[1], d[0], d[1]),
+            Int128Definitions.divideInt128ByMagicLow(x[0], x[1], d[0], d[1], magic, shift),
+            what);
+        assertEquals(
+            Int128Definitions.divideInt128High(x[0], x[1], d[0], d[1], plain),
+            Int128Definitions.divideInt128ByMagicHigh(
+                x[0], x[1], d[0], d[1], magic, shift, reduced),
+            what);
+        boolean failed = plain.takeFailure();
+        assertEquals(failed, reduced.takeFailure(), what);
+        if (failed) {
+          assertEquals(
+              Int128Definitions.divideInt128HighFailure(x[0], x[1], d[0], d[1]).getMessage(),
+              Int128Definitions.divideInt128ByMagicHighFailure(x[0], x[1], d[0], d[1], magic, shift)
+                  .getMessage(),
+              what);
+        }
+        assertEquals(
+            Int128Definitions.moduloInt128Low(x[0], x[1], d[0], d[1]),
+            Int128Definitions.moduloInt128ByMagicLow(x[0], x[1], d[0], d[1], magic, shift),
+            what);
+        assertEquals(
+            Int128Definitions.moduloInt128High(x[0], x[1], d[0], d[1], plain),
+            Int128Definitions.moduloInt128ByMagicHigh(
+                x[0], x[1], d[0], d[1], magic, shift, reduced),
+            what);
+        failed = plain.takeFailure();
+        assertEquals(failed, reduced.takeFailure(), what);
+        if (failed) {
+          assertEquals(
+              Int128Definitions.moduloInt128HighFailure(x[0], x[1], d[0], d[1]).getMessage(),
+              Int128Definitions.moduloInt128ByMagicHighFailure(x[0], x[1], d[0], d[1], magic, shift)
+                  .getMessage(),
+              what);
+        }
+      }
+    }
+  }
+
+  @Test
+  void onlyInt128DivisorsBelow2To63HaveAReciprocal() {
+    long[][] none = {
+      {0, 0},
+      {1, 0},
+      {-1L, -1L},
+      {Long.MIN_VALUE, -1L},
+      {Long.MIN_VALUE, 0},
+      {-1L, 0},
+      {0, 1},
+      {2, 1},
+      {0, Long.MIN_VALUE},
+      {5, -1L},
+      {-5L, 0}
+    };
+    for (long[] d : none) {
+      assertEquals(0, DivisorMagic.int128Reciprocal(d[0], d[1]), d[0] + ", " + d[1]);
+    }
+    for (long d :
+        new long[] {2, -2, 3, 1_000_003, -1_000_000_007, Long.MAX_VALUE, -Long.MAX_VALUE}) {
+      assertNotEquals(0, DivisorMagic.int128Reciprocal(d, d >> 63), "divisor " + d);
+    }
+  }
 }

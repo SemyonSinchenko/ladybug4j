@@ -367,7 +367,7 @@ public final class ChunkedNodeGroup {
   /**
    * Scans the row range {@code [rowIdxInChunk, rowIdxInChunk + numRowsToScan)} of this chunked
    * group into {@code output} as one dense morsel, applying the chunk-level zone map, committed
-   * visibility, segment-level zone-map drops, and the caller's pre-computed mask positions. Returns
+   * visibility, the caller's semi mask, and segment-level zone-map drops, in that order. Returns
    * the surviving row count; zero means the morsel was fully dropped with no column page read. The
    * columns of {@code state} must be open for this chunked group.
    *
@@ -394,11 +394,8 @@ public final class ChunkedNodeGroup {
           ScanMetrics.SkipReason.VISIBILITY_EMPTY, state.projectedPageCount());
       return 0;
     }
-    visible = dropIrrelevantSegments(state, positions, visible);
-    if (visible == 0) {
-      state.metrics.recordPagesSkipped(ScanMetrics.SkipReason.ZONE_MAP, state.projectedPageCount());
-      return 0;
-    }
+    // The mask runs before the segment statistics: a semi mask from a small build keeps few rows,
+    // and the statistics checks then walk only those. Both consult metadata only.
     if (mask != null) {
       int masked = intersectMask(positions, visible, startNodeOffset, mask);
       state.metrics.recordRowsDroppedBySemiMask(visible - masked);
@@ -409,6 +406,11 @@ public final class ChunkedNodeGroup {
             ScanMetrics.SkipReason.SEMI_MASK_EMPTY, state.projectedPageCount());
         return 0;
       }
+    }
+    visible = dropIrrelevantSegments(state, positions, visible);
+    if (visible == 0) {
+      state.metrics.recordPagesSkipped(ScanMetrics.SkipReason.ZONE_MAP, state.projectedPageCount());
+      return 0;
     }
     ScanRowFilter rowFilter = state.rowFilter;
     if (rowFilter == null || !rowFilter.active()) {

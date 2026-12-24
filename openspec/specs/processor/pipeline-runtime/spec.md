@@ -104,7 +104,7 @@ A hash join's build pipeline SHALL be a dependency of the pipeline holding its p
 - **THEN** the pipeline ending in the probe side's accumulate finishes first, the build pipeline starting at the expressions scan depends on it, and the probe pipeline starting at the accumulate's scan depends on both
 
 ### Requirement: Source-owned morsels and worker count
-Sources SHALL hand out coarse morsels (node-group or aligned sub-group ranges for node scans, one per primary-key scan, row ranges for accumulated-table scans), each source row in exactly one morsel, except the replicas of a heavy range that a node scan hands out for an extend's list slices (requirement "Hub lists split across workers"), whose expansions partition the range's edges instead; a worker ends a morsel before taking another. A source reporting exact work SHALL run `min(threads, ceil(work / W))` workers, at least one, `W` being the rows per worker, a 128th of it when an operator after the source may emit more rows than it reads; else `min(threads, source parallelism)`.
+Sources SHALL hand out coarse morsels (node-group or aligned sub-group ranges for node scans, one per primary-key scan, row ranges for accumulated-table scans), each source row in exactly one morsel, except the replicas of a heavy range that a node scan hands out for an extend's list slices (requirement "Hub lists split across workers"), whose expansions partition the range's edges instead; a worker ends a morsel before taking another. A source reporting exact work SHALL run `min(threads, ceil(work / W))` workers, at least one, `W` being the rows per worker, a 128th of it when an operator after the source may emit more rows than it reads; else `min(threads, source parallelism)`. With more than one thread a node scan splits every node table into aligned sub-group ranges aiming at eight morsels per thread (the default; a measurement setting turns it off); with one thread, or with the setting off, only a table with fewer node groups than threads is split, as native does.
 
 #### Scenario: Exact-once coverage
 - **WHEN** a node scan over several node groups and a partial final group, over a table with fewer node groups than workers, and over several node tables runs with one, two, and many workers
@@ -115,16 +115,20 @@ Sources SHALL hand out coarse morsels (node-group or aligned sub-group ranges fo
 - **THEN** the first runs one worker and the second four workers, although it has only eight morsels
 
 #### Scenario: Counted sources
-- **WHEN** a hash-aggregate scan or a one-chunk accumulated-table scan starts
+- **WHEN** a hash-aggregate scan or a one-chunk accumulated-table scan without the spread-rows flag starts
 - **THEN** its work is the rows of its partitions, with the rows of its `DISTINCT` tables' partitions, or of its accumulated table, and the worker count follows that work
 
 #### Scenario: Expanding pipeline
 - **WHEN** a node scan of 250 rows feeds an extend and another node scan of 250 rows feeds no expanding operator, with four threads and `W` of 12,800 rows
 - **THEN** the pipeline with the extend runs three workers and the other one worker
 
-#### Scenario: Every node table split on request
-- **WHEN** a node scan of eight full node groups is planned for four threads with the measurement setting that splits every node table, and a node scan of fewer node groups than threads is planned with and without it
+#### Scenario: Every node table split with more than one thread
+- **WHEN** a node scan of eight full node groups is planned for four threads with the default setting that splits every node table, and a node scan of fewer node groups than threads is planned with the setting on and off
 - **THEN** the first gets 32 aligned morsels, eight per thread, within node groups and covering the same rows, and the second gets the same morsels either way
+
+#### Scenario: One thread keeps native's morsels
+- **WHEN** a node scan of one partial node group of 100,000 rows is planned for one thread with the setting on and off, and for four threads with it on
+- **THEN** one thread gets one morsel either way, and four threads get more than one
 
 ### Requirement: CSR expansion continuation
 Extend SHALL emit neighbours of a bound-node batch across as many output batches as needed, SHALL resume inside an adjacency list longer than one output batch without dropping or duplicating an edge, and SHALL skip bound batches with no neighbours without emitting an empty batch. Steady-state extend SHALL allocate no heap object per bound node and at most a documented constant per output batch, equal for full and one-row batches.
@@ -584,7 +588,7 @@ A finalized shared state SHALL be closed once the last pipeline reading it has f
 - **THEN** each fails with its own error, every shared state is closed exactly once, and the query scope reports no leak
 
 ### Requirement: Execution memory sizing and layout
-Execution SHALL size reservations, pinned state, and grants only from existing bytes and plan facts (batch capacity, worker count), never from planner estimates, so a query whose actual state fits SHALL NOT fail because its plan estimated more. Semi-mask words SHALL be governed off-heap memory of the creating execution, published without copy by a one-worker masker, closed once by the creator. An execution region SHALL zero each member slice at hand-out, not each region chunk.
+Execution SHALL size reservations, pinned state, and grants only from existing bytes and plan facts (batch capacity, worker count), never from planner estimates, so a query whose actual state fits SHALL NOT fail because its plan estimated more. A semi mask SHALL hold its offsets in governed off-heap memory of the creating execution, published without copy by a one-worker masker, closed once by the creator: a sorted list of at most 1,024 offsets and at most one eighth of the bitmap's bytes while it fits, and the bitmap words over the whole domain once it does not or when the bitmap is below 4 KiB. An execution region SHALL zero each member slice at hand-out, not each region chunk.
 
 #### Scenario: Overestimated plans
 - **WHEN** plans of an aggregate and of a join feeding an aggregate are made with statistics that overestimate every table and every distinct count ten thousand times, and run under a query limit the estimates would not fit and the actual state does
@@ -592,7 +596,11 @@ Execution SHALL size reservations, pinned state, and grants only from existing b
 
 #### Scenario: Semi mask
 - **WHEN** a semi mask is built over a node table of ten million offsets
-- **THEN** the words are in a governed off-heap segment, the heap allocated by the building thread stays within a few hundred bytes, and closing the mask returns its governor bytes
+- **THEN** its list or words are in a governed off-heap segment, the heap allocated by the building thread stays within a few hundred bytes, and closing the mask returns its governor bytes
+
+#### Scenario: A small semi mask zeroes no bitmap
+- **WHEN** a semi mask over a domain of 2^20 offsets marks up to 1,024 offsets, then one more
+- **THEN** it holds 8 KiB of offsets until the 1,025th mark, then the bitmap words alone, and every read (point, range, count, next masked offset, union with either form) equals that of a bitmap holding the same offsets
 
 #### Scenario: Reused region memory
 - **WHEN** a region's members are written, the region closes, and a later region allocates members from the same allocator
@@ -722,7 +730,7 @@ A reader SHALL share one in-memory table per run with every other reader of that
 - **THEN** its rows equal those of the same query without spilling, and no spill file is left
 
 ### Requirement: Small expanding sources split their morsels
-When an expanding pipeline starts more workers than its source has morsels, a node scan without scan predicates or pushed predicates SHALL split each range into slices, slice `j` of `n` keeping of each batch the selected positions of rank `[s·j/n, s·(j+1)/n)`, and a one-chunk or tuple accumulated-table scan SHALL shrink its ranges: about four pieces per worker, each of at least half the expanding rows per worker. No more workers SHALL start than morsels.
+When an expanding pipeline starts more workers than its source has morsels, a node scan without scan predicates or pushed predicates SHALL split each range into slices, slice `j` of `n` keeping of each batch the selected positions of rank `[s·j/n, s·(j+1)/n)`, and a one-chunk or tuple accumulated-table scan SHALL shrink its ranges: about four pieces per worker, each of at least half the expanding rows per worker, or of at least one row for the scan of an accumulate with the spread-rows flag (requirement "Spread accumulated rows"). No more workers SHALL start than morsels.
 
 #### Scenario: A small node scan is sliced
 - **WHEN** a node scan of 1,343 rows in one aligned range feeds an extend with eight workers and pieces of at least 64 rows
@@ -792,3 +800,21 @@ When every conjunct of a chain of filters is error-free (a constant interval tha
 #### Scenario: No allocation per batch
 - **WHEN** a band runs warmed over two graphs of the same shape that differ only in size
 - **THEN** the worker heap allocated per extra input batch of the band stays within a few objects
+
+### Requirement: Spread accumulated rows
+A regular accumulate with the spread-rows flag whose payloads form one flat chunk SHALL map to a dense accumulated-table scan that reports no exact work, so its pipeline starts `min(threads, source parallelism)` workers, and that, when its pipeline expands and has more workers than ranges, shrinks its ranges to about four pieces per worker of at least one row. Every accumulated row SHALL be scanned exactly once. A flagged accumulate of any other shape SHALL map as one without the flag.
+
+#### Scenario: The spread rows run on every worker
+- **WHEN** one person's 1,502 friends are accumulated by `SpreadFanOut` and their comments counted per friend with four threads and the default rows per worker
+- **THEN** the pipeline over the spread rows runs four workers and hands out at least 16 morsels, while without the rule the pipeline of the primary-key scan runs one worker, and the rows are equal
+
+### Requirement: Count chains split their arithmetic across workers
+A count-chain operator (`COUNT_EXTEND_CHAIN`, `COUNT_ANTI_EDGE_CHAIN`) SHALL compute every per-node level of its arithmetic over morsels of the level's node offsets, one execution vector capacity each, in `min(slots, morsels)` jobs, inline on the coordinator for one morsel. `COUNT_ANTI_EDGE_CHAIN` SHALL build its CSR copies of the negated relationship in one job, then add its three terms (prefix tuples, tuples whose ends are equal, tuples whose negated edge exists) over morsels of middle nodes: each job holds its own stamp arrays, leased once per job and released when the job ends on every path, and its own partial sums, the coordinator adds the partial sums with overflow checks, and the CSR copies and suffix counts are shared read-only. The count SHALL NOT depend on the worker count or the vector capacity.
+
+#### Scenario: The anti-edge count is equal at every worker count
+- **WHEN** an anti-edge chain count runs over in-memory graphs of several morsels of middle nodes (random, a hub, every closing edge present, no closing edge present), over persons without relationship rows, and over one person with a self-loop, at one to four workers and at vector capacities of 1,024 and 2,048
+- **THEN** every run returns the count of the same query planned without the rewrite, and no lease is left outstanding
+
+#### Scenario: Per-job state is allocated once per job
+- **WHEN** a warmed anti-edge chain count runs at three workers over two graphs of the same shape that differ only in their number of middle-node morsels
+- **THEN** the worker heap grows by at most a few objects per extra morsel

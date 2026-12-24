@@ -12,6 +12,10 @@ import java.nio.charset.StandardCharsets;
  * only when its text changes from the previous row, and an invalid pattern is cached too (it never
  * matches and has -1 groups, as native RE2 reports).
  *
+ * <p>A pattern that is a literal, or a literal followed by {@code .*}, also gets a byte-level
+ * full-match test ({@link #literalFullMatch}) that decides ASCII subjects without the regex
+ * machine.
+ *
  * <p>Lifetime: worker-local ({@code WORKER_LOCAL}), one per evaluator. Not thread-safe.
  */
 public final class RegexCache {
@@ -21,6 +25,24 @@ public final class RegexCache {
   private boolean cypherEscapes;
   private Utf8Matcher matcher;
   private byte[] subject = new byte[128];
+
+  /** The full-match shortcut of the compiled pattern: one of the {@code SHORTCUT_} values. */
+  private int shortcut;
+
+  /** The literal of {@link #SHORTCUT_LITERAL} or the prefix of {@link #SHORTCUT_PREFIX_ANY}. */
+  private byte[] literal = new byte[0];
+
+  /** The pattern has no full-match shortcut. */
+  public static final int SHORTCUT_NONE = 0;
+
+  /** The pattern is a literal of printable ASCII characters that are not metacharacters. */
+  public static final int SHORTCUT_LITERAL = 1;
+
+  /** The pattern is such a literal (possibly empty) followed by {@code .*}. */
+  public static final int SHORTCUT_PREFIX_ANY = 2;
+
+  /** {@link #literalFullMatch} could not decide: the subject has a byte outside ASCII. */
+  public static final int UNDECIDED = -1;
 
   /**
    * The matcher of the pattern at {@code [start, start + length)} of {@code data}, or {@code null}
@@ -35,12 +57,91 @@ public final class RegexCache {
     MemorySegment.copy(data, ValueLayout.JAVA_BYTE, start, patternBytes, 0, length);
     this.cypherEscapes = cypherEscapes;
     compiled = true;
+    String source = source(patternBytes, cypherEscapes);
     try {
-      matcher = Utf8Matcher.compile(source(patternBytes, cypherEscapes));
+      matcher = Utf8Matcher.compile(source);
     } catch (PatternSyntaxException invalid) {
       matcher = null;
     }
+    classify(matcher == null ? null : source);
     return matcher;
+  }
+
+  /**
+   * The full-match shortcut of the pattern {@link #matcher} returned last: {@link #SHORTCUT_NONE},
+   * {@link #SHORTCUT_LITERAL} or {@link #SHORTCUT_PREFIX_ANY}.
+   */
+  public int shortcut() {
+    return shortcut;
+  }
+
+  /**
+   * Whether the value at {@code [start, start + length)} of {@code data} fully matches the last
+   * pattern, decided from bytes for a pattern with a shortcut: 1 for a match, 0 for none, {@link
+   * #UNDECIDED} when a byte outside ASCII is reached before the answer is known. The vendored RE2/J
+   * decodes UTF-8 leniently (an overlong or truncated sequence may decode to an ASCII rune or end
+   * the input), so only an all-ASCII run of bytes is decided here, and the caller runs the regex
+   * machine otherwise. Within ASCII the answer is the machine's: each byte is one rune, a literal
+   * character matches only itself, and {@code .} matches every rune except {@code \n} (RE2's Perl
+   * flags leave {@code DOT_NL} off).
+   */
+  public int literalFullMatch(MemorySegment data, long start, int length) {
+    byte[] prefix = literal;
+    int prefixLength = prefix.length;
+    if (length < prefixLength) {
+      // Decoding never yields more runes than bytes, so a shorter value cannot spell the literal.
+      return 0;
+    }
+    for (int i = 0; i < prefixLength; i++) {
+      byte b = data.get(ValueLayout.JAVA_BYTE, start + i);
+      if (b < 0) {
+        return UNDECIDED;
+      }
+      if (b != prefix[i]) {
+        return 0;
+      }
+    }
+    if (shortcut == SHORTCUT_LITERAL) {
+      if (length == prefixLength) {
+        return 1;
+      }
+      return data.get(ValueLayout.JAVA_BYTE, start + prefixLength) < 0 ? UNDECIDED : 0;
+    }
+    for (int i = prefixLength; i < length; i++) {
+      byte b = data.get(ValueLayout.JAVA_BYTE, start + i);
+      if (b < 0) {
+        return UNDECIDED;
+      }
+      if (b == '\n') {
+        return 0;
+      }
+    }
+    return 1;
+  }
+
+  /** Sets the shortcut and literal of a compiled pattern's source, none for an invalid one. */
+  private void classify(String source) {
+    shortcut = SHORTCUT_NONE;
+    literal = new byte[0];
+    if (source == null) {
+      return;
+    }
+    int literalEnd = source.length();
+    int kind = SHORTCUT_LITERAL;
+    if (source.endsWith(".*")) {
+      literalEnd -= 2;
+      kind = SHORTCUT_PREFIX_ANY;
+    }
+    byte[] bytes = new byte[literalEnd];
+    for (int i = 0; i < literalEnd; i++) {
+      char c = source.charAt(i);
+      if (c < 0x20 || c > 0x7E || "\\.+*?()|[]{}^$".indexOf(c) >= 0) {
+        return;
+      }
+      bytes[i] = (byte) c;
+    }
+    shortcut = kind;
+    literal = bytes;
   }
 
   /**

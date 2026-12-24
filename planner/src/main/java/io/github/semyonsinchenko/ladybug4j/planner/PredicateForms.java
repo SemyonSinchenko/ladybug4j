@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -42,6 +43,23 @@ public final class PredicateForms {
           LogicalTypeId.INT128,
           LogicalTypeId.UINT128,
           LogicalTypeId.DECIMAL);
+
+  /** The byte widths of the signed integer types. */
+  private static final Map<LogicalTypeId, Integer> SIGNED_WIDTHS =
+      Map.of(
+          LogicalTypeId.INT8, 1,
+          LogicalTypeId.INT16, 2,
+          LogicalTypeId.INT32, 4,
+          LogicalTypeId.INT64, 8,
+          LogicalTypeId.INT128, 16);
+
+  /** The byte widths of the unsigned integer types. */
+  private static final Map<LogicalTypeId, Integer> UNSIGNED_WIDTHS =
+      Map.of(
+          LogicalTypeId.UINT8, 1,
+          LogicalTypeId.UINT16, 2,
+          LogicalTypeId.UINT32, 4,
+          LogicalTypeId.UINT64, 8);
 
   private PredicateForms() {}
 
@@ -95,6 +113,11 @@ public final class PredicateForms {
    * property); the cast is evaluated when the column predicate is built.
    */
   public static boolean isConstantOfType(BoundExpression operand, PropertyExpression property) {
+    return isConstantOfType(operand, property.type());
+  }
+
+  /** Whether {@code operand} is a literal, or a cast of a literal to {@code type}. */
+  public static boolean isConstantOfType(BoundExpression operand, LogicalType type) {
     if (operand instanceof LiteralExpression) {
       return true;
     }
@@ -103,7 +126,72 @@ public final class PredicateForms {
         && function.children().size() == 1
         && function.children().getFirst() instanceof LiteralExpression
         && function.overload().name().startsWith("CAST")
-        && function.type().equals(property.type());
+        && function.type().equals(type);
+  }
+
+  /**
+   * Whether {@code operand} is {@code property} under a cast to a different type that keeps the
+   * order of every value and never fails ({@link #widens}), such as the binder's {@code
+   * CAST(n.risk, INT64)} for an {@code INT32} property compared with an integer literal. A
+   * comparison of the cast with a constant is equivalent to one of the property with the constant
+   * cast back to the property's type, which the physical mapper derives.
+   */
+  public static boolean isWideningCastOf(BoundExpression operand, PropertyExpression property) {
+    return operand instanceof BoundExpression.ScalarFunctionExpression function
+        && isFunctionCall(function)
+        && function.children().size() == 1
+        && property.equals(function.children().getFirst())
+        && function.overload().name().startsWith("CAST")
+        && widens(property.type(), function.type());
+  }
+
+  /**
+   * Whether a cast from {@code from} to {@code to} is a strict widening that keeps order and never
+   * fails, over a property type whose statistics a zone map reads exactly: a signed integer of at
+   * most 64 bits to a wider signed integer; an unsigned integer of at most 32 bits to a wider
+   * unsigned integer or to a wider signed one; a {@code DECIMAL} to a {@code DECIMAL} with no fewer
+   * fraction and no fewer integer digits. {@code UINT64} is no source: its statistics above {@code
+   * 2^63} do not order as the signed words zone maps compare.
+   */
+  public static boolean widens(LogicalType from, LogicalType to) {
+    if (from.equals(to)) {
+      return false;
+    }
+    if (from.extraTypeInfo() instanceof LogicalType.DecimalTypeInfo source
+        && to.extraTypeInfo() instanceof LogicalType.DecimalTypeInfo target) {
+      return target.scale() >= source.scale()
+          && target.precision() - target.scale() >= source.precision() - source.scale();
+    }
+    int fromSigned = signedWidth(from.id());
+    int fromUnsigned = unsignedWidth(from.id());
+    int toSigned = signedWidth(to.id());
+    int toUnsigned = unsignedWidth(to.id());
+    if (fromSigned > 0 && fromSigned <= 8) {
+      return toSigned > fromSigned;
+    }
+    if (fromUnsigned > 0 && fromUnsigned <= 4) {
+      return toUnsigned > fromUnsigned || toSigned > fromUnsigned;
+    }
+    return false;
+  }
+
+  /** The byte width of a signed integer type, 0 for any other. */
+  private static int signedWidth(LogicalTypeId id) {
+    return SIGNED_WIDTHS.getOrDefault(id, 0);
+  }
+
+  /** The byte width of an unsigned integer type, 0 for any other. */
+  private static int unsignedWidth(LogicalTypeId id) {
+    return UNSIGNED_WIDTHS.getOrDefault(id, 0);
+  }
+
+  /** Whether {@code column} is the property or its widening cast and {@code constant} fits it. */
+  private static boolean columnAndConstant(
+      PropertyExpression property, BoundExpression column, BoundExpression constant) {
+    if (property.equals(column)) {
+      return isConstantOfType(constant, property);
+    }
+    return isWideningCastOf(column, property) && isConstantOfType(constant, column.type());
   }
 
   /** Native {@code splitOnAND}: the conjuncts of a predicate in native order. */
@@ -176,8 +264,9 @@ public final class PredicateForms {
 
   /**
    * Whether {@code conjunct} converts to a storage column predicate on {@code property}: a
-   * comparison of the property with a constant of its type ({@link #isConstantOfType}), in either
-   * operand order, or a null check of it. A comparison of mismatched exact types ({@link
+   * comparison of the property with a constant of its type ({@link #isConstantOfType}), or of the
+   * property under a widening cast ({@link #isWideningCastOf}) with a constant of the cast's type,
+   * in either operand order, or a null check of it. A comparison of mismatched exact types ({@link
    * #isKeyEquality}) is none, and so is a comparison of an {@code INTERVAL} property, whose
    * persisted statistics are native placeholders.
    */
@@ -187,8 +276,8 @@ public final class PredicateForms {
         && children.size() == 2
         && !isMixedExactComparison(conjunct)
         && property.type().id() != LogicalTypeId.INTERVAL) {
-      return (property.equals(children.get(0)) && isConstantOfType(children.get(1), property))
-          || (property.equals(children.get(1)) && isConstantOfType(children.get(0), property));
+      return columnAndConstant(property, children.get(0), children.get(1))
+          || columnAndConstant(property, children.get(1), children.get(0));
     }
     if (conjunct.expressionType() == ExpressionType.IS_NULL
         || conjunct.expressionType() == ExpressionType.IS_NOT_NULL) {

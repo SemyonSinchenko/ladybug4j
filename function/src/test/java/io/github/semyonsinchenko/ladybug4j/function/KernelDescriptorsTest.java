@@ -909,7 +909,7 @@ class KernelDescriptorsTest {
         .append("REGEXP_SPLIT_TO_ARRAY[STRING, STRING] -> v1\n");
     // The fingerprint also covers the bodies without a descriptor: the grouping equality, the
     // canonical NaN hash, the total-order floating order keys and the aggregate state steps.
-    expected.append("bodies=3095befdf5f10aad1a31c987a81693c6056b630bdc5142eb294ec5329136fa07\n");
+    expected.append("bodies=b974855e79836f75ac0731e1707d2c862f47cf8d2ad354ad7ee00b7a90ec7542\n");
     actual.append("bodies=").append(KernelBodies.FINGERPRINT).append('\n');
     assertEquals(expected.toString(), actual.toString());
   }

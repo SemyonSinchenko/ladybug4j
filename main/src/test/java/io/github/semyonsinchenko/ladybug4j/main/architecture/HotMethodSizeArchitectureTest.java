@@ -67,6 +67,7 @@ class HotMethodSizeArchitectureTest {
           "function.aggregate.AggregateFunction",
           "function.hash.VectorHashFunctions",
           "function.hash.VectorKeyEquality",
+          "function.kernel.VectorArithmetic",
           "function.row.BooleanValues",
           "function.row.FixedWidthValues",
           "function.row.InternalIdValues",

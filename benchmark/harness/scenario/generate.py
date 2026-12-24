@@ -229,6 +229,15 @@ def queries() -> list[dict]:
         NODES + "a.seq < 200000000000000000000000 RETURN count(*), sum(a.p1)")
     add("node-zone-decimal-1e-3", zone.format("DECIMAL(38, 3)"),
         NODES + "a.level < CAST(2000 AS DECIMAL(38, 3)) RETURN count(*), sum(a.p1)")
+    # risk (INT32, uniform over [0, 100)) and balance (DECIMAL(18, 2), below 10^7) compared with
+    # integer literals bind as comparisons of a widening cast of the property; their bounds prove
+    # every node group irrelevant once the comparison reaches the zone maps uncast (change 088).
+    # Neither column follows load order, so these show the hint, not partial pruning.
+    cast = "a widening cast of the property compared with a constant past its bounds: {} statistics"
+    add("node-zone-cast-int32-none", cast.format("INT32"),
+        NODES + "a.risk >= 100 RETURN count(*), sum(a.p1)")
+    add("node-zone-cast-decimal-none", cast.format("DECIMAL(18, 2)"),
+        NODES + "a.balance > 10000000 RETURN count(*), sum(a.p1)")
     # Shapes change 078 bounds (fusion candidates C24, C25, C45 and partial fusion): each keeps
     # half the accounts and aggregates, so the result stays small and the region is the cost.
     add("fuse-string-output", "a string-producing projection over half the nodes",

@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main.planner;
 import static io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog.property;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
@@ -173,5 +174,64 @@ class DegreeCountsTest {
   void rowsWithoutAnAggregateKeepTheDecodingExtension() {
     assertSameRows(
         "MATCH (p:Person)<-[:hasCreator]-(c:Comment) WHERE p.id = 1 RETURN p.id", false, false);
+  }
+
+  private static String ruledExplain(String query) {
+    return run(query, RULE, 1).plan().explain();
+  }
+
+  /**
+   * When the aggregate has keys and every aggregate is {@code count(*)}, the extension writes a
+   * degree column into its unflat bound group ({@code degrees=<chunk>:<slot>} in explain) and the
+   * aggregate sums it; any other aggregate keeps the multiplicity form. Rows equal the native
+   * plan's either way.
+   */
+  @Test
+  void countOnlyAggregatesWriteADegreeColumn() {
+    for (String query :
+        List.of(
+            COMMENTS_PER_CREATOR,
+            "MATCH (p:Person)<-[:hasCreator]-(c:Comment) RETURN p.id, count(*)",
+            "MATCH (p:Person)<-[:hasCreator]-(c:Comment) RETURN p.age, count(*), count(*) AS again",
+            "MATCH (p:Person)<-[:hasCreator]-(c:Comment) WHERE p.age < 10 RETURN p.age, count(*)",
+            "MATCH (p:Person)-[:knows]-(f:Person) WHERE p.id % 5 = 1 RETURN p.id, count(*)",
+            "MATCH (p:Person)<-[:hasCreator]-(c:Comment) WITH p.age % 7 AS bucket"
+                + " RETURN bucket, count(*)")) {
+      String explain = ruledExplain(query);
+      assertTrue(explain.contains(" degrees="), query + "\n" + explain);
+      assertSameRows(query, true, query.contains("ORDER BY"));
+    }
+    for (String query :
+        List.of(
+            "MATCH (p:Person)<-[:hasCreator]-(c:Comment) RETURN count(*), sum(p.age)",
+            "MATCH (p:Person)-[:knows]->(f:Person) WHERE p.age > 3 RETURN count(*)",
+            "MATCH (p:Person)<-[:hasCreator]-(c:Comment) RETURN p.age, count(p.id)",
+            "MATCH (p:Person)<-[:hasCreator]-(c:Comment) RETURN p.age, count(DISTINCT p.id)")) {
+      String explain = ruledExplain(query);
+      assertTrue(explain.contains(" degrees"), query + "\n" + explain);
+      assertFalse(explain.contains(" degrees="), query + "\n" + explain);
+      assertSameRows(query, true, false);
+    }
+  }
+
+  /**
+   * A degree column over bound nodes none of which has a neighbour returns no group, as the native
+   * plan does; a count without keys, whose empty input still makes a zero row, keeps the
+   * multiplicity form.
+   */
+  @Test
+  void aDegreeColumnWithoutNeighboursReturnsTheNativeRows() {
+    // Persons 2,500 and above write no comment.
+    String grouped =
+        "MATCH (p:Person)<-[:hasCreator]-(c:Comment) WHERE p.id >= 2500 RETURN p.id, count(*)";
+    assertTrue(ruledExplain(grouped).contains(" degrees="));
+    assertEquals(List.of(), run(grouped, RULE, 1).rows());
+    assertEquals(List.of(), run(grouped, RULE, 4).rows());
+    String total = "MATCH (p:Person)<-[:hasCreator]-(c:Comment) WHERE p.id >= 2500 RETURN count(*)";
+    assertFalse(ruledExplain(total).contains(" degrees="));
+    for (int threads : new int[] {1, 4}) {
+      assertEquals(
+          run(total, PassSequence.nativeOrder(), 1).rows(), run(total, RULE, threads).rows());
+    }
   }
 }

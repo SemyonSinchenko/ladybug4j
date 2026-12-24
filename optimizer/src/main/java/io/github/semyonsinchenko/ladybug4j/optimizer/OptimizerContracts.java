@@ -197,7 +197,9 @@ public final class OptimizerContracts {
             "first run: the anti-edge chain rewrite (COUNT_ANTI_EDGE_CHAIN) of a keyless COUNT(*)"
                 + " over the LSQB q9 shape, the extend chain rewrite (COUNT_EXTEND_CHAIN) of a"
                 + " keyless COUNT(*) over an unfiltered linear chain of two or more single-label"
-                + " extensions, and the basic COUNT_REL_TABLE rewrite of a keyless COUNT(*) or"
+                + " extensions (also two or three under an internal-ID inequality of its end nodes"
+                + " of one table, counted as all paths minus the equal-end ones), and the basic"
+                + " COUNT_REL_TABLE rewrite of a keyless COUNT(*) or"
                 + " COUNT(rel._ID) over one unfiltered single-label extension from a property-free"
                 + " scan; the trace names the condition that declined each chain rewrite"),
         placeholder(
@@ -353,7 +355,18 @@ public final class OptimizerContracts {
                 + " group in its pipeline, reached through projections, filters, flattens, extends,"
                 + " semi maskers, node label filters and probe sides of joins; the flatten drops"
                 + " rows whose key orders strictly after its worker's top-k boundary; preserves"
-                + " results and order"));
+                + " results and order"),
+        implemented(
+            "optimizer",
+            "SpreadFanOut",
+            "LBJ-optimizer-rule-spread-fan-out",
+            Set.of(),
+            "opt-in rule, off by default, before FactorizationRewriter: the first extension of a"
+                + " one-table primary-key seed, reached through filters, projections and node label"
+                + " filters, below a further extension of the same pipeline and outside any subtree"
+                + " a semi mask may target, is materialized with its neighbour flattened in an"
+                + " accumulate whose scan hands out single-row slices to every worker; preserves"
+                + " results"));
   }
 
   /** One entry per Ladybug4j step of the default sequence that changes plans beyond native. */

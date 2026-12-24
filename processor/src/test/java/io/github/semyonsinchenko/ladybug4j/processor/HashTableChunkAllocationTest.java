@@ -259,4 +259,42 @@ class HashTableChunkAllocationTest {
       }
     }
   }
+
+  /**
+   * A join build starts its partitions with a small chunk, so a build of a few rows zeroes no
+   * 256-row region per partition, and its later chunks still grow to the row bound with every entry
+   * reachable through its reference.
+   */
+  @Test
+  void aJoinTableStartsWithASmallChunkAndKeepsItsReferences() {
+    try (HashTableFixture grouping = fixture(0, PhysicalTypeId.INT64)) {
+      assertTrue(grouping.table.nextChunkCapacity(0) >= HashTable.FIRST_CHUNK_ROWS);
+    }
+    try (HashTableFixture join =
+        new HashTableFixture(
+            governor,
+            ExecutionOptions.withThreads(1).withHashPartitionBits(0),
+            List.of(PhysicalTypeId.INT64),
+            KeyEquality.JOIN,
+            0,
+            HashTable.NO_ROW_LIMIT,
+            false)) {
+      int first = join.table.nextChunkCapacity(0);
+      assertTrue(
+          first >= HashTable.JOIN_FIRST_CHUNK_ROWS && first < HashTable.FIRST_CHUNK_ROWS,
+          "join first chunk " + first);
+
+      Object[][] rows = new Object[5_000][];
+      for (int i = 0; i < rows.length; i++) {
+        rows[i] = new Object[] {(long) i * 7};
+      }
+      join.publish(0, rows, 0);
+      join.table.finalizeState();
+      assertTrue(join.table.chunkCount(0) > 3, "chunks " + join.table.chunkCount(0));
+      assertEquals(first, join.table.chunkKeys(0, 0).capacity());
+      for (int i = 0; i < rows.length; i++) {
+        assertEquals(List.of((long) i), join.lookup(rows[i]), "row " + i);
+      }
+    }
+  }
 }

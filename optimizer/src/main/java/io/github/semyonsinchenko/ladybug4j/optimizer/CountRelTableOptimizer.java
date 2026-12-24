@@ -84,7 +84,8 @@ final class CountRelTableOptimizer extends NativePass {
                   Describe.operator(aggregate)
                       + ": COUNT_EXTEND_CHAIN of "
                       + chain.hops().size()
-                      + " hops");
+                      + " hops"
+                      + (chain.unequalEnds() ? " with unequal ends" : ""));
               return chain;
             }
             chainReasons =

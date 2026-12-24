@@ -89,6 +89,28 @@ class ExpressionAllocationBudgetTest {
               3,
               false),
           new Case("INT128 / INT128", call("/", INT128, INT128), 3, false),
+          // The flat divisor's two-word reciprocal is read once per batch.
+          new Case(
+              "INT128 / literal",
+              call(
+                  "/",
+                  INT128,
+                  literal(
+                      LogicalTypeId.INT128,
+                      new io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128(
+                          1_000_003, 0))),
+              3,
+              false),
+          new Case(
+              "INT128 % literal",
+              call(
+                  "%",
+                  INT128,
+                  literal(
+                      LogicalTypeId.INT128,
+                      new io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128(-97, -1))),
+              3,
+              false),
           new Case("NEGATE INT128", call("NEGATE", INT128), 2, false),
           new Case(
               "DECIMAL(38, 10) + DECIMAL(38, 10)",
@@ -145,6 +167,7 @@ class ExpressionAllocationBudgetTest {
               2,
               true),
           new Case("INT64 + INT64", call("+", INT64, INT64), 3, false),
+          new Case("INT64 * INT64", call("*", INT64, INT64), 3, false),
           new Case(
               "filter INT64 > literal AND CONTAINS",
               call(

@@ -80,15 +80,40 @@ public record KernelDescriptor(
   }
 
   /**
+   * Whether every body the definition names (both words of a 128-bit output) is throw-free in the
+   * {@link KernelBody#throwFree()} sense: on any input bit pattern it returns a value and at most
+   * records a failure in its error sink. A dense loop may then evaluate a fallible kernel on
+   * unselected and null lanes too, as long as it discards their failures: it checks the sink once
+   * per word and re-runs a word that recorded one over its selected valid lanes only. Every total
+   * kernel is throw-free.
+   */
+  public boolean throwFree() {
+    if (definition.isNone()) {
+      return false;
+    }
+    if (wideOutput()) {
+      KernelBody low = KernelBodies.body(definition.owner(), definition.method() + "Low");
+      KernelBody high = KernelBodies.body(definition.owner(), definition.method() + "High");
+      return low != null && high != null && low.throwFree() && high.throwFree();
+    }
+    KernelBody body = KernelBodies.body(definition.owner(), definition.method());
+    return body != null && body.throwFree();
+  }
+
+  /**
    * Whether the definition has a {@code ByMagic} overload: the signed integer divisions and
    * remainders of {@code ArithmeticDefinitions}, whose overload takes the divisor's {@link
    * io.github.semyonsinchenko.ladybug4j.function.kernel.DivisorMagic} reciprocal and shift after
-   * its operands and agrees with the definition on every operand. A stage whose divisor is a
-   * constant calls the overload with the reciprocal its constants hold.
+   * its operands, and the {@code INT128} ones of {@code Int128Definitions}, whose overload takes
+   * its {@code int128Reciprocal} and {@code int128Shift}; each agrees with the definition on every
+   * operand. A stage whose divisor is a constant calls the overload with the reciprocal its
+   * constants hold.
    */
   public boolean hasReciprocalDivisorOverload() {
-    return definition.owner().equals("ArithmeticDefinitions")
-        && RECIPROCAL_DIVISOR_DEFINITIONS.contains(definition.method())
+    return (definition.owner().equals("ArithmeticDefinitions")
+                && RECIPROCAL_DIVISOR_DEFINITIONS.contains(definition.method())
+            || definition.owner().equals("Int128Definitions")
+                && RECIPROCAL_INT128_DIVISOR_DEFINITIONS.contains(definition.method()))
         && inputTypes.size() == 2
         && constants.isEmpty();
   }
@@ -125,6 +150,9 @@ public record KernelDescriptor(
           "moduloInt16",
           "divideInt8",
           "moduloInt8");
+
+  private static final java.util.Set<String> RECIPROCAL_INT128_DIVISOR_DEFINITIONS =
+      java.util.Set.of("divideInt128", "moduloInt128");
 
   /** Whether the output is a two-word value, computed by a {@code Low} and {@code High} pair. */
   public boolean wideOutput() {

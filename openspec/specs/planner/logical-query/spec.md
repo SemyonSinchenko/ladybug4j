@@ -291,7 +291,7 @@ The plan SHALL support `SemiMasker` with key type `NODE`, a target type, a node 
 - **THEN** every checkpoint rejects the plan
 
 ### Requirement: Accumulate
-The plan SHALL support `Accumulate` of type `REGULAR` without a mark, materializing its child for probe-to-build SIP or as the outer side of a correlated leg or subquery and keeping its child's expressions in scope; an `ON_PROBE` join SHALL have one as its probe child with the semi masker below it. An `OPTIONAL_` accumulate without a mark SHALL serve an optional match over an empty previous plan, its expressions nullable. A logical accumulate carries no mark.
+The plan SHALL support `Accumulate` of type `REGULAR` without a mark, materializing its child for probe-to-build SIP or as the outer side of a correlated leg or subquery and keeping its child's expressions in scope; an `ON_PROBE` join SHALL have one as its probe child with the semi masker below it. An `OPTIONAL_` accumulate without a mark SHALL serve an optional match over an empty previous plan, its expressions nullable. A `REGULAR` accumulate MAY carry the spread-rows flag that the optimizer rule `SpreadFanOut` sets (requirement "Spread fan-out rule"); the flag is not a mark, and a logical accumulate carries no mark.
 
 #### Scenario: Probe-to-build SIP shape
 - **WHEN** a test sets `ON_PROBE`, `PROBE_DEPENDS_ON_BUILD`, `PROBE_TO_BUILD` on a hash join whose probe child is an accumulate over a semi masker keyed on the join node ID
@@ -307,7 +307,7 @@ The plan SHALL support `Accumulate` of type `REGULAR` without a mark, materializ
 
 #### Scenario: Accumulate carries no mark
 - **WHEN** a logical accumulate is built
-- **THEN** it holds only its accumulate type, child and schema
+- **THEN** it holds only its accumulate type, its flat expressions, child, its spread-rows flag, and schema
 
 ### Requirement: Join kinds
 A hash join SHALL accept every `JoinType` (`INNER`, `LEFT`, `MARK`, `COUNT`), all printable; only a `MARK` join carries a mark expression. A join keyed on a property value is valid in the plan; only physical mapping rejects a value key it cannot execute. A `LEFT` join SHALL require flat probe key groups (factorization flattens them and every build group but one key group), and every build expression it adds to the probe's scope SHALL be nullable.

@@ -37,7 +37,7 @@ class StructuralKernelAbiTest {
     for (KernelDescriptor descriptor : descriptors) {
       Class<?> kernel = GeneratedKernels.lookup(descriptor).getClass();
       // A family class holds only its signature index, the decimal constants it was built with,
-      // and the static totality flags of its dense loops, all final primitives: no buffer, writer
+      // and the static every-lane flags of its dense loops, all final primitives: no buffer, writer
       // or worker state.
       for (Field field : kernel.getDeclaredFields()) {
         boolean statics = Modifier.isStatic(field.getModifiers());
@@ -45,10 +45,12 @@ class StructuralKernelAbiTest {
             !statics && field.getName().equals("signature") && field.getType() == int.class;
         boolean constant =
             !statics && field.getName().startsWith("constant") && field.getType() == long.class;
-        boolean total =
-            statics && field.getName().startsWith("TOTAL$") && field.getType() == boolean.class;
+        boolean everyLane =
+            statics
+                && field.getName().startsWith("EVERY_LANE$")
+                && field.getType() == boolean.class;
         assertTrue(
-            (index || constant || total) && Modifier.isFinal(field.getModifiers()),
+            (index || constant || everyLane) && Modifier.isFinal(field.getModifiers()),
             kernel.getSimpleName() + " declares field " + field);
       }
       assertTrue(Modifier.isFinal(kernel.getModifiers()), kernel.getSimpleName());

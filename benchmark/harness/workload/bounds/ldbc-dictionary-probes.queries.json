@@ -1,0 +1,21 @@
+{
+  "schema": "ladybug4j.benchmark-queries/1",
+  "queries": [
+    {
+      "name": "dict-person-first-name",
+      "cypher": "MATCH (p:Person) WHERE lower(p.firstName) CONTAINS 'an' RETURN count(*) AS count"
+    },
+    {
+      "name": "dict-person-last-name",
+      "cypher": "MATCH (p:Person) WHERE lower(p.lastName) CONTAINS 'an' RETURN count(*) AS count"
+    },
+    {
+      "name": "dict-comment-location-ip",
+      "cypher": "MATCH (c:Comment) WHERE c.locationIP STARTS WITH '1' RETURN count(*) AS count"
+    },
+    {
+      "name": "dict-comment-browser",
+      "cypher": "MATCH (c:Comment) WHERE lower(c.browserUsed) CONTAINS 'fire' RETURN count(*) AS count"
+    }
+  ]
+}

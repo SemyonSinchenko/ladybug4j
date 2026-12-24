@@ -112,6 +112,13 @@ final class Column {
   private static final int STRING_DENSE_SPAN_FACTOR = 4;
 
   /**
+   * A segment run takes the dictionary gather path only with at least this many non-null rows: a
+   * few rows a semi-mask or selection left over cost less to decode than the gather's per-run
+   * passes, gathered decode and evaluation call.
+   */
+  private static final int GATHER_MIN_ROWS = 64;
+
+  /**
    * Ascending node or CSR positions whose gaps are at most this many values decode as one span
    * through decode scratch and a gather, rather than as one run per gap: a run's setup (segment,
    * page pin, codec bounds, per-value unpack up to the next block, ALP exception search, validity)
@@ -1715,11 +1722,12 @@ final class Column {
    * stage} over output slot {@code slot}: writes their indices ascending into {@code kept} and
    * returns their count. Every index is validated first. Each referenced dictionary entry not yet
    * evaluated for its segment is then decoded into the slot's vector and evaluated once ({@link
-   * ScanRowFilter#filterValues}), and a null row takes the stage's outcome for a null value.
-   * Returns -1, having evaluated nothing, when a segment's dictionary has more than half as many
-   * entries as rows, or a segment run's referenced entries are sparse or mostly unevaluated
-   * relative to its rows, where decoding the rows costs less. Afterwards the slot's vector holds
-   * dictionary entries, not rows.
+   * ScanRowFilter#filterValues}), and a null row takes the stage's outcome for a null value; a
+   * segment run evaluates either its referenced index window or only its distinct referenced
+   * entries ({@link #dictionaryPath}). Returns -1, having evaluated nothing, when a segment's
+   * dictionary has more than half as many entries as rows, or a segment run's rows reference too
+   * many distinct unevaluated entries, where decoding the rows costs less. Afterwards the slot's
+   * vector holds dictionary entries, not rows.
    */
   int filterByDictionary(
       int[] positions,
@@ -1733,6 +1741,8 @@ final class Column {
     MemorySegment validity =
         scratch.segment(DecodeScratch.STRING_VALIDITY, ((long) count + 63) / 64 * 8);
     MemorySegment indexes = scratch.segment(DecodeScratch.DICTIONARY_INDEXES, (long) count * 8);
+    boolean[] gathers = verdicts.runGathers(count);
+    int run = 0;
     int from = 0;
     while (from < count) {
       int segmentIndex = requireSegmentIndex(positions[from]);
@@ -1741,19 +1751,23 @@ final class Column {
         return -1;
       }
       decodeIndexRuns(segmentIndex, positions, null, 0, from, to, validity, 0, indexes);
-      if (!dictionaryPays(segmentIndex, from, to, validity, indexes, verdicts)) {
+      int path = dictionaryPath(segmentIndex, from, to, validity, indexes, verdicts);
+      if (path == ROW_PATH) {
         return -1;
       }
+      gathers[run++] = path == GATHER_PATH;
       from = to;
     }
     verdicts.bind(rowFilter, stage, output, slot);
     int passing = 0;
+    run = 0;
     from = 0;
     while (from < count) {
       int segmentIndex = requireSegmentIndex(positions[from]);
       int to = segmentRunEnd(positions, from, count, segmentIndex);
       passing =
-          keepByDictionary(segmentIndex, from, to, validity, indexes, kept, passing, verdicts);
+          keepByDictionary(
+              segmentIndex, from, to, validity, indexes, kept, passing, verdicts, gathers[run++]);
       from = to;
     }
     return passing;
@@ -1780,12 +1794,27 @@ final class Column {
     return to;
   }
 
+  /** A segment run decodes its rows: the dictionary path does not pay. */
+  private static final int ROW_PATH = 0;
+
+  /** A segment run evaluates every unevaluated entry of its referenced index window. */
+  private static final int WINDOW_PATH = 1;
+
+  /** A segment run evaluates only the distinct unevaluated entries its rows reference. */
+  private static final int GATHER_PATH = 2;
+
   /**
-   * Validates the non-null rows' indexes of one segment run and decides whether the dictionary path
-   * pays: the referenced entries span at most {@value #STRING_DENSE_SPAN_FACTOR} times the run's
-   * non-null rows, and the entries still to evaluate are at most half of them.
+   * Validates the non-null rows' indexes of one segment run and chooses its path from exact counts.
+   * The window path, which decodes the referenced index span contiguously, runs when that span is
+   * at most {@value #STRING_DENSE_SPAN_FACTOR} times the run's non-null rows and the span's entries
+   * still to evaluate are at most half of them. Otherwise, with at least {@value #GATHER_MIN_ROWS}
+   * non-null rows, the gather path runs when the distinct referenced entries still to evaluate are
+   * at most three quarters of the non-null rows: it resolves each such entry as the row path
+   * resolves each row (a gathered offset pair and one copy) and evaluates it once, so it evaluates
+   * at least a quarter fewer values than the row path at the same per-value cost, and its outcomes
+   * serve the rest of the segment. Else the rows decode.
    */
-  private boolean dictionaryPays(
+  private int dictionaryPath(
       int segmentIndex,
       int from,
       int to,
@@ -1806,15 +1835,22 @@ final class Column {
       }
     }
     if (maxIndex < 0) {
-      return true;
+      return WINDOW_PATH;
     }
     long span = maxIndex - minIndex + 1;
-    if (span > (long) STRING_DENSE_SPAN_FACTOR * validRows) {
-      return false;
+    if (span <= (long) STRING_DENSE_SPAN_FACTOR * validRows) {
+      long unevaluated =
+          verdicts.covers(this, segmentIndex) ? verdicts.unevaluated(minIndex, maxIndex) : span;
+      if (unevaluated * 2 <= validRows) {
+        return WINDOW_PATH;
+      }
     }
-    long unevaluated =
-        verdicts.covers(this, segmentIndex) ? verdicts.unevaluated(minIndex, maxIndex) : span;
-    return unevaluated * 2 <= validRows;
+    if (validRows < GATHER_MIN_ROWS) {
+      return ROW_PATH;
+    }
+    long referenced =
+        verdicts.unevaluatedReferenced(this, segmentIndex, offsetRows, indexes, validity, from, to);
+    return referenced * 4 <= (long) validRows * 3 ? GATHER_PATH : ROW_PATH;
   }
 
   /**
@@ -1829,7 +1865,8 @@ final class Column {
       MemorySegment indexes,
       int[] kept,
       int passing,
-      DictionaryVerdicts verdicts) {
+      DictionaryVerdicts verdicts,
+      boolean gather) {
     Dictionary dictionary = dictionaries[segmentIndex];
     verdicts.select(this, segmentIndex, dictionary.offsets().numRows());
     long minIndex = Long.MAX_VALUE;
@@ -1848,7 +1885,13 @@ final class Column {
       evaluateNull(dictionary, verdicts);
     }
     if (maxIndex >= 0) {
-      evaluateEntries(dictionary, minIndex, maxIndex, verdicts);
+      if (gather) {
+        int entries =
+            verdicts.gatherUnevaluated(dictionary.offsets().numRows(), indexes, validity, from, to);
+        evaluateGathered(dictionary, entries, verdicts);
+      } else {
+        evaluateEntries(dictionary, minIndex, maxIndex, verdicts);
+      }
     }
     if (verdicts.anyFailed() || verdicts.nullFailure() != null) {
       raiseAtFirstFailingRow(from, to, validity, indexes, verdicts);
@@ -1925,6 +1968,108 @@ final class Column {
       metrics.recordDictionaryValuesEvaluated(values);
       entry = end;
     }
+  }
+
+  /**
+   * Evaluates the {@code count} gathered entries of {@link DictionaryVerdicts#gathered}, ascending,
+   * in runs of at most the output's capacity, each run's entries resolved by a gather of their
+   * offset pairs and decoded into the stage's slot.
+   */
+  private void evaluateGathered(Dictionary dictionary, int count, DictionaryVerdicts verdicts) {
+    long[] entries = verdicts.gathered();
+    DataChunk output = verdicts.output();
+    int capacity = output.capacity();
+    for (int first = 0; first < count; first += capacity) {
+      int values = Math.min(capacity, count - first);
+      decodeGathered(dictionary, entries, first, values, output.vector(verdicts.slot()));
+      int[] passed = verdicts.entryKept(values, capacity);
+      int passing;
+      try {
+        passing = evaluateValues(verdicts, values, passed);
+      } catch (RuntimeException failure) {
+        if (verdicts.rowFilter().rowFailure(failure, 0) == null) {
+          throw failure;
+        }
+        for (int i = first; i < first + values; i++) {
+          evaluateEntriesOneByOne(dictionary, entries[i], 1, verdicts);
+        }
+        continue;
+      }
+      for (int i = first; i < first + values; i++) {
+        verdicts.markEvaluated(entries[i], 1);
+      }
+      for (int i = 0; i < passing; i++) {
+        verdicts.markPassed(entries[first + passed[i]]);
+      }
+      metrics.recordDictionaryValuesEvaluated(values);
+    }
+  }
+
+  /**
+   * Decodes entries {@code entries[first, first + count)}, ascending, into rows {@code [0, count)}
+   * of {@code vector} as non-null strings: their offset pairs are gathered and validated inside the
+   * dictionary's data buffer before any byte is copied.
+   */
+  private void decodeGathered(
+      Dictionary dictionary, long[] entries, int first, int count, ValueVector vector) {
+    vector.resetForBatch(0);
+    Column offsetColumn = dictionary.offsets();
+    long offsetRows = offsetColumn.numRows();
+    MemorySegment pairs = scratch.segment(DecodeScratch.DICTIONARY_OFFSETS, (long) count * 16);
+    int slots = 0;
+    for (int k = 0; k < count; k++) {
+      long entry = entries[first + k];
+      pairs.set(NativeLayouts.LE_LONG, (long) slots++ * 8, entry);
+      // The last string's end is the data length, not a stored offset.
+      if (entry + 1 < offsetRows) {
+        pairs.set(NativeLayouts.LE_LONG, (long) slots++ * 8, entry + 1);
+      }
+    }
+    offsetColumn.gatherValues(pairs, slots, pairs);
+    MemorySegment ranges = scratch.segment(DecodeScratch.DICTIONARY_RANGES, (long) count * 16);
+    long bytes = writeGatheredRanges(dictionary, entries, first, count, pairs, ranges, offsetRows);
+    metrics.recordBytesDecodedToScratch((long) count * 16);
+    copyEntryRanges(dictionary, count, bytes, ranges, vector, false);
+  }
+
+  /**
+   * Writes each gathered entry's validated byte range from its gathered offset pair; returns the
+   * bytes they span.
+   */
+  private static long writeGatheredRanges(
+      Dictionary dictionary,
+      long[] entries,
+      int first,
+      int count,
+      MemorySegment pairs,
+      MemorySegment ranges,
+      long offsetRows) {
+    long dataBytes = dictionary.data().numRows();
+    long bytes = 0;
+    int slot = 0;
+    for (int k = 0; k < count; k++) {
+      long entry = entries[first + k];
+      long start = pairs.get(NativeLayouts.LE_LONG, (long) slot++ * 8);
+      long end =
+          entry + 1 >= offsetRows ? dataBytes : pairs.get(NativeLayouts.LE_LONG, (long) slot++ * 8);
+      if (start < 0 || end > dataBytes || end < start) {
+        throw new FormatException(
+            dictionary.location()
+                + ": dictionary string "
+                + entry
+                + " spans offsets ["
+                + start
+                + ", "
+                + end
+                + ") outside the data buffer of "
+                + dataBytes
+                + " bytes");
+      }
+      ranges.set(NativeLayouts.LE_LONG, (long) k * 16, start);
+      ranges.set(NativeLayouts.LE_LONG, (long) k * 16 + 8, end);
+      bytes = MemorySizes.checkedAdd(bytes, end - start);
+    }
+    return bytes;
   }
 
   /**
