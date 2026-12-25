@@ -4,6 +4,8 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
@@ -27,23 +29,23 @@ import java.util.Set;
  * the other conjuncts stay above as filters. A keyless aggregate emits one row even for an empty
  * input, so it receives nothing. Filter pushdown, which runs later, moves the conjuncts further.
  */
-final class GroupKeyPredicatePushDownOptimizer extends NativePass {
+final class GroupKeyPredicatePushDownOptimizer implements OptimizerRule {
 
   /** Native {@code ExpressionVisitor::isRandom} function names. */
   private static final Set<String> RANDOM_FUNCTIONS = Set.of("RAND", "GEN_RANDOM_UUID");
 
   @Override
-  public String nativeName() {
+  public String name() {
     return "GroupKeyPredicatePushDownOptimizer";
   }
 
   @Override
-  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+  public LogicalOperator apply(LogicalOperator root, RuleContext context) {
     return PlanRewrites.transformUp(
         root, operator -> operator instanceof Filter filter ? rewrite(filter, context) : operator);
   }
 
-  private static LogicalOperator rewrite(Filter filter, PassContext context) {
+  private static LogicalOperator rewrite(Filter filter, RuleContext context) {
     Aggregate aggregate = aggregateThroughProjections(filter.child());
     if (aggregate == null || aggregate.keys().isEmpty()) {
       return filter;

@@ -13,8 +13,11 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.OrderByScan;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.OrderBySink;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.OrderKeys;
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
-import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
+import io.github.semyonsinchenko.ladybug4j.storage.transaction.ReadOnlyTransaction;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -89,7 +92,10 @@ public class OrderByBenchmark {
     try (MemoryScope scope = MemoryScope.create("order-by-benchmark", ScopeRole.QUERY)) {
       ExecutionContext context =
           ExecutionContext.create(
-              ReadOnlyTransaction.open(pages), governor, scope, ExecutionOptions.withThreads(1));
+              ReadOnlyTransaction.open(pages.acquireQuerySnapshot()),
+              governor,
+              scope,
+              ExecutionOptions.withThreads(1));
       context.start(plan);
       try {
         for (Pipeline pipeline : plan.pipelines()) {
@@ -188,7 +194,7 @@ public class OrderByBenchmark {
       AtomicInteger next = new AtomicInteger();
       return new StreamingState(id, worker) {
         @Override
-        boolean next() {
+        public boolean next() {
           int batch = next.getAndIncrement();
           if (batch >= BATCHES) {
             return false;

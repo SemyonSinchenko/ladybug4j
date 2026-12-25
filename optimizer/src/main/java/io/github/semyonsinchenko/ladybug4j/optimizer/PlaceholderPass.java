@@ -1,41 +1,22 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 
 /**
  * A native pass this stage does not implement: it returns its input unchanged. Each is used only
  * where skipping it preserves results and is disclosed as a placeholder in the support output and
- * the trace.
+ * the trace ({@link PassSequence.Status#PLACEHOLDER}).
  */
-final class PlaceholderPass implements OptimizerPass {
-
-  private final String nativeName;
-
-  private PlaceholderPass(String nativeName) {
-    this.nativeName = nativeName;
-  }
+record PlaceholderPass(String name) implements OptimizerRule {
 
   static PlaceholderPass of(String nativeName) {
     return new PlaceholderPass(nativeName);
   }
 
   @Override
-  public String nativeName() {
-    return nativeName;
-  }
-
-  @Override
-  public boolean isNative() {
-    return true;
-  }
-
-  @Override
-  public Status status() {
-    return Status.PLACEHOLDER;
-  }
-
-  @Override
-  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+  public LogicalOperator apply(LogicalOperator root, RuleContext context) {
     return root;
   }
 }

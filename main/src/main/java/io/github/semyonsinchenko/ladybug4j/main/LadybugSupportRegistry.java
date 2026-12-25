@@ -14,8 +14,8 @@ import io.github.semyonsinchenko.ladybug4j.parser.ParserContracts;
 import io.github.semyonsinchenko.ladybug4j.planner.PlannerContracts;
 import io.github.semyonsinchenko.ladybug4j.processor.ProcessorContracts;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageContracts;
+import io.github.semyonsinchenko.ladybug4j.storage.transaction.TransactionContracts;
 import io.github.semyonsinchenko.ladybug4j.tools.ToolsContracts;
-import io.github.semyonsinchenko.ladybug4j.transaction.TransactionContracts;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -45,8 +45,12 @@ public final class LadybugSupportRegistry {
     entries.addAll(ExpressionContracts.all());
     entries.addAll(ProcessorContracts.all());
     entries.addAll(GraphContracts.all());
-    entries.addAll(CodegenContracts.all());
-    entries.addAll(ToolsContracts.all());
+    if (CodegenSupport.AVAILABLE) {
+      entries.addAll(CodegenContracts.all());
+    }
+    if (OptionalModule.TOOLS.present) {
+      entries.addAll(ToolsContracts.all());
+    }
     entries.addAll(MainContracts.all());
     return SupportRegistry.of(entries);
   }

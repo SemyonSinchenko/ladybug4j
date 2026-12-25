@@ -164,7 +164,8 @@ public final class CodegenContracts {
           "LBJ-codegen-vector-flavors",
           Set.of(),
           "Vector API comparison of one whole 64-row word of a 32- or 64-bit column with a"
-              + " constant, called by compiled filter stages on ALL selections");
+              + " constant, called by compiled filter stages on ALL selections; stages compile"
+              + " without it when the Vector API module is absent");
 
   private CodegenContracts() {}
 

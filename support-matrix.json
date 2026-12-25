@@ -2,6 +2,54 @@
   "generator": "ladybug4j support registry",
   "contracts": [
     {
+      "area": "api",
+      "contract": "Connection",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-api-connection",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "time zone, prepare, query and execute with parameter values, interrupt, close"
+    },
+    {
+      "area": "api",
+      "contract": "Database",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-api-database",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "read-only open after startup validation with checked options; connect; close"
+    },
+    {
+      "area": "api",
+      "contract": "DatabaseOptions",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-api-database-options",
+      "ownership": [],
+      "supportedScope": "string keys and values checked at set and at open: memory budget, query memory limit, memory wait timeout, threads, codegen mode, optimizer rules on and off, spill directory and quota, exclusive reads"
+    },
+    {
+      "area": "api",
+      "contract": "PreparedStatement",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-api-prepared-statement",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "query text and plan explanation; executable repeatedly"
+    },
+    {
+      "area": "api",
+      "contract": "QueryParameters",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-api-query-parameters",
+      "ownership": [],
+      "supportedScope": "the typed values of the engine's query parameters, out-of-range values failing with the invalid-argument client code"
+    },
+    {
+      "area": "api",
+      "contract": "QueryResult",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-api-query-result",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "column names and Cypher type names; one Arrow reader over the streamed batches through the Arrow C stream export; cancel; close"
+    },
+    {
       "area": "binder",
       "contract": "Binder",
       "status": "PARTIAL",
@@ -216,6 +264,30 @@
       "diagnosticId": "LBJ-binder-stale-binding",
       "ownership": [],
       "supportedScope": "deterministic rejection of a bound statement against another catalog version or function registry version"
+    },
+    {
+      "area": "binder",
+      "contract": "TableFunction",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-binder-table-function",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "a table function CALL binds by name: its whole table, names, types and rows of bound values, is computed at binding from constant arguments and the catalog; the built-in catalog functions implement it, plugins add more per database"
+    },
+    {
+      "area": "binder",
+      "contract": "TableFunctionCall",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-binder-table-function-call",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "the typed name, bound arguments, constant argument values, catalog snapshot and STRING value encoding of one CALL, valid only during the call"
+    },
+    {
+      "area": "binder",
+      "contract": "TableFunctionRegistry",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-binder-table-function-registry",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "the table functions CALL binds, by case-insensitive name: the built-in catalog functions, then plugins; a repeated name is refused"
     },
     {
       "area": "binder",
@@ -471,7 +543,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-codegen-vector-flavors",
       "ownership": [],
-      "supportedScope": "Vector API comparison of one whole 64-row word of a 32- or 64-bit column with a constant, called by compiled filter stages on ALL selections"
+      "supportedScope": "Vector API comparison of one whole 64-row word of a 32- or 64-bit column with a constant, called by compiled filter stages on ALL selections; stages compile without it when the Vector API module is absent"
     },
     {
       "area": "codegen",
@@ -1339,6 +1411,14 @@
     },
     {
       "area": "function",
+      "contract": "AggregateDefinition",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-aggregate-definition",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "a plugin aggregate overload's definitions over one argument: initial, update, combine and finish method handles over a fixed-width state of a supported carrier, kept in the aggregate operator's state columns and spilled with them; nulls skipped, null over no value, interpreted only"
+    },
+    {
+      "area": "function",
       "contract": "AggregateEntries",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-aggregate-entries",
@@ -1392,6 +1472,14 @@
       "diagnosticId": "LBJ-function-blob-uuid-text",
       "ownership": [],
       "supportedScope": "v0.22.1 Blob::toString and fromString with native's conversion messages, and UUID::toString and fromString over the stored INT128 with its top bit flipped"
+    },
+    {
+      "area": "function",
+      "contract": "BuiltInFunctions",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-built-in-functions",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "the built-in functions as the first function library, versioned by the registry version"
     },
     {
       "area": "function",
@@ -1531,6 +1619,14 @@
     },
     {
       "area": "function",
+      "contract": "FunctionImplementation",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-implementation",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "what evaluates an overload: a built-in scalar implementation or a plugin's scalar definition"
+    },
+    {
+      "area": "function",
       "contract": "IntegerRanges",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-integer-ranges",
@@ -1611,6 +1707,14 @@
     },
     {
       "area": "function",
+      "contract": "FunctionLibrary",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-library",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "the function-library extension interface: a named, versioned set of function descriptors; the built-in functions are the first library of every registry, plugin libraries add scalar and aggregate functions after them, registered per database"
+    },
+    {
+      "area": "function",
       "contract": "ListConstant",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-list-constant",
@@ -1651,6 +1755,14 @@
     },
     {
       "area": "function",
+      "contract": "PluginHandles",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-plugin-handles",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "the engine's calling convention for plugin definitions: values as long bits, read and written in the little-endian vector layouts of INT64, INT32, DOUBLE and FLOAT"
+    },
+    {
+      "area": "function",
       "contract": "RegexFunctions",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-regex-functions",
@@ -1672,6 +1784,14 @@
       "diagnosticId": "LBJ-function-rewrite-function-set",
       "ownership": ["IMMUTABLE_PLAN"],
       "supportedScope": "upper-cased native name and native-ordered parameter-type lists with v0.22.1 cost matching, best-match tie-break, and mismatch messages without a return type"
+    },
+    {
+      "area": "function",
+      "contract": "ScalarDefinition",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-scalar-definition",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "a plugin scalar overload's per-value definition: a method handle over the carriers of INT64, INT32, DOUBLE and FLOAT, at most three parameters, null in null out, evaluated row by row by the generic plugin kernel and never fused or folded"
     },
     {
       "area": "function",
@@ -1799,7 +1919,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-vector-hash-functions",
       "ownership": [],
-      "supportedScope": "v0.22.1 computeHash and left-to-right combineHash over selected BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and INTERNAL_ID keys through HashDefinitions; null keys hash to NULL_HASH; a Vector API path for null-free INTERNAL_ID keys over ALL or dense bitmask selections, enabled by default only on the measured machine"
+      "supportedScope": "v0.22.1 computeHash and left-to-right combineHash over selected BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and INTERNAL_ID keys through HashDefinitions; null keys hash to NULL_HASH; a Vector API path for null-free INTERNAL_ID keys over ALL or dense bitmask selections, enabled by default only on the measured machine and never without the Vector API module"
     },
     {
       "area": "function",
@@ -1987,6 +2107,14 @@
     },
     {
       "area": "main",
+      "contract": "ByteSources",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-main-byte-sources",
+      "ownership": [],
+      "supportedScope": "the byte sources a database registers, local files first, then the ones the options add, then discovered ones; resolves a location to the source of its scheme; schemes unique and case-insensitive"
+    },
+    {
+      "area": "api",
       "contract": "ClientErrorCodes",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-main-client-error-codes",
@@ -1994,7 +2122,7 @@
       "supportedScope": "parser, binder, open, invalid, foreign, and stale handle, session closed, invalid state, invalid argument, timeout, startup, and internal codes"
     },
     {
-      "area": "main",
+      "area": "api",
       "contract": "ClientException",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-main-client-exception",
@@ -2059,11 +2187,27 @@
     },
     {
       "area": "main",
+      "contract": "FunctionLibraries",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-main-function-libraries",
+      "ownership": [],
+      "supportedScope": "the plugin function libraries and table functions a database registers after the built-in ones, from the options, then discovered ones; checked as one function registry and one table-function registry when the database opens"
+    },
+    {
+      "area": "main",
       "contract": "Launcher",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-main-launcher",
       "ownership": [],
       "supportedScope": "CLI launcher: --version and --support-matrix output, module and platform validation, the F0 inspect command, and the W0 wal inspect command"
+    },
+    {
+      "area": "main",
+      "contract": "NativeStorageProvider",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-main-native-storage-provider",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "the built-in default storage provider `native`: Ladybug v49 files read-only, with page cache, rebuilt indexes and native planner statistics behind its storage handle"
     },
     {
       "area": "main",
@@ -2099,11 +2243,27 @@
     },
     {
       "area": "main",
+      "contract": "ResultFormats",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-main-result-formats",
+      "ownership": [],
+      "supportedScope": "the result formats a database registers: the built-in arrow format first, then the formats the options add, then discovered ones; names unique and case-sensitive"
+    },
+    {
+      "area": "main",
       "contract": "StartupValidator",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-main-startup-validator",
       "ownership": [],
-      "supportedScope": "JDK 25, jdk.incubator.vector, and little-endian x86-64 Linux/POSIX checks"
+      "supportedScope": "JDK 25, native-access and java.nio options, and little-endian x86-64 Linux/POSIX checks; the Vector API module is optional"
+    },
+    {
+      "area": "main",
+      "contract": "StorageProviders",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-main-storage-providers",
+      "ownership": [],
+      "supportedScope": "the storage providers a database registers, native first, then the ones the options add, then discovered ones, and the one it opens with; names unique and case-sensitive"
     },
     {
       "area": "main",
@@ -2184,14 +2344,6 @@
       "diagnosticId": "LBJ-optimizer-optimizer",
       "ownership": [],
       "supportedScope": "plans one bound read statement and runs the native v0.22.1 pass order over it with cost-based join order from an immutable statistics snapshot; validates at the flatten-free, factorized, and before-physical-mapping checkpoints; no storage access, no native memory, no mutation of its inputs"
-    },
-    {
-      "area": "optimizer",
-      "contract": "OptimizerPass",
-      "status": "IMPLEMENTED",
-      "diagnosticId": "LBJ-optimizer-pass",
-      "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "one native pass or Ladybug4j step mapping a plan root to a plan root; changed exactly when it returns a different root; placeholders return their input"
     },
     {
       "area": "optimizer",
@@ -2375,7 +2527,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-optimizer-rule",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "a named logical-plan rewrite placed before or after a pass of the default sequence, reading only the plan and a read-only context; built-in opt-in rules and user rules share it; a throwing rule fails the query with a planner error naming it; unstable like every 0.0.0.x API"
+      "supportedScope": "the one optimizer step interface (spi): every pass of the default sequence, the built-in rules and plugin rules implement it; a named logical-plan rewrite reading only the plan and a read-only context; configured rules are placed before or after a pass and a throwing one fails the query with a planner error naming it; plugins register explicitly or, when discovery is on, through ServiceLoader; unstable like every 0.0.0.x API"
     },
     {
       "area": "optimizer",
@@ -2544,6 +2696,14 @@
       "diagnosticId": "LBJ-optimizer-semi-masked-native-cost-model",
       "ownership": ["WORKER_LOCAL"],
       "supportedScope": "join-order cost profile of the opt-in rule SemiMaskedJoinCost: native's sum of cardinalities with the operators of a semi-masked probe pipeline rooted at a scan of the key's node at the build's share of that node table; builds inside the pipeline and build penalties in full; not native"
+    },
+    {
+      "area": "optimizer",
+      "contract": "StatisticsProvider",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-optimizer-statistics-provider",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "the planner statistics of a storage provider's tables, implemented by a storage handle that has them; without it a database plans from empty statistics"
     },
     {
       "area": "optimizer",
@@ -3283,6 +3443,14 @@
     },
     {
       "area": "processor",
+      "contract": "ArrowResultFormat",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-arrow-result-format",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "the built-in default result format `arrow`: result batches of at most 16,384 rows or 8 MiB of one string column, opened only on the engine's own result context"
+    },
+    {
+      "area": "processor",
       "contract": "ConstantExpressionEvaluator",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-constant-expression-evaluator",
@@ -3699,11 +3867,35 @@
     },
     {
       "area": "processor",
+      "contract": "ResultContext",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-result-context",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "what a result writer may use: the column names and types, the vector capacity, and leases of the result's memory"
+    },
+    {
+      "area": "processor",
+      "contract": "ResultFormat",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-result-format",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "the result-format extension interface: a named format that opens one writer per root worker; the built-in Arrow format and plugin formats implement it, registered per database and selected per connection"
+    },
+    {
+      "area": "processor",
       "contract": "ResultHolder",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-result-holder",
       "ownership": ["EXECUTION_GLOBAL"],
       "supportedScope": "a result's governor and RESULT scope, closed by the last of its production, batch, and consumer tokens"
+    },
+    {
+      "area": "processor",
+      "contract": "ResultLease",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-result-lease",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "bytes reserved under a result's governor with a holder token, so a plugin unit keeps the result's memory open until it closes"
     },
     {
       "area": "processor",
@@ -3736,6 +3928,22 @@
       "diagnosticId": "LBJ-processor-result-stream",
       "ownership": ["EXECUTION_GLOBAL"],
       "supportedScope": "forward-only single-consumer stream of result batches through a bounded hand-off with parked workers, waits bounded by the query deadline during production, first-error end, and cancelling close bounded by the join timeout"
+    },
+    {
+      "area": "processor",
+      "contract": "ResultUnit",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-result-unit",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "one handed-over unit of a result format, owned by the consumer until closed; valid after its stream and database closed"
+    },
+    {
+      "area": "processor",
+      "contract": "ResultWriter",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-result-writer",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "one root worker's writer: appends blocks of expanded rows over borrowed column views and positions, reports its room and fullness, and hands its units over"
     },
     {
       "area": "processor",
@@ -3808,6 +4016,14 @@
       "diagnosticId": "LBJ-processor-skip",
       "ownership": ["IMMUTABLE_PLAN"],
       "supportedScope": "shared atomic counter with an exact total across workers and in-place boundary trimming"
+    },
+    {
+      "area": "processor",
+      "contract": "StageBackend",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-stage-backend",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "the one boundary from execution to code generation: per-statement stage preparation, execution bindings, region status and explain text; the interpreter backend prepares no stage, and the optional codegen module implements it"
     },
     {
       "area": "processor",
@@ -3915,6 +4131,22 @@
     },
     {
       "area": "storage",
+      "contract": "ByteSource",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-byte-source",
+      "ownership": ["DURABLE", "EXECUTION_GLOBAL"],
+      "supportedScope": "the bytes of one storage object opened read-only: size at open, positioned reads into caller memory, an optional shared lock; closed once by its opener"
+    },
+    {
+      "area": "storage",
+      "contract": "ByteSourceProvider",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-byte-source-provider",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "the byte-source extension interface: where the bytes of a storage location live, by URI scheme; reports an object's version, tests existence and opens it read-only; the built-in local files and plugin sources implement it, registered per database"
+    },
+    {
+      "area": "storage",
       "contract": "CatalogReader",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-catalog-reader",
@@ -3979,6 +4211,14 @@
     },
     {
       "area": "storage",
+      "contract": "StorageContext",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-context",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "what the engine lends a provider: the memory manager, DERIVED governors the database closes after the handle, and the database's memory scope"
+    },
+    {
+      "area": "storage",
       "contract": "CsrGroup",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-csr-group",
@@ -3999,7 +4239,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-database-changed",
       "ownership": [],
-      "supportedScope": "every query starts on the checkpointed state of the main file that open recorded (path identity, size, modification time, and header page), checked once when the query starts; without exclusiveReads native writers may open, commit, and checkpoint at any time and are never blocked: no lock is taken and the checkpoint sidecar lock files are never read, so a checkpoint while a query runs can mix states in that query's results; with exclusiveReads a running query holds a shared lock on the file, which keeps a native writer that starts during it from opening, and the query falls back to no lock when a writer already holds one; the first mismatch fails that query and every later one until the database is reopened. Open waits until the file's last write is at least a racy window old (100 ms, 2 s for whole-second modification times), at most one window; a modification time further than the window in the future (clock skew) is accepted, so a write landing exactly on the skewed timestamp with an unchanged header and size stays a residual risk. Optimistic native transaction writes to the main file, and the header a native read-write session rewrites when it checkpoints on close even without changes, mark the database stale too (spurious refusal, never a mixed result). Same-process native liblbug writers and network filesystems whose attribute caching hides changes are unsupported"
+      "supportedScope": "every query starts on the checkpointed state of the main file that open recorded (its byte source's version: identity, size, modification time; and header page), checked once when the query starts; without exclusiveReads native writers may open, commit, and checkpoint at any time and are never blocked: no lock is taken and the checkpoint sidecar lock files are never read, so a checkpoint while a query runs can mix states in that query's results; with exclusiveReads a running query holds a shared lock on the file, which keeps a native writer that starts during it from opening, and the query falls back to no lock when a writer already holds one; the first mismatch fails that query and every later one until the database is reopened. Open waits until the file's last write is at least a racy window old (100 ms, 2 s for whole-second modification times), at most one window; a modification time further than the window in the future (clock skew) is accepted, so a write landing exactly on the skewed timestamp with an unchanged header and size stays a residual risk. Optimistic native transaction writes to the main file, and the header a native read-write session rewrites when it checkpoints on close even without changes, mark the database stale too (spurious refusal, never a mixed result). Same-process native liblbug writers and network filesystems whose attribute caching hides changes are unsupported"
     },
     {
       "area": "storage",
@@ -4016,6 +4256,14 @@
       "diagnosticId": "LBJ-storage-format-inspector",
       "ownership": ["EXECUTION_GLOBAL"],
       "supportedScope": "F1 catalog/metadata and node/CSR inspection on the validated F0 header: catalog sets, storage metadata, node-scan and CSR relationship geometry/codecs; data pages, index content, WAL replay, writes, and query execution stay unsupported"
+    },
+    {
+      "area": "storage",
+      "contract": "StorageHandle",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-handle",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "one opened database's storage: catalog, node and relationship tables in the engine's fixed node-group geometry, reads, index descriptors and a changed-storage check; closed once by the database"
     },
     {
       "area": "storage",
@@ -4115,6 +4363,14 @@
     },
     {
       "area": "storage",
+      "contract": "LocalFiles",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-local-files",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "the built-in byte source of scheme file: local paths read through one read-only descriptor each, versioned by file key, size and modification time"
+    },
+    {
+      "area": "storage",
       "contract": "StorageMetadata",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-metadata",
@@ -4211,6 +4467,14 @@
     },
     {
       "area": "storage",
+      "contract": "PageFileSnapshot",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-page-file-snapshot",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "the native provider's read snapshot over one open read-only page file: one pending-artifact check per acquisition, identity-checked by every native read entry point, and no per-call file-system checks"
+    },
+    {
+      "area": "storage",
       "contract": "PageRange",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-page-range",
@@ -4243,11 +4507,19 @@
     },
     {
       "area": "storage",
+      "contract": "StorageProvider",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-provider",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "the storage-provider extension interface: a named format that opens one database's storage read-only; the built-in native provider and plugin providers implement it, registered per database and selected by name"
+    },
+    {
+      "area": "storage",
       "contract": "ReadSnapshot",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-read-snapshot",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "storage-local read snapshot over one open read-only page file: one pending-artifact check per acquisition, identity-checked by every read entry point, and no per-call file-system checks; not an MVCC snapshot"
+      "supportedScope": "one read of a storage provider: the token every scan, degree/count helper and index lookup receives, released when the read ends; not an MVCC snapshot"
     },
     {
       "area": "storage",
@@ -4344,6 +4616,14 @@
       "diagnosticId": "LBJ-storage-served-parent-runs",
       "ownership": ["WORKER_LOCAL"],
       "supportedScope": "the runs of one predicate stage's rows per served parent, for stages over an extend's bound-side values"
+    },
+    {
+      "area": "storage",
+      "contract": "SourceVersion",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-source-version",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "a storage object's version as its byte source reports it (identity, size, modification time), compared with the open-time baseline to detect a changed database"
     },
     {
       "area": "storage",

@@ -9,11 +9,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerTrace;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassContext;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.Factorization;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
@@ -45,15 +46,16 @@ class OptimizerPipelineTest {
     BoundStatement statement = PlanEquivalenceTest.bound(2);
     LogicalOperator root = Factorization.strip(Planner.plan(statement).root());
     PassContext context = PassContext.create(statement, Optional.empty(), TestStatistics.SNAPSHOT);
-    for (OptimizerPass pass : PassSequence.nativeOrder().passes()) {
-      if (pass.status() == OptimizerPass.Status.PLACEHOLDER) {
-        assertSame(root, pass.apply(root, context), pass.nativeName());
+    for (io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence.Step pass :
+        PassSequence.nativeOrder().steps()) {
+      if (pass.status() == PassSequence.Status.PLACEHOLDER) {
+        assertSame(root, pass.rule().apply(root, context), pass.name());
       }
     }
     OptimizedPlan optimized =
         Optimizer.optimize(statement, Optional.empty(), TestStatistics.SNAPSHOT);
     for (OptimizerTrace.Entry entry : optimized.trace().entries()) {
-      if (entry.status() == OptimizerPass.Status.PLACEHOLDER) {
+      if (entry.status() == PassSequence.Status.PLACEHOLDER) {
         assertFalse(entry.changed(), entry.name());
       }
     }
@@ -63,25 +65,15 @@ class OptimizerPipelineTest {
   }
 
   /** A Ladybug4j test step named {@code name} that maps the root through {@code rewrite}. */
-  private static OptimizerPass step(String name, UnaryOperator<LogicalOperator> rewrite) {
-    return new OptimizerPass() {
+  private static OptimizerRule step(String name, UnaryOperator<LogicalOperator> rewrite) {
+    return new OptimizerRule() {
       @Override
-      public String nativeName() {
+      public String name() {
         return name;
       }
 
       @Override
-      public boolean isNative() {
-        return false;
-      }
-
-      @Override
-      public Status status() {
-        return Status.IMPLEMENTED;
-      }
-
-      @Override
-      public LogicalOperator apply(LogicalOperator root, PassContext context) {
+      public LogicalOperator apply(LogicalOperator root, RuleContext context) {
         return rewrite.apply(root);
       }
     };
@@ -141,8 +133,7 @@ class OptimizerPipelineTest {
     PassSequence secondCount =
         PassSequence.nativeOrder()
             .replace("CountRelTableOptimizer", 1, step("LateFlatten", Factorization::reconstruct));
-    assertEquals(
-        "CountRelTableOptimizer", secondCount.passes().get(6).nativeName(), "first run kept");
+    assertEquals("CountRelTableOptimizer", secondCount.steps().get(6).name(), "first run kept");
     assertNames(failure(secondCount), "LateFlatten", PlanValidator.Checkpoint.FLATTEN_FREE);
     assertThrows(
         IllegalArgumentException.class,
@@ -207,7 +198,7 @@ class OptimizerPipelineTest {
       for (LogicalOperator plan : graphPlans) {
         graphPlansBefore.add(plan.toString());
       }
-      OptimizerPass fixedOrder =
+      OptimizerRule fixedOrder =
           step("JoinOrder", root -> Planner.assemble(statement, graphPlans).root());
       Optimizer.optimize(statement, Optional.of(statistics), TestStatistics.SNAPSHOT);
       Optimizer.optimize(

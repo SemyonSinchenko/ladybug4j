@@ -5,11 +5,12 @@ import io.github.semyonsinchenko.ladybug4j.processor.OperatorStageBinding;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
-import io.github.semyonsinchenko.ladybug4j.processor.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionStage;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionStatusSource;
-import io.github.semyonsinchenko.ladybug4j.processor.ScanPredicateStage;
+import io.github.semyonsinchenko.ladybug4j.processor.StageBackend;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
+import io.github.semyonsinchenko.ladybug4j.processor.recursive.RecursiveExtend;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.ScanPredicateStage;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,7 +38,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * <p>Lifetime: one prepared statement ({@code IMMUTABLE_PLAN} after compilation); thread-safe, so
  * one statement may run from several connections at once.
  */
-public final class StatementStages {
+public final class StatementStages implements StageBackend.Prepared {
 
   private final CodegenBackend backend;
   private final PhysicalPlan plan;
@@ -123,6 +124,7 @@ public final class StatementStages {
    * Installs this statement's compile cancellation on {@code context}, so a cancelled execution
    * leaves a queued compile when it was the only waiter. Does nothing outside adaptive mode.
    */
+  @Override
   public void attachExecutor(ExecutionContext context) {
     CompileService service = backend.compileService();
     if (service != null) {
@@ -175,6 +177,7 @@ public final class StatementStages {
    * The bindings of the execution that is starting: counts it and, in tiered mode at the threshold,
    * compiles first. Interpreted mode always binds no region.
    */
+  @Override
   public StageBindings bindingsForExecution() {
     long execution = executions.incrementAndGet();
     CodegenOptions options = backend.options();
@@ -193,6 +196,7 @@ public final class StatementStages {
    * @throws IllegalStateException if a compilation of the statement holds its lock for longer than
    *     the compile timeout
    */
+  @Override
   public Map<Integer, String> regionStatus() {
     requireLock("region status");
     try {
@@ -325,6 +329,7 @@ public final class StatementStages {
    * @throws IllegalStateException if a compilation of the statement holds its lock for longer than
    *     the compile timeout
    */
+  @Override
   public String explain() {
     requireLock("code generation report");
     try {

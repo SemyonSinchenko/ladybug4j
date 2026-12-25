@@ -1,6 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
 import io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule.Placement;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import java.util.ArrayList;
@@ -22,8 +25,8 @@ final class TimeRespectingOrderedSteps implements OptimizerRule {
   }
 
   @Override
-  public Placement placement() {
-    return Placement.after("TimeRespectingResultForm");
+  public Optional<Placement> placement() {
+    return Optional.of(Placement.after("TimeRespectingResultForm"));
   }
 
   @Override

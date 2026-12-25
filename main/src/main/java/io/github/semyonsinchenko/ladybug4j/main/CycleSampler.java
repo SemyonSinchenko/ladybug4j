@@ -12,11 +12,11 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.Direction
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.RelGroupStatistics;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
-import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.RelGroup;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTable;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTableScanState;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;

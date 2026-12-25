@@ -20,7 +20,7 @@ TUI = "tui/"
 PUBLIC = set(ladybug4j.__all__)
 ALLOWED_CLASSES = {
     "io.github.semyonsinchenko.ladybug4j.main.client.ClientSession",
-    "io.github.semyonsinchenko.ladybug4j.main.client.ClientException",
+    "io.github.semyonsinchenko.ladybug4j.api.ClientException",
 }
 
 

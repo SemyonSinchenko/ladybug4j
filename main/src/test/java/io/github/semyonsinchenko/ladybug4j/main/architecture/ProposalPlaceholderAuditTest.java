@@ -61,22 +61,24 @@ class ProposalPlaceholderAuditTest {
         "writes (transaction layer)",
         "transaction",
         "LBJ-transaction-write-behavior",
-        io.github.semyonsinchenko.ladybug4j.transaction.Transaction::beginWrite),
+        io.github.semyonsinchenko.ladybug4j.storage.transaction.Transaction::beginWrite),
     new Row(
         "hash joins on non-ID keys or of non-INNER type",
         "processor",
         "LBJ-processor-hash-join",
-        () -> io.github.semyonsinchenko.ladybug4j.processor.HashJoin.reject("audit")),
+        () -> io.github.semyonsinchenko.ladybug4j.processor.join.HashJoin.reject("audit")),
     new Row(
         "semi masks of path or node-ID-list keys and non-scan targets",
         "processor",
         "LBJ-processor-semi-masker",
-        () -> io.github.semyonsinchenko.ladybug4j.processor.SemiMasker.reject("audit")),
+        () -> io.github.semyonsinchenko.ladybug4j.processor.join.SemiMasker.reject("audit")),
     new Row(
         "factorized accumulate",
         "processor",
         "LBJ-processor-accumulate-factorized",
-        () -> io.github.semyonsinchenko.ladybug4j.processor.FactorizedAccumulate.reject("audit")),
+        () ->
+            io.github.semyonsinchenko.ladybug4j.processor.accumulate.FactorizedAccumulate.reject(
+                "audit")),
     new Row(
         "DDL execution",
         "main",
@@ -256,15 +258,15 @@ class ProposalPlaceholderAuditTest {
           name);
       assertEquals("", entries.getFirst().supportedScope(), name);
       int positions = 0;
-      for (io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass pass :
-          io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence.nativeOrder().passes()) {
-        if (pass.nativeName().equals(name)) {
+      for (io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence.Step pass :
+          io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence.nativeOrder().steps()) {
+        if (pass.name().equals(name)) {
           positions++;
           assertEquals(
-              io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass.Status.PLACEHOLDER,
+              io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence.Status.PLACEHOLDER,
               pass.status(),
               name);
-          assertTrue(pass.apply(root, context) == root, name + " returns its input");
+          assertTrue(pass.rule().apply(root, context) == root, name + " returns its input");
         }
       }
       assertEquals(1, positions, name);

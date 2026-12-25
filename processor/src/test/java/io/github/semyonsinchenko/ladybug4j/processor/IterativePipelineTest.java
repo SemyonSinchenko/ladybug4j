@@ -27,6 +27,8 @@ import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.graph.Activation;
 import io.github.semyonsinchenko.ladybug4j.graph.RecursiveGraph;
 import io.github.semyonsinchenko.ladybug4j.graph.RecursiveRun;
+import io.github.semyonsinchenko.ladybug4j.processor.recursive.LevelRunner;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultCollector;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
 import java.time.Duration;

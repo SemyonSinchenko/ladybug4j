@@ -1,9 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.processor.recursive.LevelRunner;
 import java.util.List;
 
 /** Coordinator-driven standalone dependency pipeline; mutable state belongs to its shared state. */
-interface IterativeSink extends PhysicalOperator {
+public interface IterativeSink extends PhysicalOperator {
   void iterate(LevelRunner runner);
 
   @Override

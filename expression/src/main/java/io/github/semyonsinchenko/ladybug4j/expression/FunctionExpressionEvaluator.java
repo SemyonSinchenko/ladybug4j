@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ErrorSink;
+import io.github.semyonsinchenko.ladybug4j.function.spi.ScalarDefinition;
 import java.util.List;
 
 /**
@@ -69,12 +70,14 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
       MemoryGovernor governor,
       MemoryScope scope) {
     Kernel kernel =
-        GeneratedKernels.lookup(
-            function.kernel(),
-            function.kernel().constants().isEmpty()
-                ? new long[0]
-                : KernelDescriptors.constants(
-                    function.kernel(), childTypes(function), function.logicalType()));
+        function.overload().implementation() instanceof ScalarDefinition definition
+            ? new PluginKernel(function.overload(), definition)
+            : GeneratedKernels.lookup(
+                function.kernel(),
+                function.kernel().constants().isEmpty()
+                    ? new long[0]
+                    : KernelDescriptors.constants(
+                        function.kernel(), childTypes(function), function.logicalType()));
     DataChunkState shared = null;
     for (ExpressionEvaluator child : children) {
       if (child.isResultFlat()) {

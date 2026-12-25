@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.CorrelatedScans;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
@@ -16,15 +18,15 @@ import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
  * expressions scan to its accumulate is derived, not stored ({@link CorrelatedScans}); the pass
  * checks that every scan has one.
  */
-final class CorrelatedSubqueryUnnestSolver extends NativePass {
+final class CorrelatedSubqueryUnnestSolver implements OptimizerRule {
 
   @Override
-  public String nativeName() {
+  public String name() {
     return "CorrelatedSubqueryUnnestSolver";
   }
 
   @Override
-  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+  public LogicalOperator apply(LogicalOperator root, RuleContext context) {
     LogicalOperator solved =
         PlanRewrites.transformUp(
             root,

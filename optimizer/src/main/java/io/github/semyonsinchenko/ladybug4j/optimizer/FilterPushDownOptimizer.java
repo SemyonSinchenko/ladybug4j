@@ -3,6 +3,8 @@ package io.github.semyonsinchenko.ladybug4j.optimizer;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
@@ -60,26 +62,21 @@ import java.util.Optional;
  * not implemented. No expression is created: filters move, primary-key scans reuse the bound
  * equality's operands, and hints reuse the bound conjunct.
  */
-final class FilterPushDownOptimizer extends NativePass {
+final class FilterPushDownOptimizer implements OptimizerRule {
 
   @Override
-  public String nativeName() {
+  public String name() {
     return "FilterPushDownOptimizer";
   }
 
   @Override
-  public Status status() {
-    return Status.PARTIAL;
-  }
-
-  @Override
-  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+  public LogicalOperator apply(LogicalOperator root, RuleContext context) {
     return push(root, List.of(), context);
   }
 
   /** {@code operator} with {@code predicates} (top-down plan order) pushed into it. */
   private static LogicalOperator push(
-      LogicalOperator operator, List<BoundExpression> predicates, PassContext context) {
+      LogicalOperator operator, List<BoundExpression> predicates, RuleContext context) {
     return switch (operator) {
       case Filter filter -> {
         List<BoundExpression> collected = new ArrayList<>(predicates);
@@ -199,7 +196,7 @@ final class FilterPushDownOptimizer extends NativePass {
 
   /** Primary-key scan choice and zone-map hints at a node scan, then the remaining filters. */
   private static LogicalOperator scan(
-      ScanNodeTable scan, List<BoundExpression> predicates, PassContext context) {
+      ScanNodeTable scan, List<BoundExpression> predicates, RuleContext context) {
     List<BoundExpression> remaining = new ArrayList<>(predicates);
     Optional<PrimaryKeyScan> primaryKey = scan.primaryKeyScan();
     List<PhysicalAlternative> alternatives = new ArrayList<>(scan.alternatives());
@@ -257,7 +254,7 @@ final class FilterPushDownOptimizer extends NativePass {
    * trace says why a candidate equality stays a filter.
    */
   private static Optional<PrimaryKeyScan> secondaryIndexScan(
-      ScanNodeTable scan, List<BoundExpression> predicates, PassContext context) {
+      ScanNodeTable scan, List<BoundExpression> predicates, RuleContext context) {
     long tableId = scan.tableIds().getFirst();
     // Native's predicate set holds a scan's conjuncts in written order and pops the first match;
     // the collected list is top-down, written order reversed (EXPLAIN on the index fixture).
@@ -343,7 +340,7 @@ final class FilterPushDownOptimizer extends NativePass {
 
   /** The index mode a primary-key scan would record, with the reason when none applies. */
   private static Optional<IndexAccessMode> indexMode(
-      ScanNodeTable scan, BoundExpression conjunct, PassContext context) {
+      ScanNodeTable scan, BoundExpression conjunct, RuleContext context) {
     String what = Describe.operator(scan) + " " + conjunct.render();
     if (context.statistics().isEmpty()) {
       context.reason(
@@ -368,7 +365,7 @@ final class FilterPushDownOptimizer extends NativePass {
       LogicalOperator operator,
       List<PushedPredicate> before,
       List<PushedPredicate> after,
-      PassContext context) {
+      RuleContext context) {
     if (after.equals(before) || after.isEmpty()) {
       return;
     }
@@ -425,7 +422,7 @@ final class FilterPushDownOptimizer extends NativePass {
    * collected filters in, lowest first: the reverse of {@code collected}, which is top-down.
    */
   private static LogicalOperator reapply(
-      LogicalOperator operator, List<BoundExpression> collected, PassContext context) {
+      LogicalOperator operator, List<BoundExpression> collected, RuleContext context) {
     if (collected.isEmpty()) {
       return operator;
     }
@@ -450,7 +447,7 @@ final class FilterPushDownOptimizer extends NativePass {
       errorFree[i] = PredicateForms.errorFree(ordered.get(i));
     }
     boolean[] applied = new boolean[count];
-    CardinalityEstimator estimator = context.planningEstimator().orElse(null);
+    CardinalityEstimator estimator = context.estimator().orElse(null);
     LogicalOperator result = operator;
     long cardinality = estimator == null ? 0 : estimator.planningCardinality(operator);
     List<String> order = new ArrayList<>();

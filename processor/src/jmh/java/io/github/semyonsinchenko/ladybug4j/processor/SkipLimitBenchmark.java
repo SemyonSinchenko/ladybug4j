@@ -12,7 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
-import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
+import io.github.semyonsinchenko.ladybug4j.storage.transaction.ReadOnlyTransaction;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -81,7 +81,10 @@ public class SkipLimitBenchmark {
     try (MemoryScope scope = MemoryScope.create("skip-limit-benchmark", ScopeRole.QUERY)) {
       ExecutionContext context =
           ExecutionContext.create(
-              ReadOnlyTransaction.open(pages), governor, scope, ExecutionOptions.withThreads(1));
+              ReadOnlyTransaction.open(pages.acquireQuerySnapshot()),
+              governor,
+              scope,
+              ExecutionOptions.withThreads(1));
       context.start(plan);
       try {
         for (Pipeline pipeline : plan.pipelines()) {
@@ -156,7 +159,7 @@ public class SkipLimitBenchmark {
       AtomicInteger next = new AtomicInteger();
       return new StreamingState(id, worker) {
         @Override
-        boolean next() {
+        public boolean next() {
           if (next.getAndIncrement() >= BATCHES) {
             return false;
           }

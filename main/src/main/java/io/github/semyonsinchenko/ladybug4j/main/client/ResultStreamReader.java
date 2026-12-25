@@ -1,8 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.main.client;
 
+import io.github.semyonsinchenko.ladybug4j.api.ClientErrorCodes;
+import io.github.semyonsinchenko.ladybug4j.api.ClientException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.NestedPublication;
-import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch.PublishedBuffer;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch.PublishedBuffer;
 import java.io.IOException;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;

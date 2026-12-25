@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpres
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.SubqueryExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.spi.TableFunction;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
@@ -56,14 +57,12 @@ final class QueryBinder {
   private final ExpressionBinder expressions;
   private final MatchBinder matches;
   private final ProjectionBinder projections;
-  private final TableFunctionBinder tableFunctions;
 
   QueryBinder(BindingState state) {
     this.state = state;
     this.expressions = new ExpressionBinder(state);
     this.matches = expressions.matches();
     this.projections = new ProjectionBinder(state, expressions);
-    this.tableFunctions = new TableFunctionBinder(state);
   }
 
   /**
@@ -410,9 +409,10 @@ final class QueryBinder {
   }
 
   /**
-   * Native {@code bindInQueryCall}: the name must be a table function; its constant arguments give
-   * its rows at binding. {@code YIELD} names every output column once, optionally renamed; each
-   * output becomes a new variable, and the clause's {@code WHERE} binds over them.
+   * Native {@code bindInQueryCall}: the name must be a registered table function, a native catalog
+   * function or a plugin without a native entry; its constant arguments give its rows at binding.
+   * {@code YIELD} names every output column once, optionally renamed; each output becomes a new
+   * variable, and the clause's {@code WHERE} binds over them.
    */
   private Clause bindCall(CallClause clause) {
     ParsedFunctionExpression function = (ParsedFunctionExpression) clause.function();
@@ -420,14 +420,15 @@ final class QueryBinder {
     SourceSpan span = function.span();
     String name = typedName.toUpperCase(java.util.Locale.ROOT);
     Optional<String> kind = state.registry.nativeEntryKind(typedName);
-    if (kind.isEmpty()) {
+    Optional<TableFunction> registered = state.tableFunctions.lookup(name);
+    if (kind.isEmpty() && registered.isEmpty()) {
       throw new BinderException(
           ExpressionBinder.CATALOG + "function " + typedName + " does not exist.", span);
     }
-    if (kind.get().equals("STANDALONE_TABLE_FUNCTION_ENTRY")) {
+    if (kind.isPresent() && kind.get().equals("STANDALONE_TABLE_FUNCTION_ENTRY")) {
       throw TableFunctions.reject(name);
     }
-    if (!kind.get().equals("TABLE_FUNCTION_ENTRY")) {
+    if (kind.isPresent() && !kind.get().equals("TABLE_FUNCTION_ENTRY")) {
       throw new BinderException(
           ExpressionBinder.BINDER + typedName + " is not a table or algorithm function.", span);
     }
@@ -435,7 +436,19 @@ final class QueryBinder {
     for (var child : function.children()) {
       arguments.add(expressions.bind(child));
     }
-    TableFunctionBinder.Table table = tableFunctions.bind(name, typedName, arguments, span);
+    if (registered.isEmpty()) {
+      throw TableFunctions.reject(name);
+    }
+    TableFunction.Table table;
+    try {
+      table =
+          registered
+              .get()
+              .call(new BindingTableFunctionCall(state, typedName, List.copyOf(arguments), span));
+    } catch (IllegalArgumentException rejected) {
+      throw new BinderException(
+          ExpressionBinder.BINDER + typedName + ": " + rejected.getMessage(), span);
+    }
     List<String> outputs = new ArrayList<>(table.names());
     if (!clause.yieldItems().isEmpty()) {
       java.util.Map<String, String> renamed = new java.util.HashMap<>();

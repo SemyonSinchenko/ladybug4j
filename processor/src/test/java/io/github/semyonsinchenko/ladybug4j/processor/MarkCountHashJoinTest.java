@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.processor.JoinTestPlans.IdSource;
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashJoinProbe;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;

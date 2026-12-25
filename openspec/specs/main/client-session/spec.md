@@ -66,7 +66,7 @@ Running a prepared handle SHALL execute every pipeline the root pipeline depends
 - **THEN** the run fails with a client error carrying the execution's stable diagnostic, the handle is in the failed state, holds no result bytes, and still needs to be closed
 
 ### Requirement: Cancellation from any thread
-Cancelling a handle SHALL be callable from any thread and SHALL NOT wait for the execution to stop. Cancelling a prepared handle SHALL make its later run fail with the cancellation diagnostic; cancelling a running handle SHALL stop the execution, even before its operators start. A streaming or exported handle whose stream has not ended SHALL stop as main/arrow-export "Exported stream cancellation and close" specifies. Cancelling an ended, failed or cancelled handle SHALL do nothing.
+Cancelling a handle SHALL be callable from any thread and SHALL NOT wait for the execution to stop. Cancelling a prepared handle SHALL make its later run fail with the cancellation diagnostic; cancelling a running handle SHALL stop the execution, even before its operators start. A streaming or exported handle whose stream was not read to its end SHALL be cancelled as main/arrow-export "Exported stream cancellation and close" specifies, also when its production already ended. Cancelling a handle whose stream was read to its end, and a failed or cancelled handle, SHALL do nothing.
 
 #### Scenario: Cancel during or before a run
 - **WHEN** one thread runs a handle and another cancels it while it runs, and a prepared handle is cancelled and then run
@@ -79,6 +79,10 @@ Cancelling a handle SHALL be callable from any thread and SHALL NOT wait for the
 #### Scenario: Cancel an exported handle
 - **WHEN** a consumer has read one batch of a multi-batch export and the handle is cancelled from another thread, and an exported handle whose stream was read to its end is cancelled
 - **THEN** the first stream's next batch request fails with an error naming the cancellation diagnostic while the read batch stays readable; the second cancel does nothing and its arrays stay readable
+
+#### Scenario: Cancel after production ended
+- **WHEN** an exported handle's production has ended (its profile is readable) before the consumer read any batch, and the handle is cancelled
+- **THEN** the consumer's next batch request fails with an error naming the cancellation diagnostic
 
 ### Requirement: Handles are validated
 A handle SHALL be an opaque non-zero `long` that is never reused within the process. Every call taking a handle SHALL check it against the session's table, and SHALL fail with a distinct stable client error for a handle that was never issued, one issued by another session, and one already closed. An invalid handle MUST NOT reach any other session's state or any native memory.
@@ -126,7 +130,7 @@ Closing a session SHALL be idempotent, reject every later call with the session-
 - **THEN** the close succeeds without a leak report, the imported batch stays readable, the next `get_next` fails with an error naming the cancellation diagnostic, and releasing the stream and the batch returns the result's bytes
 
 ### Requirement: Only client errors cross the boundary
-Every failure of a session method SHALL be thrown as the single client exception type, carrying a stable code, a message, and a source span as code-point start and end offsets on the original query, or `-1` for both when the failure has no position. Parser and binder failures SHALL use `LBJ-client-parser` and `LBJ-client-binder`. Unsupported features and execution failures SHALL use their existing stable diagnostic as the code. A JVM `VirtualMachineError` SHALL propagate unchanged.
+Every failure of a session method SHALL be thrown as the single client exception type, carrying a stable code, a message, and a source span as code-point start and end offsets on the original query, or `-1` for both when the failure has no position. Parser and binder failures SHALL use `LBJ-client-parser` and `LBJ-client-binder`. Unsupported features and execution failures SHALL use their existing stable diagnostic as the code. A JVM `VirtualMachineError` SHALL propagate unchanged. The codes are the public error contract; the client's own codes SHALL be exactly `LBJ-client-parser`, `LBJ-client-binder`, `LBJ-client-open`, `LBJ-client-invalid-handle`, `LBJ-client-foreign-handle`, `LBJ-client-stale-handle`, `LBJ-client-session-closed`, `LBJ-client-invalid-state`, `LBJ-client-invalid-argument`, `LBJ-client-timeout`, `LBJ-client-startup`, `LBJ-client-arrow-conversion` and `LBJ-client-internal`. Messages are not part of the contract: native message text is an oracle only for the native provider's own fixtures.
 
 #### Scenario: Binder error
 - **WHEN** `MATCH (x:Nope) RETURN x` is prepared on a database without a table `Nope`
@@ -139,6 +143,10 @@ Every failure of a session method SHALL be thrown as the single client exception
 #### Scenario: Internal failure
 - **WHEN** a session method fails with an unexpected runtime exception
 - **THEN** the caller receives a client error with `LBJ-client-internal`, a message naming the original exception type, and no other Java exception type
+
+#### Scenario: The client codes are a closed set
+- **WHEN** the client error code constants are listed
+- **THEN** they are exactly the thirteen codes of this requirement
 
 ### Requirement: Internal and JNI-load failures are diagnosable
 When a session method maps an unexpected throwable to the internal client error, it SHALL log that throwable with its stack trace and causes at error level before throwing, keeping stack traces out of the client error's message. When the Arrow C Data JNI library cannot be extracted or loaded, for example because the extraction directory is missing or not writable, the first export SHALL fail with a stable client error naming the directory, before the stream struct is touched.
@@ -357,3 +365,62 @@ A connection SHALL have a session time zone, UTC by default, that a caller can r
 #### Scenario: Prepared statement after a zone change
 - **WHEN** a statement extracting `hour` from a `TIMESTAMP_TZ` value `2024-07-01 12:00:00+00:00` is prepared at UTC, and executed after the zone is set to `Asia/Kolkata`
 - **THEN** the result is 17
+
+### Requirement: Public Java API
+The module `io.github.semyonsinchenko.ladybug4j.main` SHALL export exactly one package unqualified, `io.github.semyonsinchenko.ladybug4j.api`, holding the user API: `Database` (open with a path or a location and options, connect, close), `DatabaseOptions` (string keys and values plus named memory-budget, thread and spill-directory settings, and the plugin objects it registers: optimizer rules, result formats, storage providers, byte sources, function libraries and table functions), `Connection` (time zone, result format, prepare, query, execute, interrupt, close), `PreparedStatement` (query text, explain), `QueryResult` (column count, names and Cypher type names, one Arrow reader or the units of its result format, cancel, close), `QueryParameters` (the typed values of "Java connection parameters"), `ClientException` and `ClientErrorCodes`. No public signature of the package SHALL name an engine type other than an extension interface of an `spi` package; Arrow's reader and allocator types are the only other non-JDK types. Every API method SHALL throw only `ClientException`, mapped as "Only client errors cross the boundary" maps session failures, and options SHALL be validated by the same code and with the same messages as "Open options are validated first". The engine types (`main.Database`, `main.Connection`, `main.QueryResult` and the rest of package `main`) SHALL be exported only to `benchmark`; tests reach them from the class path.
+
+#### Scenario: Rows through an Arrow reader
+- **WHEN** a statement with a string parameter is prepared through the API, executed, and its result handed to an Arrow reader
+- **THEN** the reader yields the hand-checked rows, a second reader request fails with `LBJ-client-invalid-state`, and an execution with other values overrides the prepared default for that run
+
+#### Scenario: Failures carry codes
+- **WHEN** a malformed query, an unknown label, an unknown time zone, an out-of-range `INT8` value, an unknown option key or a non-numeric thread count is given, or a missing directory is opened
+- **THEN** the API throws `ClientException` with `LBJ-client-parser` (with the span), `LBJ-client-binder`, `LBJ-client-invalid-argument` for the next four, and `LBJ-client-open`
+
+#### Scenario: A closed result is not readable
+- **WHEN** a result is closed and then handed to an Arrow reader
+- **THEN** the call fails with `LBJ-client-invalid-state`
+
+### Requirement: Result format per connection
+A database SHALL register the built-in `arrow` result format, then the formats given through the database options in their order, then, when plugin discovery is on, the discovered result formats; a duplicate format name MUST fail the open with `LBJ-client-invalid-argument`. A connection SHALL have a result format, `arrow` by default, that a caller can read and set; an unknown name MUST fail with `LBJ-client-invalid-argument` without changing the current one. An execution SHALL use the format in effect when it starts. A result SHALL hand out its units one at a time, or `null` at the end, and only an `arrow` result SHALL be readable through an Arrow reader; a result read one way MUST fail the other way with `LBJ-client-invalid-state`.
+
+#### Scenario: Plugin format through the public API
+- **WHEN** a database opens with a test format registered through the options, a connection selects it, and a query's units are taken until `null`
+- **THEN** the units hold the query's rows, and an Arrow reader request on that result fails with `LBJ-client-invalid-state`
+
+#### Scenario: Unknown and duplicate formats
+- **WHEN** a connection selects the format `nope`, and a database opens with two formats of the same name
+- **THEN** the first fails with `LBJ-client-invalid-argument` while the connection stays on `arrow`, and the open fails with `LBJ-client-invalid-argument`
+
+### Requirement: Storage provider per database
+A database SHALL register the built-in `native` storage provider, then the providers given through the database options in their order, then, when plugin discovery is on, the discovered storage providers, and SHALL open its path with the provider the `storage_provider` option names, `native` by default. An unknown provider name or a duplicate name MUST fail the open with `LBJ-client-invalid-argument` before any storage is read.
+
+#### Scenario: Plugin provider through the public API
+- **WHEN** a database opens with a test provider over in-memory cities and roads added through the options and `storage_provider` naming it, and a one-hop query is read through an Arrow reader
+- **THEN** the reader yields the hand-checked rows
+
+#### Scenario: Unknown and duplicate providers
+- **WHEN** a database opens with `storage_provider` set to `nope`, and one opens with an added provider named `native`
+- **THEN** both opens fail with `LBJ-client-invalid-argument`
+
+### Requirement: Byte sources per database
+A database SHALL register the built-in `file` byte source, then the byte sources given through the database options in their order, then, when plugin discovery is on, the discovered byte sources, and SHALL open a location `scheme://rest` through the source of `scheme`, compared case-insensitively, and a plain path through `file`. A location whose scheme no registered source serves, or a scheme registered twice, MUST fail the open with `LBJ-client-invalid-argument` before anything is read.
+
+#### Scenario: Plugin byte source through the public API
+- **WHEN** a database opens at `mem://small` with a test byte source of scheme `mem` added through the options, serving the native benchmark fixture
+- **THEN** a count query read through an Arrow reader returns a positive count, and closing the database closes the source
+
+#### Scenario: Unknown and duplicate schemes
+- **WHEN** a database opens at `s3://bucket/db` with no `s3` byte source, and one opens with two byte sources of scheme `mem`
+- **THEN** both opens fail with `LBJ-client-invalid-argument`, and an absent `mem://` object fails with `LBJ-client-open`
+
+### Requirement: Function libraries per database
+A database SHALL bind every statement against its own function registry and its own table-function registry: the built-in functions and table functions, then the function libraries and table functions given through the database options in their order, then, when plugin discovery is on, the discovered ones. A clashing library, function or table-function name, a table function named like a function or a native function, or a function a plugin may not register, MUST fail the open with `LBJ-client-invalid-argument` before anything is read.
+
+#### Scenario: Plugin library through the public API
+- **WHEN** a database opens over the benchmark fixture with the test library `math` added through the options, and `MATCH (p:Person) RETURN cube(count(*))` is read through an Arrow reader
+- **THEN** it returns one positive value, and opening with two libraries that define the same functions fails with `LBJ-client-invalid-argument`
+
+#### Scenario: Plugin table function and aggregate through the public API
+- **WHEN** a database opens over the benchmark fixture with the library `math` and the table function `series` added through the options, and `CALL series(1, 4) RETURN product(value)` is read through an Arrow reader
+- **THEN** it returns `24`, and opening with a table function named `show_tables` fails with `LBJ-client-invalid-argument`

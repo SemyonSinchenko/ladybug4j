@@ -7,12 +7,14 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.AggregateDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.IntervalDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
+import io.github.semyonsinchenko.ladybug4j.function.spi.AggregateDefinition;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
@@ -39,7 +41,9 @@ import java.lang.foreign.ValueLayout;
  *   <li>{@code MIN}, {@code MAX}: the value in the argument's layout (a bit-packed Boolean, a 1-,
  *       2-, 4-, 8- or 16-byte integer whose unsigned values keep their bit pattern, a {@code FLOAT}
  *       or {@code DOUBLE} with its exact bits, or a 16-byte Arrow {@code Utf8View} view whose
- *       out-of-line bytes live in the entry's {@link ByteStore}), then a validity bitmap.
+ *       out-of-line bytes live in the entry's {@link ByteStore}), then a validity bitmap;
+ *   <li>{@code PLUGIN}: the plugin state's {@code long} bits ({@link PluginAggregate}), then a
+ *       validity bitmap ("seen"); every value is passed once per unit of multiplicity.
  * </ul>
  *
  * <p>A bitmap column takes one byte per entry so that every column's width is a whole number of
@@ -64,12 +68,52 @@ public final class AggregateFunction {
   /** The value type {@code SUM}, {@code AVG}, {@code MIN} and {@code MAX} read; null otherwise. */
   private final KeyType valueType;
 
+  /** A {@code PLUGIN} aggregate's definitions; null otherwise. */
+  private final PluginAggregate plugin;
+
   /**
+   * A built-in aggregate.
+   *
    * @param argument the argument's physical type, or {@code null} for {@code COUNT_STAR}
    * @param offset the state bytes of an entry before this aggregate's first column
-   * @throws IllegalArgumentException for an argument type the kind does not implement
+   * @throws IllegalArgumentException for an argument type the kind does not implement, or for
+   *     {@code PLUGIN}, which {@link #of} makes
    */
   public AggregateFunction(AggregateKind kind, PhysicalTypeId argument, int offset) {
+    this(kind, argument, offset, null);
+    if (kind == AggregateKind.PLUGIN) {
+      throw new IllegalArgumentException("a plugin aggregate needs its definition");
+    }
+  }
+
+  /**
+   * The aggregate of the bound overload {@code overload}, built-in or plugin.
+   *
+   * @param argument the argument's physical type, or {@code null} for {@code COUNT_STAR}
+   * @param offset the state bytes of an entry before this aggregate's first column
+   * @throws IllegalArgumentException for an overload or argument type that is not implemented
+   */
+  public static AggregateFunction of(
+      FunctionOverload overload, PhysicalTypeId argument, int offset) {
+    AggregateKind kind = AggregateKind.of(overload);
+    if (kind != AggregateKind.PLUGIN) {
+      return new AggregateFunction(kind, argument, offset);
+    }
+    AggregateDefinition definition = (AggregateDefinition) overload.implementation();
+    return new AggregateFunction(
+        kind,
+        argument,
+        offset,
+        new PluginAggregate(
+            overload.name(),
+            overload.parameterTypes().getFirst(),
+            overload.returnType(),
+            definition));
+  }
+
+  private AggregateFunction(
+      AggregateKind kind, PhysicalTypeId argument, int offset, PluginAggregate plugin) {
+    this.plugin = plugin;
     this.kind = kind;
     this.argument = argument;
     this.valueWidth = valueWidth(kind, argument);
@@ -88,7 +132,7 @@ public final class AggregateFunction {
       case COUNT_STAR, COUNT -> value;
       case SUM -> value + 1;
       case AVG -> value + Long.BYTES;
-      case MIN, MAX -> value + 1;
+      case MIN, MAX, PLUGIN -> value + 1;
     };
   }
 
@@ -109,6 +153,10 @@ public final class AggregateFunction {
       case SUM, AVG -> {
         valueType(kind, argument);
         yield 16;
+      }
+      case PLUGIN -> {
+        valueType(kind, argument);
+        yield Long.BYTES;
       }
       case MIN, MAX ->
           switch (valueType(kind, argument)) {
@@ -192,7 +240,7 @@ public final class AggregateFunction {
     }
     return switch (kind) {
       case COUNT_STAR, COUNT -> throw new IllegalArgumentException(kind + " has one state column");
-      case SUM, MIN, MAX -> 1;
+      case SUM, MIN, MAX, PLUGIN -> 1;
       case AVG -> Long.BYTES;
     };
   }
@@ -231,6 +279,14 @@ public final class AggregateFunction {
       offerEach(entries, count, argument, positions);
       return;
     }
+    if (kind == AggregateKind.PLUGIN) {
+      for (int i = 0; i < count; i++) {
+        if (argument.isValid(positions[i])) {
+          addPlugin(entries, i, plugin.read(argument, positions[i]), multiplicity);
+        }
+      }
+      return;
+    }
     updateByArea(entries, count, argument, positions, multiplicity);
   }
 
@@ -251,6 +307,7 @@ public final class AggregateFunction {
             countValidInArea(entries, area, from, to, argument, positions, multiplicity, first);
         case SUM, AVG -> sumEachInArea(entries, area, from, to, argument, positions, multiplicity);
         case MIN, MAX -> throw new IllegalStateException("MIN and MAX offer per area");
+        case PLUGIN -> throw new IllegalStateException("a plugin aggregate updates per entry");
       }
       from = to;
     }
@@ -799,7 +856,25 @@ public final class AggregateFunction {
       case COUNT -> addCount(entries, index, first, countInput(selection, argument, multiplicity));
       case SUM, AVG -> sumAll(entries, index, argument.view(), positions, count, multiplicity);
       case MIN, MAX -> offerAll(entries, index, argument.view(), positions, count);
+      case PLUGIN -> {
+        VectorView view = argument.view();
+        for (int i = 0; i < count; i++) {
+          if (view.isValid(positions[i])) {
+            addPlugin(entries, index, plugin.read(view, positions[i]), multiplicity);
+          }
+        }
+      }
     }
+  }
+
+  /** Updates a plugin entry's state with {@code value} {@code multiplicity} times. */
+  private void addPlugin(AggregateEntries entries, int index, long value, long multiplicity) {
+    if (multiplicity == 0) {
+      return;
+    }
+    long state = bit(entries, index, second) ? readLong(entries, index, first) : plugin.initial();
+    writeLong(entries, index, first, plugin.update(state, value, multiplicity));
+    setBit(entries, index, second);
   }
 
   /**
@@ -1086,6 +1161,7 @@ public final class AggregateFunction {
           case INTERNAL_ID -> throw new IllegalStateException(kind + " over " + valueType);
         }
       }
+      case PLUGIN -> addPlugin(entries, index, value, 1);
     }
   }
 
@@ -1107,6 +1183,7 @@ public final class AggregateFunction {
           offerInt128(entries, index, low, high);
         }
       }
+      case PLUGIN -> throw new IllegalStateException("a plugin aggregate takes no 128-bit value");
     }
   }
 
@@ -1136,7 +1213,7 @@ public final class AggregateFunction {
     switch (kind) {
       case COUNT -> addCount(entries, index, first, 1);
       case MIN, MAX -> offerBytes(entries, index, data, start, length);
-      case COUNT_STAR, SUM, AVG ->
+      case COUNT_STAR, SUM, AVG, PLUGIN ->
           throw new IllegalStateException(kind + " takes no STRING argument");
     }
   }
@@ -1207,6 +1284,16 @@ public final class AggregateFunction {
           offerStored(target, to, source, from);
         }
       }
+      case PLUGIN -> {
+        if (bit(source, from, second)) {
+          long state = readLong(source, from, first);
+          if (bit(target, to, second)) {
+            state = plugin.combine(readLong(target, to, first), state);
+          }
+          writeLong(target, to, first, state);
+          setBit(target, to, second);
+        }
+      }
     }
   }
 
@@ -1232,7 +1319,7 @@ public final class AggregateFunction {
     return switch (kind) {
       case COUNT_STAR, COUNT -> false;
       case AVG -> readLong(entries, index, second) == 0;
-      case SUM, MIN, MAX -> !bit(entries, index, second);
+      case SUM, MIN, MAX, PLUGIN -> !bit(entries, index, second);
     };
   }
 
@@ -1286,6 +1373,7 @@ public final class AggregateFunction {
           case INTERNAL_ID -> throw new IllegalStateException(kind + " over " + valueType);
         }
       }
+      case PLUGIN -> plugin.write(out, row, plugin.finish(readLong(entries, index, first)));
     }
   }
 

@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
@@ -33,15 +35,15 @@ import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
  * Native {@code TopKOptimizer}: {@code LIMIT -> MULTIPLICITY_REDUCER -> [PROJECTION ->] ORDER_BY}
  * becomes the order-by carrying the skip and limit, under its projection. A skip-only limit stays.
  */
-final class TopKOptimizer extends NativePass {
+final class TopKOptimizer implements OptimizerRule {
 
   @Override
-  public String nativeName() {
+  public String name() {
     return "TopKOptimizer";
   }
 
   @Override
-  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+  public LogicalOperator apply(LogicalOperator root, RuleContext context) {
     return PlanRewrites.transformUp(
         root,
         operator -> {

@@ -91,7 +91,7 @@ class MorselCountTest {
         private int batch;
 
         @Override
-        boolean next() {
+        public boolean next() {
           if (batch == batches) {
             return false;
           }
@@ -148,7 +148,7 @@ class MorselCountTest {
     public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
       return new StreamingState(id, worker) {
         @Override
-        boolean next() {
+        public boolean next() {
           if (!input.getNextTuple()) {
             return false;
           }

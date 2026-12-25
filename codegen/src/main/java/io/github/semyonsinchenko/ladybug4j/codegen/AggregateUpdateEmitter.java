@@ -9,7 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.AggregateDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.Int128Definitions;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
-import io.github.semyonsinchenko.ladybug4j.processor.AggregateStep;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.AggregateStep;
 import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
@@ -291,6 +291,7 @@ final class AggregateUpdateEmitter {
     return switch (step.kind()) {
       case COUNT_STAR -> false;
       case COUNT, SUM, AVG, MIN, MAX -> true;
+      case PLUGIN -> throw new IllegalStateException(AggregateUpdateIR.PLUGIN_REFUSED);
     };
   }
 
@@ -466,6 +467,7 @@ final class AggregateUpdateEmitter {
         }
       }
       case MIN, MAX -> reduceExtreme(cob, a, step);
+      case PLUGIN -> throw new IllegalStateException(AggregateUpdateIR.PLUGIN_REFUSED);
     }
     cob.return_();
   }
@@ -804,6 +806,7 @@ final class AggregateUpdateEmitter {
           countStep(cob, a, local(a, A_FIRST_COLUMN), local(a, A_MULTIPLICITY));
       case SUM, AVG -> sumStep(cob, a, step, next);
       case MIN, MAX -> extremeStep(cob, a, step, next);
+      case PLUGIN -> throw new IllegalStateException(AggregateUpdateIR.PLUGIN_REFUSED);
     }
   }
 

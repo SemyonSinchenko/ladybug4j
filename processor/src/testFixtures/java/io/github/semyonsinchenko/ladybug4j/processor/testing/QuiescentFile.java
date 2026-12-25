@@ -2,8 +2,8 @@ package io.github.semyonsinchenko.ladybug4j.processor.testing;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
-import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
-import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
+import io.github.semyonsinchenko.ladybug4j.storage.transaction.ReadOnlyTransaction;
+import io.github.semyonsinchenko.ladybug4j.storage.transaction.Transaction;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -44,6 +44,6 @@ public final class QuiescentFile {
 
   /** A new read-only transaction over the quiescent file; the caller closes it. */
   public static Transaction transaction() {
-    return ReadOnlyTransaction.open(FILE);
+    return ReadOnlyTransaction.open(FILE.acquireQuerySnapshot());
   }
 }

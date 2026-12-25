@@ -10,7 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
-import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
 import java.lang.management.ManagementFactory;
 import java.time.Duration;
 import java.util.ArrayList;

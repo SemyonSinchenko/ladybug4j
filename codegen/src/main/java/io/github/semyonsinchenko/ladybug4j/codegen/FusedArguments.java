@@ -2,9 +2,9 @@ package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
-import io.github.semyonsinchenko.ladybug4j.processor.KeyHashSchema;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.KeyHashSchema;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;

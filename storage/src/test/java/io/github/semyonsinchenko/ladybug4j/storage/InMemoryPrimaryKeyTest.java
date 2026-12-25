@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.Test;

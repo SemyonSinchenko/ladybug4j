@@ -29,6 +29,9 @@ class JavaRuntime:
     java_home: Path
     libjvm: Path
     jar: Path
+    # Whether the runtime image contains jdk.incubator.vector; without it the JVM starts without
+    # the module and the engine runs its scalar loops.
+    vector_module: bool = True
 
 
 def check(environ: Mapping[str, str] = os.environ, jar_directory: Path = JAR_DIRECTORY) -> JavaRuntime:
@@ -58,13 +61,8 @@ def check(environ: Mapping[str, str] = os.environ, jar_directory: Path = JAR_DIR
             f"JAVA_HOME {java_home} is Java {version or 'of unknown version'}; "
             f"Ladybug4j requires Java feature release {REQUIRED_FEATURE_RELEASE}",
         )
-    if VECTOR_MODULE not in properties.get("MODULES", "").split():
-        raise JvmError(
-            "LBJ-python-vector-module-missing",
-            f"the Java {version} runtime at {java_home} does not contain the {VECTOR_MODULE} "
-            f"module, which Ladybug4j requires; use a full JDK {REQUIRED_FEATURE_RELEASE}",
-        )
-    return JavaRuntime(java_home, libjvm, vendored_jar(jar_directory))
+    vector_module = VECTOR_MODULE in properties.get("MODULES", "").split()
+    return JavaRuntime(java_home, libjvm, vendored_jar(jar_directory), vector_module)
 
 
 def check_platform() -> None:

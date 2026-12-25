@@ -17,6 +17,9 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.OrderByScan;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.OrderBySink;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.OrderKeys;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -197,7 +200,7 @@ final class OrderByNestedPlans {
       }
       return new StreamingState(id(), worker) {
         @Override
-        boolean next() {
+        public boolean next() {
           int number = next.getAndIncrement();
           if (number >= total) {
             return false;
@@ -674,7 +677,7 @@ final class OrderByNestedPlans {
           private int batches;
 
           @Override
-          boolean next() {
+          public boolean next() {
             if (!input.getNextTuple()) {
               if (after == 0) {
                 worker.execution().cancel();

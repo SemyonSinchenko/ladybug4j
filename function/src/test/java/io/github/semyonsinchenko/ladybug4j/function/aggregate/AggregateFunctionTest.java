@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -17,9 +18,13 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
+import io.github.semyonsinchenko.ladybug4j.function.spi.AggregateDefinition;
 import java.lang.foreign.MemorySegment;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.MathContext;
@@ -60,6 +65,30 @@ class AggregateFunctionTest {
   }
 
   /** A state area of {@code rows} entries of one aggregate, with its own heap byte store. */
+  /** A plugin aggregate over INT64: a wrapping sum, so its updates only add. */
+  private static final FunctionOverload PLUGIN_SUM = pluginSum();
+
+  private static FunctionOverload pluginSum() {
+    try {
+      MethodHandles.Lookup lookup = MethodHandles.lookup();
+      MethodType unary = MethodType.methodType(long.class, long.class);
+      MethodType binary = MethodType.methodType(long.class, long.class, long.class);
+      return FunctionOverload.pluginAggregate(
+          "PLUGIN_SUM",
+          LogicalTypeId.INT64,
+          LogicalTypeId.INT64,
+          false,
+          new AggregateDefinition(
+              LogicalTypeId.INT64,
+              MethodHandles.constant(long.class, 0L),
+              lookup.findStatic(Long.class, "sum", binary),
+              lookup.findStatic(Long.class, "sum", binary),
+              MethodHandles.identity(long.class).asType(unary)));
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
   private static final class Area {
     final AggregateFunction function;
     final MemorySegment region;
@@ -68,7 +97,10 @@ class AggregateFunctionTest {
     final AggregateEntries entries;
 
     Area(AggregateKind kind, PhysicalTypeId argument, int rows) {
-      this.function = new AggregateFunction(kind, argument, 0);
+      this.function =
+          kind == AggregateKind.PLUGIN
+              ? AggregateFunction.of(PLUGIN_SUM, argument, 0)
+              : new AggregateFunction(kind, argument, 0);
       this.rows = rows;
       // Eight bytes ahead of the state, so the base offset is exercised.
       this.region = MemorySegment.ofArray(new byte[8 + rows * function.stateBytes()]);

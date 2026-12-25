@@ -178,7 +178,7 @@ public final class ConstantFolder {
                   compare(implementation, arguments.get(0), arguments.get(1)));
       // Comparisons of two untyped NULLs combine to INT8, which has no implementation; the
       // result is null regardless of the operator.
-      case UNIMPLEMENTED -> {
+      case UNIMPLEMENTED, PLUGIN -> {
         if (!anyNull) {
           throw new IllegalStateException("cannot fold " + function.renderInternal());
         }

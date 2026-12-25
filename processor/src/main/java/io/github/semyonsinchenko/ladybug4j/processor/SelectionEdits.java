@@ -13,12 +13,12 @@ import java.lang.foreign.MemorySegment;
  * the form can express the result ({@code ALL} prefixes stay {@code ALL}, bitmasks stay bitmasks).
  * Per-batch work is a primitive loop over selected positions; nothing is allocated.
  */
-final class SelectionEdits {
+public final class SelectionEdits {
 
   private SelectionEdits() {}
 
   /** The selected positions' count over the chunks at {@code scope}, times the multiplicity. */
-  static long tupleCount(DataChunk[] chunks, int[] scope, long multiplicity) {
+  public static long tupleCount(DataChunk[] chunks, int[] scope, long multiplicity) {
     long product = multiplicity;
     for (int position : scope) {
       product =

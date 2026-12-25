@@ -53,15 +53,49 @@ import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargetType;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargets;
 import io.github.semyonsinchenko.ladybug4j.planner.SipDependency;
 import io.github.semyonsinchenko.ladybug4j.planner.WalkRows;
+import io.github.semyonsinchenko.ladybug4j.processor.accumulate.FactorizedAccumulate;
+import io.github.semyonsinchenko.ladybug4j.processor.accumulate.FactorizedTable;
+import io.github.semyonsinchenko.ladybug4j.processor.accumulate.FactorizedTableScan;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.AggregateSpec;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.HashAggregate;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.HashAggregateScan;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.SimpleAggregate;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.SimpleAggregateScan;
+import io.github.semyonsinchenko.ladybug4j.processor.join.CrossProduct;
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashJoinBuild;
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashJoinProbe;
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashTable;
+import io.github.semyonsinchenko.ladybug4j.processor.join.Intersect;
+import io.github.semyonsinchenko.ladybug4j.processor.join.SemiMasker;
+import io.github.semyonsinchenko.ladybug4j.processor.recursive.CountAntiEdgeChain;
+import io.github.semyonsinchenko.ladybug4j.processor.recursive.CountChainRuntime;
+import io.github.semyonsinchenko.ladybug4j.processor.recursive.CountExtendChain;
+import io.github.semyonsinchenko.ladybug4j.processor.recursive.CountRelTable;
+import io.github.semyonsinchenko.ladybug4j.processor.recursive.PathPropertyProbe;
+import io.github.semyonsinchenko.ladybug4j.processor.recursive.RecursiveExtend;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultCollector;
+import io.github.semyonsinchenko.ladybug4j.processor.result.RowBufferSource;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.DummyScan;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.PrimaryKeyScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.QueryPrimaryKeyLookup;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.ScanPredicates;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.ScanRelTable;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.SecondaryIndexScan;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.StorageView;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.OrderByScan;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.OrderBySink;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.OrderKeys;
 import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicate;
 import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicateSet;
 import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
-import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
-import io.github.semyonsinchenko.ladybug4j.storage.RelTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyBounds;
 import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyKey;
 import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyStore;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -320,11 +354,11 @@ public final class PhysicalMapper {
   private static void requireAggregate(LogicalOperator.Aggregate aggregate) {
     for (AggregateFunctionExpression function : aggregate.aggregates()) {
       try {
-        AggregateKind kind = AggregateKind.of(function.overload());
         // A decimal argument's physical type comes from its precision.
         LogicalType argument =
             function.children().isEmpty() ? null : function.children().getFirst().type();
-        new AggregateFunction(kind, argument == null ? null : argument.physicalType(), 0);
+        AggregateFunction.of(
+            function.overload(), argument == null ? null : argument.physicalType(), 0);
       } catch (IllegalArgumentException unimplemented) {
         throw new PlannerInvariantException(
             "AGGREGATE " + function.render() + ": " + unimplemented.getMessage());
@@ -2973,8 +3007,8 @@ public final class PhysicalMapper {
       DataPos argumentPosition = argument == null ? null : childLayout.position(argument);
       LogicalType argumentType = argument == null ? null : argument.type();
       AggregateFunction state =
-          new AggregateFunction(
-              AggregateKind.of(function.overload()),
+          AggregateFunction.of(
+              function.overload(),
               argumentType == null ? null : argumentType.physicalType(),
               offset);
       offset += state.stateBytes();

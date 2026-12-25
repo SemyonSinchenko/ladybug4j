@@ -13,6 +13,8 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import io.github.semyonsinchenko.ladybug4j.common.testing.ExecutionEnd;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashTable;
+import io.github.semyonsinchenko.ladybug4j.processor.result.RowBuffer;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.List;

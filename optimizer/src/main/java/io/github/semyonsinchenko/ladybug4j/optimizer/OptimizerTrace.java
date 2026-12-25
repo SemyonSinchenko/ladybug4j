@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -19,7 +20,7 @@ public final class OptimizerTrace {
     BUILT_IN_OPT_IN("opt-in rule"),
     /** A built-in rule on by default, not switched off. */
     BUILT_IN_DEFAULT("default rule"),
-    /** A rule object the database configuration registered. */
+    /** A plugin rule object the database configuration registered or discovery found. */
     USER("user rule");
 
     private final String label;
@@ -50,7 +51,7 @@ public final class OptimizerTrace {
       int position,
       String name,
       boolean nativePass,
-      OptimizerPass.Status status,
+      PassSequence.Status status,
       Optional<Rule> rule,
       boolean changed,
       List<String> reasons) {

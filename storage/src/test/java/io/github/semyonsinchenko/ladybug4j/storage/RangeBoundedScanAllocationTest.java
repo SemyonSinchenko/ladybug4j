@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkPool;
 import io.github.semyonsinchenko.ladybug4j.common.vector.PooledBatch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Tag;

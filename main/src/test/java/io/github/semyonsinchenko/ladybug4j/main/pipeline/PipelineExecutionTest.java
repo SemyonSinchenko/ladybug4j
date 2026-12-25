@@ -24,12 +24,12 @@ import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
-import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatches;
-import io.github.semyonsinchenko.ladybug4j.processor.ResultStream;
 import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultStream;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
-import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
+import io.github.semyonsinchenko.ladybug4j.storage.transaction.ReadOnlyTransaction;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -569,7 +569,8 @@ class PipelineExecutionTest {
       int limit = first(plan, PhysicalOperatorType.LIMIT).id();
       for (int round = 0; round < 5; round++) {
         MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
-        try (ReadOnlyTransaction transaction = ReadOnlyTransaction.open(fixture.file)) {
+        try (ReadOnlyTransaction transaction =
+            ReadOnlyTransaction.open(fixture.file.acquireQuerySnapshot())) {
           MemoryScope queryScope = MemoryScope.create("query", ScopeRole.QUERY);
           ExecutionContext context =
               ExecutionContext.create(

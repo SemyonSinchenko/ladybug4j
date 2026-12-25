@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.processor.result.RowBuffer;
 import java.util.List;
 import java.util.Random;
 import org.junit.jupiter.api.Test;

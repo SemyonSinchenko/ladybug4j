@@ -15,7 +15,8 @@ class BinderContractsTest {
         getClass().getClassLoader(),
         BinderContracts.all(),
         java.util.Set.of(BinderContracts.class),
-        "io.github.semyonsinchenko.ladybug4j.binder");
+        "io.github.semyonsinchenko.ladybug4j.binder",
+        "io.github.semyonsinchenko.ladybug4j.binder.spi");
   }
 
   @Test

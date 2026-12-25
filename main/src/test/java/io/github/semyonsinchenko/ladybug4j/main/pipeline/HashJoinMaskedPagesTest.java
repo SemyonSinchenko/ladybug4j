@@ -8,7 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
-import io.github.semyonsinchenko.ladybug4j.processor.SemiMasker;
+import io.github.semyonsinchenko.ladybug4j.processor.join.SemiMasker;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterAll;

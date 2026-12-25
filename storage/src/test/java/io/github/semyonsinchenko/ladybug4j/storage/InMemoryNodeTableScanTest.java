@@ -10,6 +10,8 @@ import io.github.semyonsinchenko.ladybug4j.catalog.testing.TestCatalog;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;

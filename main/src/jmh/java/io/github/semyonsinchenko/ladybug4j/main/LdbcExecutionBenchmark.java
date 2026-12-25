@@ -2,7 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.main;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
-import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;

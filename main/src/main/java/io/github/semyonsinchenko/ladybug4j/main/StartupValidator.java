@@ -2,13 +2,16 @@ package io.github.semyonsinchenko.ladybug4j.main;
 
 import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedPlatformException;
+import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
+import org.apache.arrow.c.ArrowArrayStream;
+import org.apache.arrow.memory.BufferAllocator;
 
 /**
- * Fails startup with a named-requirement diagnostic when a mandatory module or platform requirement
- * is absent. Runs before any query processing.
+ * Fails startup with a named-requirement diagnostic when a required JVM option or platform
+ * requirement is absent. Runs before any query processing.
  *
  * <p>The platform checks here are also the first half of the native-file gate: later stages must
  * call {@link #validatePlatform()} (or reuse this validator) before opening any native database,
@@ -35,20 +38,33 @@ public final class StartupValidator {
   }
 
   /**
-   * Fails when any {@link RequiredJvmOptions required JVM option} is absent, naming every missing
-   * option in list order in one diagnostic.
+   * Fails when any {@link LaunchJvmOptions#required() required JVM option} is absent, naming every
+   * missing option in list order in one diagnostic. The vector module is not required. Native
+   * access is probed on the modules that call restricted methods ({@code common}, {@code storage}
+   * and Arrow's C Data module) and the {@code java.nio} opening on Arrow's memory module; on the
+   * class path all of them are the unnamed module, and on the module path the diagnostic names the
+   * module-path forms of the options.
    */
   public static void validateJvmOptions() {
-    Module self = StartupValidator.class.getModule();
     validateJvmOptions(
-        ModuleLayer.boot().findModule("jdk.incubator.vector").isPresent(),
-        self.isNativeAccessEnabled(),
-        Object.class.getModule().isOpen("java.nio", self));
+        PlatformSupport.class.getModule().isNativeAccessEnabled()
+            && PageFile.class.getModule().isNativeAccessEnabled()
+            && ArrowArrayStream.class.getModule().isNativeAccessEnabled(),
+        Object.class.getModule().isOpen("java.nio", BufferAllocator.class.getModule()),
+        StartupValidator.class.getModule().isNamed());
+  }
+
+  /** Decision half of {@link #validateJvmOptions()} on the class path, taking the probed facts. */
+  static void validateJvmOptions(boolean nativeAccess, boolean nioOpened) {
+    validateJvmOptions(nativeAccess, nioOpened, false);
   }
 
   /** Decision half of {@link #validateJvmOptions()}, taking the probed facts. */
-  static void validateJvmOptions(boolean vectorModule, boolean nativeAccess, boolean nioOpened) {
-    List<String> missing = missingJvmOptions(vectorModule, nativeAccess, nioOpened);
+  static void validateJvmOptions(boolean nativeAccess, boolean nioOpened, boolean modulePath) {
+    List<String> missing = missingJvmOptions(nativeAccess, nioOpened);
+    if (modulePath) {
+      missing.replaceAll(LaunchJvmOptions::modulePathForm);
+    }
     if (!missing.isEmpty()) {
       throw new StartupFailure(
           "missing required JVM options: "
@@ -58,18 +74,14 @@ public final class StartupValidator {
     }
   }
 
-  /** Missing options in {@link RequiredJvmOptions#all()} order. */
-  static List<String> missingJvmOptions(
-      boolean vectorModule, boolean nativeAccess, boolean nioOpened) {
+  /** Missing options in {@link LaunchJvmOptions#required()} order. */
+  static List<String> missingJvmOptions(boolean nativeAccess, boolean nioOpened) {
     List<String> missing = new ArrayList<>();
-    if (!vectorModule) {
-      missing.add(RequiredJvmOptions.VECTOR_MODULE);
-    }
     if (!nativeAccess) {
-      missing.add(RequiredJvmOptions.NATIVE_ACCESS);
+      missing.add(LaunchJvmOptions.NATIVE_ACCESS);
     }
     if (!nioOpened) {
-      missing.add(RequiredJvmOptions.NIO_OPENING);
+      missing.add(LaunchJvmOptions.NIO_OPENING);
     }
     return missing;
   }

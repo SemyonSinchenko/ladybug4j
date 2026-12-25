@@ -25,9 +25,12 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTable
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.PrimaryKeyIndex;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultCollector;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.storage.IndexAccessMode;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
-import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
+import io.github.semyonsinchenko.ladybug4j.storage.transaction.ReadOnlyTransaction;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -115,7 +118,7 @@ class QueryPrimaryKeyLookupExecutionTest {
       }
       return new StreamingState(SOURCE, worker) {
         @Override
-        boolean next() {
+        public boolean next() {
           int row = cursor.next.getAndIncrement();
           if (row >= offsets.length) {
             worker.morsels().sourceExhausted();
@@ -413,7 +416,8 @@ class QueryPrimaryKeyLookupExecutionTest {
       PhysicalPlan plan = plan(table, keys, -1);
       MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
       try (TaskScheduler scheduler = TaskScheduler.create(2);
-          ReadOnlyTransaction transaction = ReadOnlyTransaction.open(fixture.file)) {
+          ReadOnlyTransaction transaction =
+              ReadOnlyTransaction.open(fixture.file.acquireQuerySnapshot())) {
         MemoryScope scope = MemoryScope.create("lookup-close-order", ScopeRole.QUERY);
         ResultBatch batch;
         try {

@@ -21,7 +21,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.ResultBatches;
 import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
-import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
+import io.github.semyonsinchenko.ladybug4j.storage.transaction.Transaction;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;

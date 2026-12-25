@@ -141,7 +141,7 @@ public class QueryExecutionException extends RuntimeException {
     return null;
   }
 
-  static QueryExecutionException cancelled(int operatorId, int pipelineId) {
+  public static QueryExecutionException cancelled(int operatorId, int pipelineId) {
     return new QueryExecutionException(
         CANCELLED,
         pipelineId == NO_PIPELINE
@@ -153,7 +153,7 @@ public class QueryExecutionException extends RuntimeException {
   }
 
   /** A deterministic rejection with its own stable diagnostic; {@code detail} names the cause. */
-  static QueryExecutionException rejected(
+  public static QueryExecutionException rejected(
       String diagnosticId, String detail, int operatorId, int pipelineId) {
     return new QueryExecutionException(
         diagnosticId,

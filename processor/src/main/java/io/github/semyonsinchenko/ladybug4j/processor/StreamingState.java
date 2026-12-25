@@ -8,15 +8,15 @@ package io.github.semyonsinchenko.ladybug4j.processor;
  * Cancellation keeps priority over early completion; a completed operator returns {@code false}
  * without pulling its input, like natural exhaustion.
  */
-abstract class StreamingState implements OperatorLocalState {
+public abstract class StreamingState implements OperatorLocalState {
 
-  final int operatorId;
-  final WorkerContext worker;
-  final OperatorProfile profile;
+  public final int operatorId;
+  public final WorkerContext worker;
+  public final OperatorProfile profile;
   final int pipelineIndex;
   private final boolean timed;
 
-  StreamingState(int operatorId, WorkerContext worker) {
+  public StreamingState(int operatorId, WorkerContext worker) {
     this.operatorId = operatorId;
     this.worker = worker;
     this.profile = worker.profile();
@@ -53,7 +53,7 @@ abstract class StreamingState implements OperatorLocalState {
    * Whether the pipeline completed early at or above this operator; counts the worker's stop. Also
    * called by sources before each morsel claim inside {@link #next()}.
    */
-  final boolean completedEarly() {
+  public final boolean completedEarly() {
     if (worker.completedAt(pipelineIndex)) {
       profile.add(QueryProfile.Metric.EARLY_COMPLETION_STOPS, operatorId, 1);
       return true;
@@ -62,7 +62,7 @@ abstract class StreamingState implements OperatorLocalState {
   }
 
   /** Native {@code getNextTuplesInternal}: the next non-empty batch, or {@code false}. */
-  abstract boolean next();
+  public abstract boolean next();
 
   @Override
   public void close() {}

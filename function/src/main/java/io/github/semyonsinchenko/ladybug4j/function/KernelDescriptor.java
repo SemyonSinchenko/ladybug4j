@@ -60,6 +60,32 @@ public record KernelDescriptor(
     }
   }
 
+  /** The reason every plugin kernel gives for not being fused. */
+  public static final String PLUGIN_UNFUSABLE = "a plugin function runs only in its plugin kernel";
+
+  /**
+   * The descriptor of a plugin overload's generic kernel: no named definition, null in null out,
+   * fallible, never fused.
+   */
+  public static KernelDescriptor plugin(
+      List<PhysicalTypeId> inputTypes, PhysicalTypeId outputType) {
+    return new KernelDescriptor(
+        ScalarImplementation.PLUGIN,
+        KernelMethod.NONE,
+        inputTypes,
+        outputType,
+        NullRule.PROPAGATE,
+        ErrorBehavior.RUNTIME,
+        SideEffect.NONE,
+        VectorCapability.SCALAR_ONLY,
+        1,
+        1,
+        1,
+        PLUGIN_UNFUSABLE,
+        "plugin",
+        List.of());
+  }
+
   /**
    * Whether the kernel is total: it reports no error behavior, and every body its definition names
    * (both words of a 128-bit output) is total in the {@link KernelBody#total()} sense, which the

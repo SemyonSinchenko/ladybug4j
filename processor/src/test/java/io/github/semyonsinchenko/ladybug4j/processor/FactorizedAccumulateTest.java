@@ -17,6 +17,9 @@ import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.processor.accumulate.FactorizedTable;
+import io.github.semyonsinchenko.ladybug4j.processor.accumulate.FactorizedTableScan;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultCollector;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -353,7 +356,7 @@ class FactorizedAccumulateTest {
     public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
       return new StreamingState(id, worker) {
         @Override
-        boolean next() {
+        public boolean next() {
           return input.getNextTuple();
         }
       };

@@ -115,12 +115,12 @@ class KernelCoverageTest {
       List.of(
           "codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/runtime/"
               + "VectorFlavors.java",
+          "common/src/main/java/io/github/semyonsinchenko/ladybug4j/common/support/"
+              + "PlatformSupport.java",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/hash/"
-              + "VectorHashFunctions.java",
+              + "VectorIdHash.java",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/kernel/"
-              + "VectorArithmetic.java",
-          "main/src/main/java/io/github/semyonsinchenko/ladybug4j/main/MainContracts.java",
-          "main/src/main/java/io/github/semyonsinchenko/ladybug4j/main/StartupValidator.java");
+              + "VectorArithmetic.java");
 
   @Test
   void everyFusableDescriptorCompilesFlatAndUnflatAndEqualsScalar() {
@@ -1179,6 +1179,7 @@ class KernelCoverageTest {
           ENDS_WITH ->
           implementation.name();
       case UNIMPLEMENTED,
+          PLUGIN,
           COUNT,
           SUM,
           AVG,
@@ -1394,7 +1395,10 @@ class KernelCoverageTest {
       assertTrue(Files.isDirectory(dir), "missing source root: " + dir);
       List<Path> sources;
       try (Stream<Path> walk = Files.walk(dir)) {
-        sources = walk.filter(path -> path.toString().endsWith(".java")).toList();
+        sources =
+            walk.filter(
+                    path -> path.toString().endsWith(".java") && !path.endsWith("module-info.java"))
+                .toList();
       }
       for (Path source : sources) {
         scanned++;

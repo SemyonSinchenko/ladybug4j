@@ -11,12 +11,11 @@ import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerContracts;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRule;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerTrace;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
-import io.github.semyonsinchenko.ladybug4j.optimizer.RuleContext;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.Factorization;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
@@ -56,8 +55,13 @@ class OptimizerRulesTest {
     STRIP_FLATTENS
   }
 
-  private record TestRule(String name, OptimizerRule.Placement placement, Behaviour behaviour)
+  private record TestRule(String name, OptimizerRule.Placement at, Behaviour behaviour)
       implements OptimizerRule {
+
+    @Override
+    public Optional<OptimizerRule.Placement> placement() {
+      return Optional.of(at);
+    }
 
     @Override
     public LogicalOperator apply(LogicalOperator root, RuleContext context) {
@@ -93,10 +97,10 @@ class OptimizerRulesTest {
     return Optimizer.optimize(PlannerFixtures.bind(query), Optional.empty(), 0, sequence);
   }
 
-  private static List<String> names(List<OptimizerPass> passes) {
+  private static List<String> names(List<PassSequence.Step> passes) {
     List<String> names = new ArrayList<>();
-    for (OptimizerPass pass : passes) {
-      names.add(pass.nativeName());
+    for (PassSequence.Step pass : passes) {
+      names.add(pass.name());
     }
     return names;
   }
@@ -158,7 +162,7 @@ class OptimizerRulesTest {
         OptimizerRules.builtInOptInNames());
     List<OptimizerRule.Placement> placements = new ArrayList<>();
     for (OptimizerRule rule : OptimizerRules.builtInOptIn()) {
-      placements.add(rule.placement());
+      placements.add(rule.placement().orElseThrow());
     }
     assertEquals(
         List.of(
@@ -180,7 +184,7 @@ class OptimizerRulesTest {
             OptimizerRule.Placement.before("JoinOrder"),
             OptimizerRule.Placement.before("JoinOrder")),
         placements);
-    List<String> passes = names(PassSequence.nativeOrder().passes());
+    List<String> passes = names(PassSequence.nativeOrder().steps());
     for (String name : OptimizerRules.builtInOptInNames()) {
       assertFalse(passes.contains(name), name);
     }
@@ -207,14 +211,14 @@ class OptimizerRulesTest {
             "x", OptimizerRule.Placement.after("UniqueKeysByMultiplicity"), Behaviour.REASON);
     PassSequence configured = ORDERED_STEPS.withUserRule(user).sequence();
     PassSequence base = PassSequence.nativeOrder();
-    List<String> withoutRules = names(configured.passes());
-    assertEquals(base.passes().size() + 2, withoutRules.size());
+    List<String> withoutRules = names(configured.steps());
+    assertEquals(base.steps().size() + 2, withoutRules.size());
     assertTrue(withoutRules.remove("x"));
     assertTrue(withoutRules.remove("TimeRespectingOrderedSteps"));
-    assertEquals(names(base.passes()), withoutRules);
+    assertEquals(names(base.steps()), withoutRules);
     assertEquals(base.nativePassNames(), configured.nativePassNames());
 
-    List<String> configuredNames = names(configured.passes());
+    List<String> configuredNames = names(configured.steps());
     int distinct = configuredNames.indexOf("UniqueKeysByMultiplicity");
     int factorization = configuredNames.indexOf("FactorizationRewriter");
     // The rule after the pass a checkpoint follows runs before that checkpoint.
@@ -230,20 +234,20 @@ class OptimizerRulesTest {
         configuredNames.indexOf("TimeRespectingResultForm") + 1,
         configuredNames.indexOf("TimeRespectingOrderedSteps"));
     int checkpoints = 0;
-    for (int i = 0; i < configured.passes().size(); i++) {
+    for (int i = 0; i < configured.steps().size(); i++) {
       checkpoints += configured.checkpointAfter(i).isPresent() ? 1 : 0;
     }
     assertEquals(2, checkpoints);
-    assertEquals(base.passes(), OptimizerRules.defaultSequenceOnly().sequence().passes());
+    assertEquals(base.steps(), OptimizerRules.defaultSequenceOnly().sequence().steps());
     // The rules on by default run at their anchors unless switched off.
-    List<String> defaults = names(OptimizerRules.none().sequence().passes());
+    List<String> defaults = names(OptimizerRules.none().sequence().steps());
     assertTrue(defaults.remove("WeightedRecursiveWalks"));
     assertTrue(defaults.remove("TopKBoundaryFlatten"));
-    assertEquals(names(base.passes()), defaults);
+    assertEquals(names(base.steps()), defaults);
     List<String> oneOff =
-        names(OptimizerRules.none().withOptOut("TopKBoundaryFlatten").sequence().passes());
+        names(OptimizerRules.none().withOptOut("TopKBoundaryFlatten").sequence().steps());
     assertTrue(oneOff.remove("WeightedRecursiveWalks"));
-    assertEquals(names(base.passes()), oneOff);
+    assertEquals(names(base.steps()), oneOff);
   }
 
   @Test
@@ -505,7 +509,7 @@ class OptimizerRulesTest {
           }
 
           @Override
-          public Placement placement() {
+          public Optional<Placement> placement() {
             return user.placement();
           }
 

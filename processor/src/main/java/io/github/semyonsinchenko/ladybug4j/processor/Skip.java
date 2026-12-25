@@ -67,7 +67,7 @@ public final class Skip implements PhysicalOperator {
       private boolean edited;
 
       @Override
-      boolean next() {
+      public boolean next() {
         long before;
         long available;
         do {

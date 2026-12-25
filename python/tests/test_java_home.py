@@ -67,11 +67,11 @@ def test_wrong_java_version(tmp_path, jar_directory, version):
     assert "UnsupportedClassVersionError" not in error.message
 
 
-def test_vector_module_missing(tmp_path, jar_directory):
+def test_a_runtime_without_the_vector_module_is_accepted(tmp_path, jar_directory):
     home = fake_jdk(tmp_path / "jdk", modules="java.base java.logging")
-    error = failure({"JAVA_HOME": str(home)}, jar_directory)
-    assert error.code == "LBJ-python-vector-module-missing"
-    assert "jdk.incubator.vector" in error.message
+    runtime = _java_home.check({"JAVA_HOME": str(home)}, jar_directory)
+    assert not runtime.vector_module
+    assert _java_home.check({"JAVA_HOME": str(fake_jdk(tmp_path / "full"))}, jar_directory).vector_module
 
 
 @pytest.mark.parametrize(("platform_name", "machine"), [("darwin", "x86_64"), ("linux", "aarch64")])
@@ -97,3 +97,24 @@ def test_the_toolchain_jdk_passes():
     runtime = _java_home.check(os.environ)
     assert runtime.libjvm.is_file()
     assert runtime.jar.name.startswith("ladybug4j-") and runtime.jar.name.endswith("-all.jar")
+
+
+def test_without_the_vector_module_the_jvm_starts_without_it(tmp_path):
+    import zipfile
+
+    from ladybug4j import _jvm
+
+    jar = tmp_path / "ladybug4j-0-all.jar"
+    with zipfile.ZipFile(jar, "w") as archive:
+        archive.writestr(
+            _jvm.JVM_OPTIONS_RESOURCE,
+            "--add-modules=jdk.incubator.vector\n--enable-native-access=ALL-UNNAMED\n"
+            "--add-opens=java.base/java.nio=ALL-UNNAMED\n",
+        )
+    full = _java_home.JavaRuntime(tmp_path, tmp_path / "libjvm.so", jar, vector_module=True)
+    plain = _java_home.JavaRuntime(tmp_path, tmp_path / "libjvm.so", jar, vector_module=False)
+    assert _jvm.launch_jvm_options(full) == _jvm.required_jvm_options(jar)
+    assert _jvm.launch_jvm_options(plain) == [
+        "--enable-native-access=ALL-UNNAMED",
+        "--add-opens=java.base/java.nio=ALL-UNNAMED",
+    ]

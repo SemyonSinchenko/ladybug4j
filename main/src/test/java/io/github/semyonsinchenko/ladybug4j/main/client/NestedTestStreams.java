@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.main.client;
 
+import io.github.semyonsinchenko.ladybug4j.api.ClientErrorCodes;
+import io.github.semyonsinchenko.ladybug4j.api.ClientException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
@@ -9,8 +11,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
-import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
-import io.github.semyonsinchenko.ladybug4j.processor.ResultHolder;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHolder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;

@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CapabilityLevel;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
 import java.util.List;
 import java.util.Set;
 
@@ -43,9 +44,92 @@ public final class StorageContracts {
           "ReadSnapshot",
           "LBJ-storage-read-snapshot",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "storage-local read snapshot over one open read-only page file: one pending-artifact "
-              + "check per acquisition, identity-checked by every read entry point, and no "
-              + "per-call file-system checks; not an MVCC snapshot");
+          "one read of a storage provider: the token every scan, degree/count helper and index"
+              + " lookup receives, released when the read ends; not an MVCC snapshot");
+
+  /** PageFileSnapshot. */
+  public static final SupportEntry PAGE_FILE_SNAPSHOT =
+      implemented(
+          "storage",
+          "PageFileSnapshot",
+          "LBJ-storage-page-file-snapshot",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "the native provider's read snapshot over one open read-only page file: one"
+              + " pending-artifact check per acquisition, identity-checked by every native read"
+              + " entry point, and no per-call file-system checks");
+
+  /** StorageProvider. */
+  public static final SupportEntry STORAGE_PROVIDER =
+      implemented(
+          "storage",
+          "StorageProvider",
+          "LBJ-storage-provider",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "the storage-provider extension interface: a named format that opens one database's"
+              + " storage read-only; the built-in native provider and plugin providers implement"
+              + " it, registered per database and selected by name");
+
+  /** ByteSourceProvider. */
+  public static final SupportEntry BYTE_SOURCE_PROVIDER =
+      implemented(
+          "storage",
+          "ByteSourceProvider",
+          "LBJ-storage-byte-source-provider",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "the byte-source extension interface: where the bytes of a storage location live, by URI"
+              + " scheme; reports an object's version, tests existence and opens it read-only; the"
+              + " built-in local files and plugin sources implement it, registered per database");
+
+  /** ByteSource. */
+  public static final SupportEntry BYTE_SOURCE =
+      implemented(
+          "storage",
+          "ByteSource",
+          "LBJ-storage-byte-source",
+          Set.of(StateOwnership.DURABLE, StateOwnership.EXECUTION_GLOBAL),
+          "the bytes of one storage object opened read-only: size at open, positioned reads into"
+              + " caller memory, an optional shared lock; closed once by its opener");
+
+  /** SourceVersion. */
+  public static final SupportEntry SOURCE_VERSION =
+      implemented(
+          "storage",
+          "SourceVersion",
+          "LBJ-storage-source-version",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "a storage object's version as its byte source reports it (identity, size, modification"
+              + " time), compared with the open-time baseline to detect a changed database");
+
+  /** LocalFiles. */
+  public static final SupportEntry LOCAL_FILES =
+      implemented(
+          "storage",
+          "LocalFiles",
+          "LBJ-storage-local-files",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "the built-in byte source of scheme file: local paths read through one read-only"
+              + " descriptor each, versioned by file key, size and modification time");
+
+  /** StorageHandle. */
+  public static final SupportEntry STORAGE_HANDLE =
+      implemented(
+          "storage",
+          "StorageHandle",
+          "LBJ-storage-handle",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "one opened database's storage: catalog, node and relationship tables in the engine's"
+              + " fixed node-group geometry, reads, index descriptors and a changed-storage check;"
+              + " closed once by the database");
+
+  /** StorageContext. */
+  public static final SupportEntry STORAGE_CONTEXT =
+      implemented(
+          "storage",
+          "StorageContext",
+          "LBJ-storage-context",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "what the engine lends a provider: the memory manager, DERIVED governors the database"
+              + " closes after the handle, and the database's memory scope");
 
   /**
    * Checkpoint detection: the open-time fingerprint of the main file, validated at snapshot
@@ -59,7 +143,8 @@ public final class StorageContracts {
           CheckpointFingerprint.DatabaseChangedException.DIAGNOSTIC,
           Set.of(),
           "every query starts on the checkpointed state of the main file that open recorded"
-              + " (path identity, size, modification time, and header page), checked once when"
+              + " (its byte source's version: identity, size, modification time; and header page),"
+              + " checked once when"
               + " the query starts; without exclusiveReads native writers may open, commit, and"
               + " checkpoint at any time"
               + " and are never blocked: no lock is taken and the checkpoint sidecar lock files are"
@@ -858,6 +943,14 @@ public final class StorageContracts {
     return List.of(
         PENDING_ARTIFACTS,
         READ_SNAPSHOT,
+        PAGE_FILE_SNAPSHOT,
+        STORAGE_PROVIDER,
+        BYTE_SOURCE_PROVIDER,
+        BYTE_SOURCE,
+        SOURCE_VERSION,
+        LOCAL_FILES,
+        STORAGE_HANDLE,
+        STORAGE_CONTEXT,
         CHECKPOINT_DETECTION,
         STORAGE_TABLE,
         REL_TABLE_SOURCE,

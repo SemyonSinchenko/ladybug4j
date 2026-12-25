@@ -3,10 +3,10 @@ package io.github.semyonsinchenko.ladybug4j.main;
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
 import io.github.semyonsinchenko.ladybug4j.binder.ParameterSignature;
-import io.github.semyonsinchenko.ladybug4j.codegen.StatementStages;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
-import io.github.semyonsinchenko.ladybug4j.processor.RetainedChunks;
+import io.github.semyonsinchenko.ladybug4j.processor.StageBackend;
+import io.github.semyonsinchenko.ladybug4j.processor.result.RetainedChunks;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -39,7 +39,7 @@ public final class PreparedStatement {
       ParameterSignature signature,
       boolean valueDependent,
       PhysicalPlan plan,
-      StatementStages stages,
+      StageBackend.Prepared stages,
       String timeZone) {}
 
   private final long statementId;
@@ -190,7 +190,7 @@ public final class PreparedStatement {
     return planned;
   }
 
-  StatementStages stages() {
+  StageBackend.Prepared stages() {
     return planned().stages();
   }
 }

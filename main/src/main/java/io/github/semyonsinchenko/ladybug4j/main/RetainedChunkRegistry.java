@@ -7,7 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
-import io.github.semyonsinchenko.ladybug4j.processor.RetainedChunks;
+import io.github.semyonsinchenko.ladybug4j.processor.result.RetainedChunks;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;

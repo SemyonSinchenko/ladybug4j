@@ -22,6 +22,11 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.processor.JoinTestPlans.IdSource;
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashJoinBuild;
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashJoinProbe;
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashTable;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultCollector;
 import java.lang.foreign.MemorySegment;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -670,7 +675,7 @@ class HashJoinTest {
         private int pulls;
 
         @Override
-        boolean next() {
+        public boolean next() {
           if (pulls++ == 1) {
             paused.countDown();
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);

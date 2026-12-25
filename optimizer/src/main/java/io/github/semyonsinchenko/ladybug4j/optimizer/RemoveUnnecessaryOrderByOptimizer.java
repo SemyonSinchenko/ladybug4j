@@ -1,6 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.Factorization;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
@@ -39,15 +41,15 @@ import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
  * Any other operator, a filter or a flatten included, stops the search, as natively. The plan is
  * then re-factorized.
  */
-final class RemoveUnnecessaryOrderByOptimizer extends NativePass {
+final class RemoveUnnecessaryOrderByOptimizer implements OptimizerRule {
 
   @Override
-  public String nativeName() {
+  public String name() {
     return "RemoveUnnecessaryOrderByOptimizer";
   }
 
   @Override
-  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+  public LogicalOperator apply(LogicalOperator root, RuleContext context) {
     LogicalOperator result =
         PlanRewrites.transformUp(
             root,

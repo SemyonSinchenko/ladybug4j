@@ -182,6 +182,65 @@ public final class FunctionContracts {
               + "error behavior, scalar implementation, vector capability, and ABI version");
 
   /** The built-in registry of the benchmark function subset. */
+  public static final SupportEntry FUNCTION_LIBRARY =
+      implemented(
+          "function",
+          "FunctionLibrary",
+          "LBJ-function-library",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "the function-library extension interface: a named, versioned set of function"
+              + " descriptors; the built-in functions are the first library of every registry,"
+              + " plugin libraries add scalar and aggregate functions after them, registered per"
+              + " database");
+
+  public static final SupportEntry BUILT_IN_FUNCTIONS =
+      implemented(
+          "function",
+          "BuiltInFunctions",
+          "LBJ-function-built-in-functions",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "the built-in functions as the first function library, versioned by the registry"
+              + " version");
+
+  public static final SupportEntry SCALAR_DEFINITION =
+      implemented(
+          "function",
+          "ScalarDefinition",
+          "LBJ-function-scalar-definition",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "a plugin scalar overload's per-value definition: a method handle over the carriers of"
+              + " INT64, INT32, DOUBLE and FLOAT, at most three parameters, null in null out,"
+              + " evaluated row by row by the generic plugin kernel and never fused or folded");
+
+  public static final SupportEntry AGGREGATE_DEFINITION =
+      implemented(
+          "function",
+          "AggregateDefinition",
+          "LBJ-function-aggregate-definition",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "a plugin aggregate overload's definitions over one argument: initial, update, combine"
+              + " and finish method handles over a fixed-width state of a supported carrier, kept"
+              + " in the aggregate operator's state columns and spilled with them; nulls skipped,"
+              + " null over no value, interpreted only");
+
+  public static final SupportEntry PLUGIN_HANDLES =
+      implemented(
+          "function",
+          "PluginHandles",
+          "LBJ-function-plugin-handles",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "the engine's calling convention for plugin definitions: values as long bits, read and"
+              + " written in the little-endian vector layouts of INT64, INT32, DOUBLE and FLOAT");
+
+  public static final SupportEntry FUNCTION_IMPLEMENTATION =
+      implemented(
+          "function",
+          "FunctionImplementation",
+          "LBJ-function-implementation",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "what evaluates an overload: a built-in scalar implementation or a plugin's scalar"
+              + " definition");
+
   public static final SupportEntry FUNCTION_REGISTRY =
       implemented(
           "function",
@@ -529,7 +588,7 @@ public final class FunctionContracts {
               + " UINT8-UINT64, FLOAT, DOUBLE, STRING, and INTERNAL_ID keys through"
               + " HashDefinitions; null keys hash to NULL_HASH; a Vector API path for null-free"
               + " INTERNAL_ID keys over ALL or dense bitmask selections, enabled by default only on"
-              + " the measured machine");
+              + " the measured machine and never without the Vector API module");
 
   /** Native key equality over position pairs. */
   public static final SupportEntry VECTOR_KEY_EQUALITY =
@@ -685,6 +744,12 @@ public final class FunctionContracts {
         REWRITE_FUNCTION_SET,
         FUNCTION_OVERLOAD,
         FUNCTION_REGISTRY,
+        FUNCTION_LIBRARY,
+        BUILT_IN_FUNCTIONS,
+        SCALAR_DEFINITION,
+        AGGREGATE_DEFINITION,
+        PLUGIN_HANDLES,
+        FUNCTION_IMPLEMENTATION,
         CAST_RULES,
         NESTED_FIELDS,
         FUNCTION_MISMATCH_EXCEPTION,

@@ -1,5 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.processor.result.ArrowResultFormat;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultCollector;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHolder;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultStream;
+import io.github.semyonsinchenko.ladybug4j.processor.spi.ResultFormat;
 import java.util.List;
 
 /**
@@ -50,6 +55,20 @@ public final class QueryProcessor {
    */
   public ResultStream start(
       PhysicalPlan plan, ExecutionContext context, ResultHolder results, ProductionEnd onEnd) {
+    return start(plan, context, results, ArrowResultFormat.INSTANCE, onEnd);
+  }
+
+  /**
+   * Runs {@code plan} as {@link #start(PhysicalPlan, ExecutionContext, ResultHolder,
+   * ProductionEnd)} does, with the root result collector writing {@code format}'s units.
+   */
+  public ResultStream start(
+      PhysicalPlan plan,
+      ExecutionContext context,
+      ResultHolder results,
+      ResultFormat format,
+      ProductionEnd onEnd) {
+    context.resultFormat(format);
     context.start(plan, results);
     // The snapshot acquisition that opened the execution's transaction validated the checkpoint
     // fingerprint once.
@@ -57,7 +76,7 @@ public final class QueryProcessor {
     results.acquire();
     StreamingTask task = new StreamingTask(plan, context, scheduler, results, onEnd);
     ResultCollector root = (ResultCollector) plan.root();
-    ResultStream stream = new ResultStream(task, root.names(), root.logicalTypes());
+    ResultStream stream = new ResultStream(task, root.names(), root.logicalTypes(), format.name());
     List<Pipeline> pipelines = plan.pipelines();
     try {
       if (context.isCancelled()) {

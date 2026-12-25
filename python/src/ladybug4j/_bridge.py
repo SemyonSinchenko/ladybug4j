@@ -155,7 +155,7 @@ def _client_session():
 def _client_exception():
     import jpype
 
-    return jpype.JClass("io.github.semyonsinchenko.ladybug4j.main.client.ClientException")
+    return jpype.JClass("io.github.semyonsinchenko.ladybug4j.api.ClientException")
 
 
 def default_codegen_mode() -> str:

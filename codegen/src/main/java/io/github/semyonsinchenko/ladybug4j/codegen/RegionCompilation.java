@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageConstants;
 import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageFrame;
+import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
 import java.util.ArrayList;
@@ -255,7 +256,8 @@ final class RegionCompilation {
             fused,
             key.className(),
             options.maxMethodBytes(),
-            options.fault() != CodegenOptions.Fault.SCALAR_FLAVORS);
+            // Without the Vector API module no stage may reference VectorFlavors.
+            PlatformSupport.VECTOR_API && options.fault() != CodegenOptions.Fault.SCALAR_FLAVORS);
     if (options.fault() == CodegenOptions.Fault.COMPILE_FAILURE) {
       return StageCompiler.Outcome.failed(
           FallbackReason.COMPILE_FAILED,

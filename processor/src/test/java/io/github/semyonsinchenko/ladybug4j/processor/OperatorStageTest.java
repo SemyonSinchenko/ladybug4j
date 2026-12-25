@@ -16,6 +16,8 @@ import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Batch;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.ChunkSpec;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Outcome;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Source;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.AggregateStage;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.KeyHashStage;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;

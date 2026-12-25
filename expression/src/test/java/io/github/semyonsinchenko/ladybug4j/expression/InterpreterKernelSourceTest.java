@@ -13,12 +13,16 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The interpreter contains no hand-written per-operation batch loop: every {@link Kernel}
- * implementation is a build output, and no generated kernel source or extracted body is ever
- * committed under {@code src/}.
+ * implementation is a build output except the one generic {@code PluginKernel} of plugin functions,
+ * which names no operation, and no generated kernel source or extracted body is ever committed
+ * under {@code src/}.
  */
 class InterpreterKernelSourceTest {
 
   private static final Path ROOT = Path.of("..").toAbsolutePath().normalize();
+
+  /** The one hand-written kernel: plugin functions are not known when the kernels are built. */
+  private static final String PLUGIN_KERNEL = "PluginKernel.java";
 
   @Test
   void noMainSourceImplementsKernel() throws IOException {
@@ -31,6 +35,13 @@ class InterpreterKernelSourceTest {
         String text = Files.readString(source, StandardCharsets.UTF_8);
         if (source.getFileName().toString().equals("Kernel.java")) {
           assertTrue(text.contains("interface Kernel"), source.toString());
+          continue;
+        }
+        if (source.getFileName().toString().equals(PLUGIN_KERNEL)) {
+          // The generic loop of plugin definitions: it calls a ScalarDefinition and names no
+          // built-in definition class.
+          assertTrue(text.contains("ScalarDefinition"), source.toString());
+          assertFalse(text.contains("Definitions."), source + " names a built-in definition");
           continue;
         }
         assertFalse(text.contains("implements Kernel"), source + " is a hand-written batch kernel");
@@ -54,7 +65,7 @@ class InterpreterKernelSourceTest {
           for (Path source : walk.filter(path -> path.toString().endsWith(".java")).toList()) {
             scanned++;
             String name = source.getFileName().toString();
-            if (name.equals("Kernel.java")) {
+            if (name.equals("Kernel.java") || name.equals(PLUGIN_KERNEL)) {
               continue;
             }
             assertFalse(

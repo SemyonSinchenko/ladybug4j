@@ -126,7 +126,7 @@ public final class Projection implements PhysicalOperator {
       private long savedMultiplicity = 1;
 
       @Override
-      boolean next() {
+      public boolean next() {
         resultSet.setMultiplicity(savedMultiplicity);
         if (!input.getNextTuple()) {
           return false;

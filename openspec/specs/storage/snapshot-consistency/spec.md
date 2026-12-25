@@ -37,7 +37,7 @@ The refusal diagnostic, identical for open and snapshot acquisition, SHALL name 
 - **THEN** one diagnostic names all three paths in the order active WAL, frozen WAL, shadow, and both diagnostics are identical
 
 ### Requirement: Open-time checkpoint fingerprint
-A database SHALL record at open a fingerprint of its data file: file identity (device and inode), size, last-modification time, and header-page bytes, attributes read from the path and the header through the database's one handle. Open SHALL capture it before reading the header and again after the catalog, storage metadata, index-store, and validation reads; when they differ, open SHALL fail with `LBJ-storage-database-changed`, release everything, and expose no database.
+A database SHALL record at open a fingerprint of its data file: the version its byte source reports for the location (identity, which is device and inode for a local file, size, and last-modification time), read from the location without the open handle, and the header-page bytes read through the database's one handle. Open SHALL capture it before reading the header and again after the catalog, storage metadata, index-store, and validation reads; when they differ, open SHALL fail with `LBJ-storage-database-changed`, release everything, and expose no database.
 
 #### Scenario: Fingerprint components are recorded
 - **WHEN** a clean fixture database is opened and validated many times while no process writes the file

@@ -16,7 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
-import io.github.semyonsinchenko.ladybug4j.processor.ResultCollector;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultCollector;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import java.io.IOException;

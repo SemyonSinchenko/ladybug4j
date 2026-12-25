@@ -2,6 +2,8 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**

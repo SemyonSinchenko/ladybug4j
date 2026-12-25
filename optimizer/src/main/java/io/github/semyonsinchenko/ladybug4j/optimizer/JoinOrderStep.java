@@ -3,6 +3,8 @@ package io.github.semyonsinchenko.ladybug4j.optimizer;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.CostBasedRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.EnumeratedPlans;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinOrderEnumerator;
@@ -31,7 +33,7 @@ import java.util.Set;
  * <p>With the subplan trace on, the trace also lists every retained subplan of every enumerated
  * query graph with its planning cardinality and cost, for comparing join order with native's.
  */
-final class JoinOrderStep implements OptimizerPass {
+final class JoinOrderStep implements OptimizerRule {
 
   private final boolean traceSubplans;
 
@@ -202,27 +204,17 @@ final class JoinOrderStep implements OptimizerPass {
   }
 
   @Override
-  public String nativeName() {
+  public String name() {
     return "JoinOrder";
   }
 
   @Override
-  public boolean isNative() {
-    return false;
-  }
-
-  @Override
-  public Status status() {
-    return Status.IMPLEMENTED;
-  }
-
-  @Override
-  public LogicalOperator apply(LogicalOperator root, PassContext context) {
-    if (context.planningEstimator().isEmpty()) {
+  public LogicalOperator apply(LogicalOperator root, RuleContext context) {
+    if (context.estimator().isEmpty()) {
       context.reason(context.statisticsState() + ": reference join order kept");
       return root;
     }
-    CardinalityEstimator estimator = context.planningEstimator().get();
+    CardinalityEstimator estimator = context.estimator().get();
     // The corrected estimator only costs candidates; correlated-domain rectification and every
     // later estimate read the native one.
     CardinalityEstimator costed =
@@ -305,7 +297,7 @@ final class JoinOrderStep implements OptimizerPass {
    * cardinality, and a correlated optional leg's expressions scan is estimated at it.
    */
   private static void rectifyCorrelated(
-      PassContext context,
+      RuleContext context,
       CardinalityEstimator estimator,
       List<LogicalOperator> chosen,
       int clause) {
@@ -330,7 +322,7 @@ final class JoinOrderStep implements OptimizerPass {
    * properties on top; the node is then removed from {@code withheld}.
    */
   private void choose(
-      PassContext context,
+      RuleContext context,
       JoinOrderCostModel model,
       List<LogicalOperator> reference,
       List<EnumeratedPlans> enumerated,
@@ -408,7 +400,7 @@ final class JoinOrderStep implements OptimizerPass {
   }
 
   private static void traceSubplans(
-      PassContext context, JoinOrderCostModel model, int graph, EnumeratedPlans plans) {
+      RuleContext context, JoinOrderCostModel model, int graph, EnumeratedPlans plans) {
     for (EnumeratedPlans.RetainedSubgraph subgraph : plans.retained()) {
       for (LogicalOperator plan : subgraph.plans()) {
         context.reason(

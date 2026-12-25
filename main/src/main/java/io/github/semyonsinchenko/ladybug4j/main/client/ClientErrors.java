@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.main.client;
 
+import io.github.semyonsinchenko.ladybug4j.api.ClientErrorCodes;
+import io.github.semyonsinchenko.ladybug4j.api.ClientException;
 import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
@@ -11,7 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.Databas
 import io.github.semyonsinchenko.ladybug4j.storage.PendingWalArtifacts.PendingArtifactException;
 
 /** Maps every failure of a session method to the one {@link ClientException} that may cross. */
-final class ClientErrors {
+public final class ClientErrors {
 
   private static final System.Logger LOGGER = System.getLogger(ClientErrors.class.getName());
 
@@ -25,7 +27,7 @@ final class ClientErrors {
    *
    * @throws VirtualMachineError unchanged, when {@code failure} is one
    */
-  static ClientException map(Throwable failure) {
+  public static ClientException map(Throwable failure) {
     return switch (failure) {
       case VirtualMachineError error -> throw error;
       case ClientException client -> client;
@@ -49,7 +51,7 @@ final class ClientErrors {
    * The client error for a failure to open a database: a pending artifact or an unsupported or
    * malformed file is {@link ClientErrorCodes#OPEN}; anything else maps as {@link #map}.
    */
-  static ClientException mapOpen(Throwable failure) {
+  public static ClientException mapOpen(Throwable failure) {
     return switch (failure) {
       case PendingArtifactException pending ->
           new ClientException(ClientErrorCodes.OPEN, pending.getMessage());

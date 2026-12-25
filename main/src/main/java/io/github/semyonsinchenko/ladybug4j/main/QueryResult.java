@@ -4,9 +4,11 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
-import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
-import io.github.semyonsinchenko.ladybug4j.processor.ResultHolder;
-import io.github.semyonsinchenko.ladybug4j.processor.ResultStream;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ArrowResultFormat;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHolder;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultStream;
+import io.github.semyonsinchenko.ladybug4j.processor.spi.ResultUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -79,14 +81,8 @@ public final class QueryResult implements AutoCloseable {
    *     {@link #close()}
    */
   public ResultBatch next() {
-    if (closed.get()) {
-      throw new IllegalStateException("query result is closed");
-    }
-    if (!consuming.compareAndSet(false, true)) {
-      throw new IllegalStateException("query result has one consumer; next() is already running");
-    }
+    beginTake();
     try {
-      batchTaken = true;
       return stream.next();
     } finally {
       consuming.set(false);
@@ -94,16 +90,48 @@ public final class QueryResult implements AutoCloseable {
   }
 
   /**
+   * The next unit of the result's format in hand-off order, or {@code null} once every unit was
+   * taken; as {@link #next()} for any format.
+   */
+  public ResultUnit nextUnit() {
+    beginTake();
+    try {
+      return stream.nextUnit();
+    } finally {
+      consuming.set(false);
+    }
+  }
+
+  /** The name of the result format the execution writes. */
+  public String format() {
+    return stream.format();
+  }
+
+  private void beginTake() {
+    if (closed.get()) {
+      throw new IllegalStateException("query result is closed");
+    }
+    if (!consuming.compareAndSet(false, true)) {
+      throw new IllegalStateException("query result has one consumer; next() is already running");
+    }
+    batchTaken = true;
+  }
+
+  /**
    * Claims this result for one Arrow export, which then takes every batch through {@link #next()}.
    * Until the export commits, {@link #unclaimExport()} gives the result back to the caller
    * unchanged.
    *
-   * @throws IllegalStateException if this result is closed, was already claimed for an export, or
-   *     already handed out a batch
+   * @throws IllegalStateException if this result is closed, is not in the Arrow format, was already
+   *     claimed for an export, or already handed out a batch
    */
   public void claimExport() {
     if (closed.get()) {
       throw new IllegalStateException("query result is closed and cannot be exported");
+    }
+    if (!ArrowResultFormat.NAME.equals(stream.format())) {
+      throw new IllegalStateException(
+          "query result is in the " + stream.format() + " format and cannot be read as Arrow");
     }
     if (batchTaken) {
       throw new IllegalStateException(

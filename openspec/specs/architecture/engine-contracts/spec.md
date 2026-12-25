@@ -7,15 +7,19 @@ The engine's structural contracts: module layout, the single runtime hierarchy, 
 ## Requirements
 
 ### Requirement: Module structure
-The runtime SHALL have one Gradle subproject and root package each for `common`, `parser`, `binder`, `catalog`, `function`, `planner`, `optimizer`, `storage`, `transaction`, `expression`, `processor`, `graph`, `main`, `tools` (Ladybug's layers), `codegen`, and the vendored regex engine `re2j`. `re2j` SHALL carry its upstream license and a provenance record (release, archive checksum, local changes) and stay outside the formatting gate and source scans.
+The runtime SHALL have one Gradle subproject and root package each for `common`, `parser`, `binder`, `catalog`, `function`, `planner`, `optimizer`, `storage`, `expression`, `processor`, `graph`, `main`, `tools` (Ladybug's layers), `codegen`, and the vendored regex engine `re2j`. Ladybug's `transaction` layer SHALL live in `storage` as the package `storage.transaction`. `processor` SHALL keep its pipeline runtime and physical mapper in its root package, its operator families in sub-packages: `accumulate`, `aggregate`, `join`, `recursive`, `result`, `scan` and `sort`, and its extension interfaces in `spi`. `re2j` SHALL carry its upstream license and a provenance record (release, archive checksum, local changes) and stay outside the formatting gate and source scans.
 
 #### Scenario: Every runtime layer has one subproject
 - **WHEN** the set of Gradle subprojects and root packages is listed
-- **THEN** each named runtime layer plus `codegen` and `re2j` has exactly one subproject and root package
+- **THEN** each named runtime layer plus `codegen` and `re2j` has exactly one subproject and root package, and no subproject named `transaction` exists
 
 #### Scenario: Vendored module is classified
-- **WHEN** the architecture map and the dependency-edge table are checked
+- **WHEN** the architecture map and the module descriptors are checked
 - **THEN** `re2j` is classified once as vendored third-party code, and its provenance record names upstream RE2/J 1.9
+
+#### Scenario: Processor sub-packages
+- **WHEN** the packages of `processor`'s main sources are listed
+- **THEN** they are the root package and exactly `accumulate`, `aggregate`, `join`, `recursive`, `result`, `scan`, `sort` and `spi`
 
 ### Requirement: Architecture map
 `docs/not-for-humans/architecture-map.md`, checked by an architecture test, SHALL link every module and public contract to its Ladybug counterpart or mark it JVM-specific, and record every intentional Java difference. Core contracts SHALL keep their Ladybug names and roles: `ValueVector`, `DataChunk`, `SelectionVector`, `ResultSet`, logical and physical operators, the physical mapper, local/shared operator state, node group, CSR group, index, WAL, and transaction.
@@ -73,7 +77,7 @@ Every public contract SHALL have exactly one support entry with status `IMPLEMEN
 - **THEN** implemented paths cover the declared scope and every path excluded by `PARTIAL` or `PLACEHOLDER` fails through the stable unsupported-feature error
 
 ### Requirement: Read-only engine and placeholders
-The engine SHALL be read-only. Writes and DDL, catalog mutation and transactions, checkpoint application, WAL replay and recovery, arbitrary user-defined functions, and behaviour beyond the supported read-only Cypher subset SHALL be registered `PLACEHOLDER` or bounded `PARTIAL` entries. A placeholder path SHALL fail with the stable unsupported-feature error before allocating durable identifiers, touching files, or publishing partial state, and SHALL NOT fabricate empty results.
+The engine SHALL be read-only. Writes and DDL, catalog mutation and transactions, checkpoint application, WAL replay and recovery, user-defined functions beyond the plugin scalar functions of a registered function library, and behaviour beyond the supported read-only Cypher subset SHALL be registered `PLACEHOLDER` or bounded `PARTIAL` entries. A placeholder path SHALL fail with the stable unsupported-feature error before allocating durable identifiers, touching files, or publishing partial state, and SHALL NOT fabricate empty results.
 
 #### Scenario: Every deferred area is registered
 - **WHEN** the support registry is compared with the placeholder areas above
@@ -127,3 +131,18 @@ The contract SHALL contain one limits file with every engine-wide default limit 
 #### Scenario: Memory pool shares
 - **WHEN** the default memory pool shares are read
 - **THEN** there is one share for each of `PAGE_CACHE`, `EXECUTION`, `CLIENT_RESULTS`, and `DERIVED`, each between 1 and 100 percent, summing to 100
+
+### Requirement: Plugin registration
+Every extension point (storage providers, functions, optimizer rules, result sinks, byte sources) SHALL register into one per-database registry, explicitly through the database options, in the order given. A database SHALL also load `ServiceLoader` providers of the same interfaces into that registry when, and only when, an option enables discovery; discovery SHALL be off by default, so the class path never changes a plan silently. Built-in implementations SHALL register explicitly through the same registry and SHALL NOT be declared with `provides`. An extension interface SHALL live in an unqualified-exported `spi` package whose public signatures name only API, `spi`, JDK and Arrow types and the types of its model packages: existing packages exported unqualified as unstable because the extension exchanges their types (for optimizer rules: `optimizer`, `planner`, `binder`, `catalog`, `common.types` and `common.contract`). The set of unqualified exports SHALL be pinned by an architecture test, and a change that adds an SPI names the model packages it exports.
+
+#### Scenario: Discovery is off by default
+- **WHEN** a provider jar for an extension interface is on the class or module path and a database opens with default options
+- **THEN** the provider is not registered, and it is registered after the explicit ones when the discovery option is on
+
+#### Scenario: Built-ins use the registry
+- **WHEN** the registry of a default database is listed
+- **THEN** every built-in implementation of an extension interface appears in it, registered explicitly, and no module descriptor declares `provides` for a built-in
+
+#### Scenario: SPI signatures stay inside the public surface
+- **WHEN** the public signatures of every type in an unqualified-exported `spi` package are read from the compiled classes
+- **THEN** each names only types of unqualified-exported packages, Arrow or the JDK, and the unqualified exports equal the pinned set

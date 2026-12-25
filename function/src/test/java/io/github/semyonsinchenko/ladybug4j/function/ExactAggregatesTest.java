@@ -286,6 +286,7 @@ class ExactAggregatesTest {
           case SUM -> PhysicalTypeId.INT128;
           case AVG -> PhysicalTypeId.DOUBLE;
           case MIN, MAX -> area.function.argument();
+          case PLUGIN -> throw new IllegalStateException("no plugin aggregate here");
         };
     ValueVector out =
         ValueVector.allocate(

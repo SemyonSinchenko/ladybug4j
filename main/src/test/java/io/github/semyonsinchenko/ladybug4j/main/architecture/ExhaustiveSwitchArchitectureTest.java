@@ -40,7 +40,7 @@ class ExhaustiveSwitchArchitectureTest {
       Path dir = Path.of(root);
       assertTrue(Files.isDirectory(dir), "missing source root: " + dir);
       try (Stream<Path> walk = Files.walk(dir)) {
-        walk.filter(path -> path.toString().endsWith(".java"))
+        walk.filter(path -> path.toString().endsWith(".java") && !path.endsWith("module-info.java"))
             .sorted()
             .forEach(path -> files.add(path.toFile()));
       }

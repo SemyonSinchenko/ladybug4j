@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.main.client;
 
+import io.github.semyonsinchenko.ladybug4j.api.ClientErrorCodes;
+import io.github.semyonsinchenko.ladybug4j.api.ClientException;
 import io.github.semyonsinchenko.ladybug4j.main.Launcher;
 import io.github.semyonsinchenko.ladybug4j.main.StartupValidator;
 import java.io.FileOutputStream;

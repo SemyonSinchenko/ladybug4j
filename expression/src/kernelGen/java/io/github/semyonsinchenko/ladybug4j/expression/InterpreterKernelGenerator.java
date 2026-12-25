@@ -198,6 +198,7 @@ public final class InterpreterKernelGenerator {
         imports.add("io.github.semyonsinchenko.ladybug4j.function.kernel.DivisorMagic");
       }
       if (vectorArithmetic(descriptor) >= 0) {
+        imports.add("io.github.semyonsinchenko.ladybug4j.function.kernel.ArithmeticFlavor");
         imports.add("io.github.semyonsinchenko.ladybug4j.function.kernel.VectorArithmetic");
       }
       constants = Math.max(constants, descriptor.constants().size());
@@ -819,9 +820,11 @@ public final class InterpreterKernelGenerator {
 
   /**
    * Opens the vector flavor of a whole word for {@link #vectorArithmetic} kernels: when the flavor
-   * is enabled and the word's 64 rows lie inside the batch, {@code VectorArithmetic} computes every
-   * lane and an overflow lane records one failure, which the word's deferred re-run turns into the
-   * per-row error; otherwise the scalar lane loop that follows (closed by the caller) runs.
+   * is enabled ({@code ArithmeticFlavor.VECTOR}, false without the Vector API module, so the kernel
+   * never loads {@code VectorArithmetic} there) and the word's 64 rows lie inside the batch, {@code
+   * VectorArithmetic} computes every lane and an overflow lane records one failure, which the
+   * word's deferred re-run turns into the per-row error; otherwise the scalar lane loop that
+   * follows (closed by the caller) runs.
    */
   private static void vectorWord(StringBuilder out, int vectorOp) {
     String op =
@@ -833,7 +836,7 @@ public final class InterpreterKernelGenerator {
     String segments =
         "d0, at0 + ((long) lo << 3), d1, at1 + ((long) lo << 3), values$, (long) lo << 3";
     String operands = segments + ", " + op;
-    out.append("      if (VectorArithmetic.ENABLED && hi - lo == 64) {\n");
+    out.append("      if (ArithmeticFlavor.VECTOR && hi - lo == 64) {\n");
     if (vectorOp >= DOUBLE_OPS) {
       String method =
           switch (vectorOp - DOUBLE_OPS) {

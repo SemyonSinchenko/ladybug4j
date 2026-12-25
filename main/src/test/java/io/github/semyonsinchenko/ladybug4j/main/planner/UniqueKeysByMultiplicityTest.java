@@ -16,11 +16,11 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerTrace;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PassContext;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
@@ -56,24 +56,14 @@ class UniqueKeysByMultiplicityTest {
       PassSequence.nativeOrder()
           .replace(
               "UniqueKeysByMultiplicity",
-              new OptimizerPass() {
+              new OptimizerRule() {
                 @Override
-                public String nativeName() {
+                public String name() {
                   return "UniqueKeysByMultiplicity";
                 }
 
                 @Override
-                public boolean isNative() {
-                  return false;
-                }
-
-                @Override
-                public Status status() {
-                  return Status.PLACEHOLDER;
-                }
-
-                @Override
-                public LogicalOperator apply(LogicalOperator root, PassContext context) {
+                public LogicalOperator apply(LogicalOperator root, RuleContext context) {
                   return root;
                 }
               });

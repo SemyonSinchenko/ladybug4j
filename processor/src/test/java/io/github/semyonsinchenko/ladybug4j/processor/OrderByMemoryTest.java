@@ -24,6 +24,10 @@ import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Batch;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.ChunkSpec;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Source;
 import io.github.semyonsinchenko.ladybug4j.processor.OrderByTestPlans.Key;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.OrderByScan;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.OrderBySink;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.OrderKeys;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.SortRun;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
@@ -154,7 +158,7 @@ class OrderByMemoryTest {
           private int batches;
 
           @Override
-          boolean next() {
+          public boolean next() {
             if (!input.getNextTuple()) {
               if (after == 0) {
                 worker.execution().cancel();

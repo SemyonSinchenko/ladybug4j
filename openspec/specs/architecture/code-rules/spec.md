@@ -89,19 +89,23 @@ Every method of a listed hand-written hot class (operators, storage decode, hash
 - **THEN** the architecture check fails naming the missing class
 
 ### Requirement: Module dependency invariants
-Every project in `settings.gradle.kts` SHALL be classified exactly once in `main/src/test/resources/dependency-edges.json` as a runtime, vendored third-party, or build/support project (`build-logic` is an included build), and that default-deny table SHALL allow only listed edges, with no package cycle across runtime modules. The edges SHALL keep the layering the "Preserved edges" scenario lists.
+Every project in `settings.gradle.kts` SHALL be a named JPMS module `io.github.semyonsinchenko.ladybug4j.<project>` with a `module-info.java` in its main sources (`build-logic` is an included build, not a project). The `requires` lines of those descriptors SHALL be the module edge table: the compiler enforces them and keeps the module graph acyclic, and no separate edge table or edge task exists. The edges SHALL keep the layering the "Preserved edges" scenario lists, and `benchmark` SHALL stay a build/support module that no module requires. A bytecode scanner SHALL check the package and member rules a module descriptor cannot express: storage code does not reference Arrow; parser code references only parser, common, the ANTLR runtime and the JDK, never `processor` or `codegen`, and exposes no generated `parser.antlr` type publicly; generated-code packages do not reference storage internals or the adapter internals; only the adapter internals reference or extract raw addresses.
 
-#### Scenario: Unclassified project fails
-- **WHEN** a Gradle project is added without a classification, or a runtime module declares a dependency on `benchmark`
-- **THEN** the architecture check fails naming the project, and `benchmark` stays classified as a build/support project
+#### Scenario: Project without a module
+- **WHEN** a Gradle project is added to `settings.gradle.kts` without a module descriptor, or under another module name
+- **THEN** the architecture check fails naming the project
 
 #### Scenario: Preserved edges
-- **WHEN** Gradle dependencies and compiled cross-module references are checked against the table
-- **THEN** every observed edge is allowed, and `common` and `re2j` depend on no module, only `function` depends on `re2j`, `codegen` depends only on `common`, `function`, `expression`, `processor`, `expression` only on `common`, `function`, and only `main` depends on `tools` and `codegen`
+- **WHEN** the compiled module descriptors are read
+- **THEN** `common` and `re2j` require no project module, only `function` requires `re2j`, `codegen` requires only `common`, `function`, `expression`, `processor`, `expression` only `common`, `function`, only `main` (and the build/support `benchmark`) require `tools` and `codegen`, and no module reaches `benchmark`
 
 #### Scenario: Forbidden edge
-- **WHEN** a compiled reference from `processor` to `codegen`, from `tools` to `main`, from `planner` to `storage`, from storage-format code to Arrow, from `parser` to `processor` or `codegen`, or from generated-code packages to storage internals is injected
-- **THEN** the dependency check fails
+- **WHEN** a reference from `processor` to `codegen`, from `tools` to `main`, or from `planner` to `storage` is added without a `requires` line
+- **THEN** compilation fails, and when the `requires` line is added too, the descriptor check fails
+
+#### Scenario: Forbidden package reference
+- **WHEN** a compiled reference from storage-format code to Arrow, from `parser` to `processor`, `codegen` or a non-ANTLR library, or from generated-code packages to storage or adapter internals, or an address extraction outside the adapter internals, is injected
+- **THEN** the bytecode scanner fails naming the rule
 
 ### Requirement: Steady-state allocation budget
 Steady-state batch processing SHALL allocate no heap object per row, value, or edge, no native memory, and no arena per batch; per-batch heap allocation SHALL be bounded by a documented per-borrow shell constant independent of row count. Each hot component SHALL have an allocation test measuring, via the shared `AllocationBudget` helper, per-thread heap growth per extra batch, row, or bound node between two run sizes after a fixed warm-up, within a few objects, tagged `allocation`.

@@ -13,6 +13,8 @@ import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.ChunkSpe
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Source;
 import io.github.semyonsinchenko.ladybug4j.processor.OrderByTestPlans.Key;
 import io.github.semyonsinchenko.ladybug4j.processor.OrderByTestPlans.Outcome;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.OrderBySink;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.OrderKeys;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.ScriptedCapacity;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;

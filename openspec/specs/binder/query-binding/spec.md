@@ -694,7 +694,7 @@ A statement built directly rather than parsed, with `WITH` query parts, `OPTIONA
 - **THEN** each binds exactly as the parsed text of the same query does, the last as two single queries joined by `UNION` with the first one's columns
 
 ### Requirement: In-query CALL binding
-An in-query `CALL` SHALL bind `show_tables`, `table_info`, `show_connection`, `show_sequences`, `show_macros`, `show_indexes`, `db_version`, `storage_version`, `show_official_extensions`, `show_attached_databases`, `show_warnings`, `show_loaded_extensions` and `show_projected_graphs` with their native columns, rows computed at binding from the snapshot in catalog ID order. `YIELD` names each output once; `WHERE` filters rows. Other table functions fail with `LBJ-function-table-functions`.
+An in-query `CALL` SHALL resolve its function in the database's table-function registry: the built-in catalog functions `show_tables`, `table_info`, `show_connection`, `show_sequences`, `show_macros`, `show_indexes`, `db_version`, `storage_version`, `show_official_extensions`, `show_attached_databases`, `show_warnings`, `show_loaded_extensions` and `show_projected_graphs`, which implement the public table-function interface with their native columns and rows computed at binding from the snapshot in catalog ID order, then plugin table functions, whose names are not native function names. A table function's whole table SHALL be computed at binding from its constant arguments; a plugin that rejects its arguments with an argument error SHALL fail binding with a binder error naming the function. `YIELD` names each output once; `WHERE` filters rows. Other native table functions fail with `LBJ-function-table-functions`.
 
 #### Scenario: Table information rows
 - **WHEN** `CALL table_info('Person') RETURN *` runs over the decoded benchmark catalog
@@ -715,6 +715,10 @@ An in-query `CALL` SHALL bind `show_tables`, `table_info`, `show_connection`, `s
 #### Scenario: Misused calls
 - **WHEN** a call names an unknown function, a scalar or aggregate function, or an unknown table, passes a non-constant argument or mismatched arguments, yields only some outputs (`CALL show_tables() YIELD name RETURN name`), yields a name already in scope, or calls `show_connection('Person')` on a node table
 - **THEN** each fails with a binder error naming the function, table, argument or output, and a parameter argument fails as unsupported
+
+#### Scenario: Plugin table functions
+- **WHEN** a database registers the test table function `series` and runs `CALL series(1, 3) RETURN value, size(label)`, `CALL SERIES(2, 4) YIELD value AS v, label AS l WITH v WHERE v > 2 RETURN v`, `CALL storage_version() RETURN version` and `CALL series(1) RETURN *`
+- **THEN** they return `1|1`, `2|1`, `3|1`; `3`, `4`; `49`; and a binder error containing `series: takes two integer constants`
 
 ### Requirement: BLOB, UUID and JSON binding
 `BLOB`, `UUID` and `JSON` SHALL be query types. `TO_BLOB`/`BLOB` and `TO_UUID`/`UUID` over `STRING`, `OCTET_LENGTH(BLOB)`, `ENCODE(STRING)` to `BLOB` and `DECODE(BLOB)` to `STRING` SHALL bind with native column names; `CAST` converts between `STRING` and each type, and `UUID` casts implicitly to `STRING`. Constant calls fold. `BLOB`/`UUID` parameters bind from Java `byte[]`/`java.util.UUID` and Python `bytes`/`uuid.UUID`. `GEN_RANDOM_UUID` and JSON functions stay unsupported.

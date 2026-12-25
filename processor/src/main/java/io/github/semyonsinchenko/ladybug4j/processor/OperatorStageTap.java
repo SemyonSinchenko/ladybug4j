@@ -12,7 +12,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
  *
  * <p>Lifetime: worker-local ({@code WORKER_LOCAL}); closes its stage exactly once.
  */
-final class OperatorStageTap implements AutoCloseable {
+public final class OperatorStageTap implements AutoCloseable {
 
   /** The most interpreted batches a worker holds back before it reports them. */
   static final int FLUSH_BATCHES = 1_024;
@@ -30,7 +30,7 @@ final class OperatorStageTap implements AutoCloseable {
   private long generatedRows;
 
   /** A tap over {@code operatorId}'s binding in {@code worker}'s execution; inert without one. */
-  OperatorStageTap(WorkerContext worker, int operatorId) {
+  public OperatorStageTap(WorkerContext worker, int operatorId) {
     this.worker = worker;
     this.operatorId = operatorId;
     this.binding = worker.execution().stageBindings().operatorStageAt(operatorId);
@@ -40,7 +40,7 @@ final class OperatorStageTap implements AutoCloseable {
    * The worker's stage for the coming batch, or {@code null} to run it interpreted. Call once per
    * batch, before the batch's work.
    */
-  OperatorStage stage() {
+  public OperatorStage stage() {
     if (binding == null) {
       return null;
     }
@@ -72,12 +72,12 @@ final class OperatorStageTap implements AutoCloseable {
   }
 
   /** The clock before an interpreted batch's own work; zero when the tap does not time. */
-  long start() {
+  public long start() {
     return timing ? binding.nanoTime() : 0;
   }
 
   /** Charges the interpreted batch begun at {@code start} to the operator's measured time. */
-  void end(long start) {
+  public void end(long start) {
     if (!timing) {
       return;
     }
@@ -88,7 +88,7 @@ final class OperatorStageTap implements AutoCloseable {
   }
 
   /** Counts {@code rows} selected input rows a generated batch evaluated. */
-  void generated(long rows) {
+  public void generated(long rows) {
     generatedRows += rows;
   }
 

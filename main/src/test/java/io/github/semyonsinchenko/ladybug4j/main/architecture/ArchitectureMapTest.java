@@ -7,8 +7,10 @@ import io.github.semyonsinchenko.ladybug4j.main.LadybugSupportRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -30,6 +32,23 @@ class ArchitectureMapTest {
       index += needle.length();
     }
     return count;
+  }
+
+  @Test
+  void processorKeepsItsRuntimeAtTheRootAndItsOperatorFamiliesInSubPackages() throws IOException {
+    Path root = Path.of("../processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor");
+    try (Stream<Path> entries = Files.list(root)) {
+      List<String> packages =
+          entries
+              .filter(Files::isDirectory)
+              .map(path -> path.getFileName().toString())
+              .sorted()
+              .toList();
+      assertEquals(
+          List.of("accumulate", "aggregate", "join", "recursive", "result", "scan", "sort", "spi"),
+          packages);
+    }
+    assertTrue(!Files.exists(Path.of("../transaction")), "transaction lives in storage");
   }
 
   @Test

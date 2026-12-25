@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashTable;
+
 /**
  * Which probe tuples one pass of a spilled hash join decides: those whose key hash falls into the
  * pass's partitions and, for a sub-partition pass, whose hash bits {@code [shift, shift + bits)}
@@ -7,7 +9,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
  *
  * <p>Lifetime: immutable, one per pass; read by the probe's workers.
  */
-final class PassFilter {
+public final class PassFilter {
 
   private final boolean nullKeys;
   private final long[] partitions;
@@ -22,7 +24,8 @@ final class PassFilter {
    * @param subBits the hash bits below bit 52 that select a sub-partition, 0 for none
    * @param subValue the sub-partition's value of those bits
    */
-  PassFilter(boolean nullKeys, long[] partitions, int partitionMask, int subBits, long subValue) {
+  public PassFilter(
+      boolean nullKeys, long[] partitions, int partitionMask, int subBits, long subValue) {
     this.nullKeys = nullKeys;
     this.partitions = partitions.clone();
     this.partitionMask = partitionMask;
@@ -32,12 +35,12 @@ final class PassFilter {
   }
 
   /** Whether the pass decides probe tuples with a null key. */
-  boolean nullKeys() {
+  public boolean nullKeys() {
     return nullKeys;
   }
 
   /** Whether the pass decides a probe tuple whose combined key hash is {@code hash}. */
-  boolean keeps(long hash) {
+  public boolean keeps(long hash) {
     int partition = (int) (hash >>> HashTable.PARTITION_SHIFT) & partitionMask;
     return (partitions[partition >>> 6] & (1L << partition)) != 0
         && ((hash >>> shift) & subMask) == subValue;

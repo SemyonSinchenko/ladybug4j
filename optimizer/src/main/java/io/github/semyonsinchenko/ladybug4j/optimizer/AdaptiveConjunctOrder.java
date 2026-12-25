@@ -1,10 +1,14 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule.Placement;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * The built-in opt-in rule of adaptive conjunct order: it marks every error-free filter that sits
@@ -24,8 +28,8 @@ final class AdaptiveConjunctOrder implements OptimizerRule {
   }
 
   @Override
-  public Placement placement() {
-    return Placement.after("TimeRespectingResultForm");
+  public Optional<Placement> placement() {
+    return Optional.of(Placement.after("TimeRespectingResultForm"));
   }
 
   @Override

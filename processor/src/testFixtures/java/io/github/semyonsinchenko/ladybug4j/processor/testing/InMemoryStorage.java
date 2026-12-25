@@ -1,10 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.processor.testing;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
-import io.github.semyonsinchenko.ladybug4j.processor.StorageView;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.StorageView;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyStore;
-import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
+import io.github.semyonsinchenko.ladybug4j.storage.transaction.Transaction;
 
 /**
  * Storage for processor and query tests without native database files: the {@link StorageView} of

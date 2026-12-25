@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
@@ -39,30 +41,20 @@ import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
  * sets none; so is an intersection with any build whose integer probe/build ratio exceeds {@code
  * SIP_RATIO}, as {@code v0.22.1} sets it. Skipped without usable statistics.
  */
-final class PlannerSipProhibitions implements OptimizerPass {
+final class PlannerSipProhibitions implements OptimizerRule {
 
   @Override
-  public String nativeName() {
+  public String name() {
     return "PlannerSipProhibitions";
   }
 
   @Override
-  public boolean isNative() {
-    return false;
-  }
-
-  @Override
-  public Status status() {
-    return Status.IMPLEMENTED;
-  }
-
-  @Override
-  public LogicalOperator apply(LogicalOperator root, PassContext context) {
-    if (context.planningEstimator().isEmpty()) {
+  public LogicalOperator apply(LogicalOperator root, RuleContext context) {
+    if (context.estimator().isEmpty()) {
       context.reason(context.statisticsState() + ": no planner prohibition");
       return root;
     }
-    CardinalityEstimator estimator = context.planningEstimator().get();
+    CardinalityEstimator estimator = context.estimator().get();
     return PlanRewrites.transformUp(
         root,
         operator ->

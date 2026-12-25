@@ -31,7 +31,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
-import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
+import io.github.semyonsinchenko.ladybug4j.storage.transaction.Transaction;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Optional;

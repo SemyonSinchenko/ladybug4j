@@ -15,6 +15,8 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;

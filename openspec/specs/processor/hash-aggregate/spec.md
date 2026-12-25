@@ -266,3 +266,10 @@ A grouped aggregate with exactly one key of a small domain, no payload columns a
 #### Scenario: Domain batches allocate nothing
 - **WHEN** an aggregate over an `INT8` key with nulls, a `BOOL` key, a flat `INT8` key, an `INT64` key within a window, an `INT32` key within a window with nulls and an `INT64` key wider than a window runs over a short and a long run of batches
 - **THEN** per-thread heap growth per extra batch stays within the allocation budget
+
+### Requirement: Plugin aggregate state
+A plugin aggregate SHALL keep its state in the operator's fixed-width state columns, as `MIN` and `MAX` over `INT64` do: the state's 64 bits, then a seen bitmap; grouping, worker merge (through the definition's `combine`), `DISTINCT`, partition merge and spill SHALL handle it as any other aggregate state, and no Java object SHALL hold per-group state. Generated aggregate updates SHALL refuse a statement with a plugin aggregate, which keeps the interpreted update in every code generation mode, and the aggregate-keys rewrite SHALL treat a plugin aggregate as not mergeable from partial results.
+
+#### Scenario: State across workers
+- **WHEN** `sumsq(CAST(p.n AS DOUBLE))` runs over 200 in-memory people with two workers, interpreted and with eager code generation
+- **THEN** the merged result is `1333300.0` in both modes

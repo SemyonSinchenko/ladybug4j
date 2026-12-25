@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanEstimates;
 import java.util.ArrayList;
@@ -79,12 +80,14 @@ public final class PassContext implements RuleContext {
   }
 
   /** {@code usable}, {@code missing}, or {@code stale}, with the snapshot tags. */
+  @Override
   public String statisticsState() {
     return statisticsState;
   }
 
   /** The optimization's planning estimator, present only with usable statistics. */
-  public Optional<CardinalityEstimator> planningEstimator() {
+  @Override
+  public Optional<CardinalityEstimator> estimator() {
     return Optional.ofNullable(planning);
   }
 

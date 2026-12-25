@@ -12,7 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkPool;
 import io.github.semyonsinchenko.ladybug4j.storage.InMemoryTables;
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
-import io.github.semyonsinchenko.ladybug4j.storage.RelTableScan;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableScan;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Tag;

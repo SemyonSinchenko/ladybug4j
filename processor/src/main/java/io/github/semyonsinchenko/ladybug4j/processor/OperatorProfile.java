@@ -22,7 +22,7 @@ public final class OperatorProfile {
   private final String[] adjacencyModes;
   private final String[] switchFailures;
 
-  OperatorProfile(int operatorCount) {
+  public OperatorProfile(int operatorCount) {
     this.operatorCount = operatorCount;
     this.counters = new long[METRICS * operatorCount];
     this.indexModes = new String[operatorCount];
@@ -96,7 +96,7 @@ public final class OperatorProfile {
     return operatorCount;
   }
 
-  long[] counters() {
+  public long[] counters() {
     return counters;
   }
 

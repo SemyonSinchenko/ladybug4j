@@ -42,7 +42,8 @@ class FormatReadOnlyArchitectureTest {
         assertTrue(!source.contains(token), name + " references forbidden API: " + token);
       }
       if (name.equals("PageFile.java")) {
-        assertTrue(source.contains("NativeFile.open(path)"), name + " opens through NativeFile");
+        assertTrue(
+            source.contains("bytes.open(location)"), name + " opens through its byte source");
         assertTrue(!source.contains("FileChannel"), name + " must not read through a FileChannel");
       }
     }

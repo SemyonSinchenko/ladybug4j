@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableScan;
+
 /**
  * How {@link RelTableScan#init(io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector,
  * BoundCapture)} treats bound positions it cannot serve.

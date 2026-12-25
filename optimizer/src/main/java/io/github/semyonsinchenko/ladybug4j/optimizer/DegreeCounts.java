@@ -13,6 +13,9 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule.Placement;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
@@ -22,6 +25,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.DegreeCou
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -53,8 +57,8 @@ final class DegreeCounts implements OptimizerRule {
   }
 
   @Override
-  public Placement placement() {
-    return Placement.before("FactorizationRewriter");
+  public Optional<Placement> placement() {
+    return Optional.of(Placement.before("FactorizationRewriter"));
   }
 
   @Override

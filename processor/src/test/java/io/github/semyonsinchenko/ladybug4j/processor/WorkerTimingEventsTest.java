@@ -11,6 +11,8 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.processor.accumulate.FactorizedTableScan;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultCollector;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;

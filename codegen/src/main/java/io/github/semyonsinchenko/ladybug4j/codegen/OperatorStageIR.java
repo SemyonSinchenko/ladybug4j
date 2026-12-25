@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
-import io.github.semyonsinchenko.ladybug4j.processor.KeyHashSchema;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.KeyHashSchema;
 import java.util.List;
 
 /**

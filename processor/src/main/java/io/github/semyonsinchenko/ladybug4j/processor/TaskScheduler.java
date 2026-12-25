@@ -103,7 +103,7 @@ public final class TaskScheduler implements AutoCloseable {
     beforeSubmit = hook;
   }
 
-  <T> Future<T> submit(Callable<T> job) {
+  public <T> Future<T> submit(Callable<T> job) {
     runBeforeSubmit();
     return executor.submit(job);
   }

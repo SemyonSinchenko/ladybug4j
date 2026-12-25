@@ -1,12 +1,12 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 /** Failure bookkeeping for cleanup paths that must close everything before rethrowing. */
-final class Cleanup {
+public final class Cleanup {
 
   private Cleanup() {}
 
   /** Keeps the first failure as the primary one and attaches later ones as suppressed. */
-  static RuntimeException attach(RuntimeException primary, Throwable next) {
+  public static RuntimeException attach(RuntimeException primary, Throwable next) {
     RuntimeException runtime =
         next instanceof RuntimeException failure ? failure : new IllegalStateException(next);
     if (primary == null) {
@@ -19,7 +19,7 @@ final class Cleanup {
   }
 
   /** Closes {@code closeable}, recording a failure instead of throwing it. */
-  static RuntimeException close(AutoCloseable closeable, RuntimeException primary) {
+  public static RuntimeException close(AutoCloseable closeable, RuntimeException primary) {
     if (closeable == null) {
       return primary;
     }

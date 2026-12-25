@@ -28,6 +28,7 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.RelGroupS
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.SecondaryIndex;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.StatisticsSource;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.ValueRange;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.StatisticsProvider;
 import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
 import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
@@ -36,12 +37,12 @@ import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
 import io.github.semyonsinchenko.ladybug4j.storage.PageRange;
 import io.github.semyonsinchenko.ladybug4j.storage.PlannerTableStatistics;
-import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirectionStatistics;
 import io.github.semyonsinchenko.ladybug4j.storage.RelGroup;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTable;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -78,7 +79,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * Collection is serialized by a lock that a caller waits for at most {@link #DEFAULT_LOCK_WAIT};
  * the returned snapshots are immutable and shareable.
  */
-public final class PlannerStatisticsCollector {
+public final class PlannerStatisticsCollector implements StatisticsProvider {
 
   /** How long {@link #collect} waits for a concurrent collection before failing. */
   public static final Duration DEFAULT_LOCK_WAIT =
@@ -295,6 +296,7 @@ public final class PlannerStatisticsCollector {
    *     when a table not collected yet must be read from a stale database, or the file changed
    *     during the collection; nothing is published
    */
+  @Override
   public PlannerStatistics collect(BoundStatement statement) {
     TreeSet<Long> nodeIds = new TreeSet<>();
     TreeSet<Long> groupIds = new TreeSet<>();

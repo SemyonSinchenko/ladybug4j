@@ -46,6 +46,7 @@ public final class IntegerScalars {
       case DIVIDE -> ArithmeticOperator.DIVIDE;
       case MODULO -> ArithmeticOperator.MODULO;
       case UNIMPLEMENTED,
+          PLUGIN,
           EQUALS,
           NOT_EQUALS,
           LESS_THAN,
@@ -217,6 +218,7 @@ public final class IntegerScalars {
       case GREATER_THAN -> ComparisonOperator.GREATER_THAN;
       case GREATER_THAN_EQUALS -> ComparisonOperator.GREATER_THAN_EQUALS;
       case UNIMPLEMENTED,
+          PLUGIN,
           AND,
           NOT,
           OR,

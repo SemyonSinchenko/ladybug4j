@@ -23,7 +23,8 @@ import java.time.Duration;
  *     by default a query may use the whole budget, as in native
  * @param memoryBudgetBytes the database memory budget every pool draws from; positive
  * @param memoryWaitTimeout how long a reservation that does not fit the budget waits; positive
- * @param codegen when and how expression-stage regions are compiled
+ * @param codegen when and how expression-stage regions are compiled; {@code null} for no code
+ *     generation, the only choice when the optional {@code codegen} module is absent
  * @param exclusiveReads whether queries hold a shared lock on the data file while they run, so no
  *     native writer can checkpoint it underneath them and each query validates the file once
  *     instead of before every result batch. Off by default: while a query holds the lock, a native
@@ -33,6 +34,13 @@ import java.time.Duration;
  *     by default the built-in rules on by default; validated when the database opens
  * @param spill the spill directory and quota: spilling is off by default; a configured directory is
  *     checked, and created when missing, when the database opens
+ * @param resultFormats the result formats connections may select: the built-in Arrow format first
+ * @param storageProviders the storage providers and the one the database opens with: the built-in
+ *     native provider first and selected by default
+ * @param byteSources the byte sources that serve locations by scheme: the built-in local files
+ *     first
+ * @param functionLibraries the plugin function libraries registered after the built-in functions;
+ *     checked when the database opens
  */
 public record DatabaseOptions(
     ExecutionOptions execution,
@@ -43,7 +51,11 @@ public record DatabaseOptions(
     boolean exclusiveReads,
     TemporalAdjacencyOptions temporalAdjacency,
     OptimizerRules optimizerRules,
-    SpillOptions spill) {
+    SpillOptions spill,
+    ResultFormats resultFormats,
+    StorageProviders storageProviders,
+    ByteSources byteSources,
+    FunctionLibraries functionLibraries) {
 
   /** The default per-query native memory limit: unlimited, so the effective limit is the budget. */
   public static final long DEFAULT_QUERY_MEMORY_LIMIT = Limits.DEFAULT_QUERY_MEMORY_BYTES;
@@ -54,14 +66,18 @@ public record DatabaseOptions(
 
   public DatabaseOptions {
     if (execution == null
-        || codegen == null
         || memoryWaitTimeout == null
         || temporalAdjacency == null
         || optimizerRules == null
-        || spill == null) {
+        || spill == null
+        || resultFormats == null
+        || storageProviders == null
+        || byteSources == null
+        || functionLibraries == null) {
       throw new IllegalArgumentException(
-          "execution, memory wait timeout, codegen, temporal adjacency, optimizer rule, and spill"
-              + " options are required");
+          "execution, memory wait timeout, temporal adjacency, optimizer rule, spill, result"
+              + " format, storage provider, byte source, and function library options are"
+              + " required");
     }
     if (queryMemoryLimitBytes <= 0) {
       throw new IllegalArgumentException(
@@ -96,20 +112,32 @@ public record DatabaseOptions(
         false,
         TemporalAdjacencyOptions.auto(),
         OptimizerRules.none(),
-        SpillOptions.OFF);
+        SpillOptions.OFF,
+        ResultFormats.builtIn(),
+        StorageProviders.builtIn(),
+        ByteSources.builtIn(),
+        FunctionLibraries.builtIn());
   }
 
   /**
-   * The default execution options, per-query limit, memory budget, memory wait, and interpreted
-   * execution (no code generation).
+   * The default execution options, per-query limit, memory budget, memory wait, and the default
+   * code generation options, or none without the {@code codegen} module.
    */
+  /**
+   * Whether the optional {@code codegen} module is present; without it {@link #codegen()} is {@code
+   * null} by default and the database runs interpreted.
+   */
+  public static boolean codegenAvailable() {
+    return CodegenSupport.AVAILABLE;
+  }
+
   public static DatabaseOptions defaults() {
     return new DatabaseOptions(
         ExecutionOptions.defaults(),
         DEFAULT_QUERY_MEMORY_LIMIT,
         defaultMemoryBudgetBytes(),
         DEFAULT_MEMORY_WAIT_TIMEOUT,
-        CodegenOptions.defaults());
+        CodegenSupport.defaultOptions());
   }
 
   /**
@@ -144,7 +172,11 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill);
+        spill,
+        resultFormats,
+        storageProviders,
+        byteSources,
+        functionLibraries);
   }
 
   /** These options with the per-query limit {@code queryMemoryLimitBytes}. */
@@ -158,7 +190,11 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill);
+        spill,
+        resultFormats,
+        storageProviders,
+        byteSources,
+        functionLibraries);
   }
 
   /** These options with the memory budget {@code memoryBudgetBytes}. */
@@ -172,7 +208,11 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill);
+        spill,
+        resultFormats,
+        storageProviders,
+        byteSources,
+        functionLibraries);
   }
 
   /** These options with the memory wait {@code memoryWaitTimeout}. */
@@ -186,7 +226,11 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill);
+        spill,
+        resultFormats,
+        storageProviders,
+        byteSources,
+        functionLibraries);
   }
 
   /** These options with {@code codegen}. */
@@ -200,7 +244,11 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill);
+        spill,
+        resultFormats,
+        storageProviders,
+        byteSources,
+        functionLibraries);
   }
 
   /** These options with exclusive reads on or off; see {@code exclusiveReads}. */
@@ -214,7 +262,11 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill);
+        spill,
+        resultFormats,
+        storageProviders,
+        byteSources,
+        functionLibraries);
   }
 
   /** These options with {@code temporalAdjacency}; see {@link TemporalAdjacencyOptions}. */
@@ -228,7 +280,11 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill);
+        spill,
+        resultFormats,
+        storageProviders,
+        byteSources,
+        functionLibraries);
   }
 
   /** These options with {@code optimizerRules}; see {@link OptimizerRules}. */
@@ -242,7 +298,47 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill);
+        spill,
+        resultFormats,
+        storageProviders,
+        byteSources,
+        functionLibraries);
+  }
+
+  /** These options with {@code resultFormats}; see {@link ResultFormats}. */
+  public DatabaseOptions withResultFormats(ResultFormats resultFormats) {
+    return new DatabaseOptions(
+        execution,
+        queryMemoryLimitBytes,
+        memoryBudgetBytes,
+        memoryWaitTimeout,
+        codegen,
+        exclusiveReads,
+        temporalAdjacency,
+        optimizerRules,
+        spill,
+        resultFormats,
+        storageProviders,
+        byteSources,
+        functionLibraries);
+  }
+
+  /** These options with {@code storageProviders}; see {@link StorageProviders}. */
+  public DatabaseOptions withStorageProviders(StorageProviders storageProviders) {
+    return new DatabaseOptions(
+        execution,
+        queryMemoryLimitBytes,
+        memoryBudgetBytes,
+        memoryWaitTimeout,
+        codegen,
+        exclusiveReads,
+        temporalAdjacency,
+        optimizerRules,
+        spill,
+        resultFormats,
+        storageProviders,
+        byteSources,
+        functionLibraries);
   }
 
   /** These options with {@code spill}. */
@@ -256,6 +352,46 @@ public record DatabaseOptions(
         exclusiveReads,
         temporalAdjacency,
         optimizerRules,
-        spill);
+        spill,
+        resultFormats,
+        storageProviders,
+        byteSources,
+        functionLibraries);
+  }
+
+  /** These options with {@code byteSources}; see {@link ByteSources}. */
+  public DatabaseOptions withByteSources(ByteSources byteSources) {
+    return new DatabaseOptions(
+        execution,
+        queryMemoryLimitBytes,
+        memoryBudgetBytes,
+        memoryWaitTimeout,
+        codegen,
+        exclusiveReads,
+        temporalAdjacency,
+        optimizerRules,
+        spill,
+        resultFormats,
+        storageProviders,
+        byteSources,
+        functionLibraries);
+  }
+
+  /** These options with {@code functionLibraries}; see {@link FunctionLibraries}. */
+  public DatabaseOptions withFunctionLibraries(FunctionLibraries functionLibraries) {
+    return new DatabaseOptions(
+        execution,
+        queryMemoryLimitBytes,
+        memoryBudgetBytes,
+        memoryWaitTimeout,
+        codegen,
+        exclusiveReads,
+        temporalAdjacency,
+        optimizerRules,
+        spill,
+        resultFormats,
+        storageProviders,
+        byteSources,
+        functionLibraries);
   }
 }

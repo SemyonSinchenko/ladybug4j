@@ -31,8 +31,7 @@ class SanctionedBoundaryTest {
           "planner",
           "processor",
           "storage",
-          "tools",
-          "transaction");
+          "tools");
 
   private static final String ADAPTER = "common/memory/internal/ArrowSegments.java";
 

@@ -539,3 +539,32 @@ A relationship scan MAY capture an explicit run of bound positions instead of a 
 #### Scenario: A run equals the same nodes captured from a selection
 - **WHEN** a relationship scan captures a run of positions of a bound batch holding nodes of its bound table, nodes of another table and a null
 - **THEN** it serves only the bound table's nodes, in offset order, with the same children as a matching capture of a selection over the same positions
+
+### Requirement: Storage provider interface
+A database SHALL open its storage only through a storage provider: a public extension interface that opens one location (a local path or `scheme://rest`) read-only into a storage handle, which supplies the catalog, the node and relationship table sources the scan, extend and lookup operators read, and reads. Every scan, degree or count helper, and index lookup SHALL receive the read token of the execution's read, which the engine releases when the read ends. A handle MAY supply index descriptors and planner statistics; without statistics the optimizer SHALL plan from empty statistics. The engine SHALL own the structures it derives over any provider's tables, such as temporal adjacencies, and SHALL close the handle exactly once, after every read ended, and then the governors it lent the provider.
+
+#### Scenario: Queries over a plugin provider
+- **WHEN** a database opens through a test provider over in-memory tables of 200 people who each know two others, with and without the provider's statistics
+- **THEN** node counts, relationship counts, a filtered one-hop and a two-hop query return the hand-checked rows, every read the queries started is released, and closing the database closes the provider's handle once
+
+#### Scenario: A provider failing at open
+- **WHEN** a provider takes a governor from the context and then fails to open
+- **THEN** the open fails with the provider's failure, and no memory holder is reported as leaked
+
+### Requirement: Native storage is the built-in provider
+The native Ladybug v49 reader SHALL be a storage provider named `native`, registered first and selected by default, opening, checking and closing its file, page cache, indexes and statistics in the same order and under the same memory holders as before it became a provider, with no change in results. A native reader SHALL refuse a read token of another provider or another file with a format error.
+
+#### Scenario: Native is the default
+- **WHEN** the storage providers of default options are listed, and another provider is added
+- **THEN** the list is `native` and `native` is selected, and adding a provider keeps `native` selected
+
+### Requirement: Byte sources
+A storage provider SHALL read the bytes of its location through a byte source: a public extension interface, selected by the location's URI scheme (`scheme://rest`) or, for a plain path, the built-in `file` source over local files. A byte source SHALL report an object's version (identity, size, modification time) without opening it, test whether an object exists, and open an object read-only for positioned reads into caller memory, and MUST NOT retain the caller's memory. The native provider SHALL take its fingerprint baseline, test its pending artifacts (the location plus `.wal`, `.wal.checkpoint`, `.shadow`) and read its pages through the byte source, and SHALL close the source it opened exactly once.
+
+#### Scenario: A native database through a plugin byte source
+- **WHEN** the native benchmark fixture is served from memory by a test byte source of scheme `mem` and opened at `mem://bucket/benchmark-small`, and the same queries run over the local fixture file
+- **THEN** both return the same rows, the plain path never opens the test source, and closing the database closes the one source it opened
+
+#### Scenario: Native rules hold over a plugin byte source
+- **WHEN** a `.wal` object exists beside a `mem://` location, or the object is replaced while the database opens
+- **THEN** the open fails with the pending-artifact diagnostic naming the `.wal` location without opening the source, or with `LBJ-storage-database-changed` naming the location and the identity, and no memory holder leaks

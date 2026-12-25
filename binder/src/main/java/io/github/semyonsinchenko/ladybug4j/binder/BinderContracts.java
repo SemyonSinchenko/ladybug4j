@@ -258,6 +258,37 @@ public final class BinderContracts {
           "projection, implicit grouping keys with internal-ID extension, aggregates, order keys, "
               + "and validated SKIP/LIMIT counts");
 
+  /** The table-function extension interface. */
+  public static final SupportEntry TABLE_FUNCTION =
+      implemented(
+          "binder",
+          "TableFunction",
+          "LBJ-binder-table-function",
+          PLAN,
+          "a table function CALL binds by name: its whole table, names, types and rows of bound"
+              + " values, is computed at binding from constant arguments and the catalog; the"
+              + " built-in catalog functions implement it, plugins add more per database");
+
+  /** One table-function call while binding. */
+  public static final SupportEntry TABLE_FUNCTION_CALL =
+      implemented(
+          "binder",
+          "TableFunctionCall",
+          "LBJ-binder-table-function-call",
+          PLAN,
+          "the typed name, bound arguments, constant argument values, catalog snapshot and"
+              + " STRING value encoding of one CALL, valid only during the call");
+
+  /** The table functions of a database. */
+  public static final SupportEntry TABLE_FUNCTION_REGISTRY =
+      implemented(
+          "binder",
+          "TableFunctionRegistry",
+          "LBJ-binder-table-function-registry",
+          PLAN,
+          "the table functions CALL binds, by case-insensitive name: the built-in catalog"
+              + " functions, then plugins; a repeated name is refused");
+
   /** The bound result schema. */
   public static final SupportEntry BOUND_STATEMENT_RESULT =
       implemented(
@@ -411,6 +442,9 @@ public final class BinderContracts {
   public static List<SupportEntry> all() {
     return List.of(
         BINDER,
+        TABLE_FUNCTION,
+        TABLE_FUNCTION_CALL,
+        TABLE_FUNCTION_REGISTRY,
         BINDER_EXCEPTION,
         CONSTANT_EVALUATOR,
         CONSTANT_FOLDER,

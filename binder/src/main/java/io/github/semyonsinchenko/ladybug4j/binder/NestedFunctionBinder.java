@@ -92,6 +92,7 @@ final class NestedFunctionBinder {
         yield simple(children, LogicalType.STRING);
       }
       case UNIMPLEMENTED,
+          PLUGIN,
           EQUALS,
           NOT_EQUALS,
           LESS_THAN,

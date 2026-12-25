@@ -166,7 +166,7 @@ class ResultSetPerWorkerTest {
       workers.put(observed.index, observed);
       return new StreamingState(id, context) {
         @Override
-        boolean next() {
+        public boolean next() {
           if (!input.getNextTuple()) {
             return false;
           }

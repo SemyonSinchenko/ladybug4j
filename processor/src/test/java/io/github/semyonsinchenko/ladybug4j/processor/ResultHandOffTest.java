@@ -7,6 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHandOff;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHolder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -55,11 +58,11 @@ class ResultHandOffTest {
         "a wait in progress counts: " + inProgress);
     assertTrue(handOff.offer(published.getFirst()));
     ResultHandOff.Taken<String> taken = consumer.get(10, TimeUnit.SECONDS);
-    assertSame(published.getFirst(), taken.batch());
+    assertSame(published.getFirst(), taken.unit());
     long waited = handOff.waitedNanos();
     assertTrue(waited >= inProgress, "the finished wait " + waited + " covers " + inProgress);
     assertEquals(waited, handOff.waitedNanos(), "no wait runs once the take returned");
-    taken.batch().close();
+    taken.unit().close();
     assertTrue(handOff.workerFinished());
     handOff.productionEnded(null);
     holder.release();
@@ -82,12 +85,12 @@ class ResultHandOffTest {
     handOff.workersStarting(1);
     assertEquals(ResultHandOff.Park.PARKED, handOff.park("worker"));
     ResultHandOff.Taken<String> first = handOff.take(far());
-    assertSame(published.get(0), first.batch());
+    assertSame(published.get(0), first.unit());
     assertEquals("worker", first.resume(), "taking a batch resumes a parked worker");
     assertEquals(ResultHandOff.Park.RETRY, handOff.park("worker"), "a slot is free again");
     assertTrue(handOff.offer(published.get(2)));
-    assertSame(published.get(1), handOff.take(far()).batch());
-    assertSame(published.get(2), handOff.take(far()).batch());
+    assertSame(published.get(1), handOff.take(far()).unit());
+    assertSame(published.get(2), handOff.take(far()).unit());
     assertTrue(handOff.workerFinished(), "the last worker ends production");
     handOff.productionEnded(null);
     assertTrue(handOff.take(far()).end());
@@ -152,7 +155,7 @@ class ResultHandOffTest {
     long start = System.nanoTime();
     ResultHandOff.Taken<String> empty =
         handOff.take(System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(100));
-    assertNull(empty.batch());
+    assertNull(empty.unit());
     assertNull(empty.failure());
     assertFalse(empty.end());
     assertTrue(System.nanoTime() - start >= TimeUnit.MILLISECONDS.toNanos(100));

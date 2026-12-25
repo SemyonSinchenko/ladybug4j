@@ -3,6 +3,8 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.processor.join.SemiMasker;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultCollector;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -194,7 +196,7 @@ public final class PhysicalPlan {
     return String.join("\n", lines) + "\n";
   }
 
-  static String positions(List<DataPos> positions) {
+  public static String positions(List<DataPos> positions) {
     List<String> rendered = new ArrayList<>(positions.size());
     for (DataPos position : positions) {
       rendered.add(position.chunkPosition() + ":" + position.vectorPosition());

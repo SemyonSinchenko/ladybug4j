@@ -1,9 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.function.aggregate;
 
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
+import io.github.semyonsinchenko.ladybug4j.function.spi.AggregateDefinition;
 
 /**
  * The implemented aggregate functions; {@code DISTINCT} is a property of the aggregate, not a kind.
+ * {@code PLUGIN} is every plugin aggregate, evaluated by its {@link AggregateDefinition}.
  */
 public enum AggregateKind {
   COUNT_STAR,
@@ -11,7 +13,8 @@ public enum AggregateKind {
   SUM,
   AVG,
   MIN,
-  MAX;
+  MAX,
+  PLUGIN;
 
   /**
    * The kind of a bound, implemented aggregate overload.
@@ -25,6 +28,12 @@ public enum AggregateKind {
       case AVG -> AVG;
       case MIN -> MIN;
       case MAX -> MAX;
+      case PLUGIN -> {
+        if (!(overload.implementation() instanceof AggregateDefinition)) {
+          throw new IllegalArgumentException("not an implemented aggregate: " + overload);
+        }
+        yield PLUGIN;
+      }
       case UNIMPLEMENTED,
           EQUALS,
           NOT_EQUALS,
@@ -192,7 +201,7 @@ public enum AggregateKind {
   public boolean nullable() {
     return switch (this) {
       case COUNT_STAR, COUNT -> false;
-      case SUM, AVG, MIN, MAX -> true;
+      case SUM, AVG, MIN, MAX, PLUGIN -> true;
     };
   }
 }

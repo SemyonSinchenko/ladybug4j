@@ -326,3 +326,14 @@ def test_the_grid_draws_interval_cells_as_native_text(interval_database):
             assert [[grid._cell(row, column)[0] for column in range(5)] for row in range(3)] == wanted
 
     asyncio.run(asyncio.wait_for(scenario(), 30))
+
+
+def test_the_table_writer_writes_each_batch_as_it_arrives() -> None:
+    schema = pa.schema([("name", pa.large_string())])
+    out = io.BytesIO()
+    writer = _output.open_writer("table", schema, out)
+    writer.write_batch(pa.record_batch([pa.array(["ab"], pa.large_string())], schema=schema))
+    assert out.getvalue().decode("utf-8").splitlines() == ["name", "----", "ab"]
+    writer.write_batch(pa.record_batch([pa.array(["abcdefg"], pa.large_string())], schema=schema))
+    writer.close()
+    assert out.getvalue().decode("utf-8").splitlines() == ["name", "----", "ab", "abcdefg"]

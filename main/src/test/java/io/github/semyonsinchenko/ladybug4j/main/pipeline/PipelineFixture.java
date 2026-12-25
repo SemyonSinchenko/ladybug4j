@@ -22,10 +22,10 @@ import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.PlannerStatisticsCollector;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PassContext;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.CanonicalRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinOrderEnumerator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
@@ -40,8 +40,8 @@ import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatches;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
-import io.github.semyonsinchenko.ladybug4j.processor.StorageView;
 import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.StorageView;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
 import io.github.semyonsinchenko.ladybug4j.storage.BufferManager;
@@ -53,8 +53,8 @@ import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
 import io.github.semyonsinchenko.ladybug4j.storage.RelGroup;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadataReader;
-import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
-import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
+import io.github.semyonsinchenko.ladybug4j.storage.transaction.ReadOnlyTransaction;
+import io.github.semyonsinchenko.ladybug4j.storage.transaction.Transaction;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -119,7 +119,9 @@ public final class PipelineFixture implements AutoCloseable {
   }
 
   private Transaction openTransaction() {
-    return memory != null ? memory.transaction() : ReadOnlyTransaction.open(file);
+    return memory != null
+        ? memory.transaction()
+        : ReadOnlyTransaction.open(file.acquireQuerySnapshot());
   }
 
   private PipelineFixture(Path path) {
@@ -239,25 +241,15 @@ public final class PipelineFixture implements AutoCloseable {
       throw new AssertionError("no enumerated plan of " + query + " holds an intersection");
     }
     List<LogicalOperator> forced = List.of(graphPlan);
-    OptimizerPass joinOrder =
-        new OptimizerPass() {
+    OptimizerRule joinOrder =
+        new OptimizerRule() {
           @Override
-          public String nativeName() {
+          public String name() {
             return "JoinOrder";
           }
 
           @Override
-          public boolean isNative() {
-            return false;
-          }
-
-          @Override
-          public Status status() {
-            return Status.IMPLEMENTED;
-          }
-
-          @Override
-          public LogicalOperator apply(LogicalOperator root, PassContext context) {
+          public LogicalOperator apply(LogicalOperator root, RuleContext context) {
             return Planner.assemble(context.statement(), forced).root();
           }
         };
@@ -574,7 +566,7 @@ public final class PipelineFixture implements AutoCloseable {
    */
   private static Object nested(ResultBatches.Drained table, long row, int column) {
     long first = 0;
-    for (io.github.semyonsinchenko.ladybug4j.processor.ResultBatch batch : table.batches()) {
+    for (io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch batch : table.batches()) {
       if (row < first + batch.rowCount()) {
         return io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues.read(
             batch.nestedView(column), (int) (row - first));

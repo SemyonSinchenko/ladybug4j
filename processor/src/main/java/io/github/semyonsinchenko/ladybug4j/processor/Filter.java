@@ -83,7 +83,7 @@ public final class Filter implements PhysicalOperator {
       private boolean edited;
 
       @Override
-      boolean next() {
+      public boolean next() {
         while (true) {
           if (edited) {
             saved.restore(selectChunk);

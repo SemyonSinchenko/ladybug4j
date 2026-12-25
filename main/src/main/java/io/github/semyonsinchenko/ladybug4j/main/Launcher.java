@@ -34,6 +34,12 @@ public final class Launcher {
       System.out.print(SupportMatrix.toJson(LadybugSupportRegistry.build()));
       return;
     }
+    if (args.length > 0
+        && (args[0].equals("inspect") || args[0].equals("wal"))
+        && !OptionalModule.TOOLS.present) {
+      System.err.println("ladybug4j: the " + args[0] + " command needs the tools module");
+      System.exit(2);
+    }
     if (args.length > 0 && args[0].equals("inspect")) {
       String[] rest = new String[args.length - 1];
       System.arraycopy(args, 1, rest, 0, rest.length);
@@ -70,7 +76,7 @@ public final class Launcher {
   /** The required JVM options, one argument per line, as the {@code --jvm-options} flag prints. */
   static String jvmOptions() {
     StringBuilder text = new StringBuilder();
-    for (String option : RequiredJvmOptions.all()) {
+    for (String option : LaunchJvmOptions.all()) {
       text.append(option).append('\n');
     }
     return text.toString();

@@ -6,6 +6,8 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition;
 import io.github.semyonsinchenko.ladybug4j.binder.TimeRespectingCondition.ResultForm;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
@@ -33,25 +35,15 @@ import java.util.Set;
  * the way leaves the extend unmarked: this is an allow list, so an operator kind added later is
  * never looked through by accident.
  */
-final class TimeRespectingResultForm implements OptimizerPass {
+final class TimeRespectingResultForm implements OptimizerRule {
 
   @Override
-  public String nativeName() {
+  public String name() {
     return "TimeRespectingResultForm";
   }
 
   @Override
-  public boolean isNative() {
-    return false;
-  }
-
-  @Override
-  public Status status() {
-    return Status.IMPLEMENTED;
-  }
-
-  @Override
-  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+  public LogicalOperator apply(LogicalOperator root, RuleContext context) {
     return mark(root, null, context);
   }
 
@@ -60,7 +52,7 @@ final class TimeRespectingResultForm implements OptimizerPass {
    * the names read between {@code operator} and a multiplicity-insensitive consumer above it.
    */
   private static LogicalOperator mark(
-      LogicalOperator operator, Set<String> read, PassContext context) {
+      LogicalOperator operator, Set<String> read, RuleContext context) {
     return switch (operator) {
       case RecursiveExtend extend -> markExtend(extend, read, context);
       case Aggregate aggregate -> {
@@ -132,7 +124,7 @@ final class TimeRespectingResultForm implements OptimizerPass {
   }
 
   private static LogicalOperator markExtend(
-      RecursiveExtend extend, Set<String> read, PassContext context) {
+      RecursiveExtend extend, Set<String> read, RuleContext context) {
     LogicalOperator marked = extend;
     if (extend.timeRespectingApplied()) {
       TimeRespectingCondition condition = extend.timeRespecting().get();

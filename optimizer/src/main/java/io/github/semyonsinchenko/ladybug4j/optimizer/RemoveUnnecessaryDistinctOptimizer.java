@@ -3,6 +3,8 @@ package io.github.semyonsinchenko.ladybug4j.optimizer;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyInfo;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
@@ -45,15 +47,15 @@ import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
  * multi-table scan such as {@code MATCH (n) RETURN DISTINCT n.ID}. Internal IDs are unique across
  * tables.
  */
-final class RemoveUnnecessaryDistinctOptimizer extends NativePass {
+final class RemoveUnnecessaryDistinctOptimizer implements OptimizerRule {
 
   @Override
-  public String nativeName() {
+  public String name() {
     return "RemoveUnnecessaryDistinctOptimizer";
   }
 
   @Override
-  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+  public LogicalOperator apply(LogicalOperator root, RuleContext context) {
     LogicalOperator result =
         PlanRewrites.transformUp(
             root,

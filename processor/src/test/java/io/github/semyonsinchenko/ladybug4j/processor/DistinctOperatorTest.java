@@ -678,7 +678,7 @@ class DistinctOperatorTest {
       Hook hook = hooks.get();
       return new StreamingState(id, worker) {
         @Override
-        boolean next() {
+        public boolean next() {
           if (!input.getNextTuple()) {
             return false;
           }

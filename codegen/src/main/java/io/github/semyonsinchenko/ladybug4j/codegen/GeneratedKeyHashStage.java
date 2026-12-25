@@ -2,7 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.runtime.OperatorFrame;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
-import io.github.semyonsinchenko.ladybug4j.processor.KeyHashStage;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.KeyHashStage;
 
 /**
  * One worker's generated key hashing: it refreshes its {@link OperatorFrame} from the operator's

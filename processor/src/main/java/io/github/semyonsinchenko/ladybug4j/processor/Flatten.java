@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.TopKBoundary;
 import java.util.List;
 
 /**
@@ -75,7 +76,7 @@ public final class Flatten implements PhysicalOperator {
       private boolean filtered;
 
       @Override
-      boolean next() {
+      public boolean next() {
         while (index == size) {
           if (holding) {
             chunk.setUnflat();

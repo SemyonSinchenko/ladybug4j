@@ -116,10 +116,10 @@ Each implemented kernel SHALL have one immutable, versioned descriptor stating i
 - **THEN** their cache keys differ
 
 ### Requirement: One per-value definition per overload
-Each implemented scalar overload SHALL have exactly one definition: a public static per-value method over its physical input types. Fixed-width values SHALL be primitives, internal IDs a (table ID, offset) pair of longs, strings a (segment, offset, length) triple; LIST, ARRAY, STRUCT, MAP and UNION operands SHALL use bounded borrowed structural access plus primitive positions. A fallible definition SHALL take an error sink as its last argument and SHALL NOT throw for a value error.
+Each implemented built-in scalar overload SHALL have exactly one definition: a public static per-value method over its physical input types. Fixed-width values SHALL be primitives, internal IDs a (table ID, offset) pair of longs, strings a (segment, offset, length) triple; LIST, ARRAY, STRUCT, MAP and UNION operands SHALL use bounded borrowed structural access plus primitive positions. A fallible definition SHALL take an error sink as its last argument and SHALL NOT throw for a value error.
 
 #### Scenario: Every overload has its definition
-- **WHEN** the kernel descriptors of all implemented scalar overloads are listed
+- **WHEN** the kernel descriptors of all implemented built-in scalar overloads are listed
 - **THEN** each one names exactly one definition method, and that method exists with the parameter list its physical input types prescribe
 
 #### Scenario: Strings are byte ranges
@@ -232,3 +232,36 @@ The key hash of every scalar leaf key type, the combine step, the IEEE and group
 #### Scenario: Composite hashing reuses leaf definitions
 - **WHEN** a nested key is hashed through scalar-position access, selected-vector hashing and a hash-table probe
 - **THEN** all paths call the same structural traversal, leaf hashes and combine definition, and the version pin holds no line for structural traversal
+
+### Requirement: Function libraries
+A function registry SHALL be built from function libraries, a public extension interface supplying a name, a version and function descriptors: the built-in functions first, then plugin libraries in registration order. Every function of a plugin library SHALL be scalar with every overload evaluated by a plugin scalar definition, or aggregate with every overload evaluated by a plugin aggregate definition, and its name SHALL be neither already registered nor a native function name; a library name SHALL be registered once. A registry's version SHALL be `FunctionRegistry.VERSION` followed by `+name@version` of each plugin library, so prepared statements bound before a library changed are rebound.
+
+#### Scenario: Libraries extend an immutable registry
+- **WHEN** a test library `math` (version `1`) with `CUBE`, `HYPOT`, `HALF`, `INVERSE`, `PRODUCT` and `SUMSQ` is added to the built-in registry
+- **THEN** the new registry lists the libraries `built-in` and `math`, resolves `cube`, reports the version `FunctionRegistry.VERSION + "+math@1"`, and the built-in registry is unchanged
+
+#### Scenario: Clashes are refused
+- **WHEN** the same library is added twice, or a second library defines the same functions
+- **THEN** each addition fails with an argument error naming the library and the function
+
+### Requirement: Plugin scalar functions
+A plugin scalar overload SHALL be evaluated by its definition, a method handle over the Java carriers of `INT64`, `INT32`, `DOUBLE` and `FLOAT` with at most three parameters, called once per selected row whose arguments are all non-null; a row with a null argument SHALL be null without a call. A plugin call SHALL bind by name with the built-in overload resolution and implicit casts, SHALL NOT be folded at bind time, and SHALL NOT be fused into generated stages, so it runs the same in every code generation mode. A definition that throws SHALL fail the query with a function error naming the function and the definition's message.
+
+#### Scenario: Plugin functions in projections and filters
+- **WHEN** queries over 200 in-memory people call `cube(p.id)` in a projection and a filter, `cube(2.0)`, `hypot(p.id, 4.0)`, `half(p.w)`, `CUBE(3) + p.id`, and `cube(p.n)` where `n` is null for even ids, with code generation off and eager
+- **THEN** both modes return the hand-checked values, the INT64 and DOUBLE overloads of `CUBE` are chosen by argument type, the constant call is evaluated at run time, and the null rows are null
+
+#### Scenario: A throwing definition fails the query
+- **WHEN** `inverse(p.id)` reaches the row with id 0, where the definition throws
+- **THEN** the query fails with an error containing `INVERSE failed: no inverse of zero`
+
+### Requirement: Plugin aggregate functions
+A plugin aggregate overload SHALL take one argument of a plugin carrier type (`INT64`, `INT32`, `DOUBLE`, `FLOAT`) and SHALL be evaluated by its definitions: `initial` giving the state, `update` folding one non-null value into the state, `combine` merging two partial states of one group, and `finish` giving the result, each a method handle whose types are the carriers of the state, argument and return types. A null value SHALL be skipped without a call; a group without a non-null value SHALL be null; a value repeated by a factorized input SHALL be passed once per repetition; `DISTINCT` SHALL pass each distinct value once and is available when the library declares the `DISTINCT` overload. A plugin aggregate SHALL bind by name like a built-in aggregate. A definition that throws SHALL fail the query with an error naming the function and the definition's message. A definition whose handle types do not match SHALL be refused when the overload is made.
+
+#### Scenario: Grouped, ungrouped and distinct plugin aggregates
+- **WHEN** queries over 200 in-memory people compute `product(p.n)` over ids below 10 (null for even ids), `product(p.w)` grouped by `p.id % 3` over ids 1 to 9, `product(p.n)` and `sumsq(CAST(p.n AS DOUBLE))` grouped by `p.id % 2` over ids below 6, `product(DISTINCT ...)` over `[1, 2, 2, 3, 3, 3]`, and `sumsq` over all people with code generation off and eager
+- **THEN** both modes return `945`; `0|162`, `1|28`, `2|80`; `0|null|null`, `1|15|35.0`; `6`; and `1333300.0`
+
+#### Scenario: A throwing aggregate fails the query
+- **WHEN** `product(p.n)` runs over all 200 people, whose product leaves the `INT64` range in the definition's exact multiply
+- **THEN** the query fails with an error containing `PRODUCT failed`

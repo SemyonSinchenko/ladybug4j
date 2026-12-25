@@ -80,7 +80,7 @@ public final class Unwind implements PhysicalOperator {
       private int done;
 
       @Override
-      boolean next() {
+      public boolean next() {
         while (done == size) {
           if (!input.getNextTuple()) {
             return false;

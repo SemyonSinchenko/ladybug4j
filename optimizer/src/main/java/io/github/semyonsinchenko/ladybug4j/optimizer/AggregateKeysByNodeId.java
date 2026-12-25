@@ -12,6 +12,9 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule.Placement;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
@@ -27,6 +30,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -60,8 +64,8 @@ final class AggregateKeysByNodeId implements OptimizerRule {
   }
 
   @Override
-  public Placement placement() {
-    return Placement.before("RemoveUnnecessaryJoinOptimizer");
+  public Optional<Placement> placement() {
+    return Optional.of(Placement.before("RemoveUnnecessaryJoinOptimizer"));
   }
 
   @Override
@@ -246,7 +250,8 @@ final class AggregateKeysByNodeId implements OptimizerRule {
       case SUM ->
           function.type().id() == LogicalTypeId.INT128
               || function.type().id() == LogicalTypeId.UINT128;
-      case AVG -> false;
+      // A plugin's partial result is its finished value, not its state.
+      case AVG, PLUGIN -> false;
     };
   }
 
@@ -259,7 +264,7 @@ final class AggregateKeysByNodeId implements OptimizerRule {
           case COUNT_STAR, COUNT, SUM -> "SUM";
           case MIN -> "MIN";
           case MAX -> "MAX";
-          case AVG -> throw new IllegalArgumentException("AVG has no merge");
+          case AVG, PLUGIN -> throw new IllegalArgumentException(kind + " has no merge");
         };
     for (FunctionOverload overload : REGISTRY.lookup(name).orElseThrow().overloads()) {
       if (!overload.distinct() && overload.parameterTypes().equals(List.of(type))) {

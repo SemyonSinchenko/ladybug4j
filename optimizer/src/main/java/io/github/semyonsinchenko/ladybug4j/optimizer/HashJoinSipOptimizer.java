@@ -2,6 +2,8 @@ package io.github.semyonsinchenko.ladybug4j.optimizer;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyInfo;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.CorrelatedScans;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
@@ -69,28 +71,23 @@ import java.util.TreeSet;
  * not applied to a join whose probe side contains one: the pass records the divergence, which only
  * affects cost.
  */
-final class HashJoinSipOptimizer extends NativePass {
+final class HashJoinSipOptimizer implements OptimizerRule {
 
   /** Native {@code MIN_EXTEND_OUTPUT_FOR_PROBE_TO_BUILD_SIP}. */
   static final long MIN_EXTEND_OUTPUT_FOR_PROBE_TO_BUILD_SIP = 10000;
 
   @Override
-  public String nativeName() {
+  public String name() {
     return "HashJoinSIPOptimizer";
   }
 
   @Override
-  public Status status() {
-    return Status.PARTIAL;
-  }
-
-  @Override
-  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+  public LogicalOperator apply(LogicalOperator root, RuleContext context) {
     LogicalOperator result = joinsAndIntersections(root, context);
     return intersectionsBuildToProbe(result, context);
   }
 
-  private static LogicalOperator joinsAndIntersections(LogicalOperator root, PassContext context) {
+  private static LogicalOperator joinsAndIntersections(LogicalOperator root, RuleContext context) {
     return PlanRewrites.transformUp(
         root,
         operator ->
@@ -127,7 +124,7 @@ final class HashJoinSipOptimizer extends NativePass {
             });
   }
 
-  private static LogicalOperator hashJoin(HashJoin join, PassContext context) {
+  private static LogicalOperator hashJoin(HashJoin join, RuleContext context) {
     String what = Describe.operator(join);
     // Native skips an acc hash join: a correlated optional leg or subquery keeps the solver's SIP.
     // Native probe-to-build SIP checks no join type; build-to-probe needs an inner join below.
@@ -139,7 +136,7 @@ final class HashJoinSipOptimizer extends NativePass {
       context.reason(what + ": SIP declined, PROHIBIT");
       return join;
     }
-    CardinalityEstimator estimator = context.planningEstimator().orElse(null);
+    CardinalityEstimator estimator = context.estimator().orElse(null);
     long probeCardinality = estimator == null ? -1 : estimator.probeCardinality(join);
     long buildCardinality = estimator == null ? -1 : estimator.planningCardinality(join.build());
 
@@ -205,7 +202,7 @@ final class HashJoinSipOptimizer extends NativePass {
   }
 
   /** Whether the build-to-probe rule applies, ignoring the target side. */
-  static boolean buildToProbeQualifies(HashJoin join, PassContext context) {
+  static boolean buildToProbeQualifies(HashJoin join, RuleContext context) {
     if (join.joinType() != JoinType.INNER) {
       return false;
     }
@@ -217,7 +214,7 @@ final class HashJoinSipOptimizer extends NativePass {
         && join.sipInfo().position() != SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD) {
       return false;
     }
-    CardinalityEstimator estimator = context.planningEstimator().orElse(null);
+    CardinalityEstimator estimator = context.estimator().orElse(null);
     if (containsFilterOrIndexScan(join.build())) {
       return true;
     }
@@ -229,7 +226,7 @@ final class HashJoinSipOptimizer extends NativePass {
   /** A semi-mask attempt: the masked side and the target side, whose recursive flags may change. */
   private record Masked(LogicalOperator from, LogicalOperator to) {}
 
-  private static LogicalOperator intersect(Intersect intersect, PassContext context) {
+  private static LogicalOperator intersect(Intersect intersect, RuleContext context) {
     String what = Describe.operator(intersect);
     SemiMaskPosition position = intersect.sipInfo().position();
     if (position == SemiMaskPosition.PROHIBIT
@@ -284,7 +281,7 @@ final class HashJoinSipOptimizer extends NativePass {
    * says so.
    */
   private static LogicalOperator intersectionsBuildToProbe(
-      LogicalOperator root, PassContext context) {
+      LogicalOperator root, RuleContext context) {
     LogicalOperator current = root;
     int skipped = 0;
     while (true) {

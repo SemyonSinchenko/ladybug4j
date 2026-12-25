@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
@@ -18,29 +20,19 @@ import java.util.List;
  * still verifies every unique-key claim against the data and fails a query whose data breaks the
  * declaration. It runs before {@link BatchFlatMatches}, which then leaves the marked joins alone.
  */
-final class UniqueKeysByMultiplicity implements OptimizerPass {
+final class UniqueKeysByMultiplicity implements OptimizerRule {
 
   @Override
-  public String nativeName() {
+  public String name() {
     return "UniqueKeysByMultiplicity";
   }
 
   @Override
-  public boolean isNative() {
-    return false;
-  }
-
-  @Override
-  public Status status() {
-    return Status.IMPLEMENTED;
-  }
-
-  @Override
-  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+  public LogicalOperator apply(LogicalOperator root, RuleContext context) {
     return mark(root, context);
   }
 
-  private static LogicalOperator mark(LogicalOperator operator, PassContext context) {
+  private static LogicalOperator mark(LogicalOperator operator, RuleContext context) {
     LogicalOperator marked = operator;
     if (operator instanceof HashJoin join
         && join.joinType() != JoinType.MARK

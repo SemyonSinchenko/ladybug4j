@@ -477,14 +477,14 @@ A generated operator stage SHALL fail exactly when the interpreted operator fail
 - **THEN** the overflow reported equals the interpreted path's, the first in area order and sums before counts within an area
 
 ### Requirement: Vector internal-ID key hashing
-A Vector API path for hashing null-free node internal-ID keys over `ALL` or dense bitmask selections SHALL produce the scalar key hash for every selected row. It SHALL be on by default only when the machine's architecture, JDK feature release and preferred vector size equal the recorded machine facts in the code, and the execution option `vectorIdHash` SHALL override the default.
+A Vector API path for hashing null-free node internal-ID keys over `ALL` or dense bitmask selections SHALL produce the scalar key hash for every selected row. It SHALL be on by default only when the machine's architecture, JDK feature release and preferred vector size equal the recorded machine facts in the code, and the execution option `vectorIdHash` SHALL override the default. Without the `jdk.incubator.vector` module the path SHALL be off whatever the option says.
 
 #### Scenario: Hash equivalence
 - **WHEN** a batch of internal-ID keys is hashed by the vector and scalar paths, with and without nulls and for every selection form
 - **THEN** every selected hash value is identical
 
 #### Scenario: Path off
-- **WHEN** the vector hash path is off by option or because the machine facts differ from the recorded ones
+- **WHEN** the vector hash path is off by option, because the machine facts differ from the recorded ones, or because the `jdk.incubator.vector` module is absent
 - **THEN** hash joins use the scalar path, and join results are unchanged
 
 ### Requirement: Region framing per batch without revalidation or boxed lookups

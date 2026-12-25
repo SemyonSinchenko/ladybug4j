@@ -33,16 +33,6 @@ public final class OptimizerContracts {
               + "flatten-free, factorized, and before-physical-mapping checkpoints; no storage "
               + "access, no native memory, no mutation of its inputs");
 
-  /** Optimizer rewrite pass contract. */
-  public static final SupportEntry OPTIMIZER_PASS =
-      implemented(
-          "optimizer",
-          "OptimizerPass",
-          "LBJ-optimizer-pass",
-          PLAN,
-          "one native pass or Ladybug4j step mapping a plan root to a plan root; changed exactly "
-              + "when it returns a different root; placeholders return their input");
-
   /** Ordered rewrite-pass sequence contract. */
   public static final SupportEntry PASS_SEQUENCE =
       implemented(
@@ -55,6 +45,16 @@ public final class OptimizerContracts {
               + "database's configured sequence adds its opt-in and user rules before or after "
               + "named passes, with every checkpoint at its position");
 
+  /** StatisticsProvider. */
+  public static final SupportEntry STATISTICS_PROVIDER =
+      implemented(
+          "optimizer",
+          "StatisticsProvider",
+          "LBJ-optimizer-statistics-provider",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "the planner statistics of a storage provider's tables, implemented by a storage handle"
+              + " that has them; without it a database plans from empty statistics");
+
   /** The public optimizer rule interface. */
   public static final SupportEntry OPTIMIZER_RULE =
       implemented(
@@ -62,10 +62,12 @@ public final class OptimizerContracts {
           "OptimizerRule",
           "LBJ-optimizer-rule",
           PLAN,
-          "a named logical-plan rewrite placed before or after a pass of the default sequence, "
-              + "reading only the plan and a read-only context; built-in opt-in rules and user "
-              + "rules share it; a throwing rule fails the query with a planner error naming it; "
-              + "unstable like every 0.0.0.x API");
+          "the one optimizer step interface (spi): every pass of the default sequence, the built-in"
+              + " rules and plugin rules implement it; a named logical-plan rewrite reading only"
+              + " the plan and a read-only context; configured rules are placed before or after a"
+              + " pass and a throwing one fails the query with a planner error naming it; plugins"
+              + " register explicitly or, when discovery is on, through ServiceLoader; unstable"
+              + " like every 0.0.0.x API");
 
   /** The read-only context of a rule. */
   public static final SupportEntry RULE_CONTEXT =
@@ -197,9 +199,9 @@ public final class OptimizerContracts {
   public static List<SupportEntry> contracts() {
     return List.of(
         OPTIMIZER,
-        OPTIMIZER_PASS,
         PASS_SEQUENCE,
         OPTIMIZER_RULE,
+        STATISTICS_PROVIDER,
         RULE_CONTEXT,
         OPTIMIZER_RULES,
         PASS_CONTEXT,

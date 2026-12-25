@@ -4,6 +4,9 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
+import io.github.semyonsinchenko.ladybug4j.function.spi.AggregateDefinition;
+import io.github.semyonsinchenko.ladybug4j.function.spi.FunctionLibrary;
+import io.github.semyonsinchenko.ladybug4j.function.spi.ScalarDefinition;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -58,7 +61,7 @@ public final class FunctionRegistry {
    * content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change156.2";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change018";
 
   /**
    * The internal {@code LABEL} rewrite overload over {@code (_ID, labels)}. It is not in the
@@ -228,21 +231,99 @@ public final class FunctionRegistry {
           LogicalTypeId.STRING,
           LogicalTypeId.SERIAL);
 
+  private final List<FunctionLibrary> libraries;
   private final Map<String, FunctionDescriptor> descriptors;
   private final Map<String, RewriteFunctionSet> rewriteSets;
   private final Map<String, String> nativeEntryKinds;
 
   private FunctionRegistry(
+      List<FunctionLibrary> libraries,
       Map<String, FunctionDescriptor> descriptors,
       Map<String, RewriteFunctionSet> rewriteSets,
       Map<String, String> nativeEntryKinds) {
+    this.libraries = libraries;
     this.descriptors = descriptors;
     this.rewriteSets = rewriteSets;
     this.nativeEntryKinds = nativeEntryKinds;
   }
 
-  /** The built-in registry; every call builds an equal, independent instance. */
+  /**
+   * The built-in registry: the {@link BuiltInFunctions} library alone; every call builds an equal,
+   * independent instance.
+   */
   public static FunctionRegistry builtIn() {
+    BuiltInTables tables = builtInTables();
+    BuiltInFunctions library = new BuiltInFunctions(List.copyOf(tables.descriptors().values()));
+    Map<String, FunctionDescriptor> descriptors = new LinkedHashMap<>();
+    for (FunctionDescriptor descriptor : library.functions()) {
+      register(descriptors, descriptor);
+    }
+    return new FunctionRegistry(
+        List.of(library),
+        Map.copyOf(descriptors),
+        java.util.Collections.unmodifiableMap(new LinkedHashMap<>(tables.rewriteSets())),
+        readNativeEntryKinds());
+  }
+
+  /**
+   * This registry and then the plugin library {@code library}. Every function of a plugin library
+   * is a scalar function whose overloads are {@link ScalarDefinition}s or an aggregate function
+   * whose overloads are {@link AggregateDefinition}s; its name is neither registered nor a native
+   * function name.
+   *
+   * @throws IllegalArgumentException naming the library and function otherwise, or when a library
+   *     of the same name is registered
+   */
+  public FunctionRegistry with(FunctionLibrary library) {
+    String libraryName = library.name();
+    for (FunctionLibrary registered : libraries) {
+      if (registered.name().equals(libraryName)) {
+        throw new IllegalArgumentException(
+            "function library '" + libraryName + "' is registered twice");
+      }
+    }
+    Map<String, FunctionDescriptor> next = new LinkedHashMap<>(descriptors);
+    for (FunctionDescriptor descriptor : library.functions()) {
+      String where = "function library '" + libraryName + "', function " + descriptor.name();
+      Class<? extends FunctionImplementation> definition =
+          switch (descriptor.kind()) {
+            case SCALAR -> ScalarDefinition.class;
+            case AGGREGATE -> AggregateDefinition.class;
+            case REWRITE, TABLE ->
+                throw new IllegalArgumentException(
+                    where + ": a plugin function must be scalar or aggregate");
+          };
+      for (FunctionOverload overload : descriptor.overloads()) {
+        if (!definition.isInstance(overload.implementation())) {
+          throw new IllegalArgumentException(
+              where
+                  + ": a plugin "
+                  + descriptor.kind().name().toLowerCase(java.util.Locale.ROOT)
+                  + " overload must be evaluated by a "
+                  + definition.getSimpleName());
+        }
+      }
+      if (next.containsKey(descriptor.name()) || nativeEntryKinds.containsKey(descriptor.name())) {
+        throw new IllegalArgumentException(where + ": the name is already a function");
+      }
+      next.put(descriptor.name(), descriptor);
+    }
+    List<FunctionLibrary> nextLibraries = new java.util.ArrayList<>(libraries);
+    nextLibraries.add(library);
+    return new FunctionRegistry(
+        List.copyOf(nextLibraries), Map.copyOf(next), rewriteSets, nativeEntryKinds);
+  }
+
+  /** The registered libraries, the built-in functions first. */
+  public List<FunctionLibrary> libraries() {
+    return libraries;
+  }
+
+  /** The built-in descriptors in registration order and the rewrite function sets. */
+  private record BuiltInTables(
+      Map<String, FunctionDescriptor> descriptors, Map<String, RewriteFunctionSet> rewriteSets) {}
+
+  private static BuiltInTables builtInTables() {
     Map<String, FunctionDescriptor> descriptors = new LinkedHashMap<>();
     Map<String, RewriteFunctionSet> rewriteSets = new LinkedHashMap<>();
     comparison(descriptors, "EQUALS", ScalarImplementation.EQUALS);
@@ -729,15 +810,20 @@ public final class FunctionRegistry {
     temporalBuilderFunctions(descriptors);
     temporalTextFunctions(descriptors);
     temporalCastFunctions(descriptors);
-    return new FunctionRegistry(
-        Map.copyOf(descriptors),
-        java.util.Collections.unmodifiableMap(new LinkedHashMap<>(rewriteSets)),
-        readNativeEntryKinds());
+    return new BuiltInTables(descriptors, rewriteSets);
   }
 
-  /** The registry version recorded by bound statements. */
+  /**
+   * The registry version recorded by bound statements: {@link #VERSION}, then {@code +name@version}
+   * of each plugin library in registration order.
+   */
   public String version() {
-    return VERSION;
+    StringBuilder version = new StringBuilder(VERSION);
+    for (int i = 1; i < libraries.size(); i++) {
+      FunctionLibrary library = libraries.get(i);
+      version.append('+').append(library.name()).append('@').append(library.version());
+    }
+    return version.toString();
   }
 
   /** The registered descriptor for a case-insensitive name. */

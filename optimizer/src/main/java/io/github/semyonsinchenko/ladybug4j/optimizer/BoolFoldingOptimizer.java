@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.BooleanFolding;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
@@ -12,15 +14,15 @@ import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
  * keeping the subtree's schema. Only whole predicates fold; the optimizer creates no expression, so
  * a partially foldable predicate stays as it is.
  */
-final class BoolFoldingOptimizer extends NativePass {
+final class BoolFoldingOptimizer implements OptimizerRule {
 
   @Override
-  public String nativeName() {
+  public String name() {
     return "BoolFoldingOptimizer";
   }
 
   @Override
-  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+  public LogicalOperator apply(LogicalOperator root, RuleContext context) {
     return PlanRewrites.transformUp(
         root,
         operator -> {

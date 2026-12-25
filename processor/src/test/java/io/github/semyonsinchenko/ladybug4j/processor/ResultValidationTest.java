@@ -15,11 +15,14 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultCollector;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultStream;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.ScriptedCapacity;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
-import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
-import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
+import io.github.semyonsinchenko.ladybug4j.storage.PageFileSnapshot;
+import io.github.semyonsinchenko.ladybug4j.storage.transaction.ReadOnlyTransaction;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
@@ -74,7 +77,7 @@ class ResultValidationTest {
 
   private ExecutionContext context(PageFile file, MemoryScope scope, int threads) {
     return ExecutionContext.create(
-        ReadOnlyTransaction.open(file),
+        ReadOnlyTransaction.open(file.acquireQuerySnapshot()),
         governor,
         scope,
         ScriptedCapacity.fit(
@@ -199,7 +202,7 @@ class ResultValidationTest {
   @Test
   void oneValidationAllocatesAtMostTheDocumentedConstant() throws Exception {
     try (PageFile file = PageFile.open(quietFile())) {
-      ReadSnapshot snapshot = file.acquireReadSnapshot();
+      PageFileSnapshot snapshot = file.acquireReadSnapshot();
       byte[] scratch = new byte[NativeFormat.PAGE_SIZE];
       AllocationBudget.assertAtMost(
           "one fingerprint validation", VALIDATION_BYTES, () -> snapshot.requireUnchanged(scratch));

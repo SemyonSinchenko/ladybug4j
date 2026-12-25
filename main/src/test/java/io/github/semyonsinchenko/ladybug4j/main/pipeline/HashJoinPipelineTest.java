@@ -22,7 +22,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
-import io.github.semyonsinchenko.ladybug4j.processor.SemiMasker;
+import io.github.semyonsinchenko.ladybug4j.processor.join.SemiMasker;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;

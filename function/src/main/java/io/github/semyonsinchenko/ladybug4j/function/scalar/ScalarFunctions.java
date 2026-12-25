@@ -43,6 +43,7 @@ public final class ScalarFunctions {
       case GREATER_THAN -> ComparisonDefinitions.greaterThanInt64(left, right);
       case GREATER_THAN_EQUALS -> ComparisonDefinitions.greaterThanEqualsInt64(left, right);
       case UNIMPLEMENTED,
+          PLUGIN,
           AND,
           NOT,
           IS_NOT_NULL,
@@ -214,6 +215,7 @@ public final class ScalarFunctions {
       case GREATER_THAN -> ComparisonDefinitions.greaterThanInt32(left, right);
       case GREATER_THAN_EQUALS -> ComparisonDefinitions.greaterThanEqualsInt32(left, right);
       case UNIMPLEMENTED,
+          PLUGIN,
           AND,
           NOT,
           IS_NOT_NULL,
@@ -385,6 +387,7 @@ public final class ScalarFunctions {
       case GREATER_THAN -> ComparisonDefinitions.greaterThanBool(left, right);
       case GREATER_THAN_EQUALS -> ComparisonDefinitions.greaterThanEqualsBool(left, right);
       case UNIMPLEMENTED,
+          PLUGIN,
           AND,
           NOT,
           IS_NOT_NULL,
@@ -560,6 +563,7 @@ public final class ScalarFunctions {
       case LESS_THAN -> ComparisonDefinitions.lessThanDouble(left, right);
       case LESS_THAN_EQUALS -> ComparisonDefinitions.lessThanEqualsDouble(left, right);
       case UNIMPLEMENTED,
+          PLUGIN,
           AND,
           NOT,
           IS_NOT_NULL,
@@ -731,6 +735,7 @@ public final class ScalarFunctions {
       case LESS_THAN -> ComparisonDefinitions.lessThanFloat(left, right);
       case LESS_THAN_EQUALS -> ComparisonDefinitions.lessThanEqualsFloat(left, right);
       case UNIMPLEMENTED,
+          PLUGIN,
           AND,
           NOT,
           OR,
@@ -921,6 +926,7 @@ public final class ScalarFunctions {
           ComparisonDefinitions.greaterThanEqualsInternalId(
               leftTableId, leftOffset, rightTableId, rightOffset);
       case UNIMPLEMENTED,
+          PLUGIN,
           AND,
           NOT,
           IS_NOT_NULL,
@@ -1120,6 +1126,7 @@ public final class ScalarFunctions {
           ComparisonDefinitions.greaterThanEqualsString(
               left.bytes(), 0, left.length(), right.bytes(), 0, right.length());
       case UNIMPLEMENTED,
+          PLUGIN,
           AND,
           NOT,
           IS_NOT_NULL,
@@ -1427,6 +1434,7 @@ public final class ScalarFunctions {
           case DIVIDE -> ArithmeticDefinitions.divide(left, right, errors);
           case MODULO -> ArithmeticDefinitions.modulo(left, right, errors);
           case UNIMPLEMENTED,
+              PLUGIN,
               EQUALS,
               NOT_EQUALS,
               LESS_THAN,

@@ -66,7 +66,7 @@ Every option value SHALL be checked before the JVM starts. An invalid value SHAL
 - **THEN** the command exits with status 2 naming the option or argument, pointing to `--max-memory` for memory sizing, and no JVM starts
 
 ### Requirement: Output formats
-`--output` SHALL select how `-c`/`-f` rows reach standard output: `table` (default) as aligned text with a header row and empty cells for nulls; `csv` as RFC 4180 CSV with a header row and empty fields for nulls; `json` as JSON Lines, one object per row keyed by column name with JSON `null` for nulls; `arrow` as one Arrow IPC stream.
+`--output` SHALL select how `-c`/`-f` rows reach standard output: `table` (default) as aligned text with a header row and empty cells for nulls; `csv` as RFC 4180 CSV with a header row and empty fields for nulls; `json` as JSON Lines, one object per row keyed by column name with JSON `null` for nulls; `arrow` as one Arrow IPC stream. Rows SHALL be written batch by batch as the result stream delivers them, without first reading the whole result. In `table` format the column widths SHALL come from the header and the first non-empty batch; a later wider value widens only its own line.
 
 #### Scenario: CSV and JSON output
 - **WHEN** a query whose result has a string with a comma and a quote, `INT64`, `DATE` and null values is run with `--output csv` and with `--output json`
@@ -79,6 +79,10 @@ Every option value SHALL be checked before the JVM starts. An invalid value SHAL
 #### Scenario: Empty result
 - **WHEN** a query returns no rows
 - **THEN** `table` and `csv` print only the header, `json` prints nothing, and `arrow` writes a stream with the schema and no batches
+
+#### Scenario: Output is written per batch
+- **WHEN** the table writer receives a first batch with short values and a second batch with a longer value in the same column
+- **THEN** the header and the first batch's lines are written before the second batch arrives, aligned to the first batch's widths, and the second batch's long value widens only its own line
 
 ### Requirement: Graph, timestamp, and interval values in text output
 The `table` and `csv` formats SHALL write node, relationship, path, and graph-list values, and timestamp and `INTERVAL` values at any depth, as python/embedding "Value text rendering" defines. `json` SHALL write a node or relationship as an object keyed by field name and a path as an object with keys `_NODES` and `_RELS` holding arrays of such objects, with `null` for null fields; `arrow` SHALL write the struct unchanged.

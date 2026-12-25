@@ -19,6 +19,8 @@ import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyEquality;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashTable;
+import io.github.semyonsinchenko.ladybug4j.processor.result.RowBuffer;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;

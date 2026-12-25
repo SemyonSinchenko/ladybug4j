@@ -274,54 +274,6 @@ val checkTypedData = tasks.register<Exec>("checkTypedData") {
     )
 }
 
-val checkDependencyEdges = tasks.register("checkDependencyEdges") {
-    group = "verification"
-    description = "Fails when a declared Gradle project dependency is outside the default-deny edge table."
-    doLast {
-        val edges = groovy.json.JsonSlurper().parse(file("main/src/test/resources/dependency-edges.json")) as Map<*, *>
-        @Suppress("UNCHECKED_CAST")
-        val allowed = edges["allowed"] as Map<String, List<String>>
-        @Suppress("UNCHECKED_CAST")
-        val buildSupport = edges["build-support-projects"] as List<String>
-        val offenders = mutableListOf<String>()
-        var declaredEdges = 0
-        for (project in allprojects) {
-            if (project == rootProject) {
-                continue
-            }
-            val name = project.name
-            if (name in buildSupport) {
-                continue
-            }
-            if (!allowed.containsKey(name)) {
-                offenders += "project :$name is not classified in the dependency edge table"
-                continue
-            }
-            for (configuration in project.configurations) {
-                for (dependency in configuration.dependencies.withType(ProjectDependency::class.java)) {
-                    val target = dependency.path.removePrefix(":")
-                    // java-test-fixtures makes a project's fixtures depend on its own main output;
-                    // that is not a cross-layer edge.
-                    if (target == name) {
-                        continue
-                    }
-                    declaredEdges++
-                    if (target !in (allowed[name] ?: emptyList())) {
-                        offenders += ":$name -> :$target is not an allowed runtime edge"
-                    }
-                }
-            }
-        }
-        if (offenders.isNotEmpty()) {
-            throw GradleException(
-                "dependency-direction violations (see main/src/test/resources/dependency-edges.json):\n  " +
-                    offenders.joinToString("\n  ")
-            )
-        }
-        logger.lifecycle("checked $declaredEdges project dependency edges against the default-deny table")
-    }
-}
-
 // Semantic-module tests read native
 // fixtures only as listed exceptions with their open-question categories, and main tests only as
 // listed readers with their permanent-suite area or storage reason.
@@ -797,7 +749,6 @@ tasks.named("check") {
         checkMidScaleFixture,
         checkDatasetManifest,
         checkTypedData,
-        checkDependencyEdges,
         checkSemanticFixtureReaders,
         ":main:checkRuntimeDependencies",
         ":benchmark:compatibilityFixtures",

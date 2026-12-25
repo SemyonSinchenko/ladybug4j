@@ -13,9 +13,9 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassContext;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.CorrelatedScans;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
@@ -165,7 +165,7 @@ class OptionalMatchOptimizerTest {
                 .expression();
     LogicalOperator scan = new ExpressionsScan(List.of(a.internalId()));
     assertThrows(PlannerInvariantException.class, () -> CorrelatedScans.link(scan));
-    OptimizerPass solver = pass("CorrelatedSubqueryUnnestSolver");
+    OptimizerRule solver = pass("CorrelatedSubqueryUnnestSolver");
     BoundRegularQuery statement =
         bind("MATCH (a:Person) OPTIONAL MATCH (a)-[:knows]->(b:Person) RETURN a.ID, b.ID");
     PassContext context = PassContext.create(statement, Optional.empty(), 0);
@@ -356,11 +356,12 @@ class OptionalMatchOptimizerTest {
     return result;
   }
 
-  private static OptimizerPass pass(String name) {
-    return PassSequence.nativeOrder().passes().stream()
-        .filter(pass -> pass.nativeName().equals(name))
+  private static OptimizerRule pass(String name) {
+    return PassSequence.nativeOrder().steps().stream()
+        .filter(pass -> pass.name().equals(name))
         .findFirst()
-        .orElseThrow();
+        .orElseThrow()
+        .rule();
   }
 
   @Test
@@ -464,16 +465,17 @@ class OptionalMatchOptimizerTest {
    */
   @Test
   void everyPassPreservesResultsOnOptionalPlans() {
-    List<OptimizerPass> passes = PassSequence.nativeOrder().passes();
-    OptimizerPass factorization =
+    List<OptimizerRule> passes =
+        PassSequence.nativeOrder().steps().stream().map(PassSequence.Step::rule).toList();
+    OptimizerRule factorization =
         passes.stream()
-            .filter(pass -> pass.nativeName().equals("FactorizationRewriter"))
+            .filter(pass -> pass.name().equals("FactorizationRewriter"))
             .findFirst()
             .orElseThrow();
     for (String query : AUDITED) {
       BoundRegularQuery statement = bind(query);
       for (int last = 2; last < passes.size(); last++) {
-        List<OptimizerPass> prefix = new ArrayList<>(passes.subList(0, last + 1));
+        List<OptimizerRule> prefix = new ArrayList<>(passes.subList(0, last + 1));
         if (!prefix.contains(factorization)) {
           prefix.add(factorization);
         }
@@ -481,7 +483,7 @@ class OptionalMatchOptimizerTest {
             Optimizer.optimize(
                     statement, Optional.empty(), TestStatistics.SNAPSHOT, PassSequence.of(prefix))
                 .plan();
-        assertSameResults(statement, plan, query + " through " + passes.get(last).nativeName());
+        assertSameResults(statement, plan, query + " through " + passes.get(last).name());
       }
       for (long seed = 1; seed <= 4; seed++) {
         InMemoryGraph graph =

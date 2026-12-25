@@ -20,8 +20,7 @@ Native source directories are `ladybug/src/<layer>` (implementation) and
 | `:function` | runtime layer | native `src/function`; native `extension` maps partly here |
 | `:planner` | runtime layer | native `src/planner` |
 | `:optimizer` | runtime layer | native `src/optimizer` |
-| `:storage` | runtime layer | native `src/storage` |
-| `:transaction` | runtime layer | native `src/transaction` |
+| `:storage` | runtime layer | native `src/storage`; package `storage.transaction` is native `src/transaction` |
 | `:expression` | runtime layer | native `src/expression_evaluator` (renamed by the roadmap) |
 | `:processor` | runtime layer | native `src/processor` |
 | `:graph` | runtime layer | native `src/graph` |
@@ -64,8 +63,8 @@ participates in; an empty set records a contract with no state.
 ## 4. Intentional dependency divergences from native header cycles
 
 Native headers are heavily cyclic; the Java contract graph is acyclic by design
-(default-deny table in `main/src/test/resources/dependency-edges.json`, enforced on
-both Gradle dependencies and compiled bytecode):
+(the `requires` lines of each module's `module-info.java`, enforced by the compiler; the
+package rules JPMS cannot express are checked over compiled bytecode by `DependencyScanner`):
 
 1. `common` depends on nothing; every identity, vector, and metadata vocabulary lives there.
 2. `codegen` is a leaf beside `processor`: it may depend only on `common`, `function`,
@@ -97,6 +96,7 @@ native counterpart to claim.
 
 | Contract area | Native implementation root | Native public-header root |
 |---|---|---|
+| `api` | — (JVM-specific; the public Java API, a facade over `main`) | — (JVM-specific; native `src/include/main` and `src/include/c_api` are the closest surface) |
 | `binder` | `src/binder` | `src/include/binder` |
 | `catalog` | `src/catalog`; extension contracts also use `src/extension` | `src/include/catalog`; extension contracts also use `src/include/storage/storage_extension.h` |
 | `codegen` | — (JVM-specific) | — (JVM-specific) |
@@ -112,7 +112,7 @@ native counterpart to claim.
 | `python` | native repository-root `tools/python_api` | — (no native public-header layer) |
 | `storage` | `src/storage` | `src/include/storage` |
 | `tools` | native repository-root `tools` | — (no native public-header layer) |
-| `transaction` | `src/transaction` | `src/include/transaction` |
+| `transaction` | `src/transaction` (Java package `storage.transaction`) | `src/include/transaction` |
 
 | Diagnostic ID | Java contract | Specific native `v0.22.1` counterpart | Notes |
 |---|---|---|---|
@@ -130,6 +130,9 @@ native counterpart to claim.
 | `LBJ-binder-bound-value` | `binder.BoundValue` | `src/include/common/types/value/value.h` (`Value` of a literal) | typed constants without executable strings |
 | `LBJ-binder-parameter-values` | `binder.ParameterValues` | `parameterMap` of `src/include/main/prepared_statement.h` | parameter values of one bind or execution |
 | `LBJ-binder-parameter-signature` | `binder.ParameterSignature` | `canReuseCachedPlanWith` in `src/include/main/prepared_statement.h` | parameter names with their supplied types, the plan reuse key |
+| `LBJ-binder-table-function` | `binder.spi.TableFunction` | `src/include/function/table/table_function.h` (catalog functions of `src/function/table/`) | a table function CALL binds, computed at binding |
+| `LBJ-binder-table-function-call` | `binder.spi.TableFunctionCall` | `src/binder/bind/read/bind_in_query_call.cpp` | one CALL's arguments, catalog and value encoding |
+| `LBJ-binder-table-function-registry` | `binder.TableFunctionRegistry` | JVM-specific | built-in and plugin table functions by name |
 | `LBJ-binder-exception` | `binder.BinderException` | `src/include/common/exception/binder.h` | exact native message plus span |
 | `LBJ-binder-constant-evaluator` | `binder.ConstantEvaluator` | `src/binder/expression_binder.cpp` | caller-supplied folding of list constants (`foldExpression`) |
 | `LBJ-binder-constant-folder` | `binder.ConstantFolder` | `src/binder/expression_binder.cpp` | bind-time folding of scalar constants (`foldExpression`); also evaluates a literal cast to a property's type for a zone-map hint |
@@ -307,6 +310,12 @@ native counterpart to claim.
 | `LBJ-function-null-rule` | `function.NullRule` | JVM function metadata (native `needToHandleNulls` and null-operator semantics) | result nullability rule |
 | `LBJ-function-overload` | `function.FunctionOverload` | `src/include/function/function.h` (`ScalarFunction`), `src/include/function/aggregate_function.h` | one overload with semantic, effect, and code-generation metadata |
 | `LBJ-function-registry` | `function.FunctionRegistry` | `src/function/function_collection.cpp` | benchmark built-ins plus the native name list |
+| `LBJ-function-library` | `function.spi.FunctionLibrary` | JVM-specific (native registers built-ins in `src/function/built_in_function_utils.cpp`) | a named, versioned set of function descriptors; built-ins first, plugins after |
+| `LBJ-function-built-in-functions` | `function.BuiltInFunctions` | `src/function/built_in_function_utils.cpp` | the built-in functions as the first library |
+| `LBJ-function-scalar-definition` | `function.spi.ScalarDefinition` | JVM-specific | a plugin overload's per-value definition, a method handle over primitive carriers |
+| `LBJ-function-aggregate-definition` | `function.spi.AggregateDefinition` | JVM-specific (native `AggregateFunction` initialize/update/combine/finalize of `src/include/function/aggregate_function.h`) | a plugin aggregate's state definitions over a fixed-width state |
+| `LBJ-function-plugin-handles` | `function.PluginHandles` | JVM-specific | plugin values as long bits in the vector layouts |
+| `LBJ-function-implementation` | `function.FunctionImplementation` | JVM-specific | a built-in scalar implementation or a plugin definition |
 | `LBJ-function-scalar-functions` | `function.scalar.ScalarFunctions` | `src/include/function/comparison/comparison_functions.h`, `src/include/function/boolean/boolean_functions.h`, `src/include/function/string/functions/contains_function.h` | per-value benchmark semantics |
 | `LBJ-function-scalar-implementation` | `function.ScalarImplementation` | JVM function metadata | per-value implementation identity |
 | `LBJ-function-side-effect` | `function.SideEffect` | JVM function metadata | observable side effects |
@@ -364,22 +373,41 @@ native counterpart to claim.
 | `LBJ-graph-path-enumerator` | `graph.PathEnumerator` | `PathsOutputWriter::dfsSlow` in `src/function/gds/output_writer.cpp`, parent records of `src/function/gds/bfs_graph.cpp` | path enumeration with native output checks and deterministic ACYCLIC self-loop handling |
 | `LBJ-graph-edge-step-factory` | `graph.EdgeStepFactory` | edge-compute hook of `src/function/gds/rec_joins.cpp` | one predicate edge step per relationship step |
 | `LBJ-graph-multiplicity-overflow` | `graph.MultiplicityOverflow` | `src/include/function/gds/gds_frontier.h`, `src/include/function/gds/frontier_morsel.h`, `src/include/function/gds/gds_utils.h` | used by variable-length patterns |
+| `LBJ-api-connection` | `api.Connection` | JVM-specific (native `src/include/main/connection.h` is the closest surface) | public Java connection facade |
+| `LBJ-api-database` | `api.Database` | JVM-specific (native `src/include/main/database.h` is the closest surface) | public Java database facade with startup validation |
+| `LBJ-api-database-options` | `api.DatabaseOptions` | JVM-specific (native `src/include/main/db_config.h` is the closest surface) | string-keyed open options checked by the client's option code |
+| `LBJ-api-prepared-statement` | `api.PreparedStatement` | JVM-specific (native `src/include/main/prepared_statement.h` is the closest surface) | public Java prepared statement facade |
+| `LBJ-api-query-parameters` | `api.QueryParameters` | JVM-specific | public Java parameter values over the engine's typed values |
+| `LBJ-api-query-result` | `api.QueryResult` | JVM-specific (native `src/include/main/query_result.h` is the closest surface) | column names and types, one Arrow reader over the C stream export |
 | `LBJ-main-arrow-export` | `main.client.ArrowExport` | `ArrowConverter` in `src/include/common/arrow/arrow_converter.h`; `QueryResult::getArrowSchema`/`getNextArrowChunk` in `src/include/main/query_result.h` | A0 Arrow C stream export of results and session tables; views of result buffers, BOOL as one counted interop copy |
 | `LBJ-main-arrow-export-type` | `main.client.ArrowExportType` | `ArrowConverter` in `src/include/common/arrow/arrow_converter.h` | deferred: Arrow export of logical types without a mapping |
-| `LBJ-main-client-error-codes` | `main.client.ClientErrorCodes` | JVM-specific (native `c_api` is the closest surface) | stable codes of the client facade's own errors |
-| `LBJ-main-client-exception` | `main.client.ClientException` | JVM-specific (native `c_api` is the closest surface) | the only exception crossing the client boundary |
+| `LBJ-main-client-error-codes` | `api.ClientErrorCodes` | JVM-specific (native `c_api` is the closest surface) | stable codes of the client facade's own errors |
+| `LBJ-main-client-exception` | `api.ClientException` | JVM-specific (native `c_api` is the closest surface) | the only exception crossing the client boundary |
 | `LBJ-main-client-parameters` | `main.client.ClientParameters` | parameter binding of `src/include/c_api/lbug.h` prepared statements | parameter-set handles with typed setters, consumed by prepare |
 | `LBJ-main-client-parameter-types` | `main.client.ClientParameterTypes` | the other `lbug_prepared_statement_bind_*` value types of `src/include/c_api/lbug.h` | deferred: parameter value types without a setter (UINT128, INTERVAL, UUID, BLOB, nested and graph values); BOOL, the integer types, INT128, decimal and floating types, DATE, the five timestamp types and STRING have one |
 | `LBJ-main-client-session` | `main.client.ClientSession` | `src/include/c_api/lbug.h` | primitive-in facade for in-process foreign callers |
 | `LBJ-main-connection` | `main.Connection` | `src/include/main/connection.h` | per-session API |
 | `LBJ-main-database` | `main.Database` | `src/include/main/database.h` | opened read-only database entry |
 | `LBJ-main-database-options` | `main.DatabaseOptions` | `src/include/main/db_config.h` | execution limits and per-query memory limit |
+| `LBJ-main-result-formats` | `main.ResultFormats` | JVM-specific | a database's registered result formats, `arrow` first |
+| `LBJ-main-native-storage-provider` | `main.NativeStorageProvider` | `src/main/database.cpp` storage open | the built-in native provider; `main.NativeStorage` is its handle |
+| `LBJ-main-storage-providers` | `main.StorageProviders` | JVM-specific | a database's registered storage providers, `native` first and selected by default |
+| `LBJ-main-byte-sources` | `main.ByteSources` | JVM-specific | a database's registered byte sources, `file` first; resolves a location to the source of its scheme |
+| `LBJ-main-function-libraries` | `main.FunctionLibraries` | JVM-specific | a database's plugin function libraries and table functions and the registries they make |
 | `LBJ-main-temporal-adjacency-options` | `main.TemporalAdjacencyOptions` | JVM-specific (no native counterpart) | temporal adjacency OFF, AUTO or EAGER with a table.property list validated and built at open (change 149) |
 | `LBJ-main-ddl-execution` | `main.DdlExecution` | DDL surface of `src/main` | deferred: DDL placeholder |
 | `LBJ-main-planner-statistics-collector` | `main.PlannerStatisticsCollector` | `getPlannerStats`/`buildPlannerTableStats` in `src/planner/join_order/cardinality_estimator.cpp` and `src/storage/stats/planner_stats.cpp` | storage statistics to optimizer snapshot, cached per handle |
 | `LBJ-main-launcher` | `main.Launcher` | JVM-specific (native `c_api` is the closest surface) | CLI entry: version, support matrix, startup validation, F0 inspect, W0 wal inspect |
 | `LBJ-storage-pending-artifacts` | `storage.PendingWalArtifacts` | `src/storage/wal/wal_replayer.cpp` open boundary and `StorageUtils` path helpers | pending active/frozen WAL and shadow refusal at page-file open and at read-snapshot acquisition |
-| `LBJ-storage-read-snapshot` | `storage.ReadSnapshot` | JVM-specific: no native counterpart (native reads run inside a transaction) | proof of one pending-artifact check per read, required by node and relationship scans, degree/count helpers, and index-store open |
+| `LBJ-storage-read-snapshot` | `storage.spi.ReadSnapshot` | JVM-specific: no native counterpart (native reads run inside a transaction) | one read of a storage provider, required by node and relationship scans, degree/count helpers, and index lookups |
+| `LBJ-storage-page-file-snapshot` | `storage.PageFileSnapshot` | JVM-specific | the native provider's read: proof of one pending-artifact check per read, required by native scans and index-store open |
+| `LBJ-storage-provider` | `storage.spi.StorageProvider` | JVM-specific (native has one storage format) | the storage-provider extension interface; `main.NativeStorageProvider` is the built-in (change 017) |
+| `LBJ-storage-handle` | `storage.spi.StorageHandle` | `src/include/storage/storage_manager.h` | one opened database's catalog, tables and reads |
+| `LBJ-storage-byte-source-provider` | `storage.spi.ByteSourceProvider` | `src/include/common/file_system/virtual_file_system.h` (file systems by path prefix) | where a location's bytes live, by URI scheme: version, existence, open |
+| `LBJ-storage-byte-source` | `storage.spi.ByteSource` | `src/include/common/file_system/file_info.h` | one storage object opened read-only: size, positioned reads, optional shared lock |
+| `LBJ-storage-source-version` | `storage.spi.SourceVersion` | JVM-specific | an object's identity, size and modification time as its byte source reports them |
+| `LBJ-storage-local-files` | `storage.LocalFiles` | `src/common/file_system/local_file_system.cpp` | the built-in `file` byte source over `NativeFile` |
+| `LBJ-storage-context` | `storage.spi.StorageContext` | JVM-specific | memory manager, derived governors and scope lent to a provider |
 | `LBJ-storage-database-changed` | `storage.CheckpointFingerprint` | JVM-specific: native read-only processes take no main-file lock (`storage_manager.cpp` `initDataFileHandle`); checkpoints rewrite the main file (`checkpointer.cpp`) | open-time fingerprint of the main file (identity, size, modification time, header page), validated at snapshot acquisition, before root batch and end-of-stream publication, and before lazily built indexes and statistics publish; first mismatch marks the database stale |
 | `LBJ-main-prepared-statement` | `main.PreparedStatement` | `src/include/main/prepared_statement.h` | prepared statement |
 | `LBJ-main-query-parameters` | `main.QueryParameters` | the `std::unordered_map<std::string, std::unique_ptr<Value>>` of `Connection::executeWithParams` in `src/include/main/connection.h` | typed parameter values by name |
@@ -388,7 +416,6 @@ native counterpart to claim.
 | `LBJ-main-support-matrix` | `main.SupportMatrix` | JVM-specific (no native counterpart) | deterministic registry-to-JSON serialization |
 | `LBJ-main-support-registry` | `main.LadybugSupportRegistry` | JVM-specific (no native counterpart) | composition root of the support registry |
 | `LBJ-main-write-path` | `main.WritePath` | write surface of `src/main`/`src/include/main/connection.h` | deferred: API write placeholder |
-| `LBJ-optimizer-pass` | `optimizer.OptimizerPass` | pass surface of `src/include/optimizer` (one `*_optimizer.h` per pass) | one native pass or Ladybug4j step |
 | `LBJ-optimizer-pass-remove-factorization-rewriter` | `optimizer.pass.RemoveFactorizationRewriter` | `src/optimizer/remove_factorization_rewriter.cpp` | implemented: flatten strip |
 | `LBJ-optimizer-pass-correlated-subquery-unnest-solver` | `optimizer.pass.CorrelatedSubqueryUnnestSolver` | `src/optimizer/correlated_subquery_unnest_solver.cpp` | build-depends-on-probe SIP for correlated optional legs and subqueries |
 | `LBJ-optimizer-pass-remove-unnecessary-join-optimizer` | `optimizer.pass.RemoveUnnecessaryJoinOptimizer` | `src/optimizer/remove_unnecessary_join_optimizer.cpp` | implemented: bare-scan join sides dropped |
@@ -412,8 +439,9 @@ native counterpart to claim.
 | `LBJ-optimizer-optimizer` | `optimizer.Optimizer` | `Optimizer::optimize` in `src/optimizer/optimizer.cpp`; join-order choice in `src/planner/plan/plan_join_order.cpp` | cost-based join order, then the native passes |
 | `LBJ-optimizer-pass-context` | `optimizer.PassContext` | JVM-specific (native passes share the client context) | per-optimization statement, statistics, estimator, and reasons |
 | `LBJ-optimizer-trace` | `optimizer.OptimizerTrace` | JVM-specific (native passes report nothing) | deterministic per-pass trace |
-| `LBJ-optimizer-rule` | `optimizer.OptimizerRule` | JVM-specific (native has no rule plugins) | public rule interface placed at pass anchors (change 161) |
-| `LBJ-optimizer-rule-context` | `optimizer.RuleContext` | JVM-specific | read-only rule inputs: statement, statistics, reasons |
+| `LBJ-optimizer-rule` | `optimizer.spi.OptimizerRule` | pass surface of `src/include/optimizer` (one `*_optimizer.h` per pass); native has no rule plugins | the one optimizer step interface: every default-sequence pass, built-in rule and plugin rule implements it (changes 161, 016) |
+| `LBJ-optimizer-rule-context` | `optimizer.spi.RuleContext` | JVM-specific | read-only rule inputs: statement, statistics and their state, the planning estimator, reasons |
+| `LBJ-optimizer-statistics-provider` | `optimizer.spi.StatisticsProvider` | JVM-specific | planner statistics a storage handle may provide (change 017) |
 | `LBJ-optimizer-rules` | `optimizer.OptimizerRules` | JVM-specific | per-database built-in rules (on by default unless switched off, or off unless switched on) and user rules, validated at open |
 | `LBJ-optimizer-rule-time-respecting-ordered-steps` | `optimizer.TimeRespectingOrderedSteps` | JVM-specific (change 150.1 mechanism D) | opt-in rule marking ordered steps |
 | `LBJ-optimizer-rule-generated-top-k` | `optimizer.GeneratedTopK` | JVM-specific (change 136) | opt-in rule marking top-k order-bys for the generated top-k stage |
@@ -421,12 +449,12 @@ native counterpart to claim.
 | `LBJ-optimizer-rule-count-extend-trees` | `optimizer.CountExtendTrees` | JVM-specific (change 013-3; native counts linear chains only) | opt-in rule counting a keyless `COUNT(*)` over a tree of extensions as a `COUNT_EXTEND_CHAIN` of tree hops |
 | `LBJ-optimizer-rule-adaptive-conjunct-order` | `optimizer.AdaptiveConjunctOrder` | JVM-specific (change 013-4; native evaluates filters in plan order) | opt-in rule marking runs of adjacent error-free filters, evaluated by `processor.AdaptiveFilter` in an observed order |
 | `LBJ-optimizer-rule-unique-keys-by-multiplicity` | `optimizer.UniqueKeysByMultiplicity` | JVM-specific (change 050; native `JoinNodeIDUniquenessAnalyzer` proves uniqueness only from scans) | default step (before `FactorizationRewriter`) marking hash joins whose node-ID build key is unique through a relationship declared `ONE` on its bound side; `planner.OperatorSchemas.hashJoin` keeps their probe key unflat and puts every build column in its group |
-| `LBJ-optimizer-rule-batch-flat-matches` | `optimizer.BatchFlatMatches` | JVM-specific (change 043; native emits one match of a flat probe tuple per batch) | opt-in rule marking inner hash joins whose build keys may repeat; `planner.OperatorSchemas.hashJoin` puts their new build columns in one new unflat group and `processor.HashJoinProbe` fills it a batch of matches at a time |
-| `LBJ-optimizer-rule-distinct-recursive-walks` | `optimizer.DistinctRecursiveWalks` | JVM-specific (change 044; native emits one row per walk of a variable-length pattern) | opt-in rule marking plain walk `RECURSIVE_EXTEND`s whose consumers depend on the set of their rows only; `processor.RecursiveExtend` then emits each level entry once and runs the frontier without multiplicity |
-| `LBJ-optimizer-rule-weighted-recursive-walks` | `optimizer.WeightedRecursiveWalks` | JVM-specific (change 071, on by default since change 101; native emits one row per walk) | rule marking plain walk `RECURSIVE_EXTEND`s below operators that honour batch multiplicity; `processor.RecursiveExtend` stores each level entry once with its walk count and `FactorizedTableScan.weighted` emits runs of one count as batch multiplicity; a hash join on such a path over weighted walks gets `HashJoin.weightedBuild`, so `HashJoinBuild` stores each tuple once with an `INT64` weight in the table's state area (`HashTable.enableWeights`) and the flat-key `HashJoinProbe` emits it as each match's batch multiplicity |
-| `LBJ-optimizer-rule-degree-counts` | `optimizer.DegreeCounts` | JVM-specific (change 075; native decodes every neighbour) | opt-in rule attaching `DegreeCountCandidate` to an extension below an aggregate whose neighbour and relationship nothing reads; `processor.ScanRelTable` then emits one batch per bound node with its degree as multiplicity |
-| `LBJ-optimizer-rule-top-k-boundary-flatten` | `optimizer.TopKBoundaryFlatten` | JVM-specific (change 079, on by default since change 101; native checks the boundary in the top-k only) | rule marking the flatten of a top-k first key's group in its pipeline; `processor.Flatten` drops rows outside the worker's `TopKBoundary` offered by `processor.OrderBySink` |
-| `LBJ-optimizer-rule-spread-fan-out` | `optimizer.SpreadFanOut` | JVM-specific (change 084; native runs a one-seed fan-out on the worker that drew the seed) | opt-in rule wrapping the first extension of a primary-key seed in a spreading `ACCUMULATE` (`LogicalOperator.Accumulate.spreadRows`); `processor.FactorizedTableScan.spreading` hands its rows out in single-row slices and reports no exact work |
+| `LBJ-optimizer-rule-batch-flat-matches` | `optimizer.BatchFlatMatches` | JVM-specific (change 043; native emits one match of a flat probe tuple per batch) | opt-in rule marking inner hash joins whose build keys may repeat; `planner.OperatorSchemas.hashJoin` puts their new build columns in one new unflat group and `processor.join.HashJoinProbe` fills it a batch of matches at a time |
+| `LBJ-optimizer-rule-distinct-recursive-walks` | `optimizer.DistinctRecursiveWalks` | JVM-specific (change 044; native emits one row per walk of a variable-length pattern) | opt-in rule marking plain walk `RECURSIVE_EXTEND`s whose consumers depend on the set of their rows only; `processor.recursive.RecursiveExtend` then emits each level entry once and runs the frontier without multiplicity |
+| `LBJ-optimizer-rule-weighted-recursive-walks` | `optimizer.WeightedRecursiveWalks` | JVM-specific (change 071, on by default since change 101; native emits one row per walk) | rule marking plain walk `RECURSIVE_EXTEND`s below operators that honour batch multiplicity; `processor.recursive.RecursiveExtend` stores each level entry once with its walk count and `FactorizedTableScan.weighted` emits runs of one count as batch multiplicity; a hash join on such a path over weighted walks gets `HashJoin.weightedBuild`, so `HashJoinBuild` stores each tuple once with an `INT64` weight in the table's state area (`HashTable.enableWeights`) and the flat-key `HashJoinProbe` emits it as each match's batch multiplicity |
+| `LBJ-optimizer-rule-degree-counts` | `optimizer.DegreeCounts` | JVM-specific (change 075; native decodes every neighbour) | opt-in rule attaching `DegreeCountCandidate` to an extension below an aggregate whose neighbour and relationship nothing reads; `processor.scan.ScanRelTable` then emits one batch per bound node with its degree as multiplicity |
+| `LBJ-optimizer-rule-top-k-boundary-flatten` | `optimizer.TopKBoundaryFlatten` | JVM-specific (change 079, on by default since change 101; native checks the boundary in the top-k only) | rule marking the flatten of a top-k first key's group in its pipeline; `processor.Flatten` drops rows outside the worker's `TopKBoundary` offered by `processor.sort.OrderBySink` |
+| `LBJ-optimizer-rule-spread-fan-out` | `optimizer.SpreadFanOut` | JVM-specific (change 084; native runs a one-seed fan-out on the worker that drew the seed) | opt-in rule wrapping the first extension of a primary-key seed in a spreading `ACCUMULATE` (`LogicalOperator.Accumulate.spreadRows`); `processor.accumulate.FactorizedTableScan.spreading` hands its rows out in single-row slices and reports no exact work |
 | `LBJ-optimizer-rule-batch-and-byte-join-cost` | `optimizer.BatchAndByteJoinCost` | JVM-specific (change 111; native costs join order by a sum of cardinalities) | opt-in rule before `JoinOrder` that makes `OptimizerRules.sequence()` replace the join-order step with one costing candidates through `BatchByteCostModel` (estimated batches, rows and hash-table bytes over `CardinalityEstimator.rows`, the final-mode rows twin); the rule's own pass changes no plan; final-plan estimates stay native's |
 | `LBJ-optimizer-rule-semi-masked-join-cost` | `optimizer.SemiMaskedJoinCost` | JVM-specific (change 128; native costs a semi-masked probe in full during join order) | opt-in rule before `JoinOrder` that makes `OptimizerRules.sequence()` replace the join-order step with one costing candidates through `SemiMaskedNativeCostModel`; `BatchAndByteJoinCost` takes precedence when both run; the rule's own pass changes no plan; final-plan estimates stay native's |
 | `LBJ-optimizer-rule-not-null-and-inequality-shares` | `optimizer.NotNullAndInequalityShares` | JVM-specific (change 127; native gives any non-equality predicate 0.1) | opt-in rule before `JoinOrder` that makes `OptimizerRules.sequence()` give the join-order step an estimator (`CardinalityEstimator.withCorrections`) in which `IS NOT NULL` keeps 0.9 and `<>` one minus one over the distinct count, under whichever cost model runs; correlated-domain rectification and final-plan estimates stay native's; the rule's own pass changes no plan |
@@ -527,12 +555,12 @@ native counterpart to claim.
 | `LBJ-planner-sip-info` | `planner.SipInfo` | `SIPInfo` in `src/include/planner/operator/sip/side_way_info_passing.h` | hash-join and intersect SIP |
 | `LBJ-planner-subgraph-plan-retention` | `planner.SubgraphPlanRetention` | `src/include/planner/subplans_table.h` | retention boundary |
 | `LBJ-planner-unsupported-plans` | `planner.UnsupportedPlans` | `src/planner/plan` clause planners | deferred: the optional-match primary-key lookup leg, grouped reachable counts, table functions, DDL, writes, path masks, recursive and GDS mask targets, forced SIP, secondary index scans |
-| `LBJ-processor-accumulate-factorized` | `processor.FactorizedAccumulate` | `src/processor/map/map_accumulate.cpp` (unflat-column `FactorizedTable`) | deferred: accumulate with unflat payloads |
-| `LBJ-processor-aggregate` | `processor.Aggregate` | `src/processor/operator/aggregate`, `src/processor/map/map_aggregate.cpp` | hash and simple aggregate sinks with finalize folded into shared state, and their result scans; the scan merges one partition's runs per morsel |
-| `LBJ-processor-count-rel-table` | `processor.CountRelTable` | `src/processor/operator/scan/count_rel_table.cpp` | deferred to stage 22 |
-| `LBJ-processor-cross-product` | `processor.CrossProduct` | `src/processor/operator/cross_product.cpp`, `src/processor/map/map_cross_product.cpp` | build collected once, read back whole per probe batch |
-| `LBJ-processor-distinct` | `processor.Distinct` | `src/processor/map/map_distinct.cpp`, `createDistinctHashAggregate` in `src/processor/map/map_aggregate.cpp` | a hash-aggregate sink over the distinct keys without aggregates and its result scan; a pushed-down limit caps each worker's directory entries and stops its pull early |
-| `LBJ-processor-dummy-scan` | `processor.DummyScan` | `src/processor/map/map_dummy_scan.cpp` | one-row source |
+| `LBJ-processor-accumulate-factorized` | `processor.accumulate.FactorizedAccumulate` | `src/processor/map/map_accumulate.cpp` (unflat-column `FactorizedTable`) | deferred: accumulate with unflat payloads |
+| `LBJ-processor-aggregate` | `processor.aggregate.Aggregate` | `src/processor/operator/aggregate`, `src/processor/map/map_aggregate.cpp` | hash and simple aggregate sinks with finalize folded into shared state, and their result scans; the scan merges one partition's runs per morsel |
+| `LBJ-processor-count-rel-table` | `processor.recursive.CountRelTable` | `src/processor/operator/scan/count_rel_table.cpp` | deferred to stage 22 |
+| `LBJ-processor-cross-product` | `processor.join.CrossProduct` | `src/processor/operator/cross_product.cpp`, `src/processor/map/map_cross_product.cpp` | build collected once, read back whole per probe batch |
+| `LBJ-processor-distinct` | `processor.aggregate.Distinct` | `src/processor/map/map_distinct.cpp`, `createDistinctHashAggregate` in `src/processor/map/map_aggregate.cpp` | a hash-aggregate sink over the distinct keys without aggregates and its result scan; a pushed-down limit caps each worker's directory entries and stops its pull early |
+| `LBJ-processor-dummy-scan` | `processor.scan.DummyScan` | `src/processor/map/map_dummy_scan.cpp` | one-row source |
 | `LBJ-processor-table-function-call` | `processor.TableFunctionCall` | `src/processor/operator/table_function_call.cpp` | source of bound table function rows |
 | `LBJ-processor-empty-result` | `processor.EmptyResult` | `src/processor/operator/empty_result.cpp` | empty source |
 | `LBJ-processor-execution-context` | `processor.ExecutionContext` | `src/include/processor/execution_context.h` | one execution's snapshot, memory, shared states, first error, cancellation |
@@ -542,20 +570,20 @@ native counterpart to claim.
 | `LBJ-processor-expression-mapper` | `processor.ExpressionMapper` | `src/processor/map/expression_mapper.cpp` | bound expressions to evaluator descriptions |
 | `LBJ-processor-constant-expression-evaluator` | `processor.ConstantExpressionEvaluator` | `src/expression_evaluator/expression_evaluator_utils.cpp` | one-shot constant evaluation for binder folding |
 | `LBJ-processor-expression-stage-region` | `processor.ExpressionStageRegion` | JVM-specific (no native counterpart) | generated-block region of adjacent filters and projections with its ordered steps |
-| `LBJ-processor-factorized-table-scan` | `processor.FactorizedTableScan` | `src/processor/operator/table_scan/ftable_scan_function.cpp` | accumulated-table scan source |
+| `LBJ-processor-factorized-table-scan` | `processor.accumulate.FactorizedTableScan` | `src/processor/operator/table_scan/ftable_scan_function.cpp` | accumulated-table scan source |
 | `LBJ-processor-filter` | `processor.Filter` | `src/processor/operator/filter.cpp` | in-place predicate filter |
 | `LBJ-processor-unwind` | `processor.Unwind` | `src/processor/operator/unwind.cpp` | one flat list per tuple into a new unflat chunk |
 | `LBJ-processor-flatten` | `processor.Flatten` | `src/processor/operator/flatten.cpp` | one position at a time, selection restored |
-| `LBJ-processor-hash-join` | `processor.HashJoin` | `src/processor/operator/hash_join` | inner, left, mark and count joins on node internal IDs: `HashJoinBuild` sink, `HashJoinProbe` over the shared `HashTable` (direct or chained); other keys deferred |
-| `LBJ-processor-hash-table` | `processor.HashTable` | `JoinHashTable` in `src/processor/operator/hash_join/join_hash_table.cpp`, `AggregateHashTable` in `src/processor/operator/aggregate/aggregate_hash_table.cpp`, `BaseHashTable` in `src/processor/result/base_hash_table.cpp` | one off-heap table partitioned by hash bits and merged per partition, Arrow-layout columns, 64-bit references, insert-or-find through a bounded worker directory whose resets keep appending into the same chunks, chain links only in join tables; native keeps one unpartitioned table per operator |
-| `LBJ-processor-intersect` | `processor.Intersect` | `src/processor/operator/intersect` | deferred |
+| `LBJ-processor-hash-join` | `processor.join.HashJoin` | `src/processor/operator/hash_join` | inner, left, mark and count joins on node internal IDs: `HashJoinBuild` sink, `HashJoinProbe` over the shared `HashTable` (direct or chained); other keys deferred |
+| `LBJ-processor-hash-table` | `processor.join.HashTable` | `JoinHashTable` in `src/processor/operator/hash_join/join_hash_table.cpp`, `AggregateHashTable` in `src/processor/operator/aggregate/aggregate_hash_table.cpp`, `BaseHashTable` in `src/processor/result/base_hash_table.cpp` | one off-heap table partitioned by hash bits and merged per partition, Arrow-layout columns, 64-bit references, insert-or-find through a bounded worker directory whose resets keep appending into the same chunks, chain links only in join tables; native keeps one unpartitioned table per operator |
+| `LBJ-processor-intersect` | `processor.join.Intersect` | `src/processor/operator/intersect` | deferred |
 | `LBJ-processor-limit` | `processor.Limit` | `src/processor/operator/limit.cpp` | shared-counter limit |
 | `LBJ-processor-multiplicity-reducer` | `processor.MultiplicityReducer` | `src/processor/operator/multiplicity_reducer.cpp` | re-emits multiplicity times |
 | `LBJ-processor-node-label-filter` | `processor.NodeLabelFilter` | `NodeLabelFiler` in `src/processor/operator/filter.cpp` | table-ID filter |
 | `LBJ-processor-operator-local-state` | `processor.OperatorLocalState` | `LocalState` in `src/include/processor/operator/physical_operator.h` | worker-local operator state |
 | `LBJ-processor-operator-profile` | `processor.OperatorProfile` | per-copy metrics of `src/include/common/profiler.h` | worker-local counters |
 | `LBJ-processor-operator-shared-state` | `processor.OperatorSharedState` | `SharedState` in `src/include/processor/operator/physical_operator.h` | execution-shared operator state |
-| `LBJ-processor-order-by` | `processor.OrderBy` | `src/processor/operator/order_by` | full sort (`ORDER_BY`, `ORDER_BY_SCAN`) and top-k (`TOP_K`, `TOP_K_SCAN`): `OrderBySink` worker runs of byte-comparable key records, radix sorted, merged by the single-threaded `OrderByScan`; native `ORDER_BY_MERGE` folded into the scan |
+| `LBJ-processor-order-by` | `processor.sort.OrderBy` | `src/processor/operator/order_by` | full sort (`ORDER_BY`, `ORDER_BY_SCAN`) and top-k (`TOP_K`, `TOP_K_SCAN`): `OrderBySink` worker runs of byte-comparable key records, radix sorted, merged by the single-threaded `OrderByScan`; native `ORDER_BY_MERGE` folded into the scan |
 | `LBJ-processor-physical-mapper` | `processor.PhysicalMapper` | `src/include/processor/plan_mapper.h`, `src/processor/map` | logical-to-physical mapping |
 | `LBJ-processor-physical-operator` | `processor.PhysicalOperator` | `src/include/processor/operator/physical_operator.h` | physical operator root |
 | `LBJ-processor-physical-operator-kind` | `processor.PhysicalOperatorKind` | named kinds across `src/include/processor/operator` | CSR expansion, index lookup, hash, aggregate, sort, storage access stay visible operators |
@@ -563,45 +591,52 @@ native counterpart to claim.
 | `LBJ-processor-physical-plan` | `processor.PhysicalPlan` | `src/include/processor/physical_plan.h` | mapped physical plan |
 | `LBJ-processor-pipeline` | `processor.Pipeline` | pipeline decomposition in `src/processor` | execution structure |
 | `LBJ-processor-region-stage` | `processor.RegionStage` | JVM-specific (no native counterpart) | replaces the operator instances of one bound expression-stage region |
-| `LBJ-processor-scan-predicate-kernel` | `processor.ScanPredicateStage` | JVM-specific (no native counterpart) | the generated kernel of one predicate stage of a node scan or an extend |
-| `LBJ-processor-predicate-scan` | `processor.PredicateScan` | JVM-specific (no native counterpart) | a node or relationship scan that lists its predicate stages for code generation |
+| `LBJ-processor-scan-predicate-kernel` | `processor.scan.ScanPredicateStage` | JVM-specific (no native counterpart) | the generated kernel of one predicate stage of a node scan or an extend |
+| `LBJ-processor-predicate-scan` | `processor.scan.PredicateScan` | JVM-specific (no native counterpart) | a node or relationship scan that lists its predicate stages for code generation |
 | `LBJ-processor-stage-bindings` | `processor.StageBindings` | JVM-specific (no native counterpart) | the region stages one execution uses |
 | `LBJ-processor-region-status-source` | `processor.RegionStatusSource` | JVM-specific (no native counterpart) | the live status, compile time, and queue wait of one adaptive region |
 | `LBJ-processor-operator-stage` | `processor.OperatorStage` | JVM-specific (no native counterpart) | the generated per-type row work of a hash, aggregate or top-k operator |
-| `LBJ-processor-key-hash-stage` | `processor.KeyHashStage` | JVM-specific (no native counterpart) | the generated key hashing of one key schema |
-| `LBJ-processor-key-hash-schema` | `processor.KeyHashSchema` | JVM-specific (no native counterpart) | the key schema of an operator that hashes keys per batch |
-| `LBJ-processor-aggregate-stage` | `processor.AggregateStage` | JVM-specific (no native counterpart) | the generated key and DISTINCT-argument hashing of one aggregate sink |
-| `LBJ-processor-aggregate-step` | `processor.AggregateStep` | JVM-specific (no native counterpart) | one aggregate of a sink as a generated update sees it |
+| `LBJ-processor-key-hash-stage` | `processor.aggregate.KeyHashStage` | JVM-specific (no native counterpart) | the generated key hashing of one key schema |
+| `LBJ-processor-key-hash-schema` | `processor.aggregate.KeyHashSchema` | JVM-specific (no native counterpart) | the key schema of an operator that hashes keys per batch |
+| `LBJ-processor-aggregate-stage` | `processor.aggregate.AggregateStage` | JVM-specific (no native counterpart) | the generated key and DISTINCT-argument hashing of one aggregate sink |
+| `LBJ-processor-aggregate-step` | `processor.aggregate.AggregateStep` | JVM-specific (no native counterpart) | one aggregate of a sink as a generated update sees it |
 | `LBJ-processor-operator-stage-binding` | `processor.OperatorStageBinding` | JVM-specific (no native counterpart) | the binding and adaptive trigger of one operator's generated stage |
 | `LBJ-processor-fused-update` | `processor.FusedUpdate` | JVM-specific (no native counterpart) | the generated update of an aggregate sink whose arguments the region feeding it computes in the update loop |
-| `LBJ-processor-top-k-stage` | `processor.TopKStage` | JVM-specific (no native counterpart) | the generated leading-key pre-filter and order-key encoding of one top-k sink |
-| `LBJ-processor-order-key-schema` | `processor.OrderKeySchema` | JVM-specific (no native counterpart) | the order-key schema of a top-k sink |
-| `LBJ-processor-pooled-result` | `processor.PooledResult` | JVM-specific (no native counterpart) | generation-guarded borrow handle of one pooled result slot; close discards published slots |
-| `LBJ-processor-primary-key-scan-node-table` | `processor.PrimaryKeyScanNodeTable` | `src/processor/operator/scan/primary_key_scan_node_table.cpp` | one-morsel primary-key lookup |
+| `LBJ-processor-top-k-stage` | `processor.sort.TopKStage` | JVM-specific (no native counterpart) | the generated leading-key pre-filter and order-key encoding of one top-k sink |
+| `LBJ-processor-order-key-schema` | `processor.sort.OrderKeySchema` | JVM-specific (no native counterpart) | the order-key schema of a top-k sink |
+| `LBJ-processor-pooled-result` | `processor.result.PooledResult` | JVM-specific (no native counterpart) | generation-guarded borrow handle of one pooled result slot; close discards published slots |
+| `LBJ-processor-stage-backend` | `processor.StageBackend` | JVM-specific (no native counterpart) | execution's one boundary to code generation; `StageBackend.INTERPRETER` prepares no stage, `codegen.CodegenBackend` implements it |
+| `LBJ-processor-primary-key-scan-node-table` | `processor.scan.PrimaryKeyScanNodeTable` | `src/processor/operator/scan/primary_key_scan_node_table.cpp` | one-morsel primary-key lookup |
 | `LBJ-processor-projection` | `processor.Projection` | `src/processor/operator/projection.cpp` | scalar projection |
-| `LBJ-processor-query-primary-key-lookup` | `processor.QueryPrimaryKeyLookup` | `src/processor/operator/query_primary_key_lookup.cpp`, `NodeTable::lookupPK` in `src/storage/table/node_table.cpp` | lookup join resolving internal IDs to offsets without an index probe |
+| `LBJ-processor-query-primary-key-lookup` | `processor.scan.QueryPrimaryKeyLookup` | `src/processor/operator/query_primary_key_lookup.cpp`, `NodeTable::lookupPK` in `src/storage/table/node_table.cpp` | lookup join resolving internal IDs to offsets without an index probe |
 | `LBJ-processor-query-processor` | `processor.QueryProcessor` | `src/processor/processor.cpp` | dependency-ordered pipeline execution |
 | `LBJ-processor-query-profile` | `processor.QueryProfile` | `src/include/common/profiler.h`, `src/common/metric.cpp` | execution profile |
-| `LBJ-processor-result-batch` | `processor.ResultBatch` | `src/include/processor/result/factorized_table.h` | one batch of flat result rows owning its buffers |
-| `LBJ-processor-result-collector` | `processor.ResultCollector` | `src/processor/operator/result_collector.cpp` | materializing sink |
-| `LBJ-processor-result-holder` | `processor.ResultHolder` | `src/include/main/query_result.h` | a result's CLIENT_RESULTS governor, RESULT scope, and tokens |
+| `LBJ-processor-result-batch` | `processor.result.ResultBatch` | `src/include/processor/result/factorized_table.h` | one batch of flat result rows owning its buffers |
+| `LBJ-processor-result-collector` | `processor.result.ResultCollector` | `src/processor/operator/result_collector.cpp` | materializing sink |
+| `LBJ-processor-result-holder` | `processor.result.ResultHolder` | `src/include/main/query_result.h` | a result's CLIENT_RESULTS governor, RESULT scope, and tokens |
 | `LBJ-processor-result-set` | `processor.ResultSet` | `src/include/processor/result/result_set.h` | groups chunks, multiplicities, factorization domains |
 | `LBJ-processor-result-set-descriptor` | `processor.ResultSetDescriptor` | `src/include/processor/result/result_set_descriptor.h` | one chunk per factorization group |
 | `LBJ-processor-result-set-pool` | `processor.ResultSetPool` | result-set reuse surface of `src/include/processor/result/result_set.h` | bounded result slots on the common chunk-pool slot protocol; no second owning hierarchy |
-| `LBJ-processor-result-stream` | `processor.ResultStream` | `src/include/main/query_result.h` | the forward-only stream of a running query's result batches |
-| `LBJ-processor-retained-chunks` | `processor.RetainedChunks` | none: native builds worker state per execution | a prepared statement's worker chunks kept between executions in the `DERIVED` pool (change 135.9) |
+| `LBJ-processor-result-stream` | `processor.result.ResultStream` | `src/include/main/query_result.h` | the forward-only stream of a running query's result batches |
+| `LBJ-processor-result-format` | `processor.spi.ResultFormat` | JVM-specific (native has one result format) | the result-format extension interface; `processor.result.ArrowResultFormat` is the built-in, plugins register through the database options (change 200) |
+| `LBJ-processor-result-writer` | `processor.spi.ResultWriter` | `FactorizedTable` append in `src/processor/operator/result_collector.cpp` | one root worker's writer of expanded row blocks |
+| `LBJ-processor-result-unit` | `processor.spi.ResultUnit` | JVM-specific | one handed-over output unit; `ResultBatch` is the Arrow format's |
+| `LBJ-processor-result-context` | `processor.spi.ResultContext` | JVM-specific | a writer's columns, vector capacity and memory leases |
+| `LBJ-processor-result-lease` | `processor.spi.ResultLease` | JVM-specific | result-memory bytes a plugin unit owns |
+| `LBJ-processor-arrow-result-format` | `processor.result.ArrowResultFormat` | `src/processor/operator/result_collector.cpp` | the built-in default format: Arrow result batches |
+| `LBJ-processor-retained-chunks` | `processor.result.RetainedChunks` | none: native builds worker state per execution | a prepared statement's worker chunks kept between executions in the `DERIVED` pool (change 135.9) |
 | `LBJ-processor-saved-selection` | `processor.SavedSelection` | `SelVectorOverWriter` in `src/include/processor/operator/filtering_operator.h` | worker-local saved selection form, domain, and positions; `ALL` saves in O(1), restored before the next pull |
-| `LBJ-processor-recursive-extend` | `processor.RecursiveExtend` | `src/processor/operator/recursive_extend.cpp` and `src/include/processor/operator/recursive_extend.h`; `VarLenJoinsAlgorithm` in `src/function/gds/variable_length_path.cpp` | implemented: iterative recursive extend, its factorized-table-scan probe, masks and profile |
-| `LBJ-processor-count-extend-chain` | `processor.CountExtendChain` | `src/processor/operator/scan/count_extend_chain.cpp` and `src/processor/map/map_count_extend_chain.cpp` | implemented: iterative backward path counts, parallel by from-table offsets |
-| `LBJ-processor-count-anti-edge-chain` | `processor.CountAntiEdgeChain` | `src/processor/operator/scan/count_anti_edge_chain.cpp` and `src/processor/map/map_count_anti_edge_chain.cpp` | implemented: T - S - A arithmetic, self-loops subtracted once |
-| `LBJ-processor-path-property-probe` | `processor.PathPropertyProbe` | `src/processor/operator/path_property_probe.cpp` and `src/processor/map/map_path_property_probe.cpp`; planned in `src/planner/plan/append_extend.cpp` | implemented: RECURSIVE_REL values of a tracking recursive extend, properties gathered from ID-keyed hash-join builds |
-| `LBJ-processor-scan-node-table` | `processor.ScanNodeTable` | `src/processor/operator/scan/scan_node_table.cpp` | node-group morsel scan with semi-mask skips |
-| `LBJ-processor-scan-rel-table` | `processor.ScanRelTable` | `src/processor/operator/scan/scan_rel_table.cpp` | CSR extend with semi-mask neighbor filter |
-| `LBJ-processor-secondary-index-scan` | `processor.SecondaryIndexScan` | `src/processor/operator/scan/primary_key_scan_node_table.cpp` | one-morsel secondary ART equality scan (change 129.3) |
-| `LBJ-processor-semi-masker` | `processor.SemiMasker` | `src/processor/operator/semi_masker.cpp` | node-key masks of node scans and extensions, merged at finalize; other key and target types deferred |
+| `LBJ-processor-recursive-extend` | `processor.recursive.RecursiveExtend` | `src/processor/operator/recursive_extend.cpp` and `src/include/processor/operator/recursive_extend.h`; `VarLenJoinsAlgorithm` in `src/function/gds/variable_length_path.cpp` | implemented: iterative recursive extend, its factorized-table-scan probe, masks and profile |
+| `LBJ-processor-count-extend-chain` | `processor.recursive.CountExtendChain` | `src/processor/operator/scan/count_extend_chain.cpp` and `src/processor/map/map_count_extend_chain.cpp` | implemented: iterative backward path counts, parallel by from-table offsets |
+| `LBJ-processor-count-anti-edge-chain` | `processor.recursive.CountAntiEdgeChain` | `src/processor/operator/scan/count_anti_edge_chain.cpp` and `src/processor/map/map_count_anti_edge_chain.cpp` | implemented: T - S - A arithmetic, self-loops subtracted once |
+| `LBJ-processor-path-property-probe` | `processor.recursive.PathPropertyProbe` | `src/processor/operator/path_property_probe.cpp` and `src/processor/map/map_path_property_probe.cpp`; planned in `src/planner/plan/append_extend.cpp` | implemented: RECURSIVE_REL values of a tracking recursive extend, properties gathered from ID-keyed hash-join builds |
+| `LBJ-processor-scan-node-table` | `processor.scan.ScanNodeTable` | `src/processor/operator/scan/scan_node_table.cpp` | node-group morsel scan with semi-mask skips |
+| `LBJ-processor-scan-rel-table` | `processor.scan.ScanRelTable` | `src/processor/operator/scan/scan_rel_table.cpp` | CSR extend with semi-mask neighbor filter |
+| `LBJ-processor-secondary-index-scan` | `processor.scan.SecondaryIndexScan` | `src/processor/operator/scan/primary_key_scan_node_table.cpp` | one-morsel secondary ART equality scan (change 129.3) |
+| `LBJ-processor-semi-masker` | `processor.join.SemiMasker` | `src/processor/operator/semi_masker.cpp` | node-key masks of node scans and extensions, merged at finalize; other key and target types deferred |
 | `LBJ-processor-sink` | `processor.Sink` | `src/include/processor/operator/sink.h` | pipeline-ending instance |
 | `LBJ-processor-skip` | `processor.Skip` | `src/processor/operator/skip.cpp` | shared-counter skip |
-| `LBJ-processor-storage-view` | `processor.StorageView` | storage manager and catalog of `src/include/storage` | tables and indexes a plan reads |
+| `LBJ-processor-storage-view` | `processor.scan.StorageView` | storage manager and catalog of `src/include/storage` | tables and indexes a plan reads |
 | `LBJ-processor-task` | `processor.Task` | `src/include/processor/processor_task.h` | one pipeline execution with bounded workers |
 | `LBJ-processor-task-scheduler` | `processor.TaskScheduler` | `src/include/common/task_system/task_scheduler.h` | fixed worker pool |
 | `LBJ-processor-worker-context` | `processor.WorkerContext` | per-thread state of `src/processor/processor_task.cpp` | worker scope, result set, profile |
@@ -650,9 +685,9 @@ native counterpart to claim.
 | `LBJ-storage-node-group` | `storage.NodeGroup` | `src/include/storage/table/node_group.h`, `src/storage/table/node_group.cpp` | morsel iteration over one node group's checkpointed chunked groups; CSR groups open through `CsrGroup` |
 | `LBJ-storage-node-group-collection` | `storage.NodeGroupCollection` | `src/include/storage/table/node_group_collection.h` | ID-ordered node groups validated against cardinality and file geometry |
 | `LBJ-storage-node-table` | `storage.NodeTable` | `src/include/storage/table/node_table.h`, `src/storage/table/node_table.cpp` | projected, visibility-aware node-column scans with full open-time geometry validation and the synthesized internal-ID column |
-| `LBJ-storage-node-table-scan` | `storage.NodeTableScan` | `src/include/processor/operator/scan_table/table_scan_state.h` | node-scan contract: native window batching whichever source serves it |
-| `LBJ-storage-rel-table-source` | `storage.RelTableSource` | `src/include/storage/table/rel_table.h` | relationship-table read contract of the extend operator; served by `RelTable` and by in-memory test fixtures |
-| `LBJ-storage-rel-table-scan` | `storage.RelTableScan` | `src/include/storage/table/rel_table.h` `RelTableScanState` | extend-scan contract: native packed batching whichever source serves it |
+| `LBJ-storage-node-table-scan` | `storage.spi.NodeTableScan` | `src/include/processor/operator/scan_table/table_scan_state.h` | node-scan contract: native window batching whichever source serves it |
+| `LBJ-storage-rel-table-source` | `storage.spi.RelTableSource` | `src/include/storage/table/rel_table.h` | relationship-table read contract of the extend operator; served by `RelTable` and by in-memory test fixtures |
+| `LBJ-storage-rel-table-scan` | `storage.spi.RelTableScan` | `src/include/storage/table/rel_table.h` `RelTableScanState` | extend-scan contract: native packed batching whichever source serves it |
 | `LBJ-storage-node-table-scan-state` | `storage.NodeTableScanState` | `src/include/processor/operator/scan_table/table_scan_state.h` | single-worker morsel loop across node-group, chunked-group, and vector boundaries |
 | `LBJ-storage-node-group-scan-state` | `storage.NodeGroupScanState` | native `NodeGroupScanState` in `src/include/storage/table/node_group.h` | projected columns opened per chunked group, pushed predicates, and decode accounting |
 | `LBJ-storage-scan-metrics` | `storage.ScanMetrics` | JVM-specific accounting of the native scan counters | pages read/skipped by reason, skips, byte attribution, values, dropped rows, emitted morsels |
@@ -666,7 +701,7 @@ native counterpart to claim.
 | `LBJ-storage-page-file` | `storage.PageFile` | read-only file access of `src/include/common/file_system/file_info.h` | positioned page reads with bounded, exactly-once leases; no raw-address or writable API |
 | `LBJ-storage-page-range` | `storage.PageRange` | `src/include/storage/page_range.h` | uint32 range with `INVALID_PAGE_IDX`; overflow rejected at construction |
 | `LBJ-storage-page-range-reader` | `storage.PageRangeReader` | native Serializer/Deserializer over checkpoint page ranges | bounded little-endian virtual stream over one header PageRange; no data-page access |
-| `LBJ-storage-table` | `storage.NodeTableSource` | `src/include/storage/table/node_table.h` | node-table read contract of the scan and lookup operators; served by `NodeTable` and by in-memory test fixtures |
+| `LBJ-storage-table` | `storage.spi.NodeTableSource` | `src/include/storage/table/node_table.h` | node-table read contract of the scan and lookup operators; served by `NodeTable` and by in-memory test fixtures |
 | `LBJ-storage-wal` | `storage.WriteAheadLog` | `src/include/storage/wal/wal.h` | durable WAL manager; the write side stays a placeholder |
 | `LBJ-storage-wal-input` | `storage.wal.WalInput` | read-only file access of `src/include/common/file_system/file_info.h` | positioned bounded WAL reads over a snapshotted length |
 | `LBJ-storage-wal-checksum` | `storage.wal.WalChecksum` | `src/common/checksum.cpp` | exact v0.22.1 object checksum port, golden-verified against native output |
@@ -682,10 +717,10 @@ native counterpart to claim.
 | `LBJ-tools-inspector` | `tools.Inspector` | native repo-root `tools/` inspectors | offline inspector entry; F0 validation plus the F1 catalog/metadata report sections implemented |
 | `LBJ-tools-wal-inspect` | `tools.WalInspect` | native repo-root `tools/wal_dump` | W0 `wal inspect` command: deterministic human/JSON reports over one selected WAL artifact |
 | `LBJ-tools-shell` | `tools.Shell` | native repo-root `tools/shell` | interactive shell entry |
-| `LBJ-transaction-mvcc` | `transaction.Mvcc` | `src/include/transaction` (MVCC state) | version coordination |
-| `LBJ-transaction-read-only` | `transaction.ReadOnlyTransaction` | `src/include/transaction/transaction.h` (`READ_ONLY` transaction) | one storage read snapshot per execution |
-| `LBJ-transaction-snapshot` | `transaction.Snapshot` | snapshot state of `src/include/transaction` | committed-only read view |
-| `LBJ-transaction-write-behavior` | `transaction.Transaction` | `src/include/transaction/transaction.h` | write transactions, commit, and rollback are the write-behavior placeholder |
+| `LBJ-transaction-mvcc` | `storage.transaction.Mvcc` | `src/include/transaction` (MVCC state) | version coordination |
+| `LBJ-transaction-read-only` | `storage.transaction.ReadOnlyTransaction` | `src/include/transaction/transaction.h` (`READ_ONLY` transaction) | one storage read snapshot per execution |
+| `LBJ-transaction-snapshot` | `storage.transaction.Snapshot` | snapshot state of `src/include/transaction` | committed-only read view |
+| `LBJ-transaction-write-behavior` | `storage.transaction.Transaction` | `src/include/transaction/transaction.h` | write transactions, commit, and rollback are the write-behavior placeholder |
 
 ## 6. Regeneration note
 

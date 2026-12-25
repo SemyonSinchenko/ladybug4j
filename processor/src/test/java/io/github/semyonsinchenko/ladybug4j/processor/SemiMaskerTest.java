@@ -16,6 +16,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.processor.JoinTestPlans.IdSource;
+import io.github.semyonsinchenko.ladybug4j.processor.join.MaskBindings;
+import io.github.semyonsinchenko.ladybug4j.processor.join.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -366,7 +368,7 @@ class SemiMaskerTest {
     public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
       return new StreamingState(id, worker) {
         @Override
-        boolean next() {
+        public boolean next() {
           if (!input.getNextTuple()) {
             return false;
           }

@@ -7,7 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.codegen.runtime.VectorOps;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.IntervalDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.OrderKeyDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
-import io.github.semyonsinchenko.ladybug4j.processor.OrderKeySchema;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.OrderKeySchema;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;

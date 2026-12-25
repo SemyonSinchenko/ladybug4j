@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.api.ClientErrorCodes;
+import io.github.semyonsinchenko.ladybug4j.api.ClientException;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
@@ -465,6 +467,37 @@ class ClientSessionTest {
       assertEquals(11, profileOutputRows(session, handle), "the profile stays readable");
       session.closeResult(handle);
       assertEquals(0, clientResultBytes(database));
+    }
+  }
+
+  @Test
+  @Timeout(60)
+  void aCancelAfterProductionEndedFailsTheUnreadRestOfTheStream() throws Exception {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database);
+        BufferAllocator allocator = new RootAllocator();
+        ArrowArrayStream stream = ArrowArrayStream.allocateNew(allocator)) {
+      long handle = session.prepare(FILTER_QUERY, 0);
+      session.run(handle);
+      session.exportStream(handle, stream.memoryAddress());
+      // The profile is readable only once production ended.
+      while (true) {
+        try {
+          table(a -> session.profile(handle, a));
+          break;
+        } catch (ClientException running) {
+          assertEquals(ClientErrorCodes.INVALID_STATE, running.code());
+          Thread.sleep(5);
+        }
+      }
+      session.cancel(handle);
+      try (ArrowReader reader = Data.importArrayStream(allocator, stream)) {
+        IOException failure = assertThrows(IOException.class, reader::loadNextBatch);
+        assertTrue(
+            String.valueOf(failure.getMessage()).contains(QueryExecutionException.CANCELLED),
+            failure.getMessage());
+      }
+      session.closeResult(handle);
     }
   }
 

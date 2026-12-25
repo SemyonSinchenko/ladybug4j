@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -9,9 +10,10 @@ import java.util.Set;
 /**
  * The optimizer rules of one database configuration: the built-in rules on by default unless
  * switched off by name, the other built-in rules switched on by name, and user rule objects in
- * registration order. Nothing is discovered from the class path. {@link #sequence()} validates the
- * configuration and builds the configured pass sequence: the default sequence with the running
- * built-in rules first, in registry order, then the user rules, each at its anchor.
+ * registration order. Discovery of plugin rules is the database options' job ({@code
+ * main.Plugins}); this class only validates and places what it is given. {@link #sequence()}
+ * validates the configuration and builds the configured pass sequence: the default sequence with
+ * the running built-in rules first, in registry order, then the user rules, each at its anchor.
  *
  * <p>Lifetime: immutable configuration ({@code IMMUTABLE_PLAN}).
  */
@@ -180,11 +182,12 @@ public final class OptimizerRules {
   public PassSequence sequence() {
     PassSequence base = PassSequence.nativeOrder();
     Set<String> passNames = new HashSet<>();
-    for (OptimizerPass pass : base.passes()) {
-      passNames.add(pass.nativeName());
+    for (PassSequence.Step step : base.steps()) {
+      passNames.add(step.name());
     }
     Set<String> used = new HashSet<>();
-    List<RulePass> configured = new ArrayList<>();
+    List<OptimizerRule> configured = new ArrayList<>();
+    List<OptimizerTrace.RuleOrigin> origins = new ArrayList<>();
     checkBuiltInNames(optIn, "enabled");
     Set<String> disabled = checkBuiltInNames(optOut, "disabled");
     for (String name : optIn) {
@@ -196,12 +199,11 @@ public final class OptimizerRules {
     for (OptimizerRule rule : BUILT_IN) {
       if (runs(rule.name())) {
         used.add(rule.name());
-        configured.add(
-            new RulePass(
-                rule,
-                optIn.contains(rule.name())
-                    ? OptimizerTrace.RuleOrigin.BUILT_IN_OPT_IN
-                    : OptimizerTrace.RuleOrigin.BUILT_IN_DEFAULT));
+        configured.add(rule);
+        origins.add(
+            optIn.contains(rule.name())
+                ? OptimizerTrace.RuleOrigin.BUILT_IN_OPT_IN
+                : OptimizerTrace.RuleOrigin.BUILT_IN_DEFAULT);
       }
     }
     for (OptimizerRule rule : user) {
@@ -218,21 +220,27 @@ public final class OptimizerRules {
         throw new IllegalArgumentException(
             "optimizer rule name '" + name + "' clashes with another rule of that name");
       }
-      configured.add(new RulePass(rule, OptimizerTrace.RuleOrigin.USER));
+      configured.add(rule);
+      origins.add(OptimizerTrace.RuleOrigin.USER);
     }
     PassSequence sequence = base;
-    for (RulePass rule : configured) {
+    for (int i = 0; i < configured.size(); i++) {
+      OptimizerRule rule = configured.get(i);
       OptimizerRule.Placement placement =
-          Objects.requireNonNull(rule.rule().placement(), "placement of " + rule.nativeName());
+          rule.placement()
+              .orElseThrow(
+                  () ->
+                      new IllegalArgumentException(
+                          "optimizer rule '" + rule.name() + "' has no placement"));
       if (!passNames.contains(placement.anchor())) {
         throw new IllegalArgumentException(
             "optimizer rule '"
-                + rule.nativeName()
+                + rule.name()
                 + "' is placed "
                 + placement.render()
                 + ", which is not a pass of the optimizer");
       }
-      sequence = sequence.withRule(rule);
+      sequence = sequence.withRule(rule, origins.get(i));
     }
     if (used.contains("AggregateKeysByNodeId")
         && sequence.named("JoinOrder") instanceof JoinOrderStep step) {

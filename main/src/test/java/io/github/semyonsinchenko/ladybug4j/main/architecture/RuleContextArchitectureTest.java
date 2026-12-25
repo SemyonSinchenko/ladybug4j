@@ -3,8 +3,8 @@ package io.github.semyonsinchenko.ladybug4j.main.architecture;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
-import io.github.semyonsinchenko.ladybug4j.optimizer.RuleContext;
-import io.github.semyonsinchenko.ladybug4j.processor.StorageView;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.StorageView;
 import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;

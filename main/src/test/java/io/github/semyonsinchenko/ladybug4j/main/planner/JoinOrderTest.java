@@ -11,10 +11,11 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.CardinalityEstimator;
 import io.github.semyonsinchenko.ladybug4j.optimizer.NativeCostModel;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassContext;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.CanonicalRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.CostBasedRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.EnumeratedPlans;
@@ -132,7 +133,7 @@ class JoinOrderTest {
             + ", "
             + firstEncoding;
     PassSequence joinOrderOnly =
-        PassSequence.of(List.of(PassSequence.nativeOrder().passes().get(0)));
+        PassSequence.of(List.of(PassSequence.nativeOrder().steps().get(0).rule()));
     for (int run = 0; run < 5; run++) {
       OptimizedPlan optimized =
           Optimizer.optimize(statement, Optional.of(symmetric), TestStatistics.SNAPSHOT);
@@ -292,7 +293,7 @@ class JoinOrderTest {
   }
 
   /** A join-order step assembling the enumerated plan whose join encoding is {@code encoding}. */
-  static OptimizerPass forced(BoundStatement statement, String encoding) {
+  static OptimizerRule forced(BoundStatement statement, String encoding) {
     LogicalOperator chosen = null;
     for (LogicalOperator plan :
         JoinOrderEnumerator.enumerate(statement, new CanonicalRetention()).getFirst().plans()) {
@@ -303,31 +304,21 @@ class JoinOrderTest {
     }
     assertNotNull(chosen, "no enumerated plan " + encoding);
     LogicalOperator graphPlan = chosen;
-    return new OptimizerPass() {
+    return new OptimizerRule() {
       @Override
-      public String nativeName() {
+      public String name() {
         return "JoinOrder";
       }
 
       @Override
-      public boolean isNative() {
-        return false;
-      }
-
-      @Override
-      public Status status() {
-        return Status.IMPLEMENTED;
-      }
-
-      @Override
-      public LogicalOperator apply(LogicalOperator root, PassContext context) {
+      public LogicalOperator apply(LogicalOperator root, RuleContext context) {
         return Planner.assemble(context.statement(), List.of(graphPlan)).root();
       }
     };
   }
 
-  private static PassSequence upToProhibitions(OptimizerPass joinOrder) {
-    return PassSequence.of(List.of(joinOrder, PassSequence.nativeOrder().passes().get(1)));
+  private static PassSequence upToProhibitions(OptimizerRule joinOrder) {
+    return PassSequence.of(List.of(joinOrder, PassSequence.nativeOrder().steps().get(1).rule()));
   }
 
   private static <T extends LogicalOperator> T first(LogicalOperator root, Class<T> type) {
@@ -348,7 +339,7 @@ class JoinOrderTest {
     BoundStatement statement =
         PlannerFixtures.bind(
             "MATCH (c:Comment)-[:commentHasCreator]->(p:Person) RETURN c.length, p.firstName");
-    OptimizerPass commentFirst = forced(statement, "HJ(p._ID){E(p)S(c)}{S(p)}");
+    OptimizerRule commentFirst = forced(statement, "HJ(p._ID){E(p)S(c)}{S(p)}");
     PlannerStatistics manyComments =
         new StatisticsBuilder()
             .node("Comment", 10_000)
@@ -442,7 +433,8 @@ class JoinOrderTest {
                         join.alternatives(),
                         null)
                     : operator);
-    LogicalOperator prohibited = PassSequence.nativeOrder().passes().get(1).apply(withSip, context);
+    LogicalOperator prohibited =
+        PassSequence.nativeOrder().steps().get(1).rule().apply(withSip, context);
     assertEquals(
         new SipInfo(
             SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD,

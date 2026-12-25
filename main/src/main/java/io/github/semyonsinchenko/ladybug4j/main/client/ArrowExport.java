@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.main.client;
 
+import io.github.semyonsinchenko.ladybug4j.api.ClientErrorCodes;
+import io.github.semyonsinchenko.ladybug4j.api.ClientException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -21,9 +23,9 @@ import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.MainContracts;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
-import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
-import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch.PublishedBuffer;
-import io.github.semyonsinchenko.ladybug4j.processor.ResultHolder;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch.PublishedBuffer;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHolder;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.file.Files;
@@ -496,6 +498,11 @@ public final class ArrowExport {
     if (arrowArrayStreamAddress == 0) {
       throw new IllegalArgumentException("the ArrowArrayStream address is zero");
     }
+    exportStream(result, database, ArrowArrayStream.wrap(arrowArrayStreamAddress));
+  }
+
+  /** As {@link #exportStream(QueryResult, Database, long)}, into an allocated stream struct. */
+  public static void exportStream(QueryResult result, Database database, ArrowArrayStream stream) {
     result.claimExport();
     ResultStreamReader reader;
     try {
@@ -505,7 +512,7 @@ public final class ArrowExport {
       throw failure;
     }
     try {
-      Data.exportArrayStream(allocator(), reader, ArrowArrayStream.wrap(arrowArrayStreamAddress));
+      Data.exportArrayStream(allocator(), reader, stream);
     } catch (Throwable failure) {
       abandon(reader);
       result.unclaimExport();

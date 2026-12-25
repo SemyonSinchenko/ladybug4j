@@ -208,7 +208,7 @@ def _require_startable() -> None:
 
 def _start_locked(configuration: StartConfiguration) -> str:
     runtime = _java_home.check()
-    options = required_jvm_options(runtime.jar)
+    options = launch_jvm_options(runtime)
     parts = configuration.split()
     options += [f"-Xmx{parts.heap}", f"-XX:MaxDirectMemorySize={parts.data_budget}"]
     directory = _create_process_log_directory(configuration.log_directory)
@@ -239,6 +239,14 @@ def _start_locked(configuration: StartConfiguration) -> str:
     _state.data_budget = parts.data_budget
     logger.info("started the JVM, ladybug4j %s, with options %s", version, options)
     return version
+
+
+def launch_jvm_options(runtime: _java_home.JavaRuntime) -> list[str]:
+    """The jar's published options, without the vector module when the runtime lacks it."""
+    options = required_jvm_options(runtime.jar)
+    if runtime.vector_module:
+        return options
+    return [option for option in options if option != f"--add-modules={_java_home.VECTOR_MODULE}"]
 
 
 def required_jvm_options(jar: Path) -> list[str]:

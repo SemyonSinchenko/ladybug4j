@@ -1,12 +1,13 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
-import io.github.semyonsinchenko.ladybug4j.processor.KeyHashSchema;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
-import io.github.semyonsinchenko.ladybug4j.processor.PredicateScan;
 import io.github.semyonsinchenko.ladybug4j.processor.RegionStage;
+import io.github.semyonsinchenko.ladybug4j.processor.StageBackend;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.KeyHashSchema;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.PredicateScan;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,7 +25,7 @@ import java.util.Optional;
  * <p>Lifetime: one database ({@code EXECUTION_GLOBAL}); thread-safe. It owns the cache of compiled
  * factories and nothing per execution.
  */
-public final class CodegenBackend {
+public final class CodegenBackend implements StageBackend {
 
   private final CodegenOptions options;
   private final StageCache cache;
@@ -48,6 +49,7 @@ public final class CodegenBackend {
    * mode, compiles or fetches each eligible stage. Never fails for a region that cannot be
    * generated.
    */
+  @Override
   public StatementStages prepare(PhysicalPlan plan) {
     List<RegionCompilation> regions = new ArrayList<>();
     List<StatementStages.PredicateStage> predicates = new ArrayList<>();
@@ -154,6 +156,7 @@ public final class CodegenBackend {
    * running compiles get the bounded join. Returns whether every compile thread stopped; a compile
    * that outlives the timeout is reported like a worker that does not stop.
    */
+  @Override
   public boolean close(Duration timeout) {
     if (compileService == null) {
       return true;

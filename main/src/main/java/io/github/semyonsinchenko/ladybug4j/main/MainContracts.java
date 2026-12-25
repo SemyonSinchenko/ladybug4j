@@ -41,6 +41,59 @@ public final class MainContracts {
               + " source budget, compile timeout, dense threshold, and verification, and the"
               + " temporal adjacency option");
 
+  /** The built-in native storage provider. */
+  public static final SupportEntry NATIVE_STORAGE_PROVIDER =
+      implemented(
+          "main",
+          "NativeStorageProvider",
+          "LBJ-main-native-storage-provider",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "the built-in default storage provider `native`: Ladybug v49 files read-only, with page"
+              + " cache, rebuilt indexes and native planner statistics behind its storage handle");
+
+  /** A database's registered storage providers. */
+  public static final SupportEntry STORAGE_PROVIDERS =
+      implemented(
+          "main",
+          "StorageProviders",
+          "LBJ-main-storage-providers",
+          Set.of(),
+          "the storage providers a database registers, native first, then the ones the options add,"
+              + " then discovered ones, and the one it opens with; names unique and"
+              + " case-sensitive");
+
+  /** A database's plugin function libraries. */
+  public static final SupportEntry FUNCTION_LIBRARIES =
+      implemented(
+          "main",
+          "FunctionLibraries",
+          "LBJ-main-function-libraries",
+          Set.of(),
+          "the plugin function libraries and table functions a database registers after the"
+              + " built-in ones, from the options, then discovered ones; checked as one function"
+              + " registry and one table-function registry when the database opens");
+
+  /** A database's registered byte sources. */
+  public static final SupportEntry BYTE_SOURCES =
+      implemented(
+          "main",
+          "ByteSources",
+          "LBJ-main-byte-sources",
+          Set.of(),
+          "the byte sources a database registers, local files first, then the ones the options"
+              + " add, then discovered ones; resolves a location to the source of its scheme;"
+              + " schemes unique and case-insensitive");
+
+  /** A database's registered result formats. */
+  public static final SupportEntry RESULT_FORMATS =
+      implemented(
+          "main",
+          "ResultFormats",
+          "LBJ-main-result-formats",
+          Set.of(),
+          "the result formats a database registers: the built-in arrow format first, then the"
+              + " formats the options add, then discovered ones; names unique and case-sensitive");
+
   /** Whether a database builds temporal adjacencies. */
   public static final SupportEntry TEMPORAL_ADJACENCY_OPTIONS =
       implemented(
@@ -133,7 +186,8 @@ public final class MainContracts {
           "StartupValidator",
           "LBJ-main-startup-validator",
           Set.of(),
-          "JDK 25, jdk.incubator.vector, and little-endian x86-64 Linux/POSIX checks");
+          "JDK 25, native-access and java.nio options, and little-endian x86-64 Linux/POSIX checks;"
+              + " the Vector API module is optional");
 
   /** Composition root assembling the complete support registry from module catalogs. */
   public static final SupportEntry LADYBUG_SUPPORT_REGISTRY =
@@ -181,10 +235,68 @@ public final class MainContracts {
               + " startup validation and file logging; query parameters through parameter-set"
               + " handles with typed setters, consumed by prepare");
 
-  /** The single exception type of the client facade. */
+  /** The public Java API's database. */
+  public static final SupportEntry API_DATABASE =
+      implemented(
+          "api",
+          "Database",
+          "LBJ-api-database",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "read-only open after startup validation with checked options; connect; close");
+
+  /** The public Java API's open options. */
+  public static final SupportEntry API_DATABASE_OPTIONS =
+      implemented(
+          "api",
+          "DatabaseOptions",
+          "LBJ-api-database-options",
+          Set.of(),
+          "string keys and values checked at set and at open: memory budget, query memory limit,"
+              + " memory wait timeout, threads, codegen mode, optimizer rules on and off, spill"
+              + " directory and quota, exclusive reads");
+
+  /** The public Java API's connection. */
+  public static final SupportEntry API_CONNECTION =
+      implemented(
+          "api",
+          "Connection",
+          "LBJ-api-connection",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "time zone, prepare, query and execute with parameter values, interrupt, close");
+
+  /** The public Java API's prepared statement. */
+  public static final SupportEntry API_PREPARED_STATEMENT =
+      implemented(
+          "api",
+          "PreparedStatement",
+          "LBJ-api-prepared-statement",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "query text and plan explanation; executable repeatedly");
+
+  /** The public Java API's query result. */
+  public static final SupportEntry API_QUERY_RESULT =
+      implemented(
+          "api",
+          "QueryResult",
+          "LBJ-api-query-result",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "column names and Cypher type names; one Arrow reader over the streamed batches"
+              + " through the Arrow C stream export; cancel; close");
+
+  /** The public Java API's parameter values. */
+  public static final SupportEntry API_QUERY_PARAMETERS =
+      implemented(
+          "api",
+          "QueryParameters",
+          "LBJ-api-query-parameters",
+          Set.of(),
+          "the typed values of the engine's query parameters, out-of-range values failing with"
+              + " the invalid-argument client code");
+
+  /** The single exception type of the client facade and the public Java API. */
   public static final SupportEntry CLIENT_EXCEPTION =
       implemented(
-          "main",
+          "api",
           "ClientException",
           "LBJ-main-client-exception",
           Set.of(),
@@ -193,7 +305,7 @@ public final class MainContracts {
   /** The stable codes of the client facade's own errors. */
   public static final SupportEntry CLIENT_ERROR_CODES =
       implemented(
-          "main",
+          "api",
           "ClientErrorCodes",
           "LBJ-main-client-error-codes",
           Set.of(),
@@ -347,11 +459,19 @@ public final class MainContracts {
 
   private MainContracts() {}
 
-  /** One entry per public contract type of the {@code main} packages, in catalog order. */
+  /**
+   * One entry per public contract type of the {@code main} packages and of the exported {@code api}
+   * package (area {@code api}), in catalog order.
+   */
   public static List<SupportEntry> contracts() {
     return List.of(
         DATABASE,
         DATABASE_OPTIONS,
+        RESULT_FORMATS,
+        NATIVE_STORAGE_PROVIDER,
+        STORAGE_PROVIDERS,
+        BYTE_SOURCES,
+        FUNCTION_LIBRARIES,
         TEMPORAL_ADJACENCY_OPTIONS,
         CONNECTION,
         PREPARED_STATEMENT,
@@ -365,9 +485,15 @@ public final class MainContracts {
         SUPPORT_MATRIX,
         PLANNER_STATISTICS_COLLECTOR,
         CLIENT_SESSION,
+        ARROW_EXPORT,
+        API_DATABASE,
+        API_DATABASE_OPTIONS,
+        API_CONNECTION,
+        API_PREPARED_STATEMENT,
+        API_QUERY_RESULT,
+        API_QUERY_PARAMETERS,
         CLIENT_EXCEPTION,
-        CLIENT_ERROR_CODES,
-        ARROW_EXPORT);
+        CLIENT_ERROR_CODES);
   }
 
   /**

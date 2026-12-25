@@ -13,6 +13,8 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -634,7 +636,7 @@ public final class RelTable implements RelTableSource {
     if (snapshot == null) {
       throw new IllegalArgumentException("snapshot");
     }
-    snapshot.requireFile(cache.file(), tableName);
+    PageFileSnapshot.of(snapshot, cache.file(), tableName);
   }
 
   @Override

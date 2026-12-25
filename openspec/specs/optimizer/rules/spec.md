@@ -405,7 +405,7 @@ A rewritten extend SHALL be marked only when every consumer is insensitive to mu
 - **THEN** the extend is unmarked
 
 ### Requirement: Optimizer rule interface
-An optimizer rule SHALL have a unique name, a placement and a rewrite from plan root to plan root that reads only the plan and a read-only context (the statistics snapshot, the bound statement and the trace's reason lines; nothing reaching storage, native memory, execution state or another rule's state), and MUST NOT mutate its input. Built-in rules (listed by the scenario below, each on or off by default) and user rules use it; default-sequence passes are not rules.
+Every optimizer step SHALL implement the one public rule interface of the `optimizer.spi` package: the passes of the default sequence, the built-in rules (listed by the scenario below, each on or off by default) and plugin rules. A rule SHALL have a unique name, an optional placement (required for a configured rule; a default-sequence pass runs where the sequence declares it) and a rewrite from plan root to plan root that reads only the plan and a read-only context (the bound statement, the statistics snapshot with its state, the optimization's planning cardinality estimator and the trace's reason lines; nothing reaching storage, native memory, execution state or another rule's state), and MUST NOT mutate its input. Whether a step is a native pass and its status SHALL be declared by the sequence, not by the rule.
 
 #### Scenario: Built-in rules are listed
 - **WHEN** the built-in rules are listed
@@ -415,8 +415,12 @@ An optimizer rule SHALL have a unique name, a placement and a rewrite from plan 
 - **WHEN** the rule context type is inspected by the architecture test
 - **THEN** it exposes no storage, memory, governor or execution type
 
+#### Scenario: Default-sequence passes are rules
+- **WHEN** the steps of the default sequence are listed
+- **THEN** each holds an implementation of the public rule interface, with its native-or-Ladybug4j kind and status declared by the sequence, and the native pass list, statuses and trace equal those before the change
+
 ### Requirement: Rule configuration per database
-The database options SHALL run the built-in rules that are on by default unless switched off by name, run the other built-in rules only when switched on by name, and register user rule objects explicitly, each placed before or after a named pass of the default sequence (its anchor), rules at one anchor in registration order, never between a validation checkpoint and the pass it follows. An unknown rule name or anchor, a name switched on twice, switched off twice, or both switched on and off, or a name equal to a default-sequence pass, SHALL fail the open naming it, before any query runs. Switching on a rule that is on by default changes nothing.
+The database options SHALL run the built-in rules that are on by default unless switched off by name, run the other built-in rules only when switched on by name, and register plugin rule objects explicitly through the public database options, then, only when the `discover_plugins` option is on, every rule provider `ServiceLoader` finds, each placed before or after a named pass of the default sequence (its anchor), rules at one anchor in registration order, never between a validation checkpoint and the pass it follows. An unknown rule name or anchor, a name switched on twice, switched off twice, or both switched on and off, a configured rule without a placement, or a name equal to a default-sequence pass, SHALL fail the open naming it, before any query runs. Switching on a rule that is on by default changes nothing.
 
 #### Scenario: Opt-in by name
 - **WHEN** a database is opened with the opt-in rule `TimeRespectingOrderedSteps` enabled
@@ -441,6 +445,14 @@ The database options SHALL run the built-in rules that are on by default unless 
 #### Scenario: A rule switched on and off
 - **WHEN** a database is opened with `TopKBoundaryFlatten` both switched on and switched off, or with an unknown name switched off
 - **THEN** the open fails naming the rule, before any query runs
+
+#### Scenario: Plugin rule through the public API
+- **WHEN** a database is opened through the public API with one plugin rule that keeps every plan, with one that throws, and with one named `FilterPushDownOptimizer`
+- **THEN** the first runs queries normally, the second fails the query naming the rule as a user rule, and the third fails the open with `INVALID_ARGUMENT`
+
+#### Scenario: Discovery is off by default
+- **WHEN** the class path declares a rule provider and a database is opened with default options, then with `discover_plugins` set to `true`
+- **THEN** the first never runs the provider's rule, and the second runs it after the explicitly registered rules
 
 ### Requirement: A failing rule fails the query
 A rule that throws, or returns a plan that fails a validation checkpoint, SHALL fail the query with a planner error naming the rule, keeping the original failure as its cause; no partial plan SHALL be executed.

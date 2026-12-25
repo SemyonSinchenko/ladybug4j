@@ -9,7 +9,10 @@ import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.plugins.JavaPluginExtension
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
+import org.gradle.api.tasks.ClasspathNormalizer
 import org.gradle.api.tasks.SourceSetContainer
+import org.gradle.api.tasks.compile.JavaCompile
+import org.gradle.process.CommandLineArgumentProvider
 import org.gradle.api.tasks.testing.Test
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 import org.gradle.kotlin.dsl.configure
@@ -50,6 +53,18 @@ class LadybugJvmPlugin : Plugin<Project> {
         project.dependencies {
             add("testImplementation", libs.findLibrary("junit-jupiter").get())
             add("testRuntimeOnly", libs.findLibrary("junit-platform-launcher").get())
+        }
+
+        // Main sources are a named module (module-info.java). Every compile dependency goes on the
+        // module path: a jar without a module name, such as flatbuffers-java, then becomes an
+        // automatic module, which Gradle's inference would leave on the class path, where a named
+        // module cannot read it. Tests and other source sets compile and run on the class path.
+        project.tasks.named<JavaCompile>("compileJava") {
+            modularity.inferModulePath.set(false)
+            val modulePath = project.files(classpath)
+            inputs.files(modulePath).withPropertyName("modulePath").withNormalizer(ClasspathNormalizer::class.java)
+            options.compilerArgumentProviders.add(CommandLineArgumentProvider { listOf("--module-path", modulePath.asPath) })
+            classpath = project.files()
         }
 
         project.tasks.withType<Test>().configureEach {

@@ -1,11 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ByteSourceProvider;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.SourceVersion;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
-import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.Locale;
@@ -15,10 +14,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 
 /**
- * The attribute part of a database file's checkpoint fingerprint: identity (device and inode,
- * through the file key), size, and last-modification time, read from the path so that a file
- * renamed over the path is seen. The header-page part is held by {@link PageFile}, which reads it
- * through its one descriptor.
+ * The attribute part of a database file's checkpoint fingerprint: the {@link SourceVersion} its
+ * byte source reports (identity, size and last-modification time), read from the location, so that
+ * an object replaced at the location is seen. The header-page part is held by {@link PageFile},
+ * which reads it through its one byte source.
  *
  * <p>A native {@code v0.22.1} checkpoint rewrites pages of the main file in place, and an
  * optimistic transaction write may extend it; either changes the modification time once the
@@ -26,9 +25,11 @@ import java.util.concurrent.locks.LockSupport;
  * #awaitStable} guarantees. Ladybug4j takes no lock and never touches the native checkpoint sidecar
  * files.
  *
- * <p>Lifetime: an immutable value ({@code IMMUTABLE_PLAN}).
+ * <p>Lifetime: stateless ({@code IMMUTABLE_PLAN}).
  */
-public record CheckpointFingerprint(Object fileKey, long sizeBytes, long modifiedNanos) {
+public final class CheckpointFingerprint {
+
+  private CheckpointFingerprint() {}
 
   /** The racy window for a modification time with a sub-second part. */
   private static final long RACY_WINDOW_NANOS = TimeUnit.MILLISECONDS.toNanos(100);
@@ -41,20 +42,6 @@ public record CheckpointFingerprint(Object fileKey, long sizeBytes, long modifie
 
   private static final long NANOS_PER_SECOND = TimeUnit.SECONDS.toNanos(1);
 
-  /**
-   * Reads the fingerprint attributes of {@code path}.
-   *
-   * @throws NoSuchFileException when nothing exists at the path
-   * @throws IOException when the attributes cannot be read
-   */
-  public static CheckpointFingerprint read(Path path) throws IOException {
-    BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class);
-    return new CheckpointFingerprint(
-        attributes.fileKey(),
-        attributes.size(),
-        attributes.lastModifiedTime().to(TimeUnit.NANOSECONDS));
-  }
-
   /** The racy window of a baseline with modification time {@code modifiedNanos}. */
   static long racyWindowNanos(long modifiedNanos) {
     return Math.floorMod(modifiedNanos, NANOS_PER_SECOND) == 0
@@ -63,8 +50,8 @@ public record CheckpointFingerprint(Object fileKey, long sizeBytes, long modifie
   }
 
   /**
-   * The open-time attribute baseline of {@code path}: the attributes are read, and when the file
-   * was modified within the racy window, open waits until the wall clock is a full window past the
+   * The open-time version baseline of {@code location}: the version is read, and when the file was
+   * modified within the racy window, open waits until the wall clock is a full window past the
    * modification time, at most one window, and reads them again. Every later write then stamps a
    * later modification time. The wait parks without ending on an interrupt; the interrupt status is
    * kept.
@@ -74,10 +61,10 @@ public record CheckpointFingerprint(Object fileKey, long sizeBytes, long modifie
    * @throws DatabaseChangedException when the attributes changed during the wait
    * @throws FormatException when the file does not exist or its attributes cannot be read
    */
-  static CheckpointFingerprint awaitStable(Path path, Runnable racyWait) {
-    CheckpointFingerprint first = readForOpen(path);
-    long window = racyWindowNanos(first.modifiedNanos);
-    long stableAt = first.modifiedNanos + window;
+  static SourceVersion awaitStable(ByteSourceProvider bytes, String location, Runnable racyWait) {
+    SourceVersion first = readForOpen(bytes, location);
+    long window = racyWindowNanos(first.modifiedNanos());
+    long stableAt = first.modifiedNanos() + window;
     if (wallClockNanos() >= stableAt) {
       return first;
     }
@@ -102,16 +89,16 @@ public record CheckpointFingerprint(Object fileKey, long sizeBytes, long modifie
         Thread.currentThread().interrupt();
       }
     }
-    CheckpointFingerprint second = readForOpen(path);
+    SourceVersion second = readForOpen(bytes, location);
     if (!first.equals(second)) {
-      throw new DatabaseChangedException(path, first.differences(second));
+      throw new DatabaseChangedException(location, differences(first, second));
     }
     return second;
   }
 
-  private static CheckpointFingerprint readForOpen(Path path) {
+  private static SourceVersion readForOpen(ByteSourceProvider bytes, String location) {
     try {
-      return read(path);
+      return bytes.version(location);
     } catch (NoSuchFileException e) {
       throw new FormatException("database file does not exist", e);
     } catch (IOException e) {
@@ -125,17 +112,18 @@ public record CheckpointFingerprint(Object fileKey, long sizeBytes, long modifie
     return now.getEpochSecond() * NANOS_PER_SECOND + now.getNano();
   }
 
-  /** The attribute components in which {@code current} differs from this baseline. */
-  EnumSet<DatabaseChangedException.Component> differences(CheckpointFingerprint current) {
+  /** The attribute components in which {@code current} differs from {@code baseline}. */
+  static EnumSet<DatabaseChangedException.Component> differences(
+      SourceVersion baseline, SourceVersion current) {
     EnumSet<DatabaseChangedException.Component> changed =
         EnumSet.noneOf(DatabaseChangedException.Component.class);
-    if (!Objects.equals(fileKey, current.fileKey)) {
+    if (!Objects.equals(baseline.identity(), current.identity())) {
       changed.add(DatabaseChangedException.Component.IDENTITY);
     }
-    if (sizeBytes != current.sizeBytes) {
+    if (baseline.sizeBytes() != current.sizeBytes()) {
       changed.add(DatabaseChangedException.Component.SIZE);
     }
-    if (modifiedNanos != current.modifiedNanos) {
+    if (baseline.modifiedNanos() != current.modifiedNanos()) {
       changed.add(DatabaseChangedException.Component.MODIFIED_TIME);
     }
     return changed;
@@ -160,23 +148,24 @@ public record CheckpointFingerprint(Object fileKey, long sizeBytes, long modifie
       HEADER
     }
 
-    private final Path path;
+    private final String location;
     private final Set<Component> components;
     private final boolean firstDetection;
 
-    DatabaseChangedException(Path path, Set<Component> components) {
-      this(path, components, true);
+    DatabaseChangedException(String location, Set<Component> components) {
+      this(location, components, true);
     }
 
-    private DatabaseChangedException(Path path, Set<Component> components, boolean first) {
-      super(message(path, components, first));
-      this.path = path;
+    private DatabaseChangedException(String location, Set<Component> components, boolean first) {
+      super(message(location, components, first));
+      this.location = location;
       this.components = Set.copyOf(components);
       this.firstDetection = first;
     }
 
-    private static String message(Path path, Set<Component> components, boolean first) {
-      StringBuilder message = new StringBuilder(DIAGNOSTIC).append(": database file ").append(path);
+    private static String message(String location, Set<Component> components, boolean first) {
+      StringBuilder message =
+          new StringBuilder(DIAGNOSTIC).append(": database file ").append(location);
       message.append(first ? " changed since it was opened" : " changed earlier and is stale");
       message.append(" (changed: ");
       boolean separator = false;
@@ -194,12 +183,12 @@ public record CheckpointFingerprint(Object fileKey, long sizeBytes, long modifie
 
     /** The same change, reported again by a later check of a stale database. */
     DatabaseChangedException repeated() {
-      return new DatabaseChangedException(path, components, false);
+      return new DatabaseChangedException(location, components, false);
     }
 
-    /** The database file. */
-    public Path path() {
-      return path;
+    /** The database file's location, as it was opened. */
+    public String location() {
+      return location;
     }
 
     /** The fingerprint components that differ from the open-time baseline. */

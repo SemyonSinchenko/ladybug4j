@@ -16,7 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.main.planner.OptimizerFixtureDatabase
 import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.optimizer.CycleShape;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
-import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;

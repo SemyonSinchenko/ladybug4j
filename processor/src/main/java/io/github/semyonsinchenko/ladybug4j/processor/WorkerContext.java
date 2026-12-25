@@ -4,7 +4,10 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
-import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
+import io.github.semyonsinchenko.ladybug4j.processor.join.BoundedJobJoin;
+import io.github.semyonsinchenko.ladybug4j.processor.result.RetainedChunks;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.TopKBoundary;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -46,7 +49,7 @@ public final class WorkerContext {
   // The top-k sink worker's boundary of this pipeline, when its top-k offers one.
   private TopKBoundary topKBoundary;
 
-  WorkerContext(
+  public WorkerContext(
       ExecutionContext execution,
       Pipeline pipeline,
       int workerIndex,
@@ -95,7 +98,7 @@ public final class WorkerContext {
    * because an operator at that index or above completed the pipeline early: one volatile read,
    * once per {@code getNextTuple} and once per morsel.
    */
-  boolean completedAt(int pipelineIndex) {
+  public boolean completedAt(int pipelineIndex) {
     return pipelineIndex <= completion.completedThrough();
   }
 
@@ -104,7 +107,7 @@ public final class WorkerContext {
    * stops pulling input at and below it at its next batch or morsel. Returns whether this call
    * raised the completed index, at most once per execution and index.
    */
-  boolean completeAt(int pipelineIndex) {
+  public boolean completeAt(int pipelineIndex) {
     return completion.completeThrough(pipelineIndex);
   }
 
@@ -120,7 +123,7 @@ public final class WorkerContext {
    * a new chunk, reserved under the retained set's governor when the worker has a set, or per
    * execution. The operator releases it with {@link #releaseOwnedChunk}.
    */
-  DataChunk ownedChunk(int operatorId, int ordinal, int capacity) {
+  public DataChunk ownedChunk(int operatorId, int ordinal, int capacity) {
     if (retained == null) {
       return DataChunk.create(capacity, governor(), scope());
     }
@@ -144,7 +147,7 @@ public final class WorkerContext {
   }
 
   /** Releases a chunk of {@link #ownedChunk}: the retained set keeps it, or it closes. */
-  void releaseOwnedChunk(DataChunk chunk) {
+  public void releaseOwnedChunk(DataChunk chunk) {
     if (chunk == null) {
       return;
     }
@@ -217,7 +220,7 @@ public final class WorkerContext {
   }
 
   /** The morsel boundary hook every source of this worker calls. */
-  MorselTracker morsels() {
+  public MorselTracker morsels() {
     return morsels;
   }
 
@@ -259,7 +262,7 @@ public final class WorkerContext {
    * state when it is created, after the states below it and before the states above it.
    */
   /** Offers the pipeline's top-k sink boundary to the operators below it in this worker. */
-  void registerTopKBoundary(TopKBoundary boundary) {
+  public void registerTopKBoundary(TopKBoundary boundary) {
     topKBoundary = boundary;
   }
 
@@ -282,7 +285,7 @@ public final class WorkerContext {
    * advances fastest: while its run lasts, the other chunks of a flatten below stay on one
    * position. {@code -1} when no chunk has a flatten.
    */
-  int innermostFlattenRun(int[] chunkPositions) {
+  public int innermostFlattenRun(int[] chunkPositions) {
     int innermost = -1;
     int order = 0;
     for (int chunkPosition : chunkPositions) {
@@ -300,7 +303,7 @@ public final class WorkerContext {
    * order, until {@link SavedSelection#saves()} changes; values at the later positions may still be
    * unwritten, so a reader treats them as hints only.
    */
-  SavedSelection flattenRun(int chunkPosition) {
+  public SavedSelection flattenRun(int chunkPosition) {
     return chunkPosition < flattenRuns.length ? flattenRuns[chunkPosition] : null;
   }
 }

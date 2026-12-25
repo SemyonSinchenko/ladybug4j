@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.spi.TableFunction.Table;
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
@@ -16,14 +17,11 @@ import java.util.Locale;
  * The rows of native {@code v0.22.1}'s catalog table functions: each function reads the catalog
  * snapshot and its constant arguments, so its whole table is computed at binding. Rows are in
  * catalog ID order. A table function this engine does not implement fails with {@code
- * LBJ-function-table-functions}.
+ * LBJ-function-table-functions}. {@link CatalogTableFunction} calls it.
  *
- * <p>Lifetime: stateless.
+ * <p>Lifetime: one call.
  */
 final class TableFunctionBinder {
-
-  /** One function's output: native column names and types, and its rows. */
-  record Table(List<String> names, List<LogicalType> types, List<List<BoundValue>> rows) {}
 
   /** The {@code database name} of every table and sequence: native's default graph. */
   private static final String DATABASE_NAME = "main(graph)";
@@ -177,20 +175,7 @@ final class TableFunctionBinder {
    * supported, because the rows are computed at binding.
    */
   private static String text(BoundExpression argument) {
-    if (argument instanceof BoundExpression.ParameterExpression) {
-      throw UnsupportedExpressions.reject("table function parameter argument " + argument.render());
-    }
-    if (!(argument instanceof LiteralExpression literal)) {
-      // Native ExpressionUtil::validateExpressionType over LITERAL, PARAMETER and PATTERN.
-      throw new BinderException(
-          ExpressionBinder.BINDER
-              + argument.render()
-              + " has type "
-              + argument.expressionType()
-              + " but LITERAL,PARAMETER,PATTERN was expected.",
-          argument.span());
-    }
-    return switch (literal.value()) {
+    return switch (constant(argument)) {
       case BoundValue.StringValue string ->
           new String(string.value().copyBytes(), java.nio.charset.StandardCharsets.UTF_8);
       case BoundValue.IntegerValue integer -> Long.toString(integer.value());
@@ -211,6 +196,27 @@ final class TableFunctionBinder {
           throw UnsupportedExpressions.reject(
               "table function argument of type " + argument.type() + ": " + argument.render());
     };
+  }
+
+  /**
+   * The value of a constant argument. A parameter is not supported, because the rows are computed
+   * at binding; any other expression fails as native's expression-type validation does.
+   */
+  static BoundValue constant(BoundExpression argument) {
+    if (argument instanceof BoundExpression.ParameterExpression) {
+      throw UnsupportedExpressions.reject("table function parameter argument " + argument.render());
+    }
+    if (!(argument instanceof LiteralExpression literal)) {
+      // Native ExpressionUtil::validateExpressionType over LITERAL, PARAMETER and PATTERN.
+      throw new BinderException(
+          ExpressionBinder.BINDER
+              + argument.render()
+              + " has type "
+              + argument.expressionType()
+              + " but LITERAL,PARAMETER,PATTERN was expected.",
+          argument.span());
+    }
+    return literal.value();
   }
 
   private BoundValue text(String value) {

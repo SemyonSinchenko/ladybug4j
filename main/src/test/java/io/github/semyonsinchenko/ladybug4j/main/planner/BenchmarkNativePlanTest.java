@@ -15,10 +15,10 @@ import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.optimizer.CardinalityEstimator;
 import io.github.semyonsinchenko.ladybug4j.optimizer.NativeCostModel;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PassContext;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.CanonicalRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.CostBasedRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.EnumeratedPlans;
@@ -294,25 +294,15 @@ class BenchmarkNativePlanTest {
   }
 
   /** A stand-in for a Ladybug4j-only pass that leaves the plan unchanged. */
-  private static final OptimizerPass IDENTITY =
-      new OptimizerPass() {
+  private static final OptimizerRule IDENTITY =
+      new OptimizerRule() {
         @Override
-        public String nativeName() {
+        public String name() {
           return "ExistenceRewriter";
         }
 
         @Override
-        public boolean isNative() {
-          return false;
-        }
-
-        @Override
-        public Status status() {
-          return Status.IMPLEMENTED;
-        }
-
-        @Override
-        public LogicalOperator apply(LogicalOperator root, PassContext context) {
+        public LogicalOperator apply(LogicalOperator root, RuleContext context) {
           return root;
         }
       };

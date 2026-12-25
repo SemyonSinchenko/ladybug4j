@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
@@ -43,20 +45,20 @@ import java.util.OptionalLong;
  * as a {@code WITH ... LIMIT} under a {@code RETURN ... LIMIT}, keeps its skip and caps its count
  * at the outer demand. A skip without a limit, or a cap whose sum overflows, records nothing.
  */
-final class LimitPushDownOptimizer extends NativePass {
+final class LimitPushDownOptimizer implements OptimizerRule {
 
   @Override
-  public String nativeName() {
+  public String name() {
     return "LimitPushDownOptimizer";
   }
 
   @Override
-  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+  public LogicalOperator apply(LogicalOperator root, RuleContext context) {
     return push(root, OptionalLong.empty(), OptionalLong.empty(), context);
   }
 
   private static LogicalOperator push(
-      LogicalOperator operator, OptionalLong skip, OptionalLong limit, PassContext context) {
+      LogicalOperator operator, OptionalLong skip, OptionalLong limit, RuleContext context) {
     return switch (operator) {
       case Limit next -> nestedLimit(next, skip, limit, context);
       case MultiplicityReducer ignored -> descend(operator, skip, limit, context);
@@ -117,7 +119,7 @@ final class LimitPushDownOptimizer extends NativePass {
    * limit, or when the upper sum overflows, only this limit's own count applies.
    */
   private static LogicalOperator nestedLimit(
-      Limit next, OptionalLong skip, OptionalLong limit, PassContext context) {
+      Limit next, OptionalLong skip, OptionalLong limit, RuleContext context) {
     OptionalLong demand =
         limit.isPresent() && skip.orElse(0) < Long.MAX_VALUE - limit.getAsLong()
             ? OptionalLong.of(skip.orElse(0) + limit.getAsLong())
@@ -142,7 +144,7 @@ final class LimitPushDownOptimizer extends NativePass {
   }
 
   private static LogicalOperator descend(
-      LogicalOperator operator, OptionalLong skip, OptionalLong limit, PassContext context) {
+      LogicalOperator operator, OptionalLong skip, OptionalLong limit, RuleContext context) {
     LogicalOperator child = operator.children().getFirst();
     LogicalOperator pushed = push(child, skip, limit, context);
     return pushed == child ? operator : PlanRewrites.replaceChild(operator, 0, pushed);
@@ -150,7 +152,7 @@ final class LimitPushDownOptimizer extends NativePass {
 
   /** The direct shape: the join that would read the extend's sources back was removed. */
   private static LogicalOperator recursiveExtend(
-      RecursiveExtend extend, OptionalLong skip, OptionalLong limit, PassContext context) {
+      RecursiveExtend extend, OptionalLong skip, OptionalLong limit, RuleContext context) {
     if (limit.isEmpty()) {
       return extend;
     }
@@ -167,7 +169,7 @@ final class LimitPushDownOptimizer extends NativePass {
   }
 
   private static LogicalOperator hashJoin(
-      HashJoin join, OptionalLong skip, OptionalLong limit, PassContext context) {
+      HashJoin join, OptionalLong skip, OptionalLong limit, RuleContext context) {
     if (join.joinType() != JoinType.INNER || limit.isEmpty()) {
       return join;
     }
@@ -280,7 +282,7 @@ final class LimitPushDownOptimizer extends NativePass {
    * the build-to-probe rule the SIP pass will apply next.
    */
   private static boolean masksInputNode(
-      HashJoin join, RecursiveExtend extend, PassContext context) {
+      HashJoin join, RecursiveExtend extend, RuleContext context) {
     if (join.sipInfo().equals(SipInfo.BUILD_TO_PROBE)) {
       return hasInputMasker(join.build(), extend);
     }

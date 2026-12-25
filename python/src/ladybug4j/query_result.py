@@ -207,8 +207,6 @@ class _ResultState:
         self.profile: pa.Table | None = None
         self.profile_failure: str | None = None
         self.closed = False
-        # Set by Connection.interrupt(); Java ignores a cancel once production ended.
-        self.interrupted = False
         self.close_pending = False
         self.lock = threading.Lock()
         self.read_lock = threading.Lock()
@@ -259,11 +257,6 @@ class _ResultState:
                     self._close_reader()
 
     def _read_next(self) -> pa.RecordBatch | None:
-        if self.interrupted:
-            raise error_for(
-                "LBJ-processor-execution-cancelled",
-                "the query was interrupted through its connection before its result was read to its end",
-            )
         reader = self.reader
         if reader is None or self.closed:
             raise error_for(
@@ -287,7 +280,6 @@ class _ResultState:
         """Cancels the query unless its stream ended or the result was closed; never waits."""
         if self.ended or self.closed:
             return
-        self.interrupted = True
         try:
             self._cancel()
         except Ladybug4jError:

@@ -5,16 +5,16 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateEntries;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateOverflowException;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
-import io.github.semyonsinchenko.ladybug4j.processor.AggregateStage;
-import io.github.semyonsinchenko.ladybug4j.processor.AggregateStep;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
-import io.github.semyonsinchenko.ladybug4j.processor.KeyHashSchema;
-import io.github.semyonsinchenko.ladybug4j.processor.KeyHashStage;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorStage;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorStageBinding;
-import io.github.semyonsinchenko.ladybug4j.processor.OrderKeySchema;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
-import io.github.semyonsinchenko.ladybug4j.processor.TopKStage;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.AggregateStage;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.AggregateStep;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.KeyHashSchema;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.KeyHashStage;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.OrderKeySchema;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.TopKStage;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -507,7 +507,7 @@ final class OperatorCompilation {
         boolean weighed =
             switch (step.kind()) {
               case COUNT_STAR, COUNT, SUM, AVG -> true;
-              case MIN, MAX -> false;
+              case MIN, MAX, PLUGIN -> false;
             };
         if (!step.distinct() && weighed) {
           frame.multiplicity[a]++;

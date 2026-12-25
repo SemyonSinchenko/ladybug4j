@@ -26,15 +26,19 @@ Every build, test, generated-stage, Python-harness, and Python-package dependenc
 - **THEN** the build or `check` fails naming the offending declaration or entry
 
 ### Requirement: Required JVM options at launch
-Production startup SHALL check every JVM option the engine needs (today: the `jdk.incubator.vector` module, native access for the application, and the `java.base/java.nio` opening) against one Java-side list, and fail before any query processing with one diagnostic naming each missing option exactly as passed on the command line. Production launch and all compile, test, and generated-stage test runs SHALL enable `jdk.incubator.vector` consistently.
+Production startup SHALL check every JVM option the engine requires (today: native access for the application and the `java.base/java.nio` opening) against one Java-side list, and fail before any query processing with one diagnostic naming each missing option exactly as passed on the command line. On the class path the options name `ALL-UNNAMED`. On the module path native access is probed on the modules that call restricted methods (`io.github.semyonsinchenko.ladybug4j.common`, `io.github.semyonsinchenko.ladybug4j.storage` and Arrow's `org.apache.arrow.c`), the `java.nio` opening on `org.apache.arrow.memory.core`, and the diagnostic names those module-path forms. The `jdk.incubator.vector` module SHALL be optional: the published launch-options resource lists `--add-modules=jdk.incubator.vector` first, launchers pass it when the runtime has the module, and all compile, test, and generated-stage test runs enable it consistently; without it startup passes and every Vector API flavour is off. Opening a database through the public Java API SHALL run the same startup validation and fail with the `STARTUP` client code.
 
 #### Scenario: Vector module missing from a jar launch
 - **WHEN** the distributable jar is started with `java -jar` and no `--add-modules jdk.incubator.vector`
-- **THEN** it exits non-zero and the diagnostic names `--add-modules jdk.incubator.vector`
+- **THEN** startup validation passes and `--version` prints the version with exit code 0
 
 #### Scenario: Several or all options
-- **WHEN** the launcher starts on the class path without the vector module, native access, and the `java.nio` opening, and again with every required option on a supported JDK 25 host
-- **THEN** the first prints one diagnostic listing all three options in the order of the required-option list; the second passes startup validation and executes vector operations through `jdk.incubator.vector`
+- **WHEN** the launcher starts on the class path without native access and the `java.nio` opening, and again with every launch option on a supported JDK 25 host
+- **THEN** the first prints one diagnostic listing both options in the order of the required-option list; the second passes startup validation and executes vector operations through `jdk.incubator.vector`
+
+#### Scenario: Module-path forms
+- **WHEN** startup validation runs in a named module without native access and without the `java.nio` opening
+- **THEN** the diagnostic names `--enable-native-access=io.github.semyonsinchenko.ladybug4j.common,io.github.semyonsinchenko.ladybug4j.storage,org.apache.arrow.c` and `--add-opens=java.base/java.nio=org.apache.arrow.memory.core`
 
 ### Requirement: Platform validation before native file access
 Before opening any native database, WAL, or shadow file, the system SHALL validate that it runs on little-endian x86-64 Linux/POSIX, and SHALL reject an unsupported architecture or byte order with a deterministic error and no file access.
@@ -170,8 +174,8 @@ The repository SHALL commit a list of every external artifact (group, name, vers
 The build SHALL produce one reproducible jar, `ladybug4j-<version>-all.jar`, containing the project's runtime classes and every allowlisted artifact, with `Main-Class` set to the launcher, `Multi-Release: true`, and the `Add-Opens` and `Enable-Native-Access` attributes the engine needs. Classes MUST NOT be minimized, shaded, or relocated. Module descriptors and jar signatures SHALL be dropped.
 
 #### Scenario: Jar runs with only the vector module flag
-- **WHEN** the jar is started as `java --add-modules jdk.incubator.vector -jar ladybug4j-<version>-all.jar --support-matrix` on the pinned JDK
-- **THEN** startup validation passes and the printed matrix equals the committed `support-matrix.json` byte for byte
+- **WHEN** the jar is started as `java --add-modules jdk.incubator.vector -jar ladybug4j-<version>-all.jar --support-matrix` on the pinned JDK, and as `java -jar ladybug4j-<version>-all.jar --version` without it
+- **THEN** startup validation passes both times, and the printed matrix equals the committed `support-matrix.json` byte for byte
 
 #### Scenario: Deterministic assembly
 - **WHEN** two bundled artifacts register providers for the same `META-INF/services` interface, two inputs carry the same non-service path, and the jar is built twice from the same tree
@@ -225,3 +229,33 @@ The pytest suite SHALL run under a per-test timeout and an overall timeout of it
 #### Scenario: Hanging test or forbidden process
 - **WHEN** a pytest test exceeds its per-test timeout, or starts a process other than through the sanctioned helper, or loads `liblbug`
 - **THEN** the test fails with a timeout diagnostic naming it while the suite ends within the task's overall timeout, or the suite's guard fails it naming the attempted command or library
+
+### Requirement: Module-path smoke
+`check` SHALL start a bounded separate JVM of the pinned JDK with every project jar and the main module's runtime dependencies on the module path, `--illegal-native-access=deny`, and the module-path forms of the required options, and run a smoke driver from the class path that reads only the exported `api` package and, through `--add-exports`, the client session. It SHALL run twice: once with `codegen`, `tools` and `jdk.incubator.vector` resolved, and once with the `codegen` and `tools` jars left off the module path and without `jdk.incubator.vector`. The two Arrow transitives the distributable excludes (`commons-codec` and `jackson-datatype-jsr310`) SHALL be added to that module path only, because `arrow-vector`'s module descriptor requires them; the distributable's runtime classpath stays without them.
+
+#### Scenario: Query through the public API and a generated stage on the module path
+- **WHEN** the smoke driver opens the `benchmark-small` fixture through the public API with eager code generation, reads a filter query through an Arrow reader, and runs the same query through a client session
+- **THEN** both row sets equal the hand-checked IDs, the session profile reports generated batches, and no export outlives its release
+
+#### Scenario: A missing module-path option fails the smoke
+- **WHEN** a module that calls restricted methods is left out of `--enable-native-access`
+- **THEN** the smoke fails with the illegal-native-access error naming that module
+
+#### Scenario: Launch without the optional modules
+- **WHEN** the smoke driver runs with `codegen`, `tools` and `jdk.incubator.vector` absent
+- **THEN** the default options run interpreted, a generating code-generation mode is refused with `INVALID_ARGUMENT`, the session profile reports no generated batch, and the one-row answers of the arithmetic and join check queries equal those of the launch with every module
+
+### Requirement: Optional modules
+The `codegen` and `tools` modules and `jdk.incubator.vector` SHALL be optional at run time: `main` and every other module SHALL require them only with `requires static`, and a launch without any of them SHALL answer every query the interpreter supports with the same results. Each class that imports `jdk.incubator.vector` SHALL be reached only behind one presence check of the module, so it is never loaded without it. Execution SHALL reach code generation only through the `processor` stage-backend interface, which has an interpreter implementation that prepares no stage. Without `codegen` a database SHALL run interpreted, every generating code-generation mode SHALL fail with `INVALID_ARGUMENT` before the database opens, and the support registry SHALL leave out the codegen catalog. Without `tools` the `inspect` and `wal inspect` commands SHALL exit 2 naming the missing module, and the registry SHALL leave out the tools catalog.
+
+#### Scenario: Interpreted launch
+- **WHEN** a database is opened through the public API on a module path without `codegen` and with default options
+- **THEN** it opens, and queries run interpreted with no generated batch in the session profile
+
+#### Scenario: Inspection without tools
+- **WHEN** the launcher runs `inspect` on a module path without `tools`
+- **THEN** it exits 2 with a message naming the tools module, without opening the database
+
+#### Scenario: Vector API absent
+- **WHEN** the internal-ID hash path is switched on by option, a dense arithmetic kernel runs whole words, and a filter stage compiles a comparison flavour, all in a JVM without `jdk.incubator.vector`
+- **THEN** each runs its scalar loop, no class importing `jdk.incubator.vector` is loaded, and the results equal those of a JVM with the module

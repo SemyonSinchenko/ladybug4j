@@ -2979,6 +2979,7 @@ public final class KernelDescriptors {
       case GREATER_THAN -> "greaterThan";
       case GREATER_THAN_EQUALS -> "greaterThanEquals";
       case UNIMPLEMENTED,
+          PLUGIN,
           AND,
           NOT,
           IS_NOT_NULL,

@@ -622,7 +622,7 @@ class AggregateOperatorTest {
                 WorkerContext worker, OperatorLocalState input) {
               return new StreamingState(id, worker) {
                 @Override
-                boolean next() {
+                public boolean next() {
                   if (!input.getNextTuple()) {
                     return false;
                   }

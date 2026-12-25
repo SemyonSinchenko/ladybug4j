@@ -380,6 +380,11 @@
       "reason": "relationship-scan string predicates evaluated in place over the native pinned string pages, with page-crossing values and in-place counters, which in-memory tables do not have"
     },
     {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.ByteSourceTest",
+      "storage": "api-over-file",
+      "reason": "a native database read through a plugin byte source with the same rows as from the local file"
+    },
+    {
       "class": "io.github.semyonsinchenko.ladybug4j.main.DatabaseMemoryTest",
       "storage": "api-over-file",
       "reason": "database memory budgets over real index and page reads"
@@ -528,6 +533,11 @@
       "class": "io.github.semyonsinchenko.ladybug4j.main.binder.BinderOracleCorpusTest",
       "area": "semantic oracle",
       "reason": "native column names, type IDs, folded values, error outcomes and spans of the binder oracle corpus (design D4)"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.api.DatabaseApiTest",
+      "storage": "api-over-file",
+      "reason": "the public Java API over an open database"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.main.client.ArrowBridgeStressTest",

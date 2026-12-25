@@ -29,9 +29,10 @@ class PendingWalArtifactsTest {
   @Test
   void aCleanPathIsAcceptedWithoutSideEffects() throws Exception {
     Path db = database();
-    List<PendingWalArtifacts.PendingArtifact> before = PendingWalArtifacts.detect(db);
+    List<PendingWalArtifacts.PendingArtifact> before =
+        PendingWalArtifacts.detect(LocalFiles.INSTANCE, db.toString());
     assertTrue(before.isEmpty());
-    PendingWalArtifacts.requireClean(db);
+    PendingWalArtifacts.requireClean(LocalFiles.INSTANCE, db.toString());
     assertArrayEquals(new byte[] {1, 2, 3}, Files.readAllBytes(db));
   }
 
@@ -44,10 +45,10 @@ class PendingWalArtifactsTest {
       Path artifact = Path.of(db + suffixes.get(i));
       Files.write(artifact, new byte[0]);
       try {
-        var detected = PendingWalArtifacts.detect(db);
+        var detected = PendingWalArtifacts.detect(LocalFiles.INSTANCE, db.toString());
         assertEquals(1, detected.size());
         assertEquals(classes.get(i), detected.get(0).artifactClass());
-        assertEquals(artifact, detected.get(0).path());
+        assertEquals(artifact.toString(), detected.get(0).location());
         String message = refusal(db);
         assertTrue(message.contains("(" + artifact + ")"), message);
         assertTrue(message.startsWith("Cannot open " + db + ": "), message);
@@ -66,7 +67,7 @@ class PendingWalArtifactsTest {
     Files.write(shadow, new byte[0]);
     Files.write(frozen, new byte[0]);
     Files.write(wal, new byte[0]);
-    assertEquals(3, PendingWalArtifacts.detect(db).size());
+    assertEquals(3, PendingWalArtifacts.detect(LocalFiles.INSTANCE, db.toString()).size());
     String message = refusal(db);
     assertTrue(message.contains("(" + wal + ", " + frozen + ", " + shadow + ")"), message);
   }
@@ -109,7 +110,7 @@ class PendingWalArtifactsTest {
     byte[] dbBefore = Files.readAllBytes(db);
     assertThrows(
         PendingWalArtifacts.PendingArtifactException.class,
-        () -> PendingWalArtifacts.requireClean(db));
+        () -> PendingWalArtifacts.requireClean(LocalFiles.INSTANCE, db.toString()));
     assertArrayEquals(dbBefore, Files.readAllBytes(db));
     assertFalse(Files.notExists(Path.of(db + ".wal")));
     assertArrayEquals(wal, Files.readAllBytes(Path.of(db + ".wal")));
@@ -118,7 +119,7 @@ class PendingWalArtifactsTest {
   private static String refusal(Path db) {
     return assertThrows(
             PendingWalArtifacts.PendingArtifactException.class,
-            () -> PendingWalArtifacts.requireClean(db))
+            () -> PendingWalArtifacts.requireClean(LocalFiles.INSTANCE, db.toString()))
         .getMessage();
   }
 }

@@ -22,6 +22,8 @@ import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.common.types.TypeAdmission;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionDescriptor;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionKind;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionMismatchException;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
@@ -34,6 +36,8 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionValueException;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.IntervalText;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
+import io.github.semyonsinchenko.ladybug4j.function.spi.AggregateDefinition;
+import io.github.semyonsinchenko.ladybug4j.function.spi.ScalarDefinition;
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
@@ -618,6 +622,13 @@ final class ExpressionBinder {
         type, operatorOverload(type.name()), List.of(input), LogicalType.BOOL, false, null, span);
   }
 
+  /** Whether {@code descriptor} is a plugin function, evaluated by its definitions. */
+  private static boolean isPlugin(FunctionDescriptor descriptor) {
+    FunctionImplementation implementation = descriptor.overloads().getFirst().implementation();
+    return implementation instanceof ScalarDefinition
+        || implementation instanceof AggregateDefinition;
+  }
+
   /** Native {@code bindFunctionExpression}: catalog entry kind first, then the family binder. */
   private BoundExpression bindFunction(ParsedFunctionExpression parsed) {
     String name = upper(parsed.functionName());
@@ -629,6 +640,14 @@ final class ExpressionBinder {
     }
     Optional<String> kind = state.registry.nativeEntryKind(name);
     if (kind.isEmpty()) {
+      // A plugin function has no native entry; the registry refuses one named like a native one.
+      Optional<FunctionDescriptor> plugin =
+          state.registry.lookup(name).filter(ExpressionBinder::isPlugin);
+      if (plugin.isPresent()) {
+        return plugin.get().kind() == FunctionKind.AGGREGATE
+            ? bindAggregateFunction(parsed, name)
+            : bindScalarFunction(parsed, name);
+      }
       if (state.catalog.macros().entryByName(name) != null) {
         bindChildren(parsed);
         UnsupportedBuiltin.reject("macro " + name);
@@ -2676,8 +2695,10 @@ final class ExpressionBinder {
       case LiteralExpression ignored -> true;
       // Native ConstantExpressionVisitor never folds over a parameter.
       case ParameterExpression ignored -> false;
+      // A plugin function is never folded: it runs only through its plugin kernel.
       case ScalarFunctionExpression function ->
-          function.children().stream().allMatch(ExpressionBinder::isConstant);
+          !(function.overload().implementation() instanceof ScalarDefinition)
+              && function.children().stream().allMatch(ExpressionBinder::isConstant);
       case CaseExpression caseExpression ->
           caseExpression.children().stream().allMatch(ExpressionBinder::isConstant);
       case NodeExpression _,

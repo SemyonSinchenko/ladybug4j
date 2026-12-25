@@ -15,10 +15,10 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.CardinalityEstimator;
 import io.github.semyonsinchenko.ladybug4j.optimizer.NativeCostModel;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PassContext;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.CanonicalRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.EnumeratedPlans;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinOrderEnumerator;
@@ -203,25 +203,15 @@ class NativeEstimateParityTest {
   }
 
   /** A join-order step that assembles {@code graphPlans} instead of choosing by cost. */
-  static OptimizerPass forced(List<LogicalOperator> graphPlans) {
-    return new OptimizerPass() {
+  static OptimizerRule forced(List<LogicalOperator> graphPlans) {
+    return new OptimizerRule() {
       @Override
-      public String nativeName() {
+      public String name() {
         return "JoinOrder";
       }
 
       @Override
-      public boolean isNative() {
-        return false;
-      }
-
-      @Override
-      public Status status() {
-        return Status.IMPLEMENTED;
-      }
-
-      @Override
-      public LogicalOperator apply(LogicalOperator root, PassContext context) {
+      public LogicalOperator apply(LogicalOperator root, RuleContext context) {
         return Planner.assemble(context.statement(), graphPlans).root();
       }
     };

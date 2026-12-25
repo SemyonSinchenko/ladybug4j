@@ -15,6 +15,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.PackedChildSlices;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableScan;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;

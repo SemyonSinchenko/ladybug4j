@@ -5,7 +5,6 @@ import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.ParameterSignature;
 import io.github.semyonsinchenko.ladybug4j.binder.ParameterValues;
-import io.github.semyonsinchenko.ladybug4j.codegen.StatementStages;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ExecutionRegion;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -17,7 +16,6 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import io.github.semyonsinchenko.ladybug4j.common.spill.QueryMemoryPlan;
 import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
-import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.client.ArrowExport;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
@@ -34,11 +32,14 @@ import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProcessor;
-import io.github.semyonsinchenko.ladybug4j.processor.ResultHolder;
-import io.github.semyonsinchenko.ladybug4j.processor.ResultStream;
-import io.github.semyonsinchenko.ladybug4j.processor.RetainedChunks;
+import io.github.semyonsinchenko.ladybug4j.processor.StageBackend;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
-import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ArrowResultFormat;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHolder;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultStream;
+import io.github.semyonsinchenko.ladybug4j.processor.result.RetainedChunks;
+import io.github.semyonsinchenko.ladybug4j.processor.spi.ResultFormat;
+import io.github.semyonsinchenko.ladybug4j.storage.transaction.ReadOnlyTransaction;
 import java.time.DateTimeException;
 import java.util.List;
 import java.util.Optional;
@@ -85,6 +86,7 @@ public final class Connection implements AutoCloseable {
   private final AtomicReference<ExecutionContext> running = new AtomicReference<>();
   private volatile boolean closed;
   private volatile String timeZone = "UTC";
+  private volatile ResultFormat resultFormat = ArrowResultFormat.INSTANCE;
 
   Connection(Database database) {
     this.database = database;
@@ -109,6 +111,22 @@ public final class Connection implements AutoCloseable {
       throw new IllegalArgumentException("Invalid time zone: " + zone, invalid);
     }
     timeZone = zone;
+  }
+
+  /** The name of the result format later executions write, {@code arrow} unless changed. */
+  public String resultFormat() {
+    return resultFormat.name();
+  }
+
+  /**
+   * Selects the registered result format named {@code name} for later executions.
+   *
+   * @throws IllegalArgumentException when no registered format has that name, leaving the format
+   *     unchanged
+   */
+  public void setResultFormat(String name) {
+    requireOpen();
+    resultFormat = database.options().resultFormats().named(name);
   }
 
   /** Prepares {@code query} without parameter values. */
@@ -183,7 +201,13 @@ public final class Connection implements AutoCloseable {
                       new MemoryMetrics()))) {
         bound =
             Binder.bind(
-                parsed, database.catalog(), FunctionRegistry.builtIn(), constants, values, zone);
+                parsed,
+                database.catalog(),
+                database.functions(),
+                database.tableFunctions(),
+                constants,
+                values,
+                zone);
       }
       phases.begin(PreparePhaseEvent.Phase.STATISTICS);
       PlannerStatistics statistics = database.statistics().collect(bound);
@@ -202,7 +226,7 @@ public final class Connection implements AutoCloseable {
       PhysicalPlan physical = PhysicalMapper.map(plan, database.storage());
       ArrowExport.requireExportable(physical.columnNames(), physical.columnLogicalTypes());
       phases.begin(PreparePhaseEvent.Phase.CODEGEN);
-      StatementStages stages = database.codegen().prepare(physical);
+      StageBackend.Prepared stages = database.stageBackend().prepare(physical);
       phases.end(false);
       return new PreparedStatement.Planned(
           bound.parameterSignature(), bound.valueDependent(), physical, stages, zone);
@@ -235,7 +259,7 @@ public final class Connection implements AutoCloseable {
             ParameterSignature.NONE,
             false,
             physical,
-            database.codegen().prepare(physical),
+            database.stageBackend().prepare(physical),
             timeZone));
   }
 
@@ -400,7 +424,8 @@ public final class Connection implements AutoCloseable {
       throw failure;
     }
     ResultStream stream =
-        new QueryProcessor(database.scheduler()).start(planned.plan(), context, results, execution);
+        new QueryProcessor(database.scheduler())
+            .start(planned.plan(), context, results, resultFormat, execution);
     QueryResult result = new QueryResult(stream, results, planned.plan(), executionId);
     try {
       stream.awaitFirst();
@@ -452,7 +477,7 @@ public final class Connection implements AutoCloseable {
       long executionId,
       MemoryGovernor governor,
       boolean profile) {
-    ReadOnlyTransaction transaction = ReadOnlyTransaction.open(database.file());
+    ReadOnlyTransaction transaction = ReadOnlyTransaction.open(database.beginRead());
     QueryMemoryPlan plan = null;
     try {
       MemoryScope queryScope = MemoryScope.create("query", ScopeRole.QUERY);

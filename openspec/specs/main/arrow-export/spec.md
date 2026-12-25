@@ -251,7 +251,7 @@ An exported stream SHALL pull from the running query: each `get_next` takes the 
 - **THEN** the next `get_next` fails, `get_last_error` starts with the evaluation error's stable diagnostic, and the first batch stays readable until released
 
 ### Requirement: Exported stream cancellation and close
-Cancelling an exported stream that has not ended SHALL cancel its query without waiting for the consumer; a waiting `get_next` SHALL return within the join timeout, and it and every later `get_next` SHALL fail with `LBJ-processor-execution-cancelled`. Releasing the stream before its end SHALL cancel production without waiting and release every untaken batch. Cancelling an ended stream SHALL do nothing. Arrays already handed out SHALL stay readable until released.
+Cancelling an exported stream whose end the consumer has not taken SHALL cancel its query without waiting for the consumer, also when production already ended; a waiting `get_next` SHALL return within the join timeout, and it and every later `get_next` SHALL fail with `LBJ-processor-execution-cancelled`. Releasing the stream before its end SHALL cancel production without waiting and release every untaken batch. Cancelling a stream read to its end SHALL do nothing. Arrays already handed out SHALL stay readable until released.
 
 #### Scenario: Cancel during get_next
 - **WHEN** a consumer thread is blocked in `get_next` waiting for a batch and another thread cancels the handle

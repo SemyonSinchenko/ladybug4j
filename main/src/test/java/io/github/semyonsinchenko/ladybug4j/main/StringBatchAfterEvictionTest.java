@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.main.client.ClientSession;
 import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
-import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;

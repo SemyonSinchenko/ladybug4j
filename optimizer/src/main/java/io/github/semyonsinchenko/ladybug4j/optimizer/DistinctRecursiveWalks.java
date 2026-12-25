@@ -1,6 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule.Placement;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
@@ -9,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExte
 import io.github.semyonsinchenko.ladybug4j.planner.WalkRows;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * The built-in opt-in rule that makes plain walk extends emit each (source, destination, length)
@@ -30,8 +34,8 @@ final class DistinctRecursiveWalks implements OptimizerRule {
   }
 
   @Override
-  public Placement placement() {
-    return Placement.before("FactorizationRewriter");
+  public Optional<Placement> placement() {
+    return Optional.of(Placement.before("FactorizationRewriter"));
   }
 
   @Override

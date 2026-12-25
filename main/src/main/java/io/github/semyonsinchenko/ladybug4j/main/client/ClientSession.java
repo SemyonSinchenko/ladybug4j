@@ -1,11 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.main.client;
 
-import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
+import io.github.semyonsinchenko.ladybug4j.api.ClientErrorCodes;
+import io.github.semyonsinchenko.ladybug4j.api.ClientException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
-import io.github.semyonsinchenko.ladybug4j.common.spill.InvalidSpillOptionsException;
-import io.github.semyonsinchenko.ladybug4j.common.spill.SpillOptions;
 import io.github.semyonsinchenko.ladybug4j.common.types.TimeZones;
 import io.github.semyonsinchenko.ladybug4j.function.ListConstant;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.TimestampText;
@@ -18,15 +17,12 @@ import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
 import io.github.semyonsinchenko.ladybug4j.parser.Completions;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
-import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import java.math.BigInteger;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.DateTimeException;
 import java.time.LocalDate;
-import java.util.Arrays;
-import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -116,7 +112,7 @@ public final class ClientSession implements AutoCloseable {
    * a client without an explicit mode follows the engine default.
    */
   public static String defaultCodegenMode() {
-    return CodegenOptions.defaults().mode().name();
+    return OpenOptions.defaultCodegenMode();
   }
 
   /**
@@ -163,18 +159,15 @@ public final class ClientSession implements AutoCloseable {
       throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, invalid.getMessage());
     }
     DatabaseOptions options =
-        openOptions(
-                memoryBudgetBytes, maxThreads, codegenMode, optimizerRules, disabledOptimizerRules)
-            .withSpill(spillOptions(spillDirectory, maxSpillBytes));
-    Database database;
-    try {
-      database = Database.open(path, options);
-    } catch (InvalidSpillOptionsException invalidSpill) {
-      // The spill directory is checked before any database file is opened.
-      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, invalidSpill.getMessage());
-    } catch (Throwable failure) {
-      throw ClientErrors.mapOpen(failure);
-    }
+        OpenOptions.of(
+            memoryBudgetBytes,
+            maxThreads,
+            codegenMode,
+            optimizerRules,
+            disabledOptimizerRules,
+            spillDirectory,
+            maxSpillBytes);
+    Database database = OpenOptions.open(path.toString(), options);
     try {
       return new ClientSession(nextSessionId(), database, true);
     } catch (Throwable failure) {
@@ -185,58 +178,6 @@ public final class ClientSession implements AutoCloseable {
       }
       throw ClientErrors.map(failure);
     }
-  }
-
-  /** The spill options of {@link #open}, checked before anything is opened. */
-  private static SpillOptions spillOptions(String spillDirectory, long maxSpillBytes) {
-    if (spillDirectory == null) {
-      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "spill directory is null");
-    }
-    try {
-      return new SpillOptions(
-          spillDirectory.isEmpty() ? null : Path.of(spillDirectory), maxSpillBytes);
-    } catch (IllegalArgumentException invalid) {
-      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, invalid.getMessage());
-    }
-  }
-
-  /** The default database options with the checked engine options of {@link #open}. */
-  private static DatabaseOptions openOptions(
-      long memoryBudgetBytes,
-      int maxThreads,
-      String codegenMode,
-      String[] optimizerRules,
-      String[] disabledOptimizerRules) {
-    if (memoryBudgetBytes < Limits.MIN_MEMORY_BUDGET_BYTES) {
-      throw new ClientException(
-          ClientErrorCodes.INVALID_ARGUMENT,
-          "memory budget "
-              + memoryBudgetBytes
-              + " bytes is below the minimum of "
-              + Limits.MIN_MEMORY_BUDGET_BYTES
-              + " bytes");
-    }
-    if (maxThreads < 0) {
-      throw new ClientException(
-          ClientErrorCodes.INVALID_ARGUMENT,
-          "worker count " + maxThreads + " is negative; 0 selects the default");
-    }
-    CodegenOptions codegen =
-        switch (OpenMode.named(codegenMode)) {
-          case INTERPRETED -> CodegenOptions.defaults().withMode(CodegenOptions.Mode.INTERPRETED);
-          case EAGER -> CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER);
-          case TIERED -> CodegenOptions.defaults().withMode(CodegenOptions.Mode.TIERED);
-          case ADAPTIVE -> CodegenOptions.defaults().withMode(CodegenOptions.Mode.ADAPTIVE);
-          case VERIFY ->
-              CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER).withVerify(true);
-        };
-    ExecutionOptions execution =
-        maxThreads == 0 ? ExecutionOptions.defaults() : ExecutionOptions.withThreads(maxThreads);
-    return DatabaseOptions.defaults()
-        .withMemoryBudgetBytes(memoryBudgetBytes)
-        .withExecution(execution)
-        .withCodegen(codegen)
-        .withOptimizerRules(optimizerRules(optimizerRules, disabledOptimizerRules));
   }
 
   /**
@@ -250,48 +191,6 @@ public final class ClientSession implements AutoCloseable {
   /** The names of the built-in optimizer rules on unless switched off, in registry order. */
   public static String[] defaultOptimizerRules() {
     return OptimizerRules.builtInOnByDefaultNames().toArray(String[]::new);
-  }
-
-  /**
-   * The rules {@code names} on and {@code disabled} off, checked here so a bad name opens nothing.
-   */
-  private static OptimizerRules optimizerRules(String[] names, String[] disabled) {
-    if (names == null
-        || Arrays.asList(names).contains(null)
-        || disabled == null
-        || Arrays.asList(disabled).contains(null)) {
-      throw new ClientException(
-          ClientErrorCodes.INVALID_ARGUMENT, "optimizer rules are null or hold a null name");
-    }
-    OptimizerRules rules = OptimizerRules.of(List.of(names), List.of(disabled), List.of());
-    try {
-      rules.sequence();
-    } catch (IllegalArgumentException invalid) {
-      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, invalid.getMessage());
-    }
-    return rules;
-  }
-
-  /** The code generation modes a client opens with; names are exact and case-sensitive. */
-  private enum OpenMode {
-    INTERPRETED,
-    EAGER,
-    TIERED,
-    ADAPTIVE,
-    VERIFY;
-
-    static OpenMode named(String name) {
-      for (OpenMode mode : values()) {
-        if (mode.name().equals(name)) {
-          return mode;
-        }
-      }
-      throw new ClientException(
-          ClientErrorCodes.INVALID_ARGUMENT,
-          "codegen mode "
-              + (name == null ? "null" : "'" + name + "'")
-              + " is not one of INTERPRETED, EAGER, TIERED, ADAPTIVE, VERIFY");
-    }
   }
 
   /** A session over the open {@code database}, which it borrows and never closes. */
@@ -773,8 +672,9 @@ public final class ClientSession implements AutoCloseable {
    * handle becomes cancelled and its run fails with the cancellation diagnostic; a running one
    * stops, including an execution that has not yet started its operators; a streaming one whose
    * stream has not ended becomes cancelled; an exported one makes every later batch request of its
-   * stream fail with the cancellation diagnostic, while batches already handed out stay valid. A
-   * handle whose stream ended, and a failed or cancelled one, is left as is.
+   * stream fail with the cancellation diagnostic, also when production already ended, while batches
+   * already handed out stay valid. A handle whose stream was read to its end, and a failed or
+   * cancelled one, is left as is.
    */
   public void cancel(long resultHandle) {
     Entry entry = resolve(resultHandle);

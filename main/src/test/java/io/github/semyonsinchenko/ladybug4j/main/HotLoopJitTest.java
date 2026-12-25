@@ -33,13 +33,13 @@ class HotLoopJitTest {
   /** The restructured methods, which keep no per-entry loop and must never be compiled OSR. */
   static final Set<String> RESTRUCTURED =
       Set.of(
-          "io.github.semyonsinchenko.ladybug4j.processor.HashTable$WorkerPartitions::appendEntries",
+          "io.github.semyonsinchenko.ladybug4j.processor.join.HashTable$WorkerPartitions::appendEntries",
           "io.github.semyonsinchenko.ladybug4j.storage.Column::resolveDenseRanges");
 
   static final long LOOP_BOUND_BYTES = 16 * 1024;
 
   private static final String APPEND_ENTRIES =
-      "io.github.semyonsinchenko.ladybug4j.processor.HashTable$WorkerPartitions::appendEntries";
+      "io.github.semyonsinchenko.ladybug4j.processor.join.HashTable$WorkerPartitions::appendEntries";
   private static final String WRITE_DENSE_RANGES =
       "io.github.semyonsinchenko.ladybug4j.storage.Column::writeDenseRanges";
   private static final int ROUNDS = 1500;

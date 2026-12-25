@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -36,7 +37,7 @@ class ReadSnapshotTest {
         PendingWalArtifacts.PendingArtifactException expected =
             assertThrows(
                 PendingWalArtifacts.PendingArtifactException.class,
-                () -> PendingWalArtifacts.requireClean(db));
+                () -> PendingWalArtifacts.requireClean(LocalFiles.INSTANCE, db.toString()));
         PendingWalArtifacts.PendingArtifactException refused =
             assertThrows(
                 PendingWalArtifacts.PendingArtifactException.class, () -> PageFile.open(db));

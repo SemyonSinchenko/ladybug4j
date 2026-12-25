@@ -9,9 +9,9 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PassContext;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.CorrelatedScans;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
@@ -203,10 +203,11 @@ class SubqueryOptimizerTest {
         .plan();
   }
 
-  private static OptimizerPass pass(String name) {
-    for (OptimizerPass pass : PassSequence.nativeOrder().passes()) {
-      if (pass.nativeName().equals(name)) {
-        return pass;
+  private static OptimizerRule pass(String name) {
+    for (io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence.Step pass :
+        PassSequence.nativeOrder().steps()) {
+      if (pass.name().equals(name)) {
+        return pass.rule();
       }
     }
     throw new AssertionError("no pass " + name);
@@ -216,24 +217,14 @@ class SubqueryOptimizerTest {
     return PassSequence.nativeOrder()
         .replace(
             "HashJoinSIPOptimizer",
-            new OptimizerPass() {
+            new OptimizerRule() {
               @Override
-              public String nativeName() {
+              public String name() {
                 return "HashJoinSIPOptimizer";
               }
 
               @Override
-              public boolean isNative() {
-                return true;
-              }
-
-              @Override
-              public Status status() {
-                return Status.PLACEHOLDER;
-              }
-
-              @Override
-              public LogicalOperator apply(LogicalOperator root, PassContext context) {
+              public LogicalOperator apply(LogicalOperator root, RuleContext context) {
                 return root;
               }
             });
@@ -449,12 +440,13 @@ class SubqueryOptimizerTest {
 
   @Test
   void everyPassPreservesSubqueryResults() {
-    List<OptimizerPass> passes = PassSequence.nativeOrder().passes();
-    OptimizerPass factorization = pass("FactorizationRewriter");
+    List<OptimizerRule> passes =
+        PassSequence.nativeOrder().steps().stream().map(PassSequence.Step::rule).toList();
+    OptimizerRule factorization = pass("FactorizationRewriter");
     for (String query : AUDITED) {
       BoundRegularQuery statement = bind(query);
       for (int last = 2; last < passes.size(); last++) {
-        List<OptimizerPass> prefix = new ArrayList<>(passes.subList(0, last + 1));
+        List<OptimizerRule> prefix = new ArrayList<>(passes.subList(0, last + 1));
         if (!prefix.contains(factorization)) {
           prefix.add(factorization);
         }
@@ -462,7 +454,7 @@ class SubqueryOptimizerTest {
             Optimizer.optimize(
                     statement, Optional.empty(), TestStatistics.SNAPSHOT, PassSequence.of(prefix))
                 .plan();
-        assertSameResults(statement, plan, 4, query + " through " + passes.get(last).nativeName());
+        assertSameResults(statement, plan, 4, query + " through " + passes.get(last).name());
         for (long seed = 1; seed <= 4; seed++) {
           InMemoryGraph graph = graph(statement, seed);
           LogicalPlan withStatistics =
@@ -478,7 +470,7 @@ class SubqueryOptimizerTest {
               LogicalPlanInterpreter.execute(withStatistics, graph),
               query
                   + " through "
-                  + passes.get(last).nativeName()
+                  + passes.get(last).name()
                   + " with statistics, seed "
                   + seed
                   + "\n"

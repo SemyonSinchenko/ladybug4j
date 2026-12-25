@@ -15,6 +15,10 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashJoinBuild;
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashJoinProbe;
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashTable;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultCollector;
 import java.io.ByteArrayOutputStream;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
@@ -154,7 +158,7 @@ final class JoinTestPlans {
       ValueVector secondIds = second != null ? install(worker, secondChunk, 0, idLayout) : null;
       return new StreamingState(id, worker) {
         @Override
-        boolean next() {
+        public boolean next() {
           worker.checkCancelled(operatorId);
           int pull = next.getAndIncrement();
           if (pull >= total) {
@@ -415,7 +419,7 @@ final class JoinTestPlans {
       }
       return new StreamingState(id, worker) {
         @Override
-        boolean next() {
+        public boolean next() {
           worker.checkCancelled(operatorId);
           int pull = next.getAndIncrement();
           if (pull >= total) {
@@ -667,7 +671,7 @@ final class JoinTestPlans {
       public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
         return new StreamingState(id, worker) {
           @Override
-          boolean next() {
+          public boolean next() {
             if (!input.getNextTuple()) {
               return false;
             }

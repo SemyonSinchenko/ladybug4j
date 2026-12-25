@@ -22,10 +22,10 @@ import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.pipeline.PipelineFixture;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PassContext;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
@@ -45,7 +45,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
 import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.InMemoryStorage;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.TestConstants;
-import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
+import io.github.semyonsinchenko.ladybug4j.storage.transaction.Transaction;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -183,25 +183,15 @@ public final class InMemoryQueries {
       throw new AssertionError("no enumerated join order of " + cypher + " is accepted");
     }
     List<LogicalOperator> forced = List.of(chosen);
-    OptimizerPass joinOrder =
-        new OptimizerPass() {
+    OptimizerRule joinOrder =
+        new OptimizerRule() {
           @Override
-          public String nativeName() {
+          public String name() {
             return "JoinOrder";
           }
 
           @Override
-          public boolean isNative() {
-            return false;
-          }
-
-          @Override
-          public Status status() {
-            return Status.IMPLEMENTED;
-          }
-
-          @Override
-          public LogicalOperator apply(LogicalOperator root, PassContext context) {
+          public LogicalOperator apply(LogicalOperator root, RuleContext context) {
             return Planner.assemble(context.statement(), forced).root();
           }
         };
@@ -220,25 +210,15 @@ public final class InMemoryQueries {
   }
 
   /** A pass named {@code name} that returns its input unchanged. */
-  private static OptimizerPass unchanged(String name) {
-    return new OptimizerPass() {
+  private static OptimizerRule unchanged(String name) {
+    return new OptimizerRule() {
       @Override
-      public String nativeName() {
+      public String name() {
         return name;
       }
 
       @Override
-      public boolean isNative() {
-        return true;
-      }
-
-      @Override
-      public Status status() {
-        return Status.PLACEHOLDER;
-      }
-
-      @Override
-      public LogicalOperator apply(LogicalOperator root, PassContext context) {
+      public LogicalOperator apply(LogicalOperator root, RuleContext context) {
         return root;
       }
     };

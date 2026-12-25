@@ -364,9 +364,14 @@ def _read_query(config: CliConfig) -> str | None:
 
 
 def _write(connection: Connection, query: str, output: str) -> None:
-    table = connection.execute(query).get_as_arrow()
+    """Prints the result batch by batch as it arrives; closing the result early cancels the query."""
     out = sys.stdout.buffer
-    _output.WRITERS[output](table, out)
+    with connection.execute(query) as result:
+        writer = _output.open_writer(output, result.get_schema(), out)
+        while (batch := result.read_next_batch()) is not None:
+            writer.write_batch(batch)
+            out.flush()
+        writer.close()
     out.flush()
 
 

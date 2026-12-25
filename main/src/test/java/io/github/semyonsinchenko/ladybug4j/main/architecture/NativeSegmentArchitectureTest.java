@@ -49,7 +49,7 @@ class NativeSegmentArchitectureTest {
           // scratch, compared with the generated records and discarded.
           "ladybug4j/codegen/VerifyingTopKStage.java", 1,
           // PathPropertyProbe: per-query label constants copied into path results.
-          "ladybug4j/processor/PathPropertyProbe.java", 1,
+          "ladybug4j/processor/recursive/PathPropertyProbe.java", 1,
           // NativeFile: pread into a caller's Java array at the file I/O boundary.
           "ladybug4j/storage/NativeFile.java", 1);
 

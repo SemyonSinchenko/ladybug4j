@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.ColumnChunk;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
 import java.util.List;
 
 /**

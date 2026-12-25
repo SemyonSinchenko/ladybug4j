@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.main.StartupValidator.StartupFailure;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -34,14 +35,10 @@ class StartupValidatorTest {
 
   @Test
   void everyPresentAndMissingOptionCombinationIsReportedInListOrder() {
-    for (int mask = 0; mask < 8; mask++) {
-      boolean vectorModule = (mask & 1) != 0;
-      boolean nativeAccess = (mask & 2) != 0;
-      boolean nioOpened = (mask & 4) != 0;
+    for (int mask = 0; mask < 4; mask++) {
+      boolean nativeAccess = (mask & 1) != 0;
+      boolean nioOpened = (mask & 2) != 0;
       List<String> expected = new ArrayList<>();
-      if (!vectorModule) {
-        expected.add("--add-modules=jdk.incubator.vector");
-      }
       if (!nativeAccess) {
         expected.add("--enable-native-access=ALL-UNNAMED");
       }
@@ -49,16 +46,14 @@ class StartupValidatorTest {
         expected.add("--add-opens=java.base/java.nio=ALL-UNNAMED");
       }
       assertEquals(
-          expected,
-          StartupValidator.missingJvmOptions(vectorModule, nativeAccess, nioOpened),
-          "mask " + mask);
+          expected, StartupValidator.missingJvmOptions(nativeAccess, nioOpened), "mask " + mask);
       if (expected.isEmpty()) {
-        assertDoesNotThrow(() -> StartupValidator.validateJvmOptions(true, true, true));
+        assertDoesNotThrow(() -> StartupValidator.validateJvmOptions(true, true));
       } else {
         StartupValidator.StartupFailure failure =
             assertThrows(
                 StartupValidator.StartupFailure.class,
-                () -> StartupValidator.validateJvmOptions(vectorModule, nativeAccess, nioOpened));
+                () -> StartupValidator.validateJvmOptions(nativeAccess, nioOpened));
         assertEquals(
             "missing required JVM options: "
                 + String.join(", ", expected)
@@ -72,7 +67,7 @@ class StartupValidatorTest {
 
   @Test
   void allMissingListsTheRequiredOptionsInOrder() {
-    assertEquals(RequiredJvmOptions.all(), StartupValidator.missingJvmOptions(false, false, false));
+    assertEquals(LaunchJvmOptions.required(), StartupValidator.missingJvmOptions(false, false));
   }
 
   @Test
@@ -81,7 +76,7 @@ class StartupValidatorTest {
     try (var in =
         StartupValidatorTest.class
             .getClassLoader()
-            .getResourceAsStream(RequiredJvmOptions.RESOURCE)) {
+            .getResourceAsStream(LaunchJvmOptions.RESOURCE)) {
       for (String line :
           new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).split("\n")) {
         if (!line.isBlank()) {
@@ -96,9 +91,25 @@ class StartupValidatorTest {
             "--add-opens=java.base/java.nio=ALL-UNNAMED"),
         listed,
         "one command-line argument per line");
-    assertEquals(listed, RequiredJvmOptions.all());
-    assertEquals(listed, StartupValidator.missingJvmOptions(false, false, false));
+    assertEquals(listed, LaunchJvmOptions.all());
+    assertEquals(listed.subList(1, 3), StartupValidator.missingJvmOptions(false, false));
     assertEquals(String.join("\n", listed) + "\n", Launcher.jvmOptions());
+  }
+
+  @Test
+  void onTheModulePathTheDiagnosticNamesTheModules() {
+    StartupFailure failure =
+        assertThrows(
+            StartupFailure.class, () -> StartupValidator.validateJvmOptions(false, false, true));
+    assertEquals(
+        "missing required JVM options:"
+            + " --enable-native-access=io.github.semyonsinchenko.ladybug4j.common,"
+            + "io.github.semyonsinchenko.ladybug4j.storage,org.apache.arrow.c,"
+            + " --add-opens=java.base/java.nio=org.apache.arrow.memory.core; start the JVM with"
+            + " --enable-native-access=io.github.semyonsinchenko.ladybug4j.common,"
+            + "io.github.semyonsinchenko.ladybug4j.storage,org.apache.arrow.c"
+            + " --add-opens=java.base/java.nio=org.apache.arrow.memory.core",
+        failure.getMessage());
   }
 
   @Test

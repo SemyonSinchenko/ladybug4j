@@ -3,7 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.codegen;
 import io.github.semyonsinchenko.ladybug4j.codegen.runtime.OperatorFrame;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues;
-import io.github.semyonsinchenko.ladybug4j.processor.TopKStage;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.TopKStage;
 import java.lang.foreign.MemorySegment;
 
 /**

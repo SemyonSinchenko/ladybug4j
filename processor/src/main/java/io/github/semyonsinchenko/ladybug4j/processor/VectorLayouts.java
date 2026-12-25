@@ -11,10 +11,11 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.processor.result.RetainedChunks;
 import java.util.List;
 
 /** The execution vector layout of a logical type, matching the storage decoders' layouts. */
-final class VectorLayouts {
+public final class VectorLayouts {
 
   private VectorLayouts() {}
 
@@ -23,7 +24,7 @@ final class VectorLayouts {
    * ARRAY}, {@code STRUCT}, {@code MAP}, {@code UNION}, graph value, graph list or path, the scalar
    * layout of a bare scalar, or an unsupported layout naming the type when queries cannot hold it.
    */
-  static VectorLayout of(LogicalType type) {
+  public static VectorLayout of(LogicalType type) {
     if (type.extraTypeInfo() != LogicalType.None.NONE) {
       return TypeAdmission.isQueryAdmitted(type)
           ? NestedVectors.layoutOf(type)
@@ -37,7 +38,7 @@ final class VectorLayouts {
    * ID of an expression that may be null (an optional match's null extension) carries a validity
    * bitmap.
    */
-  static VectorLayout of(BoundExpression expression) {
+  public static VectorLayout of(BoundExpression expression) {
     VectorLayout layout = of(expression.type());
     return expression.nullable()
             && layout.form() == VectorLayout.Form.INTERNAL_ID
@@ -47,7 +48,7 @@ final class VectorLayouts {
   }
 
   /** The layout, or an unsupported layout naming the type when execution cannot hold it. */
-  static VectorLayout of(LogicalTypeId type) {
+  public static VectorLayout of(LogicalTypeId type) {
     if (type.physicalType() == null) {
       return VectorLayout.unsupported(type.name());
     }
@@ -63,7 +64,7 @@ final class VectorLayouts {
    * one owner. A vector the chunk rejects is closed before the failure propagates, together with
    * every vector not yet installed, so none outlives its operator unowned.
    */
-  static ValueVector[] install(
+  public static ValueVector[] install(
       DataChunk chunk, List<VectorLayout> layouts, MemoryGovernor governor, MemoryScope scope) {
     ValueVector[] vectors =
         ValueVector.allocateAll(layouts, chunk.capacity(), chunk.state(), governor, scope);
@@ -84,7 +85,8 @@ final class VectorLayouts {
    * {@link #install} for a chunk that may be statement-retained: every slot {@code [0,
    * layouts.size())}.
    */
-  static ValueVector[] install(DataChunk chunk, List<VectorLayout> layouts, WorkerContext worker) {
+  public static ValueVector[] install(
+      DataChunk chunk, List<VectorLayout> layouts, WorkerContext worker) {
     int[] slots = new int[layouts.size()];
     for (int i = 0; i < slots.length; i++) {
       slots[i] = i;
@@ -101,7 +103,7 @@ final class VectorLayouts {
    * Every vector of a retained chunk grows through the execution's governor. Any other chunk gets
    * per-execution vectors as {@link #install(DataChunk, List, MemoryGovernor, MemoryScope)} does.
    */
-  static ValueVector[] installAt(
+  public static ValueVector[] installAt(
       DataChunk chunk, int[] slots, List<VectorLayout> layouts, WorkerContext worker) {
     RetainedChunks cache = worker.execution().retainedChunks();
     MemoryGovernor own = chunk.state().governor();

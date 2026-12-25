@@ -21,7 +21,7 @@ import java.util.List;
  *
  * <p>Lifetime: one worker of one task ({@code WORKER_LOCAL}); single-threaded.
  */
-final class MorselTracker {
+public final class MorselTracker {
 
   private static final int PAGE_PINS = 0;
   private static final int BYTES_READ = 1;
@@ -100,7 +100,7 @@ final class MorselTracker {
    * {@code sourceOperatorId} just claimed. {@code scanMetrics} are the counters of the storage scan
    * that reads it, or null for a source without one; call this before the scan opens the range.
    */
-  void morselClaimed(int sourceOperatorId, long start, long end, ScanMetrics scanMetrics) {
+  public void morselClaimed(int sourceOperatorId, long start, long end, ScanMetrics scanMetrics) {
     morselCount++;
     if (awaitingFirstClaim) {
       awaitingFirstClaim = false;
@@ -133,24 +133,24 @@ final class MorselTracker {
    * sliceRows} rows (see {@code RelTableScan.sliceLists}); {@code (0, 1, any)} for whole lists.
    * Sources that split lists call it on every claim.
    */
-  void listSlice(int slice, int slices, long sliceRows) {
+  public void listSlice(int slice, int slices, long sliceRows) {
     listSlice = slice;
     listSlices = slices;
     listSliceRows = sliceRows;
   }
 
   /** The list slice of the current morsel. */
-  int listSlice() {
+  public int listSlice() {
     return listSlice;
   }
 
   /** The most list slices of the current morsel, 1 for whole lists. */
-  int listSlices() {
+  public int listSlices() {
     return listSlices;
   }
 
   /** The rows per list slice of the current morsel. */
-  long listSliceRows() {
+  public long listSliceRows() {
     return listSliceRows;
   }
 
@@ -168,7 +168,7 @@ final class MorselTracker {
   }
 
   /** Closes the last morsel of the source, if any. */
-  void sourceExhausted() {
+  public void sourceExhausted() {
     if (!enabled) {
       return;
     }

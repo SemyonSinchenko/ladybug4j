@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException.Component;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.SourceVersion;
 import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
@@ -88,11 +90,11 @@ class PageFileCheckpointTest {
   @Test
   void openRecordsTheFixturesAttributesAndPageZero() throws Exception {
     Path db = oldCopy();
-    CheckpointFingerprint expected = CheckpointFingerprint.read(db);
+    SourceVersion expected = LocalFiles.INSTANCE.version(db.toString());
     try (PageFile file = PageFile.open(db)) {
       assertEquals(expected, file.baseline());
       assertEquals(Files.size(db), file.baseline().sizeBytes());
-      assertEquals(Files.getAttribute(db, "basic:fileKey"), file.baseline().fileKey());
+      assertEquals(Files.getAttribute(db, "basic:fileKey"), file.baseline().identity());
       assertArrayEquals(Fixtures.bytes("header/valid-page-zero.bin"), file.baselineHeader());
     }
   }

@@ -7,14 +7,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRule;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerRules;
-import io.github.semyonsinchenko.ladybug4j.optimizer.RuleContext;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -36,8 +37,12 @@ class OptimizerRulesDatabaseTest {
   private static final String PAIRS = INCREASING + " RETURN a.id, b.id ORDER BY a.id, b.id";
 
   /** A user rule that throws for a plan with a recursive extend and leaves every other plan. */
-  private record NoRecursion(String name, OptimizerRule.Placement placement)
-      implements OptimizerRule {
+  private record NoRecursion(String name, OptimizerRule.Placement at) implements OptimizerRule {
+
+    @Override
+    public Optional<OptimizerRule.Placement> placement() {
+      return Optional.of(at);
+    }
 
     @Override
     public LogicalOperator apply(LogicalOperator root, RuleContext context) {
@@ -121,7 +126,7 @@ class OptimizerRulesDatabaseTest {
         Database marked = Database.open(NativeFixtures.bulkDatabase(), options(ordered));
         Connection plainConnection = plain.connect();
         Connection markedConnection = marked.connect()) {
-      assertNotEquals(plain.optimizerSequence().passes(), marked.optimizerSequence().passes());
+      assertNotEquals(plain.optimizerSequence().steps(), marked.optimizerSequence().steps());
       for (String query : List.of(COUNT, PAIRS)) {
         String withRule = markedConnection.prepare(query).explain();
         String withoutRule = plainConnection.prepare(query).explain();

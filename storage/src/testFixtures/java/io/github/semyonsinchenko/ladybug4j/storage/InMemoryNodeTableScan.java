@@ -5,6 +5,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.row.NestedValues;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import java.util.List;
 
 /**

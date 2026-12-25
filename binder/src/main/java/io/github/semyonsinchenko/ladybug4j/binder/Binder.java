@@ -69,7 +69,31 @@ public final class Binder {
       ConstantEvaluator constants,
       ParameterValues parameters,
       String timeZone) {
+    return bind(
+        statement,
+        snapshot,
+        registry,
+        TableFunctionRegistry.builtIn(),
+        constants,
+        parameters,
+        timeZone);
+  }
+
+  /**
+   * Binds {@code statement} as {@link #bind(Statement, CatalogSnapshot, FunctionRegistry,
+   * ConstantEvaluator, ParameterValues, String)}, with {@code CALL} resolving the table functions
+   * of {@code tableFunctions}.
+   */
+  public static BoundStatement bind(
+      Statement statement,
+      CatalogSnapshot snapshot,
+      FunctionRegistry registry,
+      TableFunctionRegistry tableFunctions,
+      ConstantEvaluator constants,
+      ParameterValues parameters,
+      String timeZone) {
     Objects.requireNonNull(statement, "statement");
+    Objects.requireNonNull(tableFunctions, "tableFunctions");
     Objects.requireNonNull(snapshot, "snapshot");
     Objects.requireNonNull(registry, "registry");
     Objects.requireNonNull(constants, "constants");
@@ -81,7 +105,12 @@ public final class Binder {
     requireParameterValues(query, parameters);
     BindingState state =
         new BindingState(
-            snapshot.catalog(), registry, constants, query.parameterNames(), parameters);
+            snapshot.catalog(),
+            registry,
+            tableFunctions,
+            constants,
+            query.parameterNames(),
+            parameters);
     state.timeZoneId = timeZone;
     state.timeZone = TimeZones.resolve(timeZone);
     try {

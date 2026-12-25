@@ -10,6 +10,8 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -386,7 +388,7 @@ public final class NodeTable implements NodeTableSource {
     if (snapshot == null || governor == null || scope == null) {
       throw new IllegalArgumentException("snapshot, governor, and scope");
     }
-    snapshot.requireFile(cache.file(), tableName);
+    PageFileSnapshot.of(snapshot, cache.file(), tableName);
     if (columnIds.isEmpty()) {
       throw new FormatException(tableName + ": a scan must project at least one column");
     }

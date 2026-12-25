@@ -13,6 +13,11 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.AggregateSpec;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.HashAggregate;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.HashAggregateScan;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.SimpleAggregate;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.SimpleAggregateScan;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.ScriptedCapacity;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
@@ -208,7 +213,7 @@ final class AggregateTestPlans {
       }
       return new StreamingState(id, worker) {
         @Override
-        boolean next() {
+        public boolean next() {
           int number = next.getAndIncrement();
           if (number >= total) {
             if (morselPerBatch) {
@@ -314,6 +319,7 @@ final class AggregateTestPlans {
         case SUM -> LogicalTypeId.INT128;
         case AVG -> LogicalTypeId.DOUBLE;
         case MIN, MAX -> type;
+        case PLUGIN -> throw new IllegalStateException("no plugin aggregate here");
       };
     }
   }

@@ -244,9 +244,6 @@ class Connection:
                 closed = self._closed
                 if not closed:
                     self._results.add(result)
-                if handle in self._interrupted:
-                    # Java ignores a cancel once production ended; the result still honors it.
-                    result._state.interrupted = True
         finally:
             with self._lock:
                 self._executing.discard(handle)

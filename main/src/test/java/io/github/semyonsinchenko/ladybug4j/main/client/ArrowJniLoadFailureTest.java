@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main.client;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.api.ClientException;
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import java.lang.foreign.Arena;

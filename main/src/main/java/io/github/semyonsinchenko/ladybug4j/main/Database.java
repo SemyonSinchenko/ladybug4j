@@ -1,46 +1,40 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
-import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
+import io.github.semyonsinchenko.ladybug4j.binder.TableFunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackend;
-import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryBudgetLeakException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.spill.MemoryPlanner;
 import io.github.semyonsinchenko.ladybug4j.common.spill.SpillManager;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.StatisticsProvider;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
-import io.github.semyonsinchenko.ladybug4j.processor.StorageView;
+import io.github.semyonsinchenko.ladybug4j.processor.StageBackend;
 import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.StorageView;
 import io.github.semyonsinchenko.ladybug4j.storage.BufferManager;
-import io.github.semyonsinchenko.ladybug4j.storage.CatalogReader;
-import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
 import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
-import io.github.semyonsinchenko.ladybug4j.storage.IndexStore;
-import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
 import io.github.semyonsinchenko.ladybug4j.storage.PageCacheStatus;
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
-import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
-import io.github.semyonsinchenko.ladybug4j.storage.RelGroup;
-import io.github.semyonsinchenko.ladybug4j.storage.RelTable;
-import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata;
-import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadataReader;
 import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyKey;
 import io.github.semyonsinchenko.ladybug4j.storage.TemporalAdjacencyStore;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.StorageHandle;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -91,20 +85,17 @@ public final class Database implements AutoCloseable {
   private final DatabaseOptions options;
   private final MemoryManager memory;
   private final RetainedChunkRegistry retainedChunks;
-  private final MemoryGovernor indexGovernor;
-  private final MemoryGovernor statisticsGovernor;
-  private final MemoryGovernor adjacencyGovernor;
+  private final EngineStorageContext storageContext;
   private final MemoryScope scope;
-  private final PageFile file;
-  private final BufferManager pageCache;
-  private final CatalogSnapshot catalog;
-  private final IndexStore indexes;
+  private final StorageHandle storageHandle;
+  private final StatisticsProvider statistics;
   private final TemporalAdjacencyStore temporalAdjacency;
-  private final PlannerStatisticsCollector statistics;
   private final StorageView storage;
   private final TaskScheduler scheduler;
-  private final CodegenBackend codegen;
+  private final StageBackend stageBackend;
   private final PassSequence optimizerSequence;
+  private final FunctionRegistry functions;
+  private final TableFunctionRegistry tableFunctions;
   private final SpillManager spill;
   private final MemoryPlanner planner;
   private final Set<ExecutionContext> running = ConcurrentHashMap.newKeySet();
@@ -116,38 +107,34 @@ public final class Database implements AutoCloseable {
   private Database(
       DatabaseOptions options,
       MemoryManager memory,
-      MemoryGovernor indexGovernor,
-      MemoryGovernor statisticsGovernor,
-      MemoryGovernor adjacencyGovernor,
+      EngineStorageContext storageContext,
       MemoryScope scope,
-      PageFile file,
-      BufferManager pageCache,
-      CatalogSnapshot catalog,
-      IndexStore indexes,
+      StorageHandle storageHandle,
       TemporalAdjacencyStore temporalAdjacency,
-      PlannerStatisticsCollector statistics,
       StorageView storage,
       TaskScheduler scheduler,
       PassSequence optimizerSequence,
+      FunctionRegistry functions,
+      TableFunctionRegistry tableFunctions,
       SpillManager spill) {
     this.options = options;
     this.memory = memory;
-    this.indexGovernor = indexGovernor;
-    this.statisticsGovernor = statisticsGovernor;
-    this.adjacencyGovernor = adjacencyGovernor;
+    this.storageContext = storageContext;
     this.scope = scope;
-    this.file = file;
-    this.pageCache = pageCache;
-    this.catalog = catalog;
-    this.indexes = indexes;
+    this.storageHandle = storageHandle;
+    this.statistics =
+        storageHandle instanceof StatisticsProvider provider
+            ? provider
+            : HeuristicStatistics.INSTANCE;
     this.temporalAdjacency = temporalAdjacency;
-    this.statistics = statistics;
     this.storage = storage;
     this.scheduler = scheduler;
     this.optimizerSequence = optimizerSequence;
+    this.functions = functions;
+    this.tableFunctions = tableFunctions;
     this.spill = spill;
     this.planner = new MemoryPlanner(memory, spill, MemoryPlanner.Settings.defaults());
-    this.codegen = new CodegenBackend(options.codegen());
+    this.stageBackend = CodegenSupport.backend(options.codegen());
     this.retainedChunks = new RetainedChunkRegistry(memory);
     memory.registerEvictor(MemoryPool.DERIVED, retainedChunks);
   }
@@ -185,13 +172,26 @@ public final class Database implements AutoCloseable {
    *     unsupported or malformed file
    */
   public static Database open(Path path, DatabaseOptions options) {
+    return open(path.toString(), options);
+  }
+
+  /**
+   * Opens the storage at {@code location} read-only: a plain local path, or {@code scheme://rest}
+   * served by the byte source registered for {@code scheme}.
+   *
+   * @throws IllegalArgumentException when no registered byte source serves the location's scheme,
+   *     before anything is read
+   */
+  public static Database open(String location, DatabaseOptions options) {
+    options.byteSources().forLocation(location);
     return open(
-        path,
+        location,
         options,
         new MemoryManager(
             options.memoryBudgetBytes(),
             options.queryMemoryLimitBytes(),
-            options.memoryWaitTimeout()));
+            options.memoryWaitTimeout()),
+        () -> {});
   }
 
   /**
@@ -199,129 +199,83 @@ public final class Database implements AutoCloseable {
    * failure everything opened is released and the budget is closed.
    */
   static Database open(Path path, DatabaseOptions options, MemoryManager memory) {
-    return open(path, options, memory, () -> {});
+    return open(path.toString(), options, memory, () -> {});
   }
 
   /**
-   * Opens {@code path} over {@code memory}; {@code afterOpenReads} runs after the open-time reads
-   * and before the closing fingerprint validation, for tests that change the file at that point.
+   * {@link #open(String, DatabaseOptions, MemoryManager, Runnable)} of the local file {@code path}.
    */
   static Database open(
       Path path, DatabaseOptions options, MemoryManager memory, Runnable afterOpenReads) {
-    MemoryGovernor indexGovernor = derivedGovernor(memory, "rebuilt indexes");
-    MemoryGovernor statisticsGovernor = derivedGovernor(memory, "planner statistics");
-    MemoryGovernor adjacencyGovernor = derivedGovernor(memory, "temporal adjacency");
+    return open(path.toString(), options, memory, afterOpenReads);
+  }
+
+  /**
+   * Opens {@code location} over {@code memory}; {@code afterOpenReads} runs after the open-time
+   * reads and before the closing fingerprint validation, for tests that change the file at that
+   * point.
+   */
+  static Database open(
+      String location, DatabaseOptions options, MemoryManager memory, Runnable afterOpenReads) {
     MemoryScope scope = MemoryScope.create("database", ScopeRole.QUERY);
-    PageFile file = null;
-    BufferManager pageCache = null;
-    IndexStore indexes = null;
+    EngineStorageContext context =
+        new EngineStorageContext(
+            memory, scope, options.byteSources(), NativeStorage.NativeSettings.of(options));
+    StorageHandle handle = null;
     TemporalAdjacencyStore temporalAdjacency = null;
     SpillManager spill = null;
     try {
       // The configured rules are validated before any file is read.
       PassSequence optimizerSequence = options.optimizerRules().sequence();
+      // The function libraries are checked as a whole before any file is read.
+      FunctionRegistry functions = options.functionLibraries().registry();
+      TableFunctionRegistry tableFunctions = options.functionLibraries().tableFunctions(functions);
       // The spill directory is checked, and created when missing, before any file is
       // read; with spilling off nothing is touched.
       spill = SpillManager.open(options.spill());
-      file = PageFile.open(path);
-      if (options.exclusiveReads()) {
-        file.useExclusiveReads();
-      }
-      pageCache = new BufferManager(file, memory);
-      memory.registerEvictor(MemoryPool.PAGE_CACHE, pageCache);
-      byte[] pageZero;
-      try (PageFile.Lease lease = file.leaseHeaderPage()) {
-        pageZero = lease.readPage(0);
-      }
-      DatabaseHeader header =
-          DatabaseHeader.decode(FormatReader.over(pageZero, 0, DatabaseHeader.NATIVE_BYTE_WIDTH));
-      CatalogSnapshot snapshot = CatalogReader.readSnapshot(file, header);
-      Catalog catalog = snapshot.catalog();
-      StorageMetadata metadata = StorageMetadataReader.read(file, header, catalog);
-      Map<Long, Long> nodeRows = new LinkedHashMap<>();
-      Map<Long, NodeTable> nodeTables = new LinkedHashMap<>();
-      for (StorageMetadata.NodeTableStorage table : metadata.nodeTables()) {
-        CatalogEntry entry = catalog.tableEntriesById().get(table.tableId());
-        nodeTables.put(table.tableId(), NodeTable.open(entry, table, pageCache));
-        nodeRows.put(table.tableId(), table.declaredCardinality());
-      }
-      Map<Long, RelGroup> relGroups = new LinkedHashMap<>();
-      for (StorageMetadata.RelGroupStorage group : metadata.relGroups()) {
-        CatalogEntry entry = catalog.tableEntriesById().get(group.groupId());
-        relGroups.put(
-            group.groupId(),
-            RelGroup.open(entry, group, pageCache, nodeRows, catalog.tableEntriesById()));
-      }
-      indexes =
-          IndexStore.open(
-              file.acquireReadSnapshot(), catalog, metadata, nodeTables, indexGovernor, scope);
-      memory.registerEvictor(MemoryPool.DERIVED, indexes);
-      PlannerStatisticsCollector statistics =
-          new PlannerStatisticsCollector(
-              file,
-              catalog,
-              metadata,
-              nodeTables,
-              relGroups,
-              PlannerStatisticsCollector.snapshotIdOf(header),
-              statisticsGovernor,
-              scope,
-              options.optimizerRules().readsDegreeMoments(),
-              options.optimizerRules().readsCycleCounts());
+      handle = options.storageProviders().selected().open(location, context);
+      MemoryGovernor adjacencyGovernor = context.derivedGovernor("temporal adjacency");
       List<TemporalAdjacencyKey> eager =
-          eagerTemporalAdjacencies(options.temporalAdjacency(), relGroups);
+          eagerTemporalAdjacencies(options.temporalAdjacency(), handle);
       temporalAdjacency =
           new TemporalAdjacencyStore(
               adjacencyGovernor, scope, options.temporalAdjacency().enabled());
       memory.registerEvictor(MemoryPool.DERIVED, temporalAdjacency);
       if (!eager.isEmpty()) {
-        buildEager(temporalAdjacency, eager, relGroups, file.acquireReadSnapshot());
+        buildEager(temporalAdjacency, eager, handle);
       }
-      StorageView storage = StorageView.of(catalog, nodeTables, relGroups, temporalAdjacency);
+      StorageView storage =
+          new StorageView(
+              handle.catalog().catalog(),
+              handle.nodeTables(),
+              handle.relTables(),
+              temporalAdjacency);
       afterOpenReads.run();
-      file.requireUnchanged();
+      handle.requireUnchanged();
       TaskScheduler scheduler = TaskScheduler.create(options.execution().maxThreads());
       return new Database(
           options,
           memory,
-          indexGovernor,
-          statisticsGovernor,
-          adjacencyGovernor,
+          context,
           scope,
-          file,
-          pageCache,
-          snapshot,
-          indexes,
+          handle,
           temporalAdjacency,
-          statistics,
           storage,
           scheduler,
           optimizerSequence,
+          functions,
+          tableFunctions,
           spill);
     } catch (RuntimeException | Error failure) {
       RuntimeException cleanup = null;
-      if (spill != null) {
-        cleanup = closeRecording(spill, cleanup);
-      }
-      if (temporalAdjacency != null) {
-        cleanup = closeRecording(temporalAdjacency, cleanup);
-      }
-      if (indexes != null) {
-        cleanup = closeRecording(indexes, cleanup);
-      }
-      if (pageCache != null) {
-        cleanup = closeRecording(pageCache, cleanup);
-      }
-      if (file != null) {
-        cleanup = closeRecording(file, cleanup);
-      }
-      cleanup = closeRecording(scope, cleanup);
+      cleanup = Closing.record(spill, cleanup);
+      cleanup = Closing.record(temporalAdjacency, cleanup);
+      cleanup = Closing.record(handle, cleanup);
+      cleanup = Closing.record(scope, cleanup);
       if (cleanup != null) {
         failure.addSuppressed(cleanup);
       }
-      indexGovernor.close();
-      statisticsGovernor.close();
-      adjacencyGovernor.close();
+      context.closeGovernors();
       List<MemoryStatus.HolderStatus> leaked = memory.close();
       if (!leaked.isEmpty()) {
         failure.addSuppressed(new MemoryBudgetLeakException(leaked));
@@ -340,15 +294,17 @@ public final class Database implements AutoCloseable {
    *     temporal adjacency supports, naming the type too
    */
   private static List<TemporalAdjacencyKey> eagerTemporalAdjacencies(
-      TemporalAdjacencyOptions options, Map<Long, RelGroup> relGroups) {
+      TemporalAdjacencyOptions options, StorageHandle handle) {
     List<TemporalAdjacencyKey> keys = new ArrayList<>();
+    Map<Long, CatalogEntry> entries = handle.catalog().catalog().tableEntriesById();
     for (String name : options.eager()) {
       String tableName = TemporalAdjacencyOptions.tableOf(name);
       String propertyName = TemporalAdjacencyOptions.propertyOf(name);
-      RelGroup group = null;
-      for (RelGroup candidate : relGroups.values()) {
-        if (candidate.name().equalsIgnoreCase(tableName)) {
-          group = candidate;
+      List<RelTableSource> group = null;
+      for (Map.Entry<Long, List<RelTableSource>> candidate : handle.relTables().entrySet()) {
+        CatalogEntry entry = entries.get(candidate.getKey());
+        if (entry != null && entry.name().equalsIgnoreCase(tableName)) {
+          group = candidate.getValue();
         }
       }
       if (group == null) {
@@ -356,7 +312,7 @@ public final class Database implements AutoCloseable {
             "temporal adjacency " + name + ": no relationship table " + tableName);
       }
       boolean found = false;
-      for (RelTable table : group.tables()) {
+      for (RelTableSource table : group) {
         for (int column = 2; column < table.columnCount(); column++) {
           if (!table.columnName(column).equalsIgnoreCase(propertyName)) {
             continue;
@@ -394,29 +350,25 @@ public final class Database implements AutoCloseable {
   }
 
   /**
-   * Builds the eager temporal adjacencies {@code keys} inside {@code snapshot}. A build the derived
-   * pool denies is not an open failure: its extends read every edge and report why.
+   * Builds the eager temporal adjacencies {@code keys} inside one read of {@code handle}. A build
+   * the derived pool denies is not an open failure: its extends read every edge and report why.
    */
   private static void buildEager(
-      TemporalAdjacencyStore store,
-      List<TemporalAdjacencyKey> keys,
-      Map<Long, RelGroup> relGroups,
-      ReadSnapshot snapshot) {
-    for (TemporalAdjacencyKey key : keys) {
-      for (RelGroup group : relGroups.values()) {
-        for (RelTable table : group.tables()) {
-          if (table.relTableId() == key.relTableId()) {
-            store.build(key, table, snapshot, () -> {});
+      TemporalAdjacencyStore store, List<TemporalAdjacencyKey> keys, StorageHandle handle) {
+    ReadSnapshot snapshot = handle.beginRead();
+    try {
+      for (TemporalAdjacencyKey key : keys) {
+        for (List<RelTableSource> group : handle.relTables().values()) {
+          for (RelTableSource table : group) {
+            if (table.relTableId() == key.relTableId()) {
+              store.build(key, table, snapshot, () -> {});
+            }
           }
         }
       }
+    } finally {
+      snapshot.release();
     }
-  }
-
-  /** A {@code DERIVED} governor with no floor, limited to the effective per-query limit. */
-  private static MemoryGovernor derivedGovernor(MemoryManager memory, String holderName) {
-    return MemoryGovernor.child(
-        memory, MemoryPool.DERIVED, holderName, memory.queryLimitBytes(), 0, new MemoryMetrics());
   }
 
   /** Opens a connection; connections share this database's workers. */
@@ -441,6 +393,16 @@ public final class Database implements AutoCloseable {
     return optimizerSequence;
   }
 
+  /** The functions statements bind against: the built-in ones, then the plugin libraries. */
+  public FunctionRegistry functions() {
+    return functions;
+  }
+
+  /** The table functions {@code CALL} binds: the built-in ones, then the plugins. */
+  public TableFunctionRegistry tableFunctions() {
+    return tableFunctions;
+  }
+
   /**
    * A snapshot of this database's memory budget: the budget, the effective per-query limit, each
    * pool's counters, the current holders, the spill figures, and each running query's bytes by
@@ -459,26 +421,53 @@ public final class Database implements AutoCloseable {
     return memory;
   }
 
-  /** The code generation backend and its stage cache, shared by every connection. */
+  /** The stage backend shared by every connection: code generation, or the interpreter. */
+  StageBackend stageBackend() {
+    return stageBackend;
+  }
+
+  /** The code generation backend and its stage cache, for tests; fails without code generation. */
   CodegenBackend codegen() {
-    return codegen;
+    return (CodegenBackend) stageBackend;
+  }
+
+  /**
+   * The native provider's storage of this database.
+   *
+   * @throws IllegalStateException when another provider opened it
+   */
+  NativeStorage nativeStorage() {
+    if (storageHandle instanceof NativeStorage nativeStorage) {
+      return nativeStorage;
+    }
+    throw new IllegalStateException(
+        "the database was opened by the "
+            + options.storageProviders().selected().name()
+            + " storage provider, not the native one");
   }
 
   PageFile file() {
-    return file;
+    return nativeStorage().file();
   }
 
   /** The shared page cache every scan of this database reads through. */
   BufferManager pageCache() {
-    return pageCache;
+    return nativeStorage().pageCache();
   }
 
   /**
    * A snapshot of this database's page cache: frames, resident and pinned frames, outstanding pins,
    * loads, and evictions. Never blocks pins.
+   *
+   * @throws IllegalStateException when the database was not opened by the native provider
    */
   public PageCacheStatus pageCacheStatus() {
-    return pageCache.status();
+    return pageCache().status();
+  }
+
+  /** Starts one read of this database's storage; the caller releases it. */
+  ReadSnapshot beginRead() {
+    return storageHandle.beginRead();
   }
 
   /**
@@ -486,7 +475,7 @@ public final class Database implements AutoCloseable {
    * in-process facades such as the client session.
    */
   public CatalogSnapshot catalog() {
-    return catalog;
+    return storageHandle.catalog();
   }
 
   /**
@@ -495,10 +484,11 @@ public final class Database implements AutoCloseable {
    * public for in-process facades such as the client session.
    */
   public List<IndexDescriptor> indexDescriptors(long tableId) {
-    return indexes.descriptors(tableId);
+    return storageHandle.indexDescriptors(tableId);
   }
 
-  PlannerStatisticsCollector statistics() {
+  /** The planner statistics of this database's storage. */
+  StatisticsProvider statistics() {
     return statistics;
   }
 
@@ -606,22 +596,18 @@ public final class Database implements AutoCloseable {
     // Consumers of streamed results are never waited for.
     awaitGovernorsClosed(options.execution().joinTimeout());
     boolean stopped = scheduler.close(options.execution().joinTimeout());
-    boolean compileStopped = codegen.close(options.execution().joinTimeout());
+    boolean compileStopped = stageBackend.close(options.execution().joinTimeout());
     RuntimeException failure = null;
     try {
       retainedChunks.close();
     } catch (RuntimeException retainFailure) {
       failure = retainFailure;
     }
-    failure = closeRecording(temporalAdjacency, failure);
-    failure = closeRecording(indexes, failure);
-    failure = closeRecording(pageCache, failure);
-    failure = closeRecording(file, failure);
-    failure = closeRecording(scope, failure);
-    failure = closeRecording(spill, failure);
-    indexGovernor.close();
-    statisticsGovernor.close();
-    adjacencyGovernor.close();
+    failure = Closing.record(temporalAdjacency, failure);
+    failure = Closing.record(storageHandle, failure);
+    failure = Closing.record(scope, failure);
+    failure = Closing.record(spill, failure);
+    storageContext.closeGovernors();
     awaitGovernorsClosed(options.execution().joinTimeout());
     List<MemoryStatus.HolderStatus> leaked = memory.close();
     if (!leaked.isEmpty()) {
@@ -653,22 +639,5 @@ public final class Database implements AutoCloseable {
     if (failure != null) {
       throw failure;
     }
-  }
-
-  private static RuntimeException closeRecording(
-      AutoCloseable closeable, RuntimeException primary) {
-    try {
-      closeable.close();
-    } catch (Exception closeFailure) {
-      RuntimeException runtime =
-          closeFailure instanceof RuntimeException failure
-              ? failure
-              : new IllegalStateException(closeFailure);
-      if (primary == null) {
-        return runtime;
-      }
-      primary.addSuppressed(runtime);
-    }
-    return primary;
   }
 }

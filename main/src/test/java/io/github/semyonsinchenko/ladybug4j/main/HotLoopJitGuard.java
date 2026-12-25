@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
-import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -57,10 +57,10 @@ final class HotLoopJitGuard {
           "io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction::sumInt64sInArea",
           "io.github.semyonsinchenko.ladybug4j.function.row.FixedWidthValues::keepLongKeysAtMost",
           "io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor::fillPositions",
-          "io.github.semyonsinchenko.ladybug4j.processor.HashTable$WorkerPartitions::appendEntries",
-          "io.github.semyonsinchenko.ladybug4j.processor.HashTable$WorkerPartitions::writeHashes",
-          "io.github.semyonsinchenko.ladybug4j.processor.HashTable$WorkerPartitions::writeListHeads",
-          "io.github.semyonsinchenko.ladybug4j.processor.HashTable$WorkerPartitions::trackIds",
+          "io.github.semyonsinchenko.ladybug4j.processor.join.HashTable$WorkerPartitions::appendEntries",
+          "io.github.semyonsinchenko.ladybug4j.processor.join.HashTable$WorkerPartitions::writeHashes",
+          "io.github.semyonsinchenko.ladybug4j.processor.join.HashTable$WorkerPartitions::writeListHeads",
+          "io.github.semyonsinchenko.ladybug4j.processor.join.HashTable$WorkerPartitions::trackIds",
           "io.github.semyonsinchenko.ladybug4j.storage.Column::resolveDenseRanges",
           "io.github.semyonsinchenko.ladybug4j.storage.Column::writeDenseRanges");
 

@@ -1,5 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashJoinProbe;
+import io.github.semyonsinchenko.ladybug4j.processor.join.Intersect;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.ScanRelTable;
 import java.util.List;
 
 /**
@@ -42,7 +46,7 @@ public final class Pipeline {
   static final int EXPANDING_WORK_DIVISOR = 128;
 
   /** The pieces per worker a small source of an expanding pipeline splits its morsels into. */
-  static final int SLICES_PER_WORKER = 4;
+  public static final int SLICES_PER_WORKER = 4;
 
   Pipeline(
       int id,
@@ -106,7 +110,7 @@ public final class Pipeline {
    * Whether {@code extend} is the extend that expands list slices of this pipeline's morsels; any
    * other extend of the pipeline expands whole lists.
    */
-  boolean slicesListsOf(ScanRelTable extend) {
+  public boolean slicesListsOf(ScanRelTable extend) {
     return listSplitExtend == extend;
   }
 
@@ -197,7 +201,7 @@ public final class Pipeline {
    * {@code min(maxThreads, source parallelism)}, the upper bound of {@link #workerCount(
    * ExecutionOptions, int)}.
    */
-  int workerCount(ExecutionOptions options) {
+  public int workerCount(ExecutionOptions options) {
     if (options.singleWorkerPipelines()) {
       return 1;
     }
@@ -213,7 +217,7 @@ public final class Pipeline {
    * reads, whose work grows with the fan-out rather than the source rows (LSQB q6: 11,000 source
    * persons, 1.67 billion rows).
    */
-  int workerCount(ExecutionOptions options, long work) {
+  public int workerCount(ExecutionOptions options, long work) {
     int bound = workerCount(options);
     if (work < 0) {
       return bound;

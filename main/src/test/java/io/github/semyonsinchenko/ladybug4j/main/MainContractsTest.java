@@ -20,9 +20,19 @@ class MainContractsTest {
             TestDatabases.class,
             QueryResults.class,
             CompileThreadLeakExtension.class,
-            io.github.semyonsinchenko.ladybug4j.main.client.NestedTestStreams.class),
+            io.github.semyonsinchenko.ladybug4j.main.client.NestedTestStreams.class,
+            // Helpers the exported api package shares with the client session; the client
+            // package is not exported.
+            io.github.semyonsinchenko.ladybug4j.main.client.OpenOptions.class,
+            io.github.semyonsinchenko.ladybug4j.main.client.ClientErrors.class),
         "io.github.semyonsinchenko.ladybug4j.main",
         "io.github.semyonsinchenko.ladybug4j.main.client");
+    ContractCoverage.checkPackages(
+        "api",
+        getClass().getClassLoader(),
+        MainContracts.contracts(),
+        java.util.Set.of(),
+        "io.github.semyonsinchenko.ladybug4j.api");
   }
 
   @Test

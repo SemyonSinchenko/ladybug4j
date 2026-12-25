@@ -4,7 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.storage.RelTableScan;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.NodeScanMorsels;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableScan;
 import org.junit.jupiter.api.Test;
 
 /** Which ranges are heavy and how many slices a long list is cut into. */

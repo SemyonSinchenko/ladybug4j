@@ -269,6 +269,7 @@ final class TemporalFolder {
             IntervalMath.months(word0), IntervalMath.days(word0), micros);
       }
       case UNIMPLEMENTED,
+          PLUGIN,
           EQUALS,
           NOT_EQUALS,
           LESS_THAN,

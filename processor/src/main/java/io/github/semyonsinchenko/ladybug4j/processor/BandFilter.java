@@ -104,7 +104,7 @@ final class BandFilter implements PhysicalOperator {
       private long high;
 
       @Override
-      boolean next() {
+      public boolean next() {
         while (true) {
           if (edited) {
             saved.restore(chunk);

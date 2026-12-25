@@ -17,6 +17,9 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.processor.accumulate.FactorizedTable;
+import io.github.semyonsinchenko.ladybug4j.processor.accumulate.FactorizedTableScan;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultCollector;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -1450,7 +1453,7 @@ class PipelineRuntimeTest {
     public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
       return new StreamingState(id, worker) {
         @Override
-        boolean next() {
+        public boolean next() {
           if (!input.getNextTuple()) {
             return false;
           }

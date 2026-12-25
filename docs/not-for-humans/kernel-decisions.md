@@ -95,9 +95,10 @@ Each record states:
 ## Vector internal-ID key hash on 512-bit species (change 005)
 
 - **Kernel**: `VectorHashFunctions.computeHash` vector path for null-free internal-ID keys over
-  `ALL` or dense bitmask selections (`LongVector.SPECIES_PREFERRED`), chosen per call from the key
-  type, nulls and selection; default on only for the recorded machine facts
-  (`VECTOR_ID_HASH_MEASURED`), `join.vectorIdHash` overrides it.
+  `ALL` or dense bitmask selections (`LongVector.SPECIES_PREFERRED`, in `VectorIdHash` since change
+  015), chosen per call from the key type, nulls and selection; default on only for the recorded
+  machine facts (`VECTOR_ID_HASH_MEASURED`), `join.vectorIdHash` overrides it; off whenever the
+  `jdk.incubator.vector` module is absent (`PlatformSupport.VECTOR_API`).
 - **Baseline**: the scalar hash loop of the same class (`vector=false`).
 - **Machine**: AWS `c7i.4xlarge` (Xeon Platinum 8488C, AVX-512, 512-bit preferred species), C1E and
   C6 disabled, Temurin JDK 25.0.4.1.
@@ -234,8 +235,9 @@ mechanism needs no record. The rules today:
   overflow lane sets the error sink, and the dense loop's existing per-word re-run raises the
   per-row error on the first selected valid lane. `DOUBLE` blends `left + left` into NaN left lanes,
   the definitions' NaN rule. On only where `LongVector.SPECIES_PREFERRED` is at least 512 bits
-  (`VectorArithmetic.ENABLED`, a class constant); the test-only property
-  `ladybug4j.forceVectorArithmetic` turns it on elsewhere.
+  (`VectorArithmetic.ENABLED`, a class constant; the generated kernels test
+  `ArithmeticFlavor.VECTOR`, which is also false without the `jdk.incubator.vector` module since
+  change 015); the test-only property `ladybug4j.forceVectorArithmetic` turns it on elsewhere.
 - **Baseline**: the interpreter's generated dense loop (`interpreter`) and the plain scalar word
   loop with per-word overflow flags (`wordFlags`) of the same benchmark.
 - **Machine**: AWS `c7i.4xlarge` (Xeon Platinum 8488C, AVX-512, 512-bit preferred species), C1E and

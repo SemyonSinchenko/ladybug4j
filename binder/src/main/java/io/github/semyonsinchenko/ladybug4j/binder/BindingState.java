@@ -21,6 +21,7 @@ final class BindingState {
 
   final Catalog catalog;
   final FunctionRegistry registry;
+  final TableFunctionRegistry tableFunctions;
   final ConstantEvaluator constantEvaluator;
   final Utf8ConstantPool constants = new Utf8ConstantPool();
   final BinderScope scope = new BinderScope();
@@ -95,11 +96,13 @@ final class BindingState {
   BindingState(
       Catalog catalog,
       FunctionRegistry registry,
+      TableFunctionRegistry tableFunctions,
       ConstantEvaluator constantEvaluator,
       List<String> parameterNames,
       ParameterValues parameters) {
     this.catalog = catalog;
     this.registry = registry;
+    this.tableFunctions = tableFunctions;
     this.constantEvaluator = constantEvaluator;
     this.parameterNames = List.copyOf(parameterNames);
     this.parameters = parameters;

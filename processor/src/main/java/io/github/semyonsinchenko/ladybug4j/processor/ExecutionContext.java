@@ -4,8 +4,13 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.spill.QueryMemoryPlan;
 import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
-import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
-import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ArrowResultFormat;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHandOff;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHolder;
+import io.github.semyonsinchenko.ladybug4j.processor.result.RetainedChunks;
+import io.github.semyonsinchenko.ladybug4j.processor.spi.ResultFormat;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
+import io.github.semyonsinchenko.ladybug4j.storage.transaction.Transaction;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +54,7 @@ public final class ExecutionContext {
   private volatile LongConsumer cancelListener;
   private volatile ResultHolder results;
   private ResultHandOff<?> handOff;
+  private ResultFormat resultFormat = ArrowResultFormat.INSTANCE;
   private boolean timedResultWaits;
   private boolean timedOperators;
   private OperatorSharedState[] sharedStates;
@@ -269,11 +275,23 @@ public final class ExecutionContext {
   }
 
   /** The streamed root pipeline's hand-off; set before the root pipeline's shared states. */
-  ResultHandOff<?> handOff() {
+  public ResultHandOff<?> handOff() {
     if (handOff == null) {
       throw new IllegalStateException("the execution has no result stream");
     }
     return handOff;
+  }
+
+  /** The format the root result collector writes; the built-in Arrow format unless set. */
+  public ResultFormat resultFormat() {
+    return resultFormat;
+  }
+
+  void resultFormat(ResultFormat format) {
+    if (format == null) {
+      throw new IllegalArgumentException("format");
+    }
+    this.resultFormat = format;
   }
 
   void streamInto(ResultHandOff<?> handOff) {
@@ -319,7 +337,7 @@ public final class ExecutionContext {
   }
 
   /** The holder that reserves this execution's result batches; set when the execution starts. */
-  ResultHolder results() {
+  public ResultHolder results() {
     if (results == null) {
       throw new IllegalStateException("the execution has no result holder");
     }
@@ -460,25 +478,25 @@ public final class ExecutionContext {
    * The worker indexes a sink's shared state must accept: {@code maxThreads}, times the passes of
    * the pipeline whose shared states are being created.
    */
-  int workerSlots() {
+  public int workerSlots() {
     return workerSlots > 0 ? workerSlots : options.maxThreads();
   }
 
   /** Sets {@link #workerSlots()} while a pipeline creates its shared states; 0 resets it. */
-  void workerSlots(int slots) {
+  public void workerSlots(int slots) {
     this.workerSlots = slots;
   }
 
   /** The semi maskers targeting operator {@code operatorId}, in plan order. */
-  int[] maskersOf(int operatorId) {
+  public int[] maskersOf(int operatorId) {
     return plan.maskersOf(operatorId);
   }
 
-  long remainingNanos() {
+  public long remainingNanos() {
     return deadlineNanos - System.nanoTime();
   }
 
-  OperatorSharedState sharedState(int operatorId) {
+  public OperatorSharedState sharedState(int operatorId) {
     OperatorSharedState state = sharedStates[operatorId];
     if (state == null) {
       throw new IllegalStateException("operator " + operatorId + " has no shared state yet");
@@ -492,7 +510,7 @@ public final class ExecutionContext {
     return state;
   }
 
-  void installSharedState(int operatorId, OperatorSharedState state) {
+  public void installSharedState(int operatorId, OperatorSharedState state) {
     sharedStates[operatorId] = state;
   }
 
@@ -543,7 +561,7 @@ public final class ExecutionContext {
    * {@link #cancel()} recorded, and raises the cancellation flag, so siblings stop at their next
    * batch or morsel or memory wait poll.
    */
-  void recordFailure(QueryExecutionException failure) {
+  public void recordFailure(QueryExecutionException failure) {
     if (!firstError.compareAndSet(null, failure)
         && QueryExecutionException.CANCELLED.equals(failure.diagnosticId())) {
       // Only a cancellation refines the requested one; any other failure after it loses.
@@ -557,7 +575,7 @@ public final class ExecutionContext {
     runCancelHook();
   }
 
-  QueryExecutionException firstError() {
+  public QueryExecutionException firstError() {
     return firstError.get();
   }
 }

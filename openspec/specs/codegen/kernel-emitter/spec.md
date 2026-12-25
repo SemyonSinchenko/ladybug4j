@@ -7,11 +7,11 @@ Derives, from the one per-value definition of each operation, both the build-tim
 ## Requirements
 
 ### Requirement: Build-time generated interpreter kernels
-Each scalar overload SHALL run through a build-time generated kernel: one class per operation family, each overload with its own loops, dispatching once per batch on the overload's index and exact facts (operand flatness, nulls, selection form) to a counted dense loop over final local segments or a per-row loop over selected positions. No hand-written per-operation batch loop SHALL exist. Loops SHALL write Boolean and validity words 64 bits at a time, a filter its selection in the same pass.
+Each built-in scalar overload SHALL run through a build-time generated kernel: one class per operation family, each overload with its own loops, dispatching once per batch on the overload's index and exact facts (operand flatness, nulls, selection form) to a counted dense loop over final local segments or a per-row loop over selected positions. No hand-written per-operation batch loop SHALL exist; the one hand-written kernel is the generic kernel of plugin scalar overloads, which are not known when the kernels are built and which names no built-in definition. Loops SHALL write Boolean and validity words 64 bits at a time, a filter its selection in the same pass.
 
 #### Scenario: Interpreter kernels are generated
 - **WHEN** the expression module is built from a clean checkout
-- **THEN** every implemented scalar overload's kernel is a generated build output, and no main source file of the expression module contains a per-operation batch loop
+- **THEN** every implemented built-in scalar overload's kernel is a generated build output, and no main source file of the expression module other than the generic plugin kernel implements a kernel
 
 #### Scenario: Every fact combination agrees
 - **WHEN** each implemented scalar overload is evaluated over every combination of operand flatness, nulls and selection form, with tails of 0, 1 and 63 rows and an unaligned sliced base
@@ -127,7 +127,7 @@ Fused stages and build-time kernels SHALL be plain Java, one class per region, w
 - **THEN** both batches run loops of the same generated region class, each chosen from the batch's exact facts, and the results equal the scalar evaluators'
 
 ### Requirement: Compare-to-bitmask flavour
-A compiled filter stage whose run is one signed comparison of a plain 32- or 64-bit column with a constant SHALL evaluate each whole 64-row word of an `ALL` batch with the `VectorFlavors` compare kernel, ANDing one result word with the validity and selection words; partial words and other selections SHALL use the scalar loops. The `SCALAR_FLAVORS` fault mode SHALL compile without Vector API flavours and be part of the stage cache key.
+A compiled filter stage whose run is one signed comparison of a plain 32- or 64-bit column with a constant SHALL evaluate each whole 64-row word of an `ALL` batch with the `VectorFlavors` compare kernel, ANDing one result word with the validity and selection words; partial words and other selections SHALL use the scalar loops. The `SCALAR_FLAVORS` fault mode SHALL compile without Vector API flavours and be part of the stage cache key. Without the `jdk.incubator.vector` module every stage SHALL compile as in the `SCALAR_FLAVORS` mode.
 
 #### Scenario: Flavour equals scalar and forced scalar
 - **WHEN** every comparison of an `INT64` or `INT32` column with a constant, in either operand order, runs over every selection form, tails, word edges, sliced bases and nulls, with the flavour and in the forced scalar mode

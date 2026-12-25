@@ -4,6 +4,8 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyInfo;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
@@ -26,25 +28,15 @@ import java.util.OptionalLong;
  * otherwise the rewrite declines, since the optimizer creates no {@code IS NOT NULL} filter. SIP
  * decisions were taken on the unlimited plan, as for a user {@code LIMIT}.
  */
-final class ExistenceRewriter implements OptimizerPass {
+final class ExistenceRewriter implements OptimizerRule {
 
   @Override
-  public String nativeName() {
+  public String name() {
     return "ExistenceRewriter";
   }
 
   @Override
-  public boolean isNative() {
-    return false;
-  }
-
-  @Override
-  public Status status() {
-    return Status.IMPLEMENTED;
-  }
-
-  @Override
-  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+  public LogicalOperator apply(LogicalOperator root, RuleContext context) {
     return PlanRewrites.transformUp(
         root,
         operator -> {

@@ -15,6 +15,8 @@ import io.github.semyonsinchenko.ladybug4j.common.testing.NestedTestValues;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType.StructField;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;

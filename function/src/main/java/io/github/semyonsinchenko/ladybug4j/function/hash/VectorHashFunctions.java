@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.function.hash;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
@@ -18,10 +19,6 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.List;
 import java.util.Locale;
-import jdk.incubator.vector.LongVector;
-import jdk.incubator.vector.VectorMask;
-import jdk.incubator.vector.VectorOperators;
-import jdk.incubator.vector.VectorSpecies;
 
 /**
  * Native {@code VectorHashFunction::computeHash} and {@code combineHash} of Ladybug {@code v0.22.1}
@@ -37,17 +34,16 @@ import jdk.incubator.vector.VectorSpecies;
  * selection form and then runs a primitive loop; it allocates only the key's view shell.
  *
  * <p>{@link #computeHash(PhysicalTypeId, ValueVector, SelectionVector, VectorView, boolean)} may
- * take a Vector API path for a null-free internal-ID key over an {@code ALL} selection or a bitmask
- * at least a quarter full: {@code murmurhash64} lane-wise over the table-ID and offset buffers,
- * with selection-masked loads and stores so unselected rows are still neither read nor written, and
- * {@code mm(tableId)} folded to one broadcast constant when every selected row has one table ID.
- * Every other key, selection, and null takes the scalar loop. The hashes are identical.
+ * take a Vector API path ({@link VectorIdHash}, only when the module is present) for a null-free
+ * internal-ID key over an {@code ALL} selection or a bitmask at least a quarter full: {@code
+ * murmurhash64} lane-wise over the table-ID and offset buffers, with selection-masked loads and
+ * stores so unselected rows are still neither read nor written, and {@code mm(tableId)} folded to
+ * one broadcast constant when every selected row has one table ID. Every other key, selection, and
+ * null takes the scalar loop. The hashes are identical.
  *
  * <p>Lifetime: stateless utility.
  */
 public final class VectorHashFunctions {
-
-  private static final VectorSpecies<Long> LONGS = LongVector.SPECIES_PREFERRED;
 
   /**
    * The machines with a measurement: x86-64 Linux, JDK 25, with a 256-bit preferred species (AVX2,
@@ -61,11 +57,13 @@ public final class VectorHashFunctions {
   /**
    * Whether hash joins take the vector internal-ID path by default on the running machine: only
    * where the machine facts equal one of {@link #VECTOR_ID_HASH_MEASURED}. Every other machine,
-   * such as one with 128-bit species or another architecture, defaults to the scalar path. {@code
-   * ExecutionOptions} can switch it per execution.
+   * such as one with 128-bit species or another architecture, defaults to the scalar path, and so
+   * does a JVM without the Vector API module. {@code ExecutionOptions} can switch it per execution;
+   * without the module the switch has no effect.
    */
   public static final boolean VECTOR_ID_HASH_DEFAULT =
-      vectorIdHashMeasured(MachineFacts.current(LONGS.vectorBitSize()));
+      PlatformSupport.VECTOR_API
+          && vectorIdHashMeasured(MachineFacts.current(VectorIdHash.preferredBits()));
 
   /**
    * The facts a vector-path measurement is valid for: the normalized architecture and OS, the JDK
@@ -255,7 +253,10 @@ public final class VectorHashFunctions {
       case FLOAT -> hashFloat(keys, selection, hashes, combine);
       case STRING -> hashString(keys, selection, hashes, combine);
       case INTERNAL_ID -> {
-        if (!(vectorIds && !combine && hashIdsVector(keys, selection, hashes))) {
+        if (!(vectorIds
+            && PlatformSupport.VECTOR_API
+            && !combine
+            && VectorIdHash.hash(keys, selection, hashes))) {
           hashInternalId(keys, selection, hashes, combine);
         }
       }
@@ -964,219 +965,5 @@ public final class VectorHashFunctions {
     return HashDefinitions.hashInternalId(
         tableIds.get(NativeLayouts.LE_LONG, byteOffset),
         offsets.get(NativeLayouts.LE_LONG, byteOffset));
-  }
-
-  /**
-   * The vector internal-ID path over rows {@code [from, to)}, or {@code false} when the key may
-   * have nulls or the selection is indexed or sparse, before anything is written.
-   */
-  private static boolean hashIdsVector(
-      VectorView keys, SelectionVector selection, VectorView hashes) {
-    if (keys.mayHaveNulls()) {
-      return false;
-    }
-    MemorySegment words = null;
-    int from = 0;
-    int to = 0;
-    switch (selection.form()) {
-      case ALL -> {
-        from = selection.start();
-        to = from + selection.count();
-      }
-      case BITMASK -> {
-        if (selection.selectedCount() * 4 < selection.domainCount()) {
-          return false;
-        }
-        words = selection.bitmaskWords();
-        from = 0;
-        to = selection.lastPosition() + 1;
-      }
-      case INDEXED -> {
-        return false;
-      }
-    }
-    if (from >= to) {
-      return true;
-    }
-    MemorySegment tableIds = keys.tableIds();
-    MemorySegment offsets = keys.idOffsets();
-    MemorySegment out = hashes.data();
-    long keyBase = (long) keys.base() << 3;
-    long outBase = (long) hashes.base() << 3;
-    int first = words == null ? from : firstSelected(words);
-    long table = tableIds.get(NativeLayouts.LE_LONG, keyBase + ((long) first << 3));
-    if (sameTable(tableIds, keyBase, words, from, to, table)) {
-      long tableHash = HashDefinitions.hashInteger(table);
-      if (words == null) {
-        hashAllSingleTable(offsets, out, keyBase, outBase, from, to, tableHash);
-      } else {
-        hashMaskedSingleTable(offsets, out, keyBase, outBase, words, to, tableHash);
-      }
-    } else if (words == null) {
-      hashAll(tableIds, offsets, out, keyBase, outBase, from, to);
-    } else {
-      hashMasked(tableIds, offsets, out, keyBase, outBase, words, to);
-    }
-    return true;
-  }
-
-  /** Whether every selected row of {@code [from, to)} has table ID {@code table}. */
-  private static boolean sameTable(
-      MemorySegment tableIds, long keyBase, MemorySegment words, int from, int to, long table) {
-    int lanes = LONGS.length();
-    int row = from;
-    if (words == null) {
-      for (; row + lanes <= to; row += lanes) {
-        LongVector tables =
-            LongVector.fromMemorySegment(
-                LONGS, tableIds, keyBase + ((long) row << 3), NativeLayouts.ORDER);
-        if (tables.compare(VectorOperators.NE, table).anyTrue()) {
-          return false;
-        }
-      }
-      for (; row < to; row++) {
-        if (tableIds.get(NativeLayouts.LE_LONG, keyBase + ((long) row << 3)) != table) {
-          return false;
-        }
-      }
-      return true;
-    }
-    for (; row < to; row += lanes) {
-      VectorMask<Long> active = selected(words, row, to);
-      LongVector tables =
-          LongVector.fromMemorySegment(
-              LONGS, tableIds, keyBase + ((long) row << 3), NativeLayouts.ORDER, active);
-      if (tables.compare(VectorOperators.NE, table, active).anyTrue()) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  private static void hashAllSingleTable(
-      MemorySegment offsets,
-      MemorySegment out,
-      long keyBase,
-      long outBase,
-      int from,
-      int to,
-      long tableHash) {
-    int lanes = LONGS.length();
-    int row = from;
-    for (; row + lanes <= to; row += lanes) {
-      long at = (long) row << 3;
-      murmur(LongVector.fromMemorySegment(LONGS, offsets, keyBase + at, NativeLayouts.ORDER))
-          .lanewise(VectorOperators.XOR, tableHash)
-          .intoMemorySegment(out, outBase + at, NativeLayouts.ORDER);
-    }
-    for (; row < to; row++) {
-      long at = (long) row << 3;
-      out.set(
-          NativeLayouts.LE_LONG,
-          outBase + at,
-          HashDefinitions.hashInteger(offsets.get(NativeLayouts.LE_LONG, keyBase + at))
-              ^ tableHash);
-    }
-  }
-
-  private static void hashAll(
-      MemorySegment tableIds,
-      MemorySegment offsets,
-      MemorySegment out,
-      long keyBase,
-      long outBase,
-      int from,
-      int to) {
-    int lanes = LONGS.length();
-    int row = from;
-    for (; row + lanes <= to; row += lanes) {
-      long at = (long) row << 3;
-      murmur(LongVector.fromMemorySegment(LONGS, offsets, keyBase + at, NativeLayouts.ORDER))
-          .lanewise(
-              VectorOperators.XOR,
-              murmur(
-                  LongVector.fromMemorySegment(LONGS, tableIds, keyBase + at, NativeLayouts.ORDER)))
-          .intoMemorySegment(out, outBase + at, NativeLayouts.ORDER);
-    }
-    for (; row < to; row++) {
-      long at = (long) row << 3;
-      out.set(
-          NativeLayouts.LE_LONG,
-          outBase + at,
-          HashDefinitions.hashInternalId(
-              tableIds.get(NativeLayouts.LE_LONG, keyBase + at),
-              offsets.get(NativeLayouts.LE_LONG, keyBase + at)));
-    }
-  }
-
-  private static void hashMaskedSingleTable(
-      MemorySegment offsets,
-      MemorySegment out,
-      long keyBase,
-      long outBase,
-      MemorySegment words,
-      int to,
-      long tableHash) {
-    int lanes = LONGS.length();
-    for (int row = 0; row < to; row += lanes) {
-      VectorMask<Long> active = selected(words, row, to);
-      long at = (long) row << 3;
-      murmur(
-              LongVector.fromMemorySegment(
-                  LONGS, offsets, keyBase + at, NativeLayouts.ORDER, active))
-          .lanewise(VectorOperators.XOR, tableHash)
-          .intoMemorySegment(out, outBase + at, NativeLayouts.ORDER, active);
-    }
-  }
-
-  private static void hashMasked(
-      MemorySegment tableIds,
-      MemorySegment offsets,
-      MemorySegment out,
-      long keyBase,
-      long outBase,
-      MemorySegment words,
-      int to) {
-    int lanes = LONGS.length();
-    for (int row = 0; row < to; row += lanes) {
-      VectorMask<Long> active = selected(words, row, to);
-      long at = (long) row << 3;
-      murmur(
-              LongVector.fromMemorySegment(
-                  LONGS, offsets, keyBase + at, NativeLayouts.ORDER, active))
-          .lanewise(
-              VectorOperators.XOR,
-              murmur(
-                  LongVector.fromMemorySegment(
-                      LONGS, tableIds, keyBase + at, NativeLayouts.ORDER, active)))
-          .intoMemorySegment(out, outBase + at, NativeLayouts.ORDER, active);
-    }
-  }
-
-  /**
-   * The rows of {@code [row, row + lanes)} the bitmask selects. Lane counts divide 64 and bitmask
-   * rows start at 0, so a vector never spans two words; bits at or past the domain are clear.
-   */
-  private static VectorMask<Long> selected(MemorySegment words, int row, int to) {
-    long word = words.get(NativeLayouts.LE_LONG, (long) (row >>> 6) << 3);
-    return VectorMask.fromLong(LONGS, word >>> (row & 63));
-  }
-
-  private static int firstSelected(MemorySegment words) {
-    for (int w = 0; ; w++) {
-      long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
-      if (word != 0) {
-        return (w << 6) + Long.numberOfTrailingZeros(word);
-      }
-    }
-  }
-
-  /** {@link HashDefinitions#hashInteger} lane-wise. */
-  private static LongVector murmur(LongVector value) {
-    LongVector v = value.lanewise(VectorOperators.XOR, value.lanewise(VectorOperators.LSHR, 32));
-    v = v.mul(NativeFormat.MURMUR64_MULTIPLIER);
-    v = v.lanewise(VectorOperators.XOR, v.lanewise(VectorOperators.LSHR, 32));
-    v = v.mul(NativeFormat.MURMUR64_MULTIPLIER);
-    return v.lanewise(VectorOperators.XOR, v.lanewise(VectorOperators.LSHR, 32));
   }
 }

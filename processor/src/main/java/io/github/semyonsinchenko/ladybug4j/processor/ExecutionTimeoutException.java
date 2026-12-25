@@ -19,7 +19,7 @@ public final class ExecutionTimeoutException extends QueryExecutionException {
   /** The stable diagnostic of a query deadline or join timeout. */
   public static final String TIMED_OUT = "LBJ-processor-execution-timeout";
 
-  ExecutionTimeoutException(String what, Duration timeout, int pipelineId) {
+  public ExecutionTimeoutException(String what, Duration timeout, int pipelineId) {
     super(
         TIMED_OUT,
         TIMED_OUT + ": " + what + " of pipeline " + pipelineId + " exceeded " + timeout,

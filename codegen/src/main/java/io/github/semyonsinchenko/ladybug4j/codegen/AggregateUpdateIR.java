@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
-import io.github.semyonsinchenko.ladybug4j.processor.AggregateStep;
+import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.AggregateStep;
 import java.util.List;
 
 /**
@@ -23,6 +24,9 @@ record AggregateUpdateIR(List<AggregateStep> steps) implements OperatorIR {
     }
   }
 
+  /** Why a plugin aggregate is never fused: its definitions are method handles, not emitted. */
+  static final String PLUGIN_REFUSED = "a plugin aggregate keeps the interpreted update";
+
   /**
    * Why {@code steps} have no generated update, or {@code null}: {@code MIN} and {@code MAX} over
    * {@code BOOL}, {@code INTERVAL} and {@code STRING} keep the interpreted update, and a sink with
@@ -39,7 +43,11 @@ record AggregateUpdateIR(List<AggregateStep> steps) implements OperatorIR {
           switch (step.kind()) {
             case MIN, MAX -> true;
             case COUNT_STAR, COUNT, SUM, AVG -> false;
+            case PLUGIN -> false;
           };
+      if (step.kind() == AggregateKind.PLUGIN) {
+        return PLUGIN_REFUSED;
+      }
       if (extreme) {
         switch (step.valueType()) {
           case BOOL, INTERVAL, STRING, INTERNAL_ID -> {

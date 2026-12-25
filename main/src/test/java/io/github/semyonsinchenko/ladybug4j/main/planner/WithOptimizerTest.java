@@ -10,8 +10,8 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
@@ -209,16 +209,17 @@ class WithOptimizerTest {
    */
   @Test
   void everyPassPreservesResultsOnWithPlans() {
-    List<OptimizerPass> passes = PassSequence.nativeOrder().passes();
-    OptimizerPass factorization =
+    List<OptimizerRule> passes =
+        PassSequence.nativeOrder().steps().stream().map(PassSequence.Step::rule).toList();
+    OptimizerRule factorization =
         passes.stream()
-            .filter(pass -> pass.nativeName().equals("FactorizationRewriter"))
+            .filter(pass -> pass.name().equals("FactorizationRewriter"))
             .findFirst()
             .orElseThrow();
     for (String query : AUDITED) {
       BoundRegularQuery statement = bind(query);
       for (int last = 2; last < passes.size(); last++) {
-        List<OptimizerPass> prefix = new ArrayList<>(passes.subList(0, last + 1));
+        List<OptimizerRule> prefix = new ArrayList<>(passes.subList(0, last + 1));
         if (!prefix.contains(factorization)) {
           prefix.add(factorization);
         }
@@ -226,7 +227,7 @@ class WithOptimizerTest {
             Optimizer.optimize(
                     statement, Optional.empty(), TestStatistics.SNAPSHOT, PassSequence.of(prefix))
                 .plan();
-        assertSameResults(statement, plan, query + " through " + passes.get(last).nativeName());
+        assertSameResults(statement, plan, query + " through " + passes.get(last).name());
       }
       for (long seed = 1; seed <= 4; seed++) {
         InMemoryGraph graph =

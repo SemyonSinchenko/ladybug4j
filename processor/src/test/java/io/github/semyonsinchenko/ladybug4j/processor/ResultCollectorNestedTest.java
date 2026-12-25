@@ -22,6 +22,9 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionWriter;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultCollector;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHolder;
 import java.lang.foreign.MemorySegment;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -331,7 +334,7 @@ class ResultCollectorNestedTest {
       }
       return new StreamingState(id, worker) {
         @Override
-        boolean next() {
+        public boolean next() {
           if (next.getAndIncrement() > 0) {
             return false;
           }

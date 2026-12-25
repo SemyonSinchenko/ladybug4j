@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
+import io.github.semyonsinchenko.ladybug4j.processor.scan.PrimaryKeyScanNodeTable;
 import java.util.List;
 
 /**
@@ -86,7 +87,7 @@ public final class TableFunctionCall implements PhysicalOperator {
       private int done;
 
       @Override
-      boolean next() {
+      public boolean next() {
         if (!claimed) {
           if (!morsel.claim()) {
             worker.morsels().sourceExhausted();

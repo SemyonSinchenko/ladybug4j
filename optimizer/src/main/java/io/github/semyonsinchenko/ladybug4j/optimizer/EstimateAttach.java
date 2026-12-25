@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import java.util.SortedSet;
@@ -12,15 +14,19 @@ import java.util.TreeSet;
  * EXPLAIN LOGICAL} and recomputes no cost; the final-plan costs are a Ladybug4j divergence, while
  * join order is chosen with the planner-time {@link NativeCostModel}.
  */
-final class EstimateAttach extends NativePass {
+final class EstimateAttach implements OptimizerRule {
 
   @Override
-  public String nativeName() {
+  public String name() {
     return "CardinalityUpdater";
   }
 
   @Override
-  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+  public LogicalOperator apply(LogicalOperator root, RuleContext rules) {
+    // The one step that writes optimizer state: it runs only inside the optimizer's own context.
+    if (!(rules instanceof PassContext context)) {
+      throw new IllegalStateException("estimate attach runs only inside the optimizer");
+    }
     if (context.statistics().isEmpty()) {
       context.reason(context.statisticsState() + ": no estimates attached");
       return root;
@@ -28,7 +34,7 @@ final class EstimateAttach extends NativePass {
     // The planning estimator holds the node domains planning rectified for correlated scans.
     CardinalityEstimator estimator =
         context
-            .planningEstimator()
+            .estimator()
             .map(planning -> planning.withMode(CardinalityEstimator.Mode.FINAL))
             .orElseGet(
                 () ->
@@ -44,7 +50,7 @@ final class EstimateAttach extends NativePass {
             + " operators; root cost "
             + estimator.cost(root));
     SortedSet<String> heuristics = new TreeSet<>(estimator.heuristics());
-    context.planningEstimator().ifPresent(planning -> heuristics.addAll(planning.heuristics()));
+    context.estimator().ifPresent(planning -> heuristics.addAll(planning.heuristics()));
     for (String heuristic : heuristics) {
       context.reason("heuristic: " + heuristic);
     }

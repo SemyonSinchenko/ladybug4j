@@ -892,3 +892,22 @@ Morsels SHALL be node-group or aligned sub-group ranges of a node scan, one per 
 #### Scenario: A semi mask of few offsets keeps whole node groups
 - **WHEN** a node scan of eight full node groups is planned with the default setting for four and for eight threads, under an enabled semi mask marking fewer than `W` offsets, under one marking `W` offsets, under a mask not enabled, and without a mask, and a node scan of two node groups under a mask of one offset is planned for eight threads
 - **THEN** the scan under the few-offsets mask gets eight morsels, one per node group, at both thread counts; the others get eight morsels per thread; and the two-group scan is split into more than two morsels
+
+### Requirement: Result formats
+The root result collector SHALL write its output through a result format: a public extension interface whose per-worker writer receives the expanded rows in blocks of borrowed column views and positions, says when its current unit is full, and hands over opaque units. The collector SHALL keep the expansion, block boundaries, cancellation and deadline checks, the hand-off with park and resume, and the profile counters, for every format. The built-in Arrow format SHALL be a format on the same path, named `arrow`, and the default; its batches, batch limits and copy counts SHALL be those of "Root results stream in batches". The hand-off and the stream SHALL carry the units of any format under "Stream waits and failures" and "Closing a stream and releasing execution resources". A format SHALL reserve its units' bytes through leases of the result's memory, which keep the result's memory open until the last lease closes. The accumulate role of the collector is not a result format.
+
+#### Scenario: A format plugin sees every row once
+- **WHEN** a plan whose root expands two factorized groups with a multiplicity of two runs with a test format that writes one text line per row, with one and with three workers
+- **THEN** the units, concatenated, hold the same rows as the Arrow result, each exactly once, and the units' row counts add up to the result's row count
+
+#### Scenario: Plugin units outlive the stream
+- **WHEN** a consumer takes a unit of a test format whose units lease their bytes, closes the stream, and then closes the unit
+- **THEN** the unit stays readable until it closes, and the result's reserved bytes return to zero only after it closed
+
+#### Scenario: Plugin units under a slow consumer
+- **WHEN** a test format with one row per unit streams a result many times larger than the hand-off capacity and the consumer pauses after one unit
+- **THEN** every worker parks with the hand-off full, and after the consumer resumes every row arrives exactly once, one per unit, and every result byte returns once the stream and the last unit close
+
+#### Scenario: Arrow consumers refuse other formats
+- **WHEN** a stream of a non-Arrow format is read through the Arrow batch call
+- **THEN** the call fails with a state error naming the format, and the unit stays in the stream's ownership and is released at close

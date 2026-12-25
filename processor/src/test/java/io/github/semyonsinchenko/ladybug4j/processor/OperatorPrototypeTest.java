@@ -6,6 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.HashAggregate;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.HashAggregateScan;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.SimpleAggregate;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.SimpleAggregateScan;
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashJoinBuild;
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashJoinProbe;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
@@ -22,8 +28,7 @@ class OperatorPrototypeTest {
   static List<Class<?>> operatorClasses() throws ClassNotFoundException {
     List<Class<?>> classes = new ArrayList<>();
     for (SupportEntry entry : ProcessorContracts.all()) {
-      Class<?> type =
-          Class.forName(PhysicalOperator.class.getPackageName() + "." + entry.contract());
+      Class<?> type = ProcessorPackages.contractClass(entry.contract());
       if (PhysicalOperator.class.isAssignableFrom(type) && !type.isInterface()) {
         classes.add(type);
       }

@@ -20,6 +20,7 @@ class FunctionContractsTest {
         // stages; the kernel package holds definitions, not public support-contract types.
         java.util.Set.of("HashDefinitions", "ComparisonDefinitions"),
         "io.github.semyonsinchenko.ladybug4j.function",
+        "io.github.semyonsinchenko.ladybug4j.function.spi",
         "io.github.semyonsinchenko.ladybug4j.function.string",
         "io.github.semyonsinchenko.ladybug4j.function.scalar",
         "io.github.semyonsinchenko.ladybug4j.function.hash",

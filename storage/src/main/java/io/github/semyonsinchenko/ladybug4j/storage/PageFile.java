@@ -4,6 +4,10 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ByteSource;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ByteSourceProvider;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ReadSnapshot;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.SourceVersion;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.NoSuchFileException;
@@ -15,41 +19,42 @@ import java.util.List;
 
 /**
  * A read-only positioned source over one page-structured database file, mirroring native read-only
- * file access for storage files. The source owns one {@link NativeFile} descriptor for its whole
- * life, so a thread interrupt never closes it; page bytes reach callers only through a {@link
- * Lease} whose range was validated against the file bounds at lease time, and every page read is a
- * positioned bounded copy into caller memory.
+ * file access for storage files. The source owns one {@link ByteSource} for its whole life (for a
+ * local file a {@link NativeFile} descriptor, which a thread interrupt never closes); page bytes
+ * reach callers only through a {@link Lease} whose range was validated against the file bounds at
+ * lease time, and every page read is a positioned bounded copy into caller memory.
  *
  * <p>Ownership follows the project lease contract: {@link #close()} is idempotent, rejects new
- * leases, and defers the physical descriptor close until every outstanding lease closes; lease
+ * leases, and defers the physical byte-source close until every outstanding lease closes; lease
  * close is idempotent; and a close that defers over outstanding leases records a leak report. The
  * source's lease accounting (lease, lease close, source close, leak reports) is synchronized, so
  * several workers may lease and read pages concurrently, as shared read-only indexes do; positioned
  * {@code pread} calls need no shared position. A single lease belongs to one owner; its page reads
  * are safe from several threads while it is open, as the page cache's misses are.
  *
- * <p>Checkpoint detection: open records a {@link CheckpointFingerprint} of the path and the bytes
- * of the header page, read through the descriptor. {@link #requireUnchanged} compares the current
+ * <p>Checkpoint detection: open records the {@link SourceVersion} of the location and the bytes of
+ * the header page, read through the byte source. {@link #requireUnchanged} compares the current
  * fingerprint with that baseline; the first mismatch marks the file stale for good, and every later
  * check and snapshot acquisition fails with {@code LBJ-storage-database-changed}. Nothing is ever
  * written or created, and the file is locked only by query snapshots under exclusive reads.
  *
- * <p>Lifetime: the source owns the descriptor ({@code DURABLE} file, {@code EXECUTION_GLOBAL}
+ * <p>Lifetime: the source owns the byte source ({@code DURABLE} file, {@code EXECUTION_GLOBAL}
  * handle). Parse leases live inside one parse ({@code BATCH_LOCAL}); the whole-file lease of the
  * database's {@link BufferManager} lives as long as that cache ({@code EXECUTION_GLOBAL}). Every
  * lease must close before the file is released.
  */
 public final class PageFile implements AutoCloseable {
 
-  private final Path path;
+  private final ByteSourceProvider bytes;
+  private final String location;
   private final PendingWalArtifacts.Siblings siblings;
   private boolean exclusiveReads;
   private int lockHolders;
   private long lockFallbacks;
-  private final NativeFile file;
+  private final ByteSource file;
   private final long fileSizeBytes;
   private final long filePageCount;
-  private final CheckpointFingerprint baseline;
+  private final SourceVersion baseline;
   private final byte[] baselineHeader;
   private final List<String> leakReports = new ArrayList<>();
   private volatile DatabaseChangedException stale;
@@ -59,13 +64,15 @@ public final class PageFile implements AutoCloseable {
   private long headerReads;
 
   private PageFile(
-      Path path,
-      NativeFile file,
+      ByteSourceProvider bytes,
+      String location,
+      ByteSource file,
       long fileSizeBytes,
-      CheckpointFingerprint baseline,
+      SourceVersion baseline,
       byte[] baselineHeader) {
-    this.path = path;
-    this.siblings = PendingWalArtifacts.siblings(path);
+    this.bytes = bytes;
+    this.location = location;
+    this.siblings = PendingWalArtifacts.siblings(bytes, location);
     this.file = file;
     this.fileSizeBytes = fileSizeBytes;
     this.filePageCount = fileSizeBytes / NativeFormat.PAGE_SIZE;
@@ -74,29 +81,38 @@ public final class PageFile implements AutoCloseable {
   }
 
   /**
-   * Opens {@code path} read-only after the platform gate and the pending-artifact guard, and
-   * records the checkpoint fingerprint baseline: the path's attributes, taken once the file's last
-   * write is at least the racy window old (open waits for that, at most one window), then the
-   * header page read through the new descriptor. The file must be a non-empty multiple of the
-   * pinned page size, exactly like a native checkpointed database file.
+   * Opens {@code location} read-only through {@code bytes} after the platform gate and the
+   * pending-artifact guard, and records the checkpoint fingerprint baseline: the location's
+   * version, taken once the file's last write is at least the racy window old (open waits for that,
+   * at most one window), then the header page read through the new byte source. The file must be a
+   * non-empty multiple of the pinned page size, exactly like a native checkpointed database file.
    *
    * @throws PendingWalArtifacts.PendingArtifactException when a WAL or shadow sibling exists; the
-   *     descriptor is never opened
+   *     byte source is never opened
    * @throws DatabaseChangedException when the file changes while open waits for the racy window
    * @throws FormatException when the file cannot be read or is not page-structured
    */
+  public static PageFile open(ByteSourceProvider bytes, String location) {
+    return open(bytes, location, () -> {});
+  }
+
+  /** {@link #open(ByteSourceProvider, String)} of the local file {@code path}. */
   public static PageFile open(Path path) {
-    return open(path, () -> {});
+    return open(LocalFiles.INSTANCE, path.toString(), () -> {});
   }
 
   /** Opens {@code path}; {@code racyWait} runs once before a racy-window wait, for tests. */
   static PageFile open(Path path, Runnable racyWait) {
+    return open(LocalFiles.INSTANCE, path.toString(), racyWait);
+  }
+
+  private static PageFile open(ByteSourceProvider bytes, String location, Runnable racyWait) {
     PlatformSupport.requireSupported();
-    PendingWalArtifacts.requireClean(path);
-    CheckpointFingerprint baseline = CheckpointFingerprint.awaitStable(path, racyWait);
-    NativeFile file;
+    PendingWalArtifacts.requireClean(bytes, location);
+    SourceVersion baseline = CheckpointFingerprint.awaitStable(bytes, location, racyWait);
+    ByteSource file;
     try {
-      file = NativeFile.open(path);
+      file = bytes.open(location);
     } catch (NoSuchFileException e) {
       throw new FormatException("database file does not exist", e);
     } catch (IOException e) {
@@ -113,7 +129,7 @@ public final class PageFile implements AutoCloseable {
       }
       if (size != baseline.sizeBytes()) {
         throw new DatabaseChangedException(
-            path, EnumSet.of(DatabaseChangedException.Component.SIZE));
+            location, EnumSet.of(DatabaseChangedException.Component.SIZE));
       }
       byte[] header = new byte[NativeFormat.PAGE_SIZE];
       long read;
@@ -125,7 +141,7 @@ public final class PageFile implements AutoCloseable {
       if (read != NativeFormat.PAGE_SIZE) {
         throw new FormatException("short header page read: " + read + " bytes");
       }
-      return new PageFile(path, file, size, baseline, header);
+      return new PageFile(bytes, location, file, size, baseline, header);
     } catch (RuntimeException | Error failure) {
       try {
         file.close();
@@ -136,9 +152,9 @@ public final class PageFile implements AutoCloseable {
     }
   }
 
-  /** The path this source was opened from, for open-boundary guards such as pending artifacts. */
-  public Path path() {
-    return path;
+  /** The location this source was opened from, as given. */
+  public String location() {
+    return location;
   }
 
   /** The file size in bytes; always a non-empty multiple of {@link NativeFormat#PAGE_SIZE}. */
@@ -162,7 +178,7 @@ public final class PageFile implements AutoCloseable {
    *     database is stale afterwards
    * @throws PendingWalArtifacts.PendingArtifactException with the same diagnostic as {@link #open}
    */
-  public ReadSnapshot acquireReadSnapshot() {
+  public PageFileSnapshot acquireReadSnapshot() {
     return acquire(false);
   }
 
@@ -172,11 +188,11 @@ public final class PageFile implements AutoCloseable {
    * ReadSnapshot#release()} when it ends. Without the option, or when the lock cannot be taken, it
    * is a lock-free snapshot.
    */
-  public ReadSnapshot acquireQuerySnapshot() {
+  public PageFileSnapshot acquireQuerySnapshot() {
     return acquire(true);
   }
 
-  private ReadSnapshot acquire(boolean query) {
+  private PageFileSnapshot acquire(boolean query) {
     synchronized (this) {
       if (closed) {
         throw new FormatException("page source is closed; no new read snapshots");
@@ -188,7 +204,7 @@ public final class PageFile implements AutoCloseable {
       PendingWalArtifacts.requireClean(siblings);
       synchronized (this) {
         snapshotChecks++;
-        return new ReadSnapshot(this, snapshotChecks, locked);
+        return new PageFileSnapshot(this, snapshotChecks, locked);
       }
     } catch (RuntimeException | Error failure) {
       if (locked) {
@@ -252,7 +268,7 @@ public final class PageFile implements AutoCloseable {
       try {
         file.unlock();
       } catch (IOException failure) {
-        throw new FormatException("releasing the read lock of " + path + " failed: " + failure);
+        throw new FormatException("releasing the read lock of " + location + " failed: " + failure);
       }
     }
   }
@@ -310,8 +326,8 @@ public final class PageFile implements AutoCloseable {
   }
 
   /**
-   * Validates the checkpoint fingerprint: the path's identity, size, and modification time, and the
-   * header page read through this source's descriptor into {@code headerScratch}, against the
+   * Validates the checkpoint fingerprint: the location's identity, size, and modification time, and
+   * the header page read through this source's byte source into {@code headerScratch}, against the
    * open-time baseline. Allocates no native memory and, while the file is unchanged, only the
    * attribute read's few objects. The first mismatch marks the file stale.
    *
@@ -325,9 +341,9 @@ public final class PageFile implements AutoCloseable {
     if (headerScratch.length < NativeFormat.PAGE_SIZE) {
       throw new IllegalArgumentException("header scratch holds less than one page");
     }
-    CheckpointFingerprint current;
+    SourceVersion current;
     try {
-      current = CheckpointFingerprint.read(path);
+      current = bytes.version(location);
     } catch (NoSuchFileException e) {
       current = null;
     } catch (IOException e) {
@@ -340,11 +356,11 @@ public final class PageFile implements AutoCloseable {
     EnumSet<DatabaseChangedException.Component> changed =
         current == null
             ? EnumSet.of(DatabaseChangedException.Component.IDENTITY)
-            : baseline.differences(current);
+            : CheckpointFingerprint.differences(baseline, current);
     if (!headerMatches) {
       changed.add(DatabaseChangedException.Component.HEADER);
     }
-    throw markStale(new DatabaseChangedException(path, changed));
+    throw markStale(new DatabaseChangedException(location, changed));
   }
 
   /** Keeps the first change; a later mismatch reports that one again. */
@@ -357,8 +373,8 @@ public final class PageFile implements AutoCloseable {
   }
 
   /**
-   * Reads the header page through the descriptor and compares it with the baseline. The read holds
-   * a lease count, so a concurrent close defers the descriptor close past it.
+   * Reads the header page through the byte source and compares it with the baseline. The read holds
+   * a lease count, so a concurrent close defers the byte source's close past it.
    */
   private boolean headerMatches(byte[] scratch) {
     synchronized (this) {
@@ -381,14 +397,14 @@ public final class PageFile implements AutoCloseable {
   }
 
   /**
-   * The number of header-page reads made by fingerprint validations, all through one descriptor.
+   * The number of header-page reads made by fingerprint validations, all through one byte source.
    */
   public synchronized long fingerprintHeaderReads() {
     return headerReads;
   }
 
   /** The open-time attribute baseline. */
-  CheckpointFingerprint baseline() {
+  SourceVersion baseline() {
     return baseline;
   }
 
@@ -483,13 +499,13 @@ public final class PageFile implements AutoCloseable {
     try {
       file.close();
     } catch (IOException e) {
-      leakReports.add("descriptor close failed: " + e.getMessage());
+      leakReports.add("byte source close failed: " + e.getMessage());
     }
   }
 
   /**
    * The authority for one validated bounded page range. Page reads are positioned bounded copies; a
-   * lease never exposes the descriptor or the file system.
+   * lease never exposes the byte source.
    */
   public final class Lease implements AutoCloseable {
 

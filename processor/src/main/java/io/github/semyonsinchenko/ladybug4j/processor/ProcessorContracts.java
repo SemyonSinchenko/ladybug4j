@@ -58,6 +58,17 @@ public final class ProcessorContracts {
           "generation-guarded borrow handle over one pooled result slot; markPublished discards "
               + "both slots at close and a double return is rejected");
 
+  /** StageBackend. */
+  public static final SupportEntry STAGE_BACKEND =
+      implemented(
+          "processor",
+          "StageBackend",
+          "LBJ-processor-stage-backend",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "the one boundary from execution to code generation: per-statement stage preparation,"
+              + " execution bindings, region status and explain text; the interpreter backend"
+              + " prepares no stage, and the optional codegen module implements it");
+
   /** PhysicalOperator. */
   public static final SupportEntry PHYSICAL_OPERATOR =
       implemented(
@@ -445,6 +456,67 @@ public final class ProcessorContracts {
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "a result's governor and RESULT scope, closed by the last of its production, batch, and"
               + " consumer tokens");
+
+  /** ResultFormat. */
+  public static final SupportEntry RESULT_FORMAT =
+      implemented(
+          "processor",
+          "ResultFormat",
+          "LBJ-processor-result-format",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "the result-format extension interface: a named format that opens one writer per root"
+              + " worker; the built-in Arrow format and plugin formats implement it, registered per"
+              + " database and selected per connection");
+
+  /** ResultWriter. */
+  public static final SupportEntry RESULT_WRITER =
+      implemented(
+          "processor",
+          "ResultWriter",
+          "LBJ-processor-result-writer",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "one root worker's writer: appends blocks of expanded rows over borrowed column views and"
+              + " positions, reports its room and fullness, and hands its units over");
+
+  /** ResultUnit. */
+  public static final SupportEntry RESULT_UNIT =
+      implemented(
+          "processor",
+          "ResultUnit",
+          "LBJ-processor-result-unit",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "one handed-over unit of a result format, owned by the consumer until closed; valid after"
+              + " its stream and database closed");
+
+  /** ResultContext. */
+  public static final SupportEntry RESULT_CONTEXT =
+      implemented(
+          "processor",
+          "ResultContext",
+          "LBJ-processor-result-context",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "what a result writer may use: the column names and types, the vector capacity, and"
+              + " leases of the result's memory");
+
+  /** ResultLease. */
+  public static final SupportEntry RESULT_LEASE =
+      implemented(
+          "processor",
+          "ResultLease",
+          "LBJ-processor-result-lease",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "bytes reserved under a result's governor with a holder token, so a plugin unit keeps the"
+              + " result's memory open until it closes");
+
+  /** ArrowResultFormat. */
+  public static final SupportEntry ARROW_RESULT_FORMAT =
+      implemented(
+          "processor",
+          "ArrowResultFormat",
+          "LBJ-processor-arrow-result-format",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "the built-in default result format `arrow`: result batches of at most 16,384 rows or 8"
+              + " MiB of one string column, opened only on the engine's own result context");
 
   /** ResultStream. */
   public static final SupportEntry RESULT_STREAM =
@@ -968,6 +1040,7 @@ public final class ProcessorContracts {
         CONSTANT_EXPRESSION_EVALUATOR,
         RESULT_SET,
         RESULT_SET_POOL,
+        STAGE_BACKEND,
         RETAINED_CHUNKS,
         POOLED_RESULT,
         PHYSICAL_OPERATOR,
@@ -1007,6 +1080,12 @@ public final class ProcessorContracts {
         RESULT_BATCH,
         RESULT_HOLDER,
         RESULT_STREAM,
+        RESULT_FORMAT,
+        RESULT_WRITER,
+        RESULT_UNIT,
+        RESULT_CONTEXT,
+        RESULT_LEASE,
+        ARROW_RESULT_FORMAT,
         QUERY_EXECUTION_EXCEPTION,
         EXECUTION_TIMEOUT_EXCEPTION,
         SCAN_NODE_TABLE,

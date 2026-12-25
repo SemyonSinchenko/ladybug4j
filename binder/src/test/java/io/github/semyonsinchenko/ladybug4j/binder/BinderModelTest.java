@@ -88,6 +88,7 @@ class BinderModelTest {
         new BindingState(
             null,
             FunctionRegistry.builtIn(),
+            TableFunctionRegistry.builtIn(),
             (constant, pool) -> {
               throw new AssertionError("no list constants here");
             },
@@ -115,6 +116,7 @@ class BinderModelTest {
         new BindingState(
             null,
             FunctionRegistry.builtIn(),
+            TableFunctionRegistry.builtIn(),
             (constant, pool) -> {
               throw new AssertionError("no list constants here");
             },

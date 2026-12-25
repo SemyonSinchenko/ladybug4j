@@ -8,11 +8,11 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.optimizer.CardinalityEstimator;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerTrace;
-import io.github.semyonsinchenko.ladybug4j.optimizer.PassContext;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountRelTable;
@@ -352,24 +352,14 @@ class RecursiveExtendOptimizerTest {
   }
 
   /** Marks every recursive-extend join {@code PROHIBIT}, as a "SIP prohibited" run would. */
-  private static final class ProhibitSipPass implements OptimizerPass {
+  private static final class ProhibitSipPass implements OptimizerRule {
     @Override
-    public String nativeName() {
+    public String name() {
       return "ProhibitSip";
     }
 
     @Override
-    public boolean isNative() {
-      return false;
-    }
-
-    @Override
-    public Status status() {
-      return Status.IMPLEMENTED;
-    }
-
-    @Override
-    public LogicalOperator apply(LogicalOperator root, PassContext context) {
+    public LogicalOperator apply(LogicalOperator root, RuleContext context) {
       return PlanRewrites.transformUp(
           root,
           operator -> {

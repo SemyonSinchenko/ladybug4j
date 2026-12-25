@@ -27,6 +27,7 @@ public final class FloatingScalars {
       case DIVIDE -> ArithmeticDefinitions.divideDouble(left, right);
       case MODULO -> ArithmeticDefinitions.moduloDouble(left, right);
       case UNIMPLEMENTED,
+          PLUGIN,
           EQUALS,
           NOT_EQUALS,
           LESS_THAN,
@@ -198,6 +199,7 @@ public final class FloatingScalars {
       case DIVIDE -> ArithmeticDefinitions.divideFloat(left, right);
       case MODULO -> ArithmeticDefinitions.moduloFloat(left, right);
       case UNIMPLEMENTED,
+          PLUGIN,
           EQUALS,
           NOT_EQUALS,
           LESS_THAN,

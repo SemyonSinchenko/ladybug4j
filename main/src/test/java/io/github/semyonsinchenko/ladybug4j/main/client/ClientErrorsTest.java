@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.api.ClientErrorCodes;
+import io.github.semyonsinchenko.ladybug4j.api.ClientException;
 import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
@@ -15,9 +17,40 @@ import io.github.semyonsinchenko.ladybug4j.parser.ParserException;
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.storage.PendingWalArtifacts.PendingArtifactException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.Set;
+import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 
 class ClientErrorsTest {
+
+  @Test
+  void theClientCodesAreAClosedPublicSet() throws IllegalAccessException {
+    Set<String> codes = new TreeSet<>();
+    for (Field field : ClientErrorCodes.class.getDeclaredFields()) {
+      if (Modifier.isStatic(field.getModifiers()) && field.getType() == String.class) {
+        codes.add((String) field.get(null));
+      }
+    }
+    assertEquals(
+        new TreeSet<>(
+            Set.of(
+                "LBJ-client-parser",
+                "LBJ-client-binder",
+                "LBJ-client-open",
+                "LBJ-client-invalid-handle",
+                "LBJ-client-foreign-handle",
+                "LBJ-client-stale-handle",
+                "LBJ-client-session-closed",
+                "LBJ-client-invalid-state",
+                "LBJ-client-invalid-argument",
+                "LBJ-client-timeout",
+                "LBJ-client-startup",
+                "LBJ-client-arrow-conversion",
+                "LBJ-client-internal")),
+        codes);
+  }
 
   @Test
   void aParserErrorKeepsTheNativeTextAndSpan() {

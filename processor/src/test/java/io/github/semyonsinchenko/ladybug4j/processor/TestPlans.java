@@ -20,7 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.QuiescentFile;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.ScriptedCapacity;
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
-import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
+import io.github.semyonsinchenko.ladybug4j.storage.transaction.Transaction;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -264,7 +264,7 @@ final class TestPlans {
       ValueVector others = secondValues;
       return new StreamingState(id, worker) {
         @Override
-        boolean next() {
+        public boolean next() {
           worker.checkCancelled(id);
           int batch = next.getAndIncrement();
           if (batch >= batches) {
@@ -391,7 +391,7 @@ final class TestPlans {
       AtomicInteger seen = ((NumberSource.Counter) worker.execution().sharedState(id)).next;
       return new StreamingState(id, worker) {
         @Override
-        boolean next() {
+        public boolean next() {
           if (!input.getNextTuple()) {
             return false;
           }

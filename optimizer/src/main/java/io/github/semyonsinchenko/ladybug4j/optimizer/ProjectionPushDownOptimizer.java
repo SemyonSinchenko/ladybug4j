@@ -7,6 +7,8 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinCondition;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
@@ -52,20 +54,15 @@ import java.util.Set;
  * relationship ID included, stays only while an operator above uses it. Like native, the properties
  * in use restart at every projection, which bounds what operators above it can read.
  */
-final class ProjectionPushDownOptimizer extends NativePass {
+final class ProjectionPushDownOptimizer implements OptimizerRule {
 
   @Override
-  public String nativeName() {
+  public String name() {
     return "ProjectionPushDownOptimizer";
   }
 
   @Override
-  public Status status() {
-    return Status.PARTIAL;
-  }
-
-  @Override
-  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+  public LogicalOperator apply(LogicalOperator root, RuleContext context) {
     return prune(root, Set.of(), context);
   }
 

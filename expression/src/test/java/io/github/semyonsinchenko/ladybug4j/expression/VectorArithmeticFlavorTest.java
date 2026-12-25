@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.testing.TestVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.ArithmeticFlavor;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.VectorArithmetic;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,7 +35,7 @@ class VectorArithmeticFlavorTest {
 
   @Test
   void theFlavorIsOnInThisTestJvm() {
-    assertTrue(VectorArithmetic.ENABLED, "the test task sets " + VectorArithmetic.FORCE_PROPERTY);
+    assertTrue(ArithmeticFlavor.VECTOR, "the test task sets " + VectorArithmetic.FORCE_PROPERTY);
   }
 
   @ParameterizedTest

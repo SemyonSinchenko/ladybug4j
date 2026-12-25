@@ -1,6 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinCondition;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
@@ -21,15 +23,15 @@ import io.github.semyonsinchenko.ladybug4j.planner.ScanNodeTableType;
  * native {@code keptSideKeysCanBeNull}, a side is dropped only when the kept side's join keys can
  * never be null: joining with the full scan would drop the null-keyed rows an optional match left.
  */
-final class RemoveUnnecessaryJoinOptimizer extends NativePass {
+final class RemoveUnnecessaryJoinOptimizer implements OptimizerRule {
 
   @Override
-  public String nativeName() {
+  public String name() {
     return "RemoveUnnecessaryJoinOptimizer";
   }
 
   @Override
-  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+  public LogicalOperator apply(LogicalOperator root, RuleContext context) {
     return PlanRewrites.transformUp(
         root,
         operator -> {

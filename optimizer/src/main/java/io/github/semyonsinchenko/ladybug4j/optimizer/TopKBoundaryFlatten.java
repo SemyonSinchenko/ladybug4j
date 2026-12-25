@@ -2,6 +2,9 @@ package io.github.semyonsinchenko.ladybug4j.optimizer;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule.Placement;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
@@ -9,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * The built-in opt-in rule that moves a top-k's boundary check below the joins of its pipeline:
@@ -29,8 +33,8 @@ final class TopKBoundaryFlatten implements OptimizerRule {
   }
 
   @Override
-  public Placement placement() {
-    return Placement.after("TimeRespectingResultForm");
+  public Optional<Placement> placement() {
+    return Optional.of(Placement.after("TimeRespectingResultForm"));
   }
 
   @Override

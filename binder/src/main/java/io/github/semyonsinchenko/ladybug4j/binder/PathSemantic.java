@@ -6,9 +6,9 @@ package io.github.semyonsinchenko.ladybug4j.binder;
  * repeated node except between the last two positions. Every shortest-path kind is acyclic, as
  * native maps it.
  *
- * <p>{@code graph} has its own {@link io.github.semyonsinchenko.ladybug4j.graph.PathSemantic}
- * because it cannot depend on the binder; the physical mapper converts with an exhaustive switch.
- * Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
+ * <p>{@code graph} has its own {@code graph.PathSemantic} because it cannot depend on the binder;
+ * the physical mapper converts with an exhaustive switch. Lifetime: immutable plan state ({@code
+ * IMMUTABLE_PLAN}).
  */
 public enum PathSemantic {
   WALK,

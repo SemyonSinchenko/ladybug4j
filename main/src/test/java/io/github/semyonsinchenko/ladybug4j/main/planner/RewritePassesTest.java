@@ -22,12 +22,13 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.CardinalityEstimator;
 import io.github.semyonsinchenko.ladybug4j.optimizer.NativeCostModel;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerTrace;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassContext;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.PrimaryKeyIndex;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.BooleanFolding;
 import io.github.semyonsinchenko.ladybug4j.planner.CanonicalRetention;
@@ -104,10 +105,11 @@ class RewritePassesTest {
     return Optimizer.optimize(statement, Optional.of(statistics), statistics.snapshotId());
   }
 
-  private static OptimizerPass pass(String name) {
-    for (OptimizerPass pass : PassSequence.nativeOrder().passes()) {
-      if (pass.nativeName().equals(name) && pass.status() != OptimizerPass.Status.PLACEHOLDER) {
-        return pass;
+  private static OptimizerRule pass(String name) {
+    for (io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence.Step pass :
+        PassSequence.nativeOrder().steps()) {
+      if (pass.name().equals(name) && pass.status() != PassSequence.Status.PLACEHOLDER) {
+        return pass.rule();
       }
     }
     throw new AssertionError("no pass " + name);
@@ -329,7 +331,7 @@ class RewritePassesTest {
       }
     }
     assertNotNull(chosen, "no cost-retained plan " + encoding);
-    OptimizerPass joinOrder = NativeEstimateParityTest.forced(List.of(chosen));
+    OptimizerRule joinOrder = NativeEstimateParityTest.forced(List.of(chosen));
     return Optimizer.optimize(
         statement,
         Optional.of(statistics),
@@ -775,25 +777,15 @@ class RewritePassesTest {
   @Test
   void aProhibitedJoinGetsNoMasker() {
     BoundStatement statement = PlanEquivalenceTest.bound(1);
-    OptimizerPass prohibit =
-        new OptimizerPass() {
+    OptimizerRule prohibit =
+        new OptimizerRule() {
           @Override
-          public String nativeName() {
+          public String name() {
             return "Prohibit";
           }
 
           @Override
-          public boolean isNative() {
-            return false;
-          }
-
-          @Override
-          public Status status() {
-            return Status.IMPLEMENTED;
-          }
-
-          @Override
-          public LogicalOperator apply(LogicalOperator root, PassContext context) {
+          public LogicalOperator apply(LogicalOperator root, RuleContext context) {
             return PlanRewrites.transformUp(
                 root,
                 operator ->
@@ -1013,25 +1005,15 @@ class RewritePassesTest {
   void aNonInnerJoinGetsNoBuildToProbeSip() {
     BoundStatement statement = PlanEquivalenceTest.bound(1);
     List<SipInfo> innerSip = new ArrayList<>();
-    OptimizerPass countJoins =
-        new OptimizerPass() {
+    OptimizerRule countJoins =
+        new OptimizerRule() {
           @Override
-          public String nativeName() {
+          public String name() {
             return "CountJoinSip";
           }
 
           @Override
-          public boolean isNative() {
-            return false;
-          }
-
-          @Override
-          public Status status() {
-            return Status.IMPLEMENTED;
-          }
-
-          @Override
-          public LogicalOperator apply(LogicalOperator root, PassContext context) {
+          public LogicalOperator apply(LogicalOperator root, RuleContext context) {
             // SIP runs on count-join stand-ins and reports into this step's trace; the pipeline
             // continues with the unchanged root, whose inner joins get build-to-probe SIP.
             LogicalOperator counted =
@@ -1123,25 +1105,15 @@ class RewritePassesTest {
     return rows;
   }
 
-  private static OptimizerPass noOp(String name) {
-    return new OptimizerPass() {
+  private static OptimizerRule noOp(String name) {
+    return new OptimizerRule() {
       @Override
-      public String nativeName() {
+      public String name() {
         return name;
       }
 
       @Override
-      public boolean isNative() {
-        return true;
-      }
-
-      @Override
-      public Status status() {
-        return Status.PLACEHOLDER;
-      }
-
-      @Override
-      public LogicalOperator apply(LogicalOperator root, PassContext context) {
+      public LogicalOperator apply(LogicalOperator root, RuleContext context) {
         return root;
       }
     };
@@ -1274,7 +1246,7 @@ class RewritePassesTest {
             null);
     ScanNodeTable bare = new ScanNodeTable(extend.nbrNode(), List.of(qTable), List.of(), List.of());
     PassContext context = PassContext.create(statement, Optional.empty(), 0);
-    OptimizerPass removeJoin = pass("RemoveUnnecessaryJoinOptimizer");
+    OptimizerRule removeJoin = pass("RemoveUnnecessaryJoinOptimizer");
     for (LogicalOperator join :
         List.of(
             new HashJoin(List.of(extend.nbrNode().internalId()), extend, lookup, List.of()),
@@ -1398,25 +1370,15 @@ class RewritePassesTest {
 
   /** {@code countPlan} with its scan of {@code a} replaced by {@code scan}, then the count pass. */
   private static OptimizedPlan countWithScan(BoundStatement statement, ScanNodeTable scan) {
-    OptimizerPass replaceScan =
-        new OptimizerPass() {
+    OptimizerRule replaceScan =
+        new OptimizerRule() {
           @Override
-          public String nativeName() {
+          public String name() {
             return "ReplaceScan";
           }
 
           @Override
-          public boolean isNative() {
-            return false;
-          }
-
-          @Override
-          public Status status() {
-            return Status.IMPLEMENTED;
-          }
-
-          @Override
-          public LogicalOperator apply(LogicalOperator root, PassContext context) {
+          public LogicalOperator apply(LogicalOperator root, RuleContext context) {
             // The count pass runs on a stand-in scan and reports into this step's trace; the
             // pipeline continues with the unchanged root, so the stand-in never reaches a
             // checkpoint.

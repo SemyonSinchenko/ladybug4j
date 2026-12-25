@@ -45,7 +45,7 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
   /** How long a caller waits for another worker's first load or rebuild of the same index. */
   static final Duration DEFAULT_LOAD_WAIT = Duration.ofMillis(Limits.INDEX_LOAD_WAIT_MILLIS);
 
-  private final ReadSnapshot snapshot;
+  private final PageFileSnapshot snapshot;
   private final PageFile file;
   private final MemoryGovernor governor;
   private final MemoryScope scope;
@@ -57,7 +57,7 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
   private volatile boolean closed;
 
   private IndexStore(
-      ReadSnapshot snapshot,
+      PageFileSnapshot snapshot,
       MemoryGovernor governor,
       MemoryScope scope,
       IndexCapabilities capabilities,
@@ -78,7 +78,7 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
    * published.
    */
   public static IndexStore open(
-      ReadSnapshot snapshot,
+      PageFileSnapshot snapshot,
       Catalog catalog,
       StorageMetadata metadata,
       Map<Long, NodeTable> tables,
@@ -88,7 +88,7 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
   }
 
   static IndexStore open(
-      ReadSnapshot snapshot,
+      PageFileSnapshot snapshot,
       Catalog catalog,
       StorageMetadata metadata,
       Map<Long, NodeTable> tables,
@@ -100,7 +100,7 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
   }
 
   static IndexStore open(
-      ReadSnapshot snapshot,
+      PageFileSnapshot snapshot,
       Catalog catalog,
       StorageMetadata metadata,
       Map<Long, NodeTable> tables,
@@ -117,7 +117,7 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
    * before its fingerprint validation, for tests that change the file at that point.
    */
   static IndexStore open(
-      ReadSnapshot snapshot,
+      PageFileSnapshot snapshot,
       Catalog catalog,
       StorageMetadata metadata,
       Map<Long, NodeTable> tables,
@@ -139,7 +139,7 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
           "snapshot, catalog, metadata, tables, governor, and scope");
     }
     for (NodeTable table : tables.values()) {
-      snapshot.requireFile(table.file(), "index store over " + table.tableName());
+      PageFileSnapshot.of(snapshot, table.file(), "index store over " + table.tableName());
     }
     IndexStore store = new IndexStore(snapshot, governor, scope, capabilities, afterLoadReads);
     List<IndexDescriptor> descriptors = IndexMetadataReader.read(catalog, metadata, capabilities);
@@ -484,7 +484,7 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
   }
 
   /** The read snapshot the store was opened in; lazy loads and rebuilds read inside it. */
-  ReadSnapshot snapshot() {
+  PageFileSnapshot snapshot() {
     return snapshot;
   }
 

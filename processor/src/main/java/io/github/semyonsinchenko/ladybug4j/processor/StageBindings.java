@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.processor.scan.ScanPredicateStage;
 import java.util.Map;
 
 /**

@@ -6,6 +6,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.ByteSource;
 import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
@@ -21,16 +22,16 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 
 /**
- * One read-only POSIX file descriptor read with positional {@code pread}, as native {@code
- * LocalFileInfo} does. Unlike a {@code FileChannel}, a thread interrupt never closes the descriptor
- * and the read path never reads or clears the interrupt status, so a database's shared handle
- * survives interrupts of any thread that reads through it.
+ * The local {@link ByteSource}: one read-only POSIX file descriptor read with positional {@code
+ * pread}, as native {@code LocalFileInfo} does. Unlike a {@code FileChannel}, a thread interrupt
+ * never closes the descriptor and the read path never reads or clears the interrupt status, so a
+ * database's shared handle survives interrupts of any thread that reads through it.
  *
  * <p>Ownership: the owner opens the descriptor once and closes it once. Reads take no lock; the
  * owner guarantees that no read overlaps or follows {@link #close()}, as {@link PageFile} does with
  * its lease accounting.
  */
-public final class NativeFile implements AutoCloseable {
+public final class NativeFile implements ByteSource {
 
   // Linux x86-64 values; PlatformSupport rejects every other platform before a descriptor opens.
   private static final int O_RDONLY = 0;
@@ -126,6 +127,7 @@ public final class NativeFile implements AutoCloseable {
    *
    * @throws IOException when the handle is closed
    */
+  @Override
   public boolean tryLockShared() throws IOException {
     return setLock(F_RDLCK);
   }
@@ -135,6 +137,7 @@ public final class NativeFile implements AutoCloseable {
    *
    * @throws IOException when the handle is closed or {@code fcntl} fails
    */
+  @Override
   public void unlock() throws IOException {
     if (!setLock(F_UNLCK)) {
       throw new IOException("fcntl F_UNLCK failed with errno " + Libc.errno(Libc.callState()));
@@ -158,6 +161,7 @@ public final class NativeFile implements AutoCloseable {
   }
 
   /** The file size read at open; positional reads do not depend on the file offset. */
+  @Override
   public long sizeBytes() {
     return sizeBytes;
   }
@@ -170,6 +174,7 @@ public final class NativeFile implements AutoCloseable {
    * @return the number of bytes read; less than requested only at end of file
    * @throws IOException when {@code pread} fails or the handle is closed
    */
+  @Override
   public long read(ByteBuffer dest, long fileOffset) throws IOException {
     if (!dest.isDirect()) {
       throw new IllegalArgumentException("native reads need a direct buffer");
@@ -182,6 +187,7 @@ public final class NativeFile implements AutoCloseable {
    * through a critical downcall, which alone may pass heap memory to native code. Same contract as
    * {@link #read(ByteBuffer, long)}.
    */
+  @Override
   public long read(byte[] dest, int destOffset, int length, long fileOffset) throws IOException {
     return read(
         Libc.PREAD_CRITICAL, MemorySegment.ofArray(dest).asSlice(destOffset, length), fileOffset);

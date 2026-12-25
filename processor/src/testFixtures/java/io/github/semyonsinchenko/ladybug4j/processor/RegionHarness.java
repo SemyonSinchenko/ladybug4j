@@ -15,8 +15,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExecutionParameters;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.ScriptedCapacity;
-import io.github.semyonsinchenko.ladybug4j.transaction.Snapshot;
-import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
+import io.github.semyonsinchenko.ladybug4j.storage.transaction.Snapshot;
+import io.github.semyonsinchenko.ladybug4j.storage.transaction.Transaction;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.ByteOrder;
@@ -579,7 +579,7 @@ public final class RegionHarness {
       }
       return new StreamingState(0, worker) {
         @Override
-        boolean next() {
+        public boolean next() {
           int batch = next.getAndIncrement();
           if (batch >= spec.batches().size()) {
             return false;

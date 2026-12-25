@@ -5,7 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.HashDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyShape;
 import io.github.semyonsinchenko.ladybug4j.function.row.KeyType;
-import io.github.semyonsinchenko.ladybug4j.processor.KeyHashStage;
+import io.github.semyonsinchenko.ladybug4j.processor.aggregate.KeyHashStage;
 import java.util.List;
 
 /**

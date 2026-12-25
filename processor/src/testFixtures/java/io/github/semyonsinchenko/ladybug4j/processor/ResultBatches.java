@@ -15,6 +15,11 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.NestedVectors;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHolder;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultStream;
+import io.github.semyonsinchenko.ladybug4j.processor.result.RowBuffer;
+import io.github.semyonsinchenko.ladybug4j.processor.spi.ResultFormat;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -162,6 +167,23 @@ public final class ResultBatches {
     ResultHolder holder = streamHolder(resultLimitBytes, settings);
     ResultStream stream =
         new QueryProcessor(scheduler).start(plan, context, holder, failure -> failure);
+    return new Stream(stream, holder);
+  }
+
+  /**
+   * {@link #start} with the root collector writing {@code format}'s units in a default
+   * result-stream region of {@code resultLimitBytes}.
+   */
+  public static Stream start(
+      TaskScheduler scheduler,
+      PhysicalPlan plan,
+      ExecutionContext context,
+      long resultLimitBytes,
+      ResultFormat format) {
+    ResultHolder holder =
+        streamHolder(resultLimitBytes, ResultStreamRegion.Settings.defaults(resultLimitBytes));
+    ResultStream stream =
+        new QueryProcessor(scheduler).start(plan, context, holder, format, failure -> failure);
     return new Stream(stream, holder);
   }
 

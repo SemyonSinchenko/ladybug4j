@@ -52,7 +52,7 @@ public final class EmptyResult implements PhysicalOperator {
   public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState child) {
     return new StreamingState(id, worker) {
       @Override
-      boolean next() {
+      public boolean next() {
         return false;
       }
     };

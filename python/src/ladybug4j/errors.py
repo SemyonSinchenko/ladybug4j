@@ -47,7 +47,6 @@ _EXACT: dict[str, type[Ladybug4jError]] = {
     "LBJ-python-java-home-unset": JvmError,
     "LBJ-python-java-home-invalid": JvmError,
     "LBJ-python-java-version": JvmError,
-    "LBJ-python-vector-module-missing": JvmError,
     "LBJ-python-platform": JvmError,
     "LBJ-python-jar-missing": JvmError,
     "LBJ-python-jvm-already-started": JvmError,

@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.graph;
 
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
-import io.github.semyonsinchenko.ladybug4j.storage.RelTableSource;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.RelTableSource;
 import java.util.List;
 import java.util.Objects;
 

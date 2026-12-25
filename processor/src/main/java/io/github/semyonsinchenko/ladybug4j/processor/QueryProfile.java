@@ -274,7 +274,7 @@ public final class QueryProfile {
       long roundingBytes,
       long directoryBytes) {
 
-    static final DistinctState EMPTY = new DistinctState(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    public static final DistinctState EMPTY = new DistinctState(0, 0, 0, 0, 0, 0, 0, 0, 0);
 
     /** The bytes the state holds after its sink finalized: every component but the directories. */
     public long residentBytes() {
@@ -287,7 +287,7 @@ public final class QueryProfile {
           + roundingBytes;
     }
 
-    DistinctState plus(DistinctState other) {
+    public DistinctState plus(DistinctState other) {
       return new DistinctState(
           entries + other.entries,
           keyBytes + other.keyBytes,
@@ -348,7 +348,7 @@ public final class QueryProfile {
     this.pipelineMemoryHighWater = new long[pipelineCount];
   }
 
-  void merge(OperatorProfile worker) {
+  public void merge(OperatorProfile worker) {
     long[] source = worker.counters();
     for (int i = 0; i < source.length; i++) {
       counters[i] += source[i];
@@ -368,12 +368,12 @@ public final class QueryProfile {
   }
 
   /** Adds a finalize-time value; called by the coordinating thread only. */
-  void add(Metric metric, int operatorId, long value) {
+  public void add(Metric metric, int operatorId, long value) {
     counters[metric.ordinal() * operatorCount + operatorId] += value;
   }
 
   /** Records the join table variant a hash-join build finalized into. */
-  void recordJoinVariant(int operatorId, String variant) {
+  public void recordJoinVariant(int operatorId, String variant) {
     joinVariants[operatorId] = variant;
   }
 
@@ -501,7 +501,7 @@ public final class QueryProfile {
   }
 
   /** Records an aggregate sink's distinct state when it finalizes; on the coordinating thread. */
-  void recordDistinctState(int operatorId, DistinctState state) {
+  public void recordDistinctState(int operatorId, DistinctState state) {
     if (distinctStates == null) {
       distinctStates = new DistinctState[operatorCount];
     }

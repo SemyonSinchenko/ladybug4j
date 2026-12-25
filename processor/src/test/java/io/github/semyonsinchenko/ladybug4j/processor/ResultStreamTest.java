@@ -23,6 +23,11 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashTable;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultBatch;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultCollector;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHolder;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultStream;
 import java.math.BigInteger;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -441,7 +446,7 @@ class ResultStreamTest {
         private int batch;
 
         @Override
-        boolean next() {
+        public boolean next() {
           if (batch == batches) {
             return false;
           }
@@ -497,7 +502,7 @@ class ResultStreamTest {
     public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
       return new StreamingState(id, worker) {
         @Override
-        boolean next() {
+        public boolean next() {
           if (!input.getNextTuple()) {
             return false;
           }
@@ -1105,7 +1110,7 @@ class ResultStreamTest {
       chunk.setVector(0, values);
       return new StreamingState(id, worker) {
         @Override
-        boolean next() {
+        public boolean next() {
           int batch = next.getAndIncrement();
           if (batch >= batches) {
             return false;
@@ -1194,7 +1199,7 @@ class ResultStreamTest {
       chunk.setVector(0, values);
       return new StreamingState(id, worker) {
         @Override
-        boolean next() {
+        public boolean next() {
           int batch = next.getAndIncrement();
           if (batch >= batches) {
             return false;

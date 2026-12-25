@@ -67,6 +67,7 @@ final class ListFunctionBinder {
       case QUANTIFIER_ALL, QUANTIFIER_ANY, QUANTIFIER_NONE, QUANTIFIER_SINGLE ->
           quantifier(overload.name(), children, span);
       case UNIMPLEMENTED,
+          PLUGIN,
           EQUALS,
           NOT_EQUALS,
           LESS_THAN,

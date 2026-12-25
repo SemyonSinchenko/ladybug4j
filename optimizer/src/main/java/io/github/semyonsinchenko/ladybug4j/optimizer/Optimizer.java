@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator;
@@ -70,36 +71,43 @@ public final class Optimizer {
     LogicalOperator root = reference.root();
     String lastChanged = "optimizer pass planner";
     List<OptimizerTrace.Entry> entries = new ArrayList<>();
-    List<OptimizerPass> passes = sequence.passes();
-    for (int i = 0; i < passes.size(); i++) {
-      OptimizerPass pass = passes.get(i);
-      RulePass rule = pass instanceof RulePass configured ? configured : null;
+    List<PassSequence.Step> steps = sequence.steps();
+    for (int i = 0; i < steps.size(); i++) {
+      PassSequence.Step step = steps.get(i);
+      OptimizerRule rule = step.rule();
       LogicalOperator before = root;
+      String label =
+          step.origin().isEmpty()
+              ? "optimizer pass " + step.name()
+              : "optimizer rule " + step.name() + " (" + step.origin().get().label() + ")";
       try {
-        root = pass.apply(root, context);
-      } catch (PlannerInvariantException e) {
-        if (rule != null) {
-          throw e;
+        root = rule.apply(root, context);
+      } catch (RuntimeException failure) {
+        // A configured rule's failure of any kind names the rule; a pass's invariant failure names
+        // the pass, and its other failures propagate unchanged.
+        if (step.origin().isPresent()) {
+          throw new PlannerInvariantException(label + " failed: " + failure, failure);
         }
-        throw new PlannerInvariantException(
-            "optimizer pass " + pass.nativeName() + ": " + e.getMessage(), e);
+        if (failure instanceof PlannerInvariantException e) {
+          throw new PlannerInvariantException(label + ": " + e.getMessage(), e);
+        }
+        throw failure;
+      }
+      if (root == null) {
+        throw new PlannerInvariantException(label + " returned no plan");
       }
       boolean changed = root != before;
       if (changed) {
-        lastChanged =
-            rule == null
-                ? "optimizer pass " + pass.nativeName()
-                : "optimizer rule " + pass.nativeName() + " (" + rule.origin().label() + ")";
+        lastChanged = label;
       }
       entries.add(
           new OptimizerTrace.Entry(
               i + 1,
-              pass.nativeName(),
-              pass.isNative(),
-              pass.status(),
-              rule == null
-                  ? Optional.empty()
-                  : Optional.of(new OptimizerTrace.Rule(rule.origin(), rule.rule().placement())),
+              step.name(),
+              step.nativePass(),
+              step.status(),
+              step.origin()
+                  .map(origin -> new OptimizerTrace.Rule(origin, rule.placement().orElseThrow())),
               changed,
               context.takeReasons()));
       Optional<PlanValidator.Checkpoint> checkpoint = sequence.checkpointAfter(i);
@@ -115,9 +123,9 @@ public final class Optimizer {
       throw new PlannerInvariantException(
           lastChanged + ": changed the plan after estimate attach, so its estimates would be lost");
     }
-    if (context.planningEstimator().isPresent()) {
+    if (context.estimator().isPresent()) {
       // The order of each scan's predicate stages, from native's selectivities.
-      plan = ScanPredicateEstimates.attach(plan, context.planningEstimator().get());
+      plan = ScanPredicateEstimates.attach(plan, context.estimator().get());
     }
     validate(plan, statement, PlanValidator.Checkpoint.PHYSICAL_MAPPING, lastChanged);
     return new OptimizedPlan(plan, new OptimizerTrace(context.statisticsState(), entries));

@@ -53,21 +53,21 @@ class PerTypeDispatchSitesTest {
   /** The touched files besides every file of {@code function.row}. */
   private static final Set<String> TOUCHED =
       Set.of(
-          PROCESSOR + "HashTable.java",
-          PROCESSOR + "RowBuffer.java",
-          PROCESSOR + "OrderKeys.java",
-          PROCESSOR + "SortRun.java",
-          PROCESSOR + "RunSort.java",
-          PROCESSOR + "OrderBySink.java",
-          PROCESSOR + "OrderByScan.java",
-          PROCESSOR + "TableColumnGather.java",
-          PROCESSOR + "HashAggregateScan.java",
-          PROCESSOR + "AggregateMerge.java",
-          PROCESSOR + "AggregateWorker.java",
-          PROCESSOR + "HashJoinBuild.java",
-          PROCESSOR + "HashJoinProbe.java",
-          PROCESSOR + "ResultBatch.java",
-          PROCESSOR + "QueryPrimaryKeyLookup.java",
+          PROCESSOR + "join/HashTable.java",
+          PROCESSOR + "result/RowBuffer.java",
+          PROCESSOR + "sort/OrderKeys.java",
+          PROCESSOR + "sort/SortRun.java",
+          PROCESSOR + "sort/RunSort.java",
+          PROCESSOR + "sort/OrderBySink.java",
+          PROCESSOR + "sort/OrderByScan.java",
+          PROCESSOR + "scan/TableColumnGather.java",
+          PROCESSOR + "aggregate/HashAggregateScan.java",
+          PROCESSOR + "aggregate/AggregateMerge.java",
+          PROCESSOR + "aggregate/AggregateWorker.java",
+          PROCESSOR + "join/HashJoinBuild.java",
+          PROCESSOR + "join/HashJoinProbe.java",
+          PROCESSOR + "result/ResultBatch.java",
+          PROCESSOR + "scan/QueryPrimaryKeyLookup.java",
           FUNCTION + "aggregate/AggregateFunction.java",
           FUNCTION + "hash/VectorHashFunctions.java",
           FUNCTION + "hash/VectorKeyEquality.java");
@@ -192,57 +192,57 @@ class PerTypeDispatchSitesTest {
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           "function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/row/ValueForm.java:of"
               + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/AggregateMerge.java:applyDistinct"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/aggregate/AggregateMerge.java:applyDistinct"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/HashTable.java:keysEqual"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/join/HashTable.java:keysEqual"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/HashTable.java:loadProbeWords"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/join/HashTable.java:loadProbeWords"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/HashTable.java:probeKeyEquals"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/join/HashTable.java:probeKeyEquals"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/HashTable.java:storedKeyEquals"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/join/HashTable.java:storedKeyEquals"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/HashTable.java:wordsOf"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/join/HashTable.java:wordsOf"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/KeyDomainHandles.java:of"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/join/KeyDomainHandles.java:of"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/OrderKeys.java:encode"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/sort/OrderKeys.java:encode"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/OrderKeys.java:firstKeyPrefilters"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/sort/OrderKeys.java:firstKeyPrefilters"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/OrderKeys.java:formOf"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/sort/OrderKeys.java:formOf"
               + " [int]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/OrderKeys.java:orderKeyBytes"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/sort/OrderKeys.java:orderKeyBytes"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/QueryPrimaryKeyLookup.java:copy"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/scan/QueryPrimaryKeyLookup.java:copy"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/ResultBatch.java:publishColumn"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/result/ResultBatch.java:publishColumn"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:addSpillFields"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/result/RowBuffer.java:addSpillFields"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:allocateFirstGroup"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/result/RowBuffer.java:allocateFirstGroup"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:append"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/result/RowBuffer.java:append"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:appendRows"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/result/RowBuffer.java:appendRows"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:chunkBufferBytes"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/result/RowBuffer.java:chunkBufferBytes"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:copyRows"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/result/RowBuffer.java:copyRows"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:copyRowsUnrecorded"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/result/RowBuffer.java:copyRowsUnrecorded"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:describe"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/result/RowBuffer.java:describe"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:ensureRows"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/result/RowBuffer.java:ensureRows"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:getFixed"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/result/RowBuffer.java:getFixed"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:restore"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/result/RowBuffer.java:restore"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/TableColumnGather.java:copyValue"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/scan/TableColumnGather.java:copyValue"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
-          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/TableColumnGather.java:writeFixed"
+          "processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/scan/TableColumnGather.java:writeFixed"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]");
 
   /**
@@ -254,7 +254,7 @@ class PerTypeDispatchSitesTest {
 
   @Test
   void everyDispatchSiteIsPinned() throws IOException {
-    assertEquals(PINNED, sites(scan().sites()));
+    assertEquals(sorted(PINNED), sites(scan().sites()));
   }
 
   @Test
@@ -291,43 +291,43 @@ class PerTypeDispatchSitesTest {
               + "row/NestedValues.java:expandRange"
               + " [io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form]",
           PROCESSOR
-              + "AggregateMerge.java:applyDistinct"
+              + "aggregate/AggregateMerge.java:applyDistinct"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           PROCESSOR
-              + "HashTable.java:keysEqual"
+              + "join/HashTable.java:keysEqual"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           PROCESSOR
-              + "HashTable.java:loadProbeWords"
+              + "join/HashTable.java:loadProbeWords"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.KeyType]",
           PROCESSOR
-              + "RowBuffer.java:addSpillFields"
+              + "result/RowBuffer.java:addSpillFields"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           PROCESSOR
-              + "RowBuffer.java:allocateFirstGroup"
+              + "result/RowBuffer.java:allocateFirstGroup"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           PROCESSOR
-              + "RowBuffer.java:append"
+              + "result/RowBuffer.java:append"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           PROCESSOR
-              + "RowBuffer.java:appendRows"
+              + "result/RowBuffer.java:appendRows"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           PROCESSOR
-              + "RowBuffer.java:chunkBufferBytes"
+              + "result/RowBuffer.java:chunkBufferBytes"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           PROCESSOR
-              + "RowBuffer.java:copyRows"
+              + "result/RowBuffer.java:copyRows"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           PROCESSOR
-              + "RowBuffer.java:copyRowsUnrecorded"
+              + "result/RowBuffer.java:copyRowsUnrecorded"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           PROCESSOR
-              + "RowBuffer.java:describe"
+              + "result/RowBuffer.java:describe"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           PROCESSOR
-              + "RowBuffer.java:ensureRows"
+              + "result/RowBuffer.java:ensureRows"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]",
           PROCESSOR
-              + "RowBuffer.java:restore"
+              + "result/RowBuffer.java:restore"
               + " [io.github.semyonsinchenko.ladybug4j.function.row.ValueForm]");
 
   @Test
@@ -338,7 +338,7 @@ class PerTypeDispatchSitesTest {
         inLoops.add(site);
       }
     }
-    assertEquals(LOOP_ALLOWED, sites(inLoops), "type switches inside loop bodies");
+    assertEquals(sorted(LOOP_ALLOWED), sites(inLoops), "type switches inside loop bodies");
   }
 
   /** The loop gate sees a switch planted in a per-row loop, and not one hoisted before it. */
@@ -407,7 +407,7 @@ class PerTypeDispatchSitesTest {
       Path dir = Path.of(root);
       assertTrue(Files.isDirectory(dir), "missing source root: " + dir);
       try (Stream<Path> walk = Files.walk(dir)) {
-        walk.filter(path -> path.toString().endsWith(".java"))
+        walk.filter(path -> path.toString().endsWith(".java") && !path.endsWith("module-info.java"))
             .sorted()
             .forEach(path -> files.add(path.toFile()));
       }
@@ -458,5 +458,9 @@ class PerTypeDispatchSitesTest {
       unique.add(occurrence == 1 ? site : site + "#" + occurrence);
     }
     return List.copyOf(unique);
+  }
+
+  private static List<String> sorted(List<String> sites) {
+    return sites.stream().sorted().toList();
   }
 }

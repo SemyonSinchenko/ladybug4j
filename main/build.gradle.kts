@@ -18,7 +18,6 @@ dependencies {
     implementation(project(":planner"))
     implementation(project(":optimizer"))
     implementation(project(":storage"))
-    implementation(project(":transaction"))
     implementation(project(":expression"))
     implementation(project(":processor"))
     implementation(project(":graph"))
@@ -466,12 +465,16 @@ val fatJarSmoke = tasks.register("fatJarSmoke") {
             throw failure(matrix, matrixRun, "expected exit 0 and the committed support-matrix.json")
         }
 
-        val missingModule = "3 (-jar without --add-modules)"
-        val missingModuleRun = step(missingModule) { classpath(jar) }
-        if (missingModuleRun.result.get().exitValue == 0 ||
-            !missingModuleRun.standardError.asText.get().contains("--add-modules=jdk.incubator.vector")
+        // The Vector API module is optional: a plain -jar launch passes startup validation.
+        val noVector = "3 (-jar without --add-modules)"
+        val noVectorRun = step(noVector) {
+            classpath(jar)
+            args("--version")
+        }
+        if (noVectorRun.result.get().exitValue != 0 ||
+            noVectorRun.standardOutput.asText.get().lineSequence().firstOrNull() != "ladybug4j ${project.version}"
         ) {
-            throw failure(missingModule, missingModuleRun, "expected a non-zero exit naming --add-modules=jdk.incubator.vector")
+            throw failure(noVector, noVectorRun, "expected exit 0 without the Vector API module")
         }
 
         // Manifest attributes apply only to -jar launches, so a class-path launch passes every option.
@@ -494,3 +497,95 @@ val fatJarSmoke = tasks.register("fatJarSmoke") {
 }
 
 tasks.named("check") { dependsOn(fatJarSmoke) }
+
+// The per-module jars on the module path: the engine's own jars keep their module-info, and the
+// third-party jars become named or automatic modules. The driver runs on the class path, reading
+// the exported `api` package and, through --add-exports, the client session.
+val moduleSmoke = sourceSets.create("moduleSmoke") {
+    compileClasspath = files(tasks.named("jar")) + configurations.named("runtimeClasspath").get()
+}
+
+val modulePathSmoke = tasks.register("modulePathSmoke") {
+    group = "verification"
+    description = "Starts a JVM with the per-module jars on the module path and runs a query through the public API and the client session."
+    timeout = Duration.ofMinutes(5)
+    // The build excludes two Arrow transitives the engine never loads (see LadybugJvmPlugin), but
+    // arrow-vector's module descriptor requires them, so a module path needs them back.
+    val arrowModuleRequirements = configurations.detachedConfiguration(
+        dependencies.create(libs.arrow.vector.get()),
+    ).filter { it.name.startsWith("commons-codec-") || it.name.startsWith("jackson-datatype-jsr310-") }
+    val modulePath = files(tasks.named("jar")) + configurations.named("runtimeClasspath").get() +
+        arrowModuleRequirements
+    dependsOn(moduleSmoke.classesTaskName)
+    inputs.files(modulePath).withPropertyName("modulePath")
+    inputs.files(moduleSmoke.output).withPropertyName("smokeClasses")
+    inputs.file(smokeFixture).withPropertyName("fixture")
+    doLast {
+        val java = smokeLauncher.get().executablePath.asFile.absolutePath
+        val optional = listOf("codegen", "tools")
+        // The second launch leaves the optional modules off the module path altogether, and does
+        // not add the Vector API module.
+        val withoutOptional = modulePath.filter { jar -> optional.none { jar.name.startsWith("$it-") || jar.name == "$it.jar" } }
+        val answers = mutableMapOf<String, String>()
+        for ((mode, path, roots) in listOf(
+            Triple("generated", modulePath, "io.github.semyonsinchenko.ladybug4j.main,io.github.semyonsinchenko.ladybug4j.codegen,io.github.semyonsinchenko.ladybug4j.tools,jdk.incubator.vector"),
+            Triple("interpreted", withoutOptional, "io.github.semyonsinchenko.ladybug4j.main"),
+        )) {
+            val output = providers.javaexec {
+                executable = java
+                isIgnoreExitValue = true
+                classpath(moduleSmoke.output.classesDirs)
+                mainClass = "io.github.semyonsinchenko.ladybug4j.smoke.ModulePathSmoke"
+                jvmArgs(smokeJvmBounds)
+                jvmArgs(
+                    "--module-path", path.asPath,
+                    "--add-modules", roots,
+                    "--add-exports",
+                    "io.github.semyonsinchenko.ladybug4j.main/io.github.semyonsinchenko.ladybug4j.main.client=ALL-UNNAMED",
+                    "--enable-native-access=io.github.semyonsinchenko.ladybug4j.common,io.github.semyonsinchenko.ladybug4j.storage,org.apache.arrow.c",
+                    "--illegal-native-access=deny",
+                    "--add-opens=java.base/java.nio=org.apache.arrow.memory.core",
+                )
+                args(smokeFixture.asFile.absolutePath, smokeWatchdogSeconds.toString(), mode)
+            }
+            val exit = output.result.get().exitValue
+            if (exit != 0) {
+                throw GradleException(
+                    "modulePathSmoke ($mode) failed (exit $exit)\n" +
+                        "stdout:\n${output.standardOutput.asText.get()}\nstderr:\n${output.standardError.asText.get()}"
+                )
+            }
+            val line = output.standardOutput.asText.get().trim()
+            logger.lifecycle("modulePathSmoke ($mode): $line")
+            answers[mode] = line.substringAfter("ModulePathSmoke: OK ")
+        }
+        if (answers["generated"] != answers["interpreted"]) {
+            throw GradleException("modulePathSmoke: the two launches disagree: $answers")
+        }
+        // The launcher without the tools module refuses inspection before opening anything.
+        val inspect = providers.javaexec {
+            executable = java
+            isIgnoreExitValue = true
+            jvmArgs(smokeJvmBounds)
+            jvmArgs(
+                "--module-path", withoutOptional.asPath,
+                "--enable-native-access=io.github.semyonsinchenko.ladybug4j.common,io.github.semyonsinchenko.ladybug4j.storage,org.apache.arrow.c",
+                "--add-opens=java.base/java.nio=org.apache.arrow.memory.core",
+            )
+            mainModule = "io.github.semyonsinchenko.ladybug4j.main"
+            mainClass = "io.github.semyonsinchenko.ladybug4j.main.Launcher"
+            args("inspect", smokeFixture.asFile.absolutePath)
+        }
+        if (inspect.result.get().exitValue != 2 ||
+            !inspect.standardError.asText.get().contains("needs the tools module")
+        ) {
+            throw GradleException(
+                "modulePathSmoke (inspect without tools): expected exit 2 naming the tools module, got " +
+                    "${inspect.result.get().exitValue}\nstderr:\n${inspect.standardError.asText.get()}"
+            )
+        }
+        logger.lifecycle("modulePathSmoke (inspect without tools): refused")
+    }
+}
+
+tasks.named("check") { dependsOn(modulePathSmoke) }

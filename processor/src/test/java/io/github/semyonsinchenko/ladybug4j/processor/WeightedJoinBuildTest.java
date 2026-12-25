@@ -8,6 +8,8 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.processor.JoinTestPlans.IdSource;
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashJoinProbe;
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashTable;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -75,7 +77,7 @@ class WeightedJoinBuildTest {
       public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
         return new StreamingState(id, worker) {
           @Override
-          boolean next() {
+          public boolean next() {
             if (!input.getNextTuple()) {
               return false;
             }

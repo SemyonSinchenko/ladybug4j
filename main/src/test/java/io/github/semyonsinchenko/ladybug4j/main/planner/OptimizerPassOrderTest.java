@@ -7,7 +7,6 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.SupportStatus;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.main.testing.NativeFixtures;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerContracts;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import java.util.HashMap;
 import java.util.List;
@@ -38,20 +37,21 @@ class OptimizerPassOrderTest {
       assertTrue(entries.put(entry.contract(), entry) == null, "one entry per pass");
     }
     assertEquals(new java.util.TreeSet<>(nativeOrder), new java.util.TreeSet<>(entries.keySet()));
-    for (OptimizerPass pass : PassSequence.nativeOrder().passes()) {
-      if (!pass.isNative()) {
+    for (io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence.Step pass :
+        PassSequence.nativeOrder().steps()) {
+      if (!pass.nativePass()) {
         continue;
       }
-      SupportEntry entry = entries.get(pass.nativeName());
-      List<String> subRules = OptimizerContracts.placeholderSubRules(pass.nativeName());
-      if (pass.status() == OptimizerPass.Status.PLACEHOLDER
+      SupportEntry entry = entries.get(pass.name());
+      List<String> subRules = OptimizerContracts.placeholderSubRules(pass.name());
+      if (pass.status() == PassSequence.Status.PLACEHOLDER
           && entry.status() == SupportStatus.PARTIAL) {
         // CountRelTableOptimizer runs twice: basic rewrite first, degree top-k placeholder second.
-        assertTrue(subRules.contains("second-run degree top-k"), pass.nativeName());
+        assertTrue(subRules.contains("second-run degree top-k"), pass.name());
         continue;
       }
-      assertEquals(pass.status().name(), entry.status().name(), pass.nativeName());
-      assertEquals(entry.status() == SupportStatus.PARTIAL, !subRules.isEmpty(), pass.nativeName());
+      assertEquals(pass.status().name(), entry.status().name(), pass.name());
+      assertEquals(entry.status() == SupportStatus.PARTIAL, !subRules.isEmpty(), pass.name());
       for (String subRule : subRules) {
         assertTrue(entry.supportedScope().contains(subRule), entry.supportedScope());
       }

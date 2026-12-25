@@ -305,6 +305,11 @@ public final class ExpressionMapper {
       FunctionOverload overload,
       List<BoundExpression> children) {
     ScalarImplementation implementation = overload.scalarImplementation();
+    if (implementation == ScalarImplementation.PLUGIN) {
+      return Optional.of(
+          KernelDescriptor.plugin(
+              kernelInputTypes(overload, children), function.type().id().physicalType()));
+    }
     boolean decimal = function.type().id() == LogicalTypeId.DECIMAL;
     for (BoundExpression child : children) {
       decimal |= child.type().id() == LogicalTypeId.DECIMAL;

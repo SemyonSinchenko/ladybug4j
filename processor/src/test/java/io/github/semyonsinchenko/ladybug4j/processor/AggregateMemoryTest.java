@@ -21,6 +21,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Agg;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Batch;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.ChunkSpec;
 import io.github.semyonsinchenko.ladybug4j.processor.AggregateTestPlans.Source;
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashTable;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -181,7 +182,7 @@ class AggregateMemoryTest {
           private int batches;
 
           @Override
-          boolean next() {
+          public boolean next() {
             if (!input.getNextTuple()) {
               return false;
             }

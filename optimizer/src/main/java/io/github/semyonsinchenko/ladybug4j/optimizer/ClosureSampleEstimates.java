@@ -1,6 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.OptimizerRule.Placement;
+import io.github.semyonsinchenko.ladybug4j.optimizer.spi.RuleContext;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import java.util.Optional;
 
 /**
  * The built-in opt-in rule that makes {@code JoinOrder} estimate a hash join on several node keys,
@@ -17,8 +21,8 @@ final class ClosureSampleEstimates implements OptimizerRule {
   }
 
   @Override
-  public Placement placement() {
-    return Placement.before("JoinOrder");
+  public Optional<Placement> placement() {
+    return Optional.of(Placement.before("JoinOrder"));
   }
 
   @Override

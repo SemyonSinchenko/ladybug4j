@@ -83,8 +83,9 @@ final class StageBytecodeEmitter {
   private static final ClassDesc CD_FRAME = desc(StageFrame.class);
   private static final ClassDesc CD_CONSTANTS = desc(StageConstants.class);
   private static final ClassDesc CD_OPS = desc(VectorOps.class);
+  // By name: a class literal would load VectorFlavors, which needs the Vector API module.
   private static final ClassDesc CD_FLAVORS =
-      desc(io.github.semyonsinchenko.ladybug4j.codegen.runtime.VectorFlavors.class);
+      ClassDesc.of("io.github.semyonsinchenko.ladybug4j.codegen.runtime.VectorFlavors");
   private static final ClassDesc CD_STAGE = desc(CompiledStage.class);
   private static final ClassDesc CD_OPERATOR_STAGE = desc(CompiledOperatorStage.class);
   private static final ClassDesc CD_OPERATOR_FRAME =

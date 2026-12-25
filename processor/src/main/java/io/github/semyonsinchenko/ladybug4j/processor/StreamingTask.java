@@ -4,6 +4,11 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededExce
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.processor.join.ProbePasses;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultCollector;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHandOff;
+import io.github.semyonsinchenko.ladybug4j.processor.result.ResultHolder;
+import io.github.semyonsinchenko.ladybug4j.processor.result.RetainedChunks;
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -41,7 +46,7 @@ import java.util.concurrent.RejectedExecutionException;
  *
  * <p>Lifetime: the root pipeline of one execution; worker jobs are {@code WORKER_LOCAL}.
  */
-final class StreamingTask {
+public final class StreamingTask {
 
   private static final com.sun.management.ThreadMXBean THREADS =
       (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
@@ -84,15 +89,15 @@ final class StreamingTask {
     context.streamInto(handOff);
   }
 
-  ResultHandOff<Worker> handOff() {
+  public ResultHandOff<Worker> handOff() {
     return handOff;
   }
 
-  Pipeline pipeline() {
+  public Pipeline pipeline() {
     return pipeline;
   }
 
-  ExecutionContext context() {
+  public ExecutionContext context() {
     return context;
   }
 
@@ -252,7 +257,7 @@ final class StreamingTask {
   }
 
   /** Resubmits {@code worker}, taken from the parked ones by a consumer. */
-  void resume(Worker worker) {
+  public void resume(Worker worker) {
     try {
       scheduler.execute(new Segment(worker, TaskWorkerEvent.submissionTime(timed)));
     } catch (RejectedExecutionException rejected) {
@@ -269,7 +274,7 @@ final class StreamingTask {
    * Runs {@code callback} once production ended, after its profile is complete and before the
    * hand-off reports production done, or at once if it already ended.
    */
-  void whenProductionEnded(Runnable callback) {
+  public void whenProductionEnded(Runnable callback) {
     synchronized (endedCallbacks) {
       if (!callbacksRan) {
         endedCallbacks.add(callback);
@@ -283,17 +288,17 @@ final class StreamingTask {
    * Runs {@code hook} on the thread ending production after the stream's end or failure became
    * visible to the consumer and before production is done; a test seam for this package.
    */
-  void beforeProductionDone(Runnable hook) {
+  public void beforeProductionDone(Runnable hook) {
     beforeProductionDone = hook;
   }
 
   /** Whether production ended, so its profile is complete. */
-  boolean ended() {
+  public boolean ended() {
     return ended;
   }
 
   /** Whether production ended after publishing every batch. */
-  boolean succeeded() {
+  public boolean succeeded() {
     return succeeded;
   }
 
@@ -414,7 +419,7 @@ final class StreamingTask {
    * runs its current segment, or the thread ending production after it parked or stopped, touches
    * it; the hand-off's lock and the scheduler's queue order those threads.
    */
-  final class Worker {
+  public final class Worker {
 
     private final int index;
     private OperatorProfile profile;

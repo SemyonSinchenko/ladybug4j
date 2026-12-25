@@ -6,9 +6,15 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.StableCode;
  * Identity of the per-value implementation in {@code function.scalar} an overload evaluates with.
  * Stable codes are explicit Java-side identities, never ordinals.
  */
-public enum ScalarImplementation implements StableCode {
+public enum ScalarImplementation implements StableCode, FunctionImplementation {
   /** Registered only so resolution and diagnostics match native; binding to it is unsupported. */
   UNIMPLEMENTED(0),
+
+  /**
+   * A plugin function's overload, evaluated by its {@link
+   * io.github.semyonsinchenko.ladybug4j.function.spi.ScalarDefinition}; never fused.
+   */
+  PLUGIN(1),
 
   EQUALS(10),
   NOT_EQUALS(11),
@@ -361,6 +367,7 @@ public enum ScalarImplementation implements StableCode {
     return switch (this) {
       case COUNT, SUM, AVG, MIN, MAX -> true;
       case UNIMPLEMENTED,
+          PLUGIN,
           EQUALS,
           NOT_EQUALS,
           LESS_THAN,
@@ -546,6 +553,7 @@ public enum ScalarImplementation implements StableCode {
           QUANTIFIER_SINGLE ->
           true;
       case UNIMPLEMENTED,
+          PLUGIN,
           EQUALS,
           NOT_EQUALS,
           LESS_THAN,
@@ -717,6 +725,7 @@ public enum ScalarImplementation implements StableCode {
           PROPERTIES ->
           true;
       case UNIMPLEMENTED,
+          PLUGIN,
           EQUALS,
           NOT_EQUALS,
           LESS_THAN,

@@ -322,6 +322,7 @@ final class StructuralContext implements AutoCloseable {
         yield isNested(key) ? key : null;
       }
       case UNIMPLEMENTED,
+          PLUGIN,
           LABEL,
           PATTERN_PACK,
           AND,

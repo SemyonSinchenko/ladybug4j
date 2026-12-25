@@ -15,7 +15,8 @@ class OptimizerContractsTest {
         getClass().getClassLoader(),
         OptimizerContracts.contracts(),
         java.util.Set.of(OptimizerContracts.class),
-        "io.github.semyonsinchenko.ladybug4j.optimizer");
+        "io.github.semyonsinchenko.ladybug4j.optimizer",
+        "io.github.semyonsinchenko.ladybug4j.optimizer.spi");
   }
 
   @Test

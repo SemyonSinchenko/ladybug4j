@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.function.row.ValueForm;
-import io.github.semyonsinchenko.ladybug4j.processor.OrderKeySchema;
+import io.github.semyonsinchenko.ladybug4j.processor.sort.OrderKeySchema;
 import java.util.List;
 
 /**

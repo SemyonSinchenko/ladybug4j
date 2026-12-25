@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.processor.JoinTestPlans.IdSource;
+import io.github.semyonsinchenko.ladybug4j.processor.join.HashTable;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;

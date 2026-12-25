@@ -59,26 +59,30 @@ Every failure the package raises SHALL be an instance of one package error base 
 - **THEN** the raised error has code `LBJ-python-java-error`, its message names the Java type and the log directory, it has no Java cause or traceback attached, and the Java stack trace is written to the Python log of that directory
 
 ### Requirement: Java runtime is checked before the JVM starts
-Before starting the JVM, the package SHALL check, without starting any process, that `JAVA_HOME` is set and names a JDK installation for the running platform whose feature release is 25 and which contains the `jdk.incubator.vector` module, and that the platform is one the package currently supports: little-endian x86-64 Linux. Each failed check SHALL raise its own error code with what was found and what is required.
+Before starting the JVM, the package SHALL check, without starting any process, that `JAVA_HOME` is set and names a JDK installation for the running platform whose feature release is 25, and that the platform is one the package currently supports: little-endian x86-64 Linux. Each failed check SHALL raise its own error code with what was found and what is required. A runtime image without the `jdk.incubator.vector` module SHALL be accepted.
 
 #### Scenario: JAVA_HOME unset or not a JDK
 - **WHEN** a database is opened in a process whose JVM has not started and whose `JAVA_HOME` is unset or empty, or names a directory without the JVM shared library or without a `release` file
 - **THEN** opening fails with `LBJ-python-java-home-unset`, saying that `JAVA_HOME` must point to a JDK 25, or with `LBJ-python-java-home-invalid` naming the directory and the missing file, and no JVM is started
 
-#### Scenario: Wrong Java version or missing vector module
-- **WHEN** `JAVA_HOME` names a JDK whose feature release is 21 or 26, or a JDK 25 runtime image without `jdk.incubator.vector`
-- **THEN** opening fails with `LBJ-python-java-version` naming the found and the required release 25, with no Java text shown, or with `LBJ-python-vector-module-missing`
+#### Scenario: Wrong Java version
+- **WHEN** `JAVA_HOME` names a JDK whose feature release is 21 or 26
+- **THEN** opening fails with `LBJ-python-java-version` naming the found and the required release 25, with no Java text shown
+
+#### Scenario: Runtime without the vector module
+- **WHEN** `JAVA_HOME` names a JDK 25 runtime image without `jdk.incubator.vector`
+- **THEN** the check passes and records that the module is absent
 
 #### Scenario: Unsupported platform
 - **WHEN** the package runs on a platform other than little-endian x86-64 Linux
 - **THEN** opening fails with `LBJ-python-platform` naming the platform found
 
 ### Requirement: JVM starts once with the published options
-The JVM SHALL start at most once per process, on the first explicit start or on the first database open, with a class path of the vendored jar followed only by JPype's own support jar, and every option listed by the jar's required-options resource, read from the jar without starting a JVM. The JVM SHALL NOT install its own handlers for interrupt and termination signals. After start, the engine's startup validation SHALL run before any database opens.
+The JVM SHALL start at most once per process, on the first explicit start or on the first database open, with a class path of the vendored jar followed only by JPype's own support jar, and every option listed by the jar's launch-options resource, read from the jar without starting a JVM, except `--add-modules=jdk.incubator.vector` when the runtime image lacks that module. The JVM SHALL NOT install its own handlers for interrupt and termination signals. After start, the engine's startup validation SHALL run before any database opens.
 
 #### Scenario: Options come from the jar
 - **WHEN** the JVM is started by the package
-- **THEN** its input arguments contain every line of the jar's required-options resource, and its class path is the vendored jar followed only by JPype's support jar `org.jpype.jar`
+- **THEN** its input arguments contain every line of the jar's launch-options resource (without the vector module option when the runtime lacks the module), and its class path is the vendored jar followed only by JPype's support jar `org.jpype.jar`
 
 #### Scenario: Engine validation failure
 - **WHEN** the engine's startup validation fails after the JVM started

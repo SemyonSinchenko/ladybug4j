@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkPool;
 import io.github.semyonsinchenko.ladybug4j.common.vector.PooledBatch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.processor.result.PooledResult;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -56,9 +57,9 @@ public final class ResultSetPool implements AutoCloseable {
   private boolean closed;
 
   /** One built result slot: a result shell permanently paired with one chunk-pool slot. */
-  static final class ResultSlot {
+  public static final class ResultSlot {
 
-    final ResultSet resultSet;
+    public final ResultSet resultSet;
     PooledBatch chunkBatch;
     long generation;
 
@@ -285,7 +286,7 @@ public final class ResultSetPool implements AutoCloseable {
     }
   }
 
-  void returnResult(ResultSlot slot, boolean published) {
+  public void returnResult(ResultSlot slot, boolean published) {
     synchronized (this) {
       acquired.remove(slot);
       if (closed) {

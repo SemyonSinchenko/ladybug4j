@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.ChunkedGroupBody;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.ColumnChunk;
+import io.github.semyonsinchenko.ladybug4j.storage.spi.NodeTableScan;
 import java.lang.foreign.MemorySegment;
 import java.util.List;
 

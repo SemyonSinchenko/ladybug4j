@@ -64,7 +64,7 @@ public final class Limit implements PhysicalOperator {
     ResultSet resultSet = worker.resultSet();
     return new StreamingState(id, worker) {
       @Override
-      boolean next() {
+      public boolean next() {
         if (!input.getNextTuple()) {
           return false;
         }

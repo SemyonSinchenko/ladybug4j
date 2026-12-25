@@ -218,7 +218,7 @@ final class AdaptiveFilter implements PhysicalOperator {
     }
 
     @Override
-    boolean next() {
+    public boolean next() {
       while (true) {
         if (edited) {
           for (int s = 0; s < saved.length; s++) {

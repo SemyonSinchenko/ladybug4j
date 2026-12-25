@@ -49,7 +49,7 @@ public final class MultiplicityReducer implements PhysicalOperator {
       private long savedMultiplicity = 1;
 
       @Override
-      boolean next() {
+      public boolean next() {
         if (repeated == 0) {
           resultSet.setMultiplicity(savedMultiplicity);
           if (!input.getNextTuple()) {

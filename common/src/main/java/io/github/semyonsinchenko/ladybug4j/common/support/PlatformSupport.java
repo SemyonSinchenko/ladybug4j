@@ -7,9 +7,19 @@ import java.nio.ByteOrder;
 /**
  * The single platform gate for native-file access: little-endian x86-64 Linux/POSIX. Every stage
  * that opens a native database, WAL, or shadow artifact calls {@link #requireSupported()} before
- * the first file access; no stage re-derives the checks.
+ * the first file access; no stage re-derives the checks. It also records whether the optional
+ * Vector API module is present.
  */
 public final class PlatformSupport {
+
+  /**
+   * Whether the {@code jdk.incubator.vector} module is in the boot layer. Without it every Vector
+   * API flavor stays off and the scalar loops, which are complete, run instead. A caller tests this
+   * before it touches a class that imports {@code jdk.incubator.vector}, so such a class is never
+   * loaded without the module.
+   */
+  public static final boolean VECTOR_API =
+      ModuleLayer.boot().findModule("jdk.incubator.vector").isPresent();
 
   private PlatformSupport() {}
 
