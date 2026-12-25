@@ -262,7 +262,7 @@ Before allocating a buffer, admission SHALL reserve exactly the capacity the ser
 - **THEN** each reservation equals its buffer's capacity (4, 2^24, 2^24, 2^24+1, and 24,250,000), every allocation succeeds, and the governor's current bytes return to zero
 
 ### Requirement: Owner-level segment lifetime
-In the owner lifetime mode each owner SHALL create at most one segment scope, shared by its leases, closed at physical release before the final Arrow reference is dropped. Region members SHALL share their region's scope instead: one per execution, or one per result-stream epoch, closed before the Arrow references of its chunks are dropped. Creating or closing a lease MUST NOT create or close a segment scope.
+In the owner lifetime mode each owner SHALL create at most one segment scope, shared by its leases, closed at physical release before the final Arrow reference is dropped. Region members SHALL share their region's scope instead: one per execution, one per result-stream epoch, or one per spill unit, closed before the Arrow references of its chunks or buffers are dropped. Creating or closing a lease MUST NOT create or close a segment scope.
 
 #### Scenario: Leases share one segment scope
 - **WHEN** an owner hands out, retains, and closes many leases in the owner mode
@@ -330,7 +330,7 @@ In the execution-region mode, workers SHALL allocate bounded, 64-byte-aligned sl
 - **THEN** after the siblings join, the execution's scope closes, every chunk is released, and the governor's balance returns to zero
 
 ### Requirement: Execution region exclusions and cap
-Buffers outliving the execution, first allocations at or above a size threshold, spillable state, allocations whose new chunk passes the query limit, and first allocations once the region's member bytes handed out, open or closed, reach a cap SHALL use an owner arena, counted by reason. A grown buffer's replacement SHALL stay a member at any size while those bytes plus it fit the cap; a first write into an empty buffer is not growth. Members SHALL NOT be exported or transferred to a result.
+Buffers outliving the execution, first allocations at or above a size threshold, spillable state outside a unit, allocations whose new chunk passes the query limit, and first allocations once the region's member bytes handed out, open or closed, reach a cap SHALL use an owner arena, counted by reason. A grown buffer's replacement SHALL stay a member at any size while those bytes plus it fit the cap; a first write into an empty buffer is not growth. Members SHALL NOT be exported or transferred.
 
 #### Scenario: Cap bounds pinned memory
 - **WHEN** an execution repeatedly allocates and closes transient buffers until the bytes its region handed out reach the cap, or grows a buffer whose replacement would pass the cap
@@ -341,7 +341,7 @@ Buffers outliving the execution, first allocations at or above a size threshold,
 - **THEN** the allocations after the cap use owner arenas counted with the cap reason, and the closed-but-unreleased high-water stays at most the cap plus one chunk
 
 #### Scenario: Size, limit and spill fallbacks
-- **WHEN** an execution allocates a first buffer above the size threshold, a small allocation that the remaining query limit admits but not a new chunk, and spillable consumer state that it then spills
+- **WHEN** an execution allocates a first buffer above the size threshold, a small allocation that the remaining query limit admits but not a new chunk, and spillable consumer state outside a spill unit that it then spills
 - **THEN** each uses an owner arena counted with the size, limit, or spillable reason, and their bytes return at once when closed or spilled, before the execution ends
 
 #### Scenario: Growth stays in the region
@@ -353,7 +353,7 @@ Buffers outliving the execution, first allocations at or above a size threshold,
 - **THEN** the attempt fails deterministically before any export structure is created
 
 ### Requirement: Shared arenas bounded by plan and morsels
-The shared arenas an execution creates and closes, over its execution, client result, and export, SHALL be bounded by a plan-shaped part plus a bounded number per morsel claimed, one per allocation the execution region's cap excludes, and one per retention cap of closed result bytes. They SHALL NOT grow with the pages, segments, rows, or batches read or produced within a morsel or a stream below those caps.
+The shared arenas an execution creates and closes, over its execution, client result, and export, SHALL be bounded by a plan-shaped part plus a bounded number per morsel claimed, one per allocation the execution region's cap excludes, one per spill unit and per spillable allocation outside one, and one per retention cap of closed result bytes. They SHALL NOT grow with the pages, segments, rows, or batches read or produced within a morsel or a stream below those caps.
 
 #### Scenario: One-row lookup at two scales
 - **WHEN** the same primary-key lookup with string outputs, with or without one hop, returns one row over a database and over one more than ten times larger, in the default execution-region mode
@@ -418,3 +418,48 @@ A scope SHALL keep only its open children registered: a child that closes SHALL 
 #### Scenario: Closed children leave a long-lived parent
 - **WHEN** an operator scope creates ten thousand child scopes, one per run, closes all but one, and then closes
 - **THEN** only the open child stays registered with the operator scope, and the operator's close closes it and its owner
+
+### Requirement: Spill units
+An operator SHALL be able to mark a scope as one spill unit: spillable state it spills or drops as a whole, whose owners close with the scope or before it. An accumulate run's table and a hash-table partition's chunks and stores since its last seal SHALL each be one spill unit. Under an execution region its members SHALL be reserved and sized like owner allocations and SHALL share one segment scope per unit; they SHALL NOT be exported or transferred to a result.
+
+#### Scenario: One arena per unit, bytes returned when the scope closes
+- **WHEN** a spill-unit scope allocates 40 buffers, first allocations and grown replacements, closes half of them, and then closes, while its execution continues
+- **THEN** one segment scope is created and none is closed until the scope closes, the closed buffers' bytes stay reserved and allocated until then, and at the scope's close every byte returns to the governor and the allocator with one segment-scope close
+
+#### Scenario: Spilled hash-table runs return their units
+- **WHEN** a worker's hash-table partitions in the execution-region mode are sealed into runs and every run is spilled
+- **THEN** the execution's reserved bytes fall by at least the runs' bytes before the execution ends, with one segment-scope close per run
+
+#### Scenario: Unit members cannot be exported
+- **WHEN** code attempts to export a spill-unit member or transfer its scope to a client result
+- **THEN** the attempt fails deterministically before any export structure is created and nothing moves
+
+### Requirement: Spill-unit caps
+A spill-unit scope's allocation SHALL use an owner arena counted with the spillable reason, released at once when closed, when it is at or above the region's size threshold, when the member bytes handed out to units not yet closed, open or closed, would pass the unit cap, or, for a grown buffer's replacement, when the grown member bytes handed out to those units would pass a quarter of the unit cap. So SHALL a spillable allocation outside a unit. The default unit cap SHALL be a quarter of the execution's effective limit, without the region cap's 64 MiB floor, because closed members' bytes stay reserved until their unit closes and would otherwise leave a query under a small limit too little room for its later spillable state.
+
+#### Scenario: The default unit cap has no floor
+- **WHEN** the default execution-region settings are taken for a 28 MiB and a 4 GiB limit
+- **THEN** the region caps are 64 MiB and 1 GiB and the unit caps 7 MiB and 1 GiB
+
+#### Scenario: Size, cap and growth-cap fallbacks
+- **WHEN** a spill-unit scope allocates a buffer at the size threshold, grown replacements past a quarter of the unit cap, and first allocations past the unit cap (1 MiB under a region cap of 1 GiB), and a spillable scope that is not a unit, or a child of a unit's scope, allocates
+- **THEN** each of those uses an owner arena counted with the spillable reason and released at once when closed, and a unit opened after the first unit closed starts from empty caps
+
+### Requirement: Spill units return their bytes before the execution ends
+A closed member's bytes SHALL stay reserved until its unit closes. The unit SHALL close when its scope has closed and its last member is released, on the releasing thread, or when the execution ends with no member open; it SHALL close its segment scope before its buffers are freed and their bytes return. A unit with open members at execution end SHALL stay allocated and be reported as a leak.
+
+#### Scenario: A lease held elsewhere keeps the unit
+- **WHEN** a member is leased into another scope, its unit's scope closes, and the lease later closes on another thread
+- **THEN** the bytes stay reserved and readable until the lease closes, and then return with the unit's one segment-scope close
+
+#### Scenario: Saved segment after the unit closed
+- **WHEN** a caller saves a member's segment and uses it after the unit closed
+- **THEN** the access fails because the unit's segment scope closed before the memory was released
+
+#### Scenario: Racing releases close each unit once
+- **WHEN** many units each have members leased into another scope, and their leases and their scopes close concurrently on different threads
+- **THEN** every unit closes exactly once and every byte returns
+
+#### Scenario: Leaked unit at execution end
+- **WHEN** a member is still leased when its execution ends
+- **THEN** ending the execution fails, the unit's bytes stay allocated and reserved, and they return when the last lease closes

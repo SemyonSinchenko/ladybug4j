@@ -366,7 +366,7 @@ A top-k sink worker whose first key has the boundary pre-filter SHALL offer its 
 - **THEN** the flatten reports rejected rows, and the query's rows equal those of the same plan without the mark, in order
 
 ### Requirement: Shortest searches end at their bound destinations
-An unweighted, not time-respecting shortest-path recursive extend whose output node tables all carry output-node masks holding at most 1,024 nodes SHALL end each source's search after the level that reaches the last masked node, and otherwise run to its upper bound. Its rows SHALL equal those of a search that runs every level; the profile's recursive levels SHALL count the levels run.
+An unweighted, not time-respecting shortest-path recursive extend whose output node tables all carry output-node masks holding at most 1,024 nodes SHALL end each source's search after the level that reaches the last masked node, and otherwise run to its upper bound. When the masks hold exactly one node, the path has no node predicate and every relationship step's opposite direction is stored, it SHALL instead search each source with the bidirectional shortest search. Its rows SHALL equal those of a search that runs every level; the profile's recursive levels SHALL count the levels run, one per source plus one per level either side expands.
 
 #### Scenario: A bound destination ends the search
 - **WHEN** `MATCH (a:N {id: s}), (b:N {id: d}) MATCH (a)-[e:E* SHORTEST 1..30]->(b) RETURN length(e), count(*)` and its `ALL SHORTEST`, undirected and 3-worker forms run over a 40-node chain with seeded extra edges, for pairs at distances 1 to beyond the bound, an isolated destination and `s = d`
@@ -375,3 +375,11 @@ An unweighted, not time-respecting shortest-path recursive extend whose output n
 #### Scenario: Unbound destinations run every level
 - **WHEN** `MATCH (a:N {id: 0})-[e:E* SHORTEST 1..30]->(b:N) RETURN count(*)` runs over the same graph
 - **THEN** the count equals the reference's reachable nodes within the bound and the search reports at least its eccentricity plus one levels
+
+#### Scenario: A bound pair returns the reference paths from both ends
+- **WHEN** `SHORTEST` and `ALL SHORTEST` patterns between two nodes bound by their keys, written in either direction and returning `length(e)`, `properties(rels(e), 'eid')` and `properties(nodes(e), 'id')`, run with 1 and 3 workers over a seeded multigraph with parallel edges and a self-loop, without a predicate, with a relationship predicate, with a node predicate, and over a relationship table stored forward only
+- **THEN** `ALL SHORTEST` returns exactly a brute-force reference's fewest-hop simple paths with their element lists, `SHORTEST` one of them, and no row for an unreachable pair or `s = d`
+
+#### Scenario: The bidirectional search reads the lists near both ends
+- **WHEN** an undirected `SHORTEST` pattern runs from a hub with 40 leaves to a destination two hops away through a middle node
+- **THEN** the profile reports at most 44 scanned relationships, the hub's list and the destination side's, where a one-sided search also reads every leaf's list

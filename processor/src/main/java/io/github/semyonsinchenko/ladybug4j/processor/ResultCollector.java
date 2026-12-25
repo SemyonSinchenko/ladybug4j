@@ -638,6 +638,11 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       return count;
     }
 
+    /** The rows of the next {@link #appendBlock} without a smaller limit. */
+    int nextBlockRows() {
+      return (int) Math.min(blockRows, remaining);
+    }
+
     /**
      * Appends at most {@code limit} rows, one block, of the cross product of the selected
      * positions, last group fastest, into {@code table}.
@@ -756,18 +761,20 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
     }
 
     /**
-     * The table the next block of rows goes to: with spilling, after the consumer's grant check,
-     * which may seal the open table into a run and start a new one.
+     * The table the next block goes to: with spilling, after the consumer's grant check, which may
+     * seal the open table into a run and start a new one. {@code rows} bounds the rows the block
+     * adds to any one buffer of the table, so the check may skip measuring while the blocks since
+     * the last measurement stay within the consumer's covered rows.
      */
-    FactorizedTable checkedTable() {
+    FactorizedTable checkedTable(int rows) {
       if (consumer == null) {
         return table;
       }
-      consumer.checkGrant(worker.vectorCapacity());
+      consumer.checkGrant(rows);
       return consumer.table();
     }
 
-    /** Whether {@link #checkedTable()} may move to a new table between two blocks. */
+    /** Whether {@link #checkedTable(int)} may move to a new table between two blocks. */
     boolean spilling() {
       return consumer != null;
     }
@@ -783,7 +790,8 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
           } else {
             expansion.start(unionArm);
             while (expansion.pending()) {
-              expansion.appendBlock(checkedTable().tuples(), expansion.blockRows);
+              int rows = expansion.nextBlockRows();
+              expansion.appendBlock(checkedTable(rows).tuples(), rows);
             }
           }
           profile.add(QueryProfile.Metric.BATCHES, id, 1);
@@ -963,7 +971,13 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
       }
       profile.add(
           QueryProfile.Metric.OUTPUT_ROWS, id, MemorySizes.checkedMultiply(count, multiplicity));
-      FactorizedTable table = state.checkedTable();
+      // A check covers the lists appended again after a seal and the next block of tuple rows.
+      int listRows = 0;
+      for (int g = 0; g < listPayloads.length; g++) {
+        listRows = Math.max(listRows, selection.selectedCounts[listExpanded[g]]);
+      }
+      FactorizedTable table =
+          state.checkedTable(Math.max(listRows, (int) Math.min(repeats, blockRows)));
       long before = table.copiedBytes();
       appendLists(table);
       int flats = shape.flatColumns();
@@ -977,7 +991,8 @@ public final class ResultCollector implements PhysicalOperator, RowBufferSource 
         appendTupleRows(table, block);
         repeats -= block;
         if (repeats > 0 && state.spilling()) {
-          FactorizedTable next = state.checkedTable();
+          FactorizedTable next =
+              state.checkedTable(Math.max(listRows, (int) Math.min(repeats, blockRows)));
           if (next != table) {
             profile.add(QueryProfile.Metric.BYTES_COPIED, id, table.copiedBytes() - before);
             table = next;

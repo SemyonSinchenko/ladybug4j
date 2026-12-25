@@ -730,7 +730,7 @@ A reader SHALL share one in-memory table per run with every other reader of that
 - **THEN** its rows equal those of the same query without spilling, and no spill file is left
 
 ### Requirement: Small expanding sources split their morsels
-When an expanding pipeline starts more workers than its source has morsels, a node scan without scan predicates or pushed predicates SHALL split each range into slices, slice `j` of `n` keeping of each batch the selected positions of rank `[s·j/n, s·(j+1)/n)`, and a one-chunk or tuple accumulated-table scan SHALL shrink its ranges: about four pieces per worker, each of at least half the expanding rows per worker, or of at least one row for the scan of an accumulate with the spread-rows flag (requirement "Spread accumulated rows"). When the node scan's first expanding extend splits lists (requirement "Hub lists split across workers"), the scan SHALL first replicate its heavy ranges and then, while its ranges' own morsels number fewer than four per worker, slice every own morsel the same way into about four pieces per worker in all, each of at least half the expanding rows per worker; replicas SHALL stay whole. No more workers SHALL start than morsels.
+When an expanding pipeline starts more workers than its source has morsels, a node scan without sampled scan predicates (requirement "Sampled and owned scan predicates": no scan predicate, or owned ones; pushed column predicates allowed) SHALL split each range into rank slices of the storage scan (requirement "Selection and semi-mask intersection"), slice `j` of `n` keeping of each batch window the visible, semi-masked rows of rank `[r·j/n, r·(j+1)/n)` and decoding and filtering only those, and a one-chunk or tuple accumulated-table scan SHALL shrink its ranges: about four pieces per worker, each of at least half the expanding rows per worker, or of at least one row for the scan of an accumulate with the spread-rows flag (requirement "Spread accumulated rows"). A node scan whose owned predicates the statistics estimate SHALL count a slice's rows times the product of their pass estimates toward that minimum; without an estimate every row counts. When the node scan's first expanding extend splits lists (requirement "Hub lists split across workers"), the scan SHALL first replicate its heavy ranges and then, while its ranges' own morsels number fewer than four per worker, slice every own morsel the same way into about four pieces per worker in all, each of at least half the expanding rows per worker; replicas SHALL stay whole. No more workers SHALL start than morsels.
 
 #### Scenario: A small node scan is sliced
 - **WHEN** a node scan of 1,343 rows in one aligned range feeds an extend with eight workers and pieces of at least 64 rows
@@ -740,9 +740,17 @@ When an expanding pipeline starts more workers than its source has morsels, a no
 - **WHEN** a sliced node scan whose selection a semi mask thinned runs with four workers
 - **THEN** its query returns the same rows as with one worker
 
-#### Scenario: A scan with a predicate is not sliced
+#### Scenario: A scan with a sampled predicate is not sliced
 - **WHEN** a node scan of one range whose sampled scan predicate keeps three of every four rows feeds an extend with four threads
 - **THEN** the range stays one morsel, the pipeline runs one worker, and the query returns the same rows as with one worker
+
+#### Scenario: A scan that owns its predicate filters each row in one slice
+- **WHEN** a node scan of one range owns `a.ID <> x AND a.ID <> y`, reading the only column it decodes, and feeds an extend with 3 and 8 threads
+- **THEN** the range is sliced, the query returns the same rows as with one worker, and the rows the predicate drops are counted once, as with one worker
+
+#### Scenario: A selective estimated predicate keeps the ranges whole
+- **WHEN** a scan of 4,096 accounts in two ranges owns `h.id < 5`, which the statistics estimate keeps about five of the 4,096 rows, and feeds a list-splitting extend with four threads
+- **THEN** the scan hands out its two ranges unsliced, and the rows equal those of one worker
 
 #### Scenario: Enough morsels stay whole
 - **WHEN** an expanding pipeline's node scan already has as many ranges as workers, or a range too small for two pieces, and its extend does not split lists
@@ -756,9 +764,9 @@ When an expanding pipeline starts more workers than its source has morsels, a no
 - **WHEN** a scan of 10,240 places in five ranges, each place owning four relationships, feeds a list-splitting extend with 2 and 4 workers
 - **THEN** the scan hands out 10 and 20 morsels, and the rows and the extend's expansions equal those of one worker
 
-#### Scenario: A predicate keeps the rank slices off
-- **WHEN** the same pattern with `WHERE p.id >= 0` runs with four workers
-- **THEN** the scan hands out its range and replicas only (4 morsels), and the rows equal those of one worker
+#### Scenario: An unselective owned predicate is sliced after the hub replicas
+- **WHEN** the same pattern with `WHERE p.id >= 0`, which the scan owns and the statistics estimate keeps every place, runs with four workers
+- **THEN** the scan hands out its 3 replicas and 16 slices (19 morsels), and the rows and expansions equal those of one worker
 
 ### Requirement: Semi-masked node scan work
 A node scan under a semi mask SHALL report as its exact work the rows of its ranges, since it walks each range and skips the unmasked pages, and SHALL size the slices of a range by the range's masked offsets, the only rows the slices emit.

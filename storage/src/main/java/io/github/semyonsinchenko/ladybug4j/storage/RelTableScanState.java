@@ -957,18 +957,7 @@ public final class RelTableScanState implements RelTableScan {
     } else if (span <= (long) DENSE_SPAN_FACTOR * (to - from)) {
       decodeDenseHeaders(from, to, firstNode, lastHeader);
     } else {
-      for (int parent = from; parent < to; parent++) {
-        int node = nodeInGroup(parent);
-        if (node >= headerCount) {
-          parentStart[parent - from] = 0;
-          parentLength[parent - from] = 0;
-          continue;
-        }
-        long start = node == 0 ? 0 : offsetColumn.valueAt(node - 1L);
-        long end = offsetColumn.valueAt(node);
-        long length = lengthColumn.valueAt(node);
-        publishHeader(parent - from, node, start, end, length);
-      }
+      decodeSparseHeaders(from, to);
     }
     ensureRowScratch(to - from);
     headerGroup = group;
@@ -1026,6 +1015,46 @@ public final class RelTableScanState implements RelTableScan {
     nodeWindowFirst = node;
     nodeWindowCount = nodes;
     nodeWindowGroup = group;
+  }
+
+  /**
+   * Gathers the headers of sparse bound parents: the start and end offsets and the length of every
+   * stored node, one page pin and one codec call per run of positions in one header page rather
+   * than one per value. Nodes past the stored header count have empty lists.
+   */
+  private void decodeSparseHeaders(int from, int to) {
+    int parents = to - from;
+    // Per stored node: the previous node's end (its start; absent for node 0), then its own end.
+    MemorySegment ends = scratch.segment(DecodeScratch.HEADER_OFFSETS, (long) parents * 16);
+    MemorySegment lengths = scratch.segment(DecodeScratch.HEADER_LENGTHS, (long) parents * 8);
+    int endSlots = 0;
+    int stored = 0;
+    for (int parent = from; parent < to; parent++) {
+      int node = nodeInGroup(parent);
+      if (node < headerCount) {
+        if (node > 0) {
+          ends.set(NativeLayouts.LE_LONG, (long) endSlots++ * 8, node - 1L);
+        }
+        ends.set(NativeLayouts.LE_LONG, (long) endSlots++ * 8, node);
+        lengths.set(NativeLayouts.LE_LONG, (long) stored++ * 8, node);
+      }
+    }
+    offsetColumn.gatherValues(ends, endSlots, ends);
+    lengthColumn.gatherValues(lengths, stored, lengths);
+    int endSlot = 0;
+    int k = 0;
+    for (int parent = from; parent < to; parent++) {
+      int node = nodeInGroup(parent);
+      if (node >= headerCount) {
+        parentStart[parent - from] = 0;
+        parentLength[parent - from] = 0;
+        continue;
+      }
+      long start = node == 0 ? 0 : ends.get(NativeLayouts.LE_LONG, (long) endSlot++ * 8);
+      long end = ends.get(NativeLayouts.LE_LONG, (long) endSlot++ * 8);
+      long length = lengths.get(NativeLayouts.LE_LONG, (long) k++ * 8);
+      publishHeader(parent - from, node, start, end, length);
+    }
   }
 
   private void decodeDenseHeaders(int from, int to, int firstNode, int lastHeader) {
@@ -1164,6 +1193,19 @@ public final class RelTableScanState implements RelTableScan {
     }
     java.util.Arrays.fill(currentSlots, false);
     for (int stage = 0; stage < rowFilter.stages() && count > 0; stage++) {
+      int passing = filterInPlace(stage, count);
+      if (passing >= 0) {
+        if (passing < count) {
+          for (int i = 0; i < passing; i++) {
+            stageRows[i] = stageRows[keptScratch[i]];
+            stageOrigins[i] = stageOrigins[keptScratch[i]];
+          }
+          DecodedSlotCompaction.compact(
+              output, currentSlots, projection.length, keptScratch, count, passing, metrics);
+          count = passing;
+        }
+        continue;
+      }
       for (int slot = 0; slot < projection.length; slot++) {
         if (rowFilter.reads(stage, slot) && !currentSlots[slot]) {
           decodeSlot(output, slot, stageRows, count);
@@ -1176,7 +1218,6 @@ public final class RelTableScanState implements RelTableScan {
           output.vector(slot).setBaseAndCount(0, count);
         }
       }
-      int passing;
       if (rowFilter.readsParents(stage)) {
         stageParents.fill(count, stageOrigins, servedCount, servedParents, prefixOffsets);
         passing = rowFilter.filter(stage, output, count, keptScratch, stageParents);
@@ -1231,6 +1272,33 @@ public final class RelTableScanState implements RelTableScan {
     }
     servedCount = served;
     childCount = written;
+  }
+
+  /**
+   * Stage {@code stage} on the stored bytes of its string slot's values at data rows {@code
+   * stageRows[0, count)} when it has a {@link ScanRowFilter#rangePredicate byte-range form} and the
+   * slot does not hold the current rows: the values are not copied, the passing indices land in
+   * {@code keptScratch}, and the slot stays stale, so {@link #decodeBatch} decodes it at the
+   * survivors if it is projected. Returns -1 when the stage takes the decode path.
+   */
+  private int filterInPlace(int stage, int count) {
+    if (rowFilter.readsParents(stage)) {
+      return -1;
+    }
+    int slot = rowFilter.dictionarySlot(stage);
+    if (slot < 0 || slot >= projection.length || currentSlots[slot]) {
+      return -1;
+    }
+    StringRangePredicate predicate = rowFilter.rangePredicate(stage);
+    if (predicate == null
+        || projection[slot] == RelTableSource.ABSENT_COLUMN_ID
+        || columns[slot] == null
+        || !columns[slot].dictionaryStrings()) {
+      return -1;
+    }
+    int passing = columns[slot].filterByRanges(stageRows, count, keptScratch, predicate);
+    rowFilter.countRows(stage, count, passing);
+    return passing;
   }
 
   /** Decodes every projected column except the already written neighbor IDs from rowScratch. */
@@ -1529,56 +1597,96 @@ public final class RelTableScanState implements RelTableScan {
    * cancellation} runs once per node group; nothing is allocated per node.
    */
   void accumulateDegreeStatistics(long[] totals, Runnable cancellation) {
-    requireOpen();
-    if (mask != null) {
-      throw new IllegalStateException(table.tableName() + ": degree statistics ignore masks");
+    if (degreeScratch == null) {
+      degreeScratch = new long[DEGREE_WINDOW];
     }
-    MemorySegment offsets =
-        scratch.segment(DecodeScratch.HEADER_OFFSETS, (long) (DECODE_WINDOW + 1) * 8);
-    MemorySegment lengths = scratch.segment(DecodeScratch.HEADER_LENGTHS, (long) DECODE_WINDOW * 8);
+    long[] degrees = degreeScratch;
     long rows = totals[0];
     long active = totals[1];
     long maxDegree = totals[2];
-    try {
-      for (CsrGroup group : data.groups()) {
-        cancellation.run();
-        if (group == null || group.isEmpty()) {
-          continue;
+    for (CsrGroup group : degreeGroups()) {
+      cancellation.run();
+      if (group == null || group.isEmpty()) {
+        continue;
+      }
+      for (int window = 0; ; window += DEGREE_WINDOW) {
+        int nodes = degreeWindow(group, window, degrees);
+        if (nodes == 0) {
+          break;
         }
-        openHeaderColumns(group);
-        boolean needsVisibility = group.visibility().tracksAnyRow();
-        for (int window = 0; window < headerCount; window += DECODE_WINDOW) {
-          int nodes = Math.min(DECODE_WINDOW, headerCount - window);
-          if (window == 0) {
-            offsets.set(NativeLayouts.LE_LONG, 0, 0L);
-            offsetColumn.decodeTo(0, nodes, offsets, 8, 8);
-          } else {
-            offsetColumn.decodeTo(window - 1L, nodes + 1, offsets, 0, 8);
-          }
-          lengthColumn.decodeTo(window, nodes, lengths, 0, 8);
-          for (int k = 0; k < nodes; k++) {
-            long start = offsets.get(NativeLayouts.LE_LONG, (long) k * 8);
-            long end = offsets.get(NativeLayouts.LE_LONG, (long) (k + 1) * 8);
-            long length = lengths.get(NativeLayouts.LE_LONG, (long) k * 8);
-            validateHeader(group, window + k, start, end, length);
-            long degree =
-                needsVisibility && length > 0
-                    ? countVisible(group, start, start + length, true, false)
-                    : length;
-            if (degree > 0) {
-              rows = Math.addExact(rows, degree);
-              active++;
-              maxDegree = Math.max(maxDegree, degree);
-            }
+        for (int k = 0; k < nodes; k++) {
+          long degree = degrees[k];
+          if (degree > 0) {
+            rows = Math.addExact(rows, degree);
+            active++;
+            maxDegree = Math.max(maxDegree, degree);
           }
         }
       }
-    } finally {
-      frames.endWindow();
     }
     totals[0] = rows;
     totals[1] = active;
     totals[2] = maxDegree;
+  }
+
+  /** Header nodes per {@link #degreeWindow} call. */
+  static final int DEGREE_WINDOW = DECODE_WINDOW;
+
+  /** Degrees of one window for {@link #accumulateDegreeStatistics}, allocated on first use. */
+  private long[] degreeScratch;
+
+  /**
+   * The CSR groups of this direction in node-group order: entry {@code g} holds the headers of
+   * bound node offsets {@code [g * NODE_GROUP_SIZE, (g + 1) * NODE_GROUP_SIZE)}; null or empty
+   * entries have none.
+   */
+  List<CsrGroup> degreeGroups() {
+    requireOpen();
+    if (mask != null) {
+      throw new IllegalStateException(table.tableName() + ": degree statistics ignore masks");
+    }
+    return data.groups();
+  }
+
+  /**
+   * Writes the visible degrees of the header nodes {@code [window, window + DEGREE_WINDOW)} of
+   * {@code group} into {@code degrees} from index 0 and returns how many there are, 0 past the
+   * group's headers. Header lengths are used directly unless the group's visibility tracks a hidden
+   * row. Every pin is returned before the call returns.
+   */
+  int degreeWindow(CsrGroup group, int window, long[] degrees) {
+    requireOpen();
+    openHeaderColumns(group);
+    if (window >= headerCount) {
+      return 0;
+    }
+    MemorySegment offsets =
+        scratch.segment(DecodeScratch.HEADER_OFFSETS, (long) (DECODE_WINDOW + 1) * 8);
+    MemorySegment lengths = scratch.segment(DecodeScratch.HEADER_LENGTHS, (long) DECODE_WINDOW * 8);
+    int nodes = Math.min(DECODE_WINDOW, headerCount - window);
+    try {
+      if (window == 0) {
+        offsets.set(NativeLayouts.LE_LONG, 0, 0L);
+        offsetColumn.decodeTo(0, nodes, offsets, 8, 8);
+      } else {
+        offsetColumn.decodeTo(window - 1L, nodes + 1, offsets, 0, 8);
+      }
+      lengthColumn.decodeTo(window, nodes, lengths, 0, 8);
+      boolean needsVisibility = group.visibility().tracksAnyRow();
+      for (int k = 0; k < nodes; k++) {
+        long start = offsets.get(NativeLayouts.LE_LONG, (long) k * 8);
+        long end = offsets.get(NativeLayouts.LE_LONG, (long) (k + 1) * 8);
+        long length = lengths.get(NativeLayouts.LE_LONG, (long) k * 8);
+        validateHeader(group, window + k, start, end, length);
+        degrees[k] =
+            needsVisibility && length > 0
+                ? countVisible(group, start, start + length, true, false)
+                : length;
+      }
+    } finally {
+      frames.endWindow();
+    }
+    return nodes;
   }
 
   private void checkCountRange(long start, long endExclusive) {

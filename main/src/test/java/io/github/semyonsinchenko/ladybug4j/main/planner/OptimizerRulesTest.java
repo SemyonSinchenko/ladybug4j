@@ -149,7 +149,12 @@ class OptimizerRulesTest {
             "DegreeCounts",
             "TopKBoundaryFlatten",
             "SpreadFanOut",
-            "BatchAndByteJoinCost"),
+            "BatchAndByteJoinCost",
+            "SemiMaskedJoinCost",
+            "NotNullAndInequalityShares",
+            "SeedDegreeEstimates",
+            "DegreeMomentEstimates",
+            "ClosureSampleEstimates"),
         OptimizerRules.builtInOptInNames());
     List<OptimizerRule.Placement> placements = new ArrayList<>();
     for (OptimizerRule rule : OptimizerRules.builtInOptIn()) {
@@ -168,6 +173,11 @@ class OptimizerRulesTest {
             OptimizerRule.Placement.before("FactorizationRewriter"),
             OptimizerRule.Placement.after("TimeRespectingResultForm"),
             OptimizerRule.Placement.before("FactorizationRewriter"),
+            OptimizerRule.Placement.before("JoinOrder"),
+            OptimizerRule.Placement.before("JoinOrder"),
+            OptimizerRule.Placement.before("JoinOrder"),
+            OptimizerRule.Placement.before("JoinOrder"),
+            OptimizerRule.Placement.before("JoinOrder"),
             OptimizerRule.Placement.before("JoinOrder")),
         placements);
     List<String> passes = names(PassSequence.nativeOrder().passes());
@@ -408,7 +418,9 @@ class OptimizerRulesTest {
             + " CountExtendTrees, AdaptiveConjunctOrder,"
             + " BatchFlatMatches,"
             + " DistinctRecursiveWalks, WeightedRecursiveWalks, DegreeCounts,"
-            + " TopKBoundaryFlatten, SpreadFanOut, BatchAndByteJoinCost",
+            + " TopKBoundaryFlatten, SpreadFanOut, BatchAndByteJoinCost, SemiMaskedJoinCost,"
+            + " NotNullAndInequalityShares, SeedDegreeEstimates, DegreeMomentEstimates,"
+            + " ClosureSampleEstimates",
         invalid(OptimizerRules.of(List.of("NoSuchRule"), List.of())));
     assertEquals(
         "optimizer rule 'TimeRespectingOrderedSteps' is enabled twice",

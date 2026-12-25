@@ -277,7 +277,9 @@ class DictionaryScanPredicateTest {
             new Case("n.s CONTAINS 'jd'", value -> value.contains("jd")),
             new Case("n.s = '" + some + "'", some::equals),
             new Case("'" + some + "' = n.s", some::equals),
-            new Case("n.s <> '" + some + "'", value -> !some.equals(value)));
+            new Case("n.s <> '" + some + "'", value -> !some.equals(value)),
+            new Case("n.s =~ 'ab.*'", fullMatch("ab.*")),
+            new Case("n.s =~ '.*j[a-d].*'", fullMatch(".*j[a-d].*")));
     for (Case scenario : cases) {
       long inPlace = 0;
       for (String query : shapes("ms", "id", scenario.where())) {
@@ -396,6 +398,13 @@ class DictionaryScanPredicateTest {
             return Math.max(0, (large.workerBytes() - small.workerBytes()) / 20);
           });
     }
+  }
+
+  /** Java's full match of {@code pattern}, which agrees with RE2's on these ASCII patterns. */
+  private static Predicate<String> fullMatch(String pattern) {
+    java.util.regex.Pattern compiled =
+        java.util.regex.Pattern.compile(pattern, java.util.regex.Pattern.DOTALL);
+    return value -> compiled.matcher(value).matches();
   }
 
   /** The id-projecting and counting shapes of {@code where} over {@code table}. */

@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
@@ -305,14 +306,28 @@ class ScanAllocationBudgetTest {
     private final DataChunkPool pool;
     private final long start;
     private final long end;
+    private final int slice;
+    private final int sliceCount;
     private long rows;
 
     RangeBatch(NodeTableScanState scan, DataChunkPool pool, long start, long end) {
+      this(scan, pool, start, end, 0, 1);
+    }
+
+    RangeBatch(
+        NodeTableScanState scan,
+        DataChunkPool pool,
+        long start,
+        long end,
+        int slice,
+        int sliceCount) {
       this.scan = scan;
       this.pool = pool;
       this.start = start;
       this.end = end;
-      scan.openRange(start, end);
+      this.slice = slice;
+      this.sliceCount = sliceCount;
+      scan.openRange(start, end, slice, sliceCount);
     }
 
     @Override
@@ -320,7 +335,7 @@ class ScanAllocationBudgetTest {
       PooledBatch batch = pool.acquire();
       DataChunk chunk = batch.chunk();
       if (!scan.next(chunk)) {
-        scan.openRange(start, end);
+        scan.openRange(start, end, slice, sliceCount);
         scan.next(chunk);
       }
       rows += chunk.rowCount();
@@ -361,6 +376,87 @@ class ScanAllocationBudgetTest {
           bytes <= budget,
           "range reopen allocated " + bytes + " heap bytes per batch; budget " + budget);
       assertTrue(reopening.rows > 0);
+    }
+  }
+
+  @Test
+  @Timeout(300)
+  void theRankSlicesOfATwoWindowRangePartitionItsRows(@TempDir Path dir) throws Exception {
+    int vector = Limits.DEFAULT_VECTOR_CAPACITY;
+    SyntheticScanTable.Opened large = table(dir.resolve("partition"), "partition", 3 * vector);
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+    try (PageFile file = large.file();
+        MemoryScope scope = MemoryScope.create("slice-partition", ScopeRole.WORKER);
+        NodeTableScanState scan =
+            large.table().scan(file.acquireReadSnapshot(), List.of(-1, 0), governor, scope);
+        DataChunkPool pool = DataChunkPool.create("partition", 1, vector, governor, scope)) {
+      pool.defineShape(scan.vectorLayouts());
+      List<Long> whole = rangeOffsets(scan, pool, vector, 3L * vector, 0, 1);
+      assertEquals(2 * vector, whole.size());
+      for (int slices : new int[] {2, 3, 7}) {
+        List<Long> joined = new ArrayList<>();
+        for (int slice = 0; slice < slices; slice++) {
+          joined.addAll(rangeOffsets(scan, pool, vector, 3L * vector, slice, slices));
+        }
+        // Every window is sliced on its own, so the slices hold every row once, not in order.
+        joined.sort(null);
+        assertEquals(whole, joined, slices + " slices");
+      }
+      assertThrows(IllegalArgumentException.class, () -> scan.openRange(0, vector, 3, 3));
+      assertThrows(IllegalArgumentException.class, () -> scan.openRange(0, vector, 0, 0));
+    }
+  }
+
+  private static List<Long> rangeOffsets(
+      NodeTableScanState scan, DataChunkPool pool, long start, long end, int slice, int slices) {
+    List<Long> offsets = new ArrayList<>();
+    scan.openRange(start, end, slice, slices);
+    while (true) {
+      try (PooledBatch batch = pool.acquire()) {
+        DataChunk chunk = batch.chunk();
+        if (!scan.next(chunk)) {
+          return offsets;
+        }
+        for (int row = 0; row < chunk.rowCount(); row++) {
+          offsets.add(chunk.vector(0).offsetAt(row));
+        }
+      }
+    }
+  }
+
+  @Tag("allocation")
+  @Test
+  @Timeout(300)
+  void reopenedRankSlicesStayWithinTheBudget(@TempDir Path dir) throws Exception {
+    int vector = Limits.DEFAULT_VECTOR_CAPACITY;
+    SyntheticScanTable.Opened large = table(dir.resolve("slices"), "slices", 3 * vector);
+    MemoryMetrics metrics = new MemoryMetrics();
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+    List<Integer> projection = List.of(-1, 0, 1, 2);
+    try (PageFile file = large.file();
+        MemoryScope scope = MemoryScope.create("slice-budget", ScopeRole.WORKER);
+        NodeTableScanState scan =
+            large.table().scan(file.acquireReadSnapshot(), projection, governor, scope);
+        DataChunkPool pool = DataChunkPool.create("slices", 1, vector, governor, scope)) {
+      pool.defineShape(scan.vectorLayouts());
+      // Slice 1 of 3 of a one-window range: the slice's rows are moved to the front of the
+      // window's reused position scratch, and only they are decoded.
+      RangeBatch sliced = new RangeBatch(scan, pool, vector, 2L * vector, 1, 3);
+      for (int i = 0; i < AllocationBudget.DEFAULT_WARMUP; i++) {
+        sliced.run();
+      }
+      MemoryMetrics.Snapshot before = metrics.snapshot();
+      long bytes = AllocationBudget.bytesPerIteration(sliced);
+      MemoryMetrics.Snapshot after = metrics.snapshot();
+      assertEquals(before.ownersAllocated(), after.ownersAllocated(), "slice native allocation");
+      assertEquals(before.arenasCreated(), after.arenasCreated(), "slice arena creation");
+      long budget =
+          DataChunkPool.borrowShellBudgetBytes(projection.size())
+              + NodeTableScanState.SCAN_STATE_BUDGET_BYTES;
+      assertTrue(
+          bytes <= budget,
+          "rank slice allocated " + bytes + " heap bytes per batch; budget " + budget);
+      assertTrue(sliced.rows > 0);
     }
   }
 

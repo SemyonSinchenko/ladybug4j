@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
 import java.util.Collections;
 import java.util.List;
@@ -21,13 +22,23 @@ import java.util.TreeMap;
  * minimums and maximums, since native persists no relationship column statistics. Only the scan
  * stage order reads them; logical estimates stay native's.
  *
+ * <p>{@code degreeMoments}: per node table ID, the degree moments of its nodes over the stored
+ * relationship directions bound to it that the statement binds, collected only when a rule that
+ * reads them is enabled; empty otherwise.
+ *
+ * <p>{@code cycleCounts}: per {@link CycleShape#key}, the number of matches of that cycle over
+ * whole tables, estimated from a bounded sample of its start nodes, for the cycles of the
+ * statement's query graphs, collected only when a rule that reads them is enabled; empty otherwise.
+ *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}); safe to share between threads.
  */
 public record PlannerStatistics(
     long snapshotId,
     Map<Long, NodeTableStatistics> nodeTables,
     Map<Long, RelGroupStatistics> relGroups,
-    Map<Long, Map<Integer, ValueRange>> relationshipPropertyRanges) {
+    Map<Long, Map<Integer, ValueRange>> relationshipPropertyRanges,
+    Map<Long, DegreeMoments> degreeMoments,
+    Map<String, Double> cycleCounts) {
 
   /** Whether a value came from native data or from a disclosed heuristic. */
   public enum StatisticsSource {
@@ -40,7 +51,38 @@ public record PlannerStatistics(
       long snapshotId,
       Map<Long, NodeTableStatistics> nodeTables,
       Map<Long, RelGroupStatistics> relGroups) {
-    this(snapshotId, nodeTables, relGroups, Map.of());
+    this(snapshotId, nodeTables, relGroups, Map.of(), Map.of(), Map.of());
+  }
+
+  /** Statistics without degree moments. */
+  public PlannerStatistics(
+      long snapshotId,
+      Map<Long, NodeTableStatistics> nodeTables,
+      Map<Long, RelGroupStatistics> relGroups,
+      Map<Long, Map<Integer, ValueRange>> relationshipPropertyRanges) {
+    this(snapshotId, nodeTables, relGroups, relationshipPropertyRanges, Map.of(), Map.of());
+  }
+
+  /** Statistics without sampled cycle counts. */
+  public PlannerStatistics(
+      long snapshotId,
+      Map<Long, NodeTableStatistics> nodeTables,
+      Map<Long, RelGroupStatistics> relGroups,
+      Map<Long, Map<Integer, ValueRange>> relationshipPropertyRanges,
+      Map<Long, DegreeMoments> degreeMoments) {
+    this(snapshotId, nodeTables, relGroups, relationshipPropertyRanges, degreeMoments, Map.of());
+  }
+
+  /** These statistics with {@code moments} as their degree moments. */
+  public PlannerStatistics withDegreeMoments(Map<Long, DegreeMoments> moments) {
+    return new PlannerStatistics(
+        snapshotId, nodeTables, relGroups, relationshipPropertyRanges, moments, cycleCounts);
+  }
+
+  /** These statistics with {@code counts} as their sampled cycle counts. */
+  public PlannerStatistics withCycleCounts(Map<String, Double> counts) {
+    return new PlannerStatistics(
+        snapshotId, nodeTables, relGroups, relationshipPropertyRanges, degreeMoments, counts);
   }
 
   public PlannerStatistics {
@@ -51,6 +93,18 @@ public record PlannerStatistics(
       ranges.put(entry.getKey(), Collections.unmodifiableMap(new TreeMap<>(entry.getValue())));
     }
     relationshipPropertyRanges = Collections.unmodifiableMap(ranges);
+    degreeMoments = Collections.unmodifiableMap(new TreeMap<>(degreeMoments));
+    cycleCounts = Collections.unmodifiableMap(new TreeMap<>(cycleCounts));
+    for (double count : cycleCounts.values()) {
+      if (!(count >= 0) || count == Double.POSITIVE_INFINITY) {
+        throw new IllegalArgumentException("a cycle count is finite and not negative");
+      }
+    }
+    for (Map.Entry<Long, DegreeMoments> entry : degreeMoments.entrySet()) {
+      if (entry.getKey() != entry.getValue().nodeTableId()) {
+        throw new IllegalArgumentException("degree moments keyed by another table ID");
+      }
+    }
     for (Map.Entry<Long, NodeTableStatistics> entry : nodeTables.entrySet()) {
       if (entry.getKey() != entry.getValue().tableId()) {
         throw new IllegalArgumentException("node statistics keyed by another table ID");
@@ -236,6 +290,82 @@ public record PlannerStatistics(
      */
     public double avgDegree() {
       return average(numRows, numActiveBoundNodes);
+    }
+  }
+
+  /**
+   * One degree role of a node: its degree in one stored direction of one relationship group, the
+   * direction in which the node is the bound node ({@code FWD}: the node is the source).
+   */
+  public record DegreeSlot(long groupId, ExtendDirection direction) {
+    public DegreeSlot {
+      Objects.requireNonNull(direction, "direction");
+      if (direction == ExtendDirection.BOTH) {
+        throw new IllegalArgumentException("a degree slot is one stored direction");
+      }
+    }
+  }
+
+  /**
+   * Degree moments of one node table over the stored directions bound to it: the node count, per
+   * slot the degree sum, and per slot pair the sum over nodes of the product of the two degrees,
+   * read from CSR headers. A node reached by following a relationship is drawn in proportion to its
+   * degree in the reverse direction, so its expected degree in slot {@code b} after arriving
+   * through slot {@code a} is {@code product(a, b) / sum(a)}, not the average.
+   */
+  public static final class DegreeMoments {
+    private final long nodeTableId;
+    private final long nodes;
+    private final List<DegreeSlot> slots;
+    private final double[] sums;
+    private final double[] products;
+
+    /**
+     * @param products per slot pair {@code (a, b)}, {@code a <= b}, in row-major order of the upper
+     *     triangle
+     */
+    public DegreeMoments(
+        long nodeTableId, long nodes, List<DegreeSlot> slots, double[] sums, double[] products) {
+      this.slots = List.copyOf(slots);
+      if (sums.length != this.slots.size()
+          || products.length != this.slots.size() * (this.slots.size() + 1) / 2) {
+        throw new IllegalArgumentException("one sum per slot and one product per slot pair");
+      }
+      if (nodes < 0) {
+        throw new IllegalArgumentException("negative node count");
+      }
+      this.nodeTableId = nodeTableId;
+      this.nodes = nodes;
+      this.sums = sums.clone();
+      this.products = products.clone();
+    }
+
+    public long nodeTableId() {
+      return nodeTableId;
+    }
+
+    public long nodes() {
+      return nodes;
+    }
+
+    public List<DegreeSlot> slots() {
+      return slots;
+    }
+
+    /** The index of {@code slot}, or -1 when its direction was not collected. */
+    public int indexOf(DegreeSlot slot) {
+      return slots.indexOf(slot);
+    }
+
+    public double sum(int slot) {
+      return sums[slot];
+    }
+
+    /** The sum over nodes of the product of the two slots' degrees, in either order. */
+    public double product(int a, int b) {
+      int low = Math.min(a, b);
+      int high = Math.max(a, b);
+      return products[low * sums.length - low * (low - 1) / 2 + (high - low)];
     }
   }
 }

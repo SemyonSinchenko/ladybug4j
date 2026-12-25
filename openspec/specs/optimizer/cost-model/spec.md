@@ -7,7 +7,7 @@ Defines how the optimizer estimates cardinality and cost and chooses join orders
 ## Requirements
 
 ### Requirement: Statistics snapshot and provenance
-The optimizer SHALL read statistics only from an immutable snapshot tagged with the database snapshot it was collected for: node-table cardinalities, distinct-value counts per property, persisted column minimum and maximum, primary-key uniqueness, index access modes, and degree statistics per stored direction. Every table and distinct-value entry SHALL state whether it came from native data or a disclosed heuristic; a column without a persisted HyperLogLog has an empty heuristic entry.
+The optimizer SHALL read statistics only from an immutable snapshot tagged with the database snapshot it was collected for: node-table cardinalities, distinct-value counts per property, persisted column minimum and maximum, primary-key uniqueness, index access modes, degree statistics per stored direction, and, only when a switched-on rule reads them, degree moments per node table (per stored direction bound to it the degree sum, and per direction pair the sum over nodes of the degree product), and, only when a switched-on rule reads them, sampled counts per cycle shape of the statement, absent for a shape that could not be counted. Every table and distinct-value entry SHALL state whether it came from native data or a disclosed heuristic; a column without a persisted HyperLogLog has an empty heuristic entry.
 
 #### Scenario: Statistics from the fixture database
 - **WHEN** statistics are collected from the benchmark fixture database
@@ -20,6 +20,14 @@ The optimizer SHALL read statistics only from an immutable snapshot tagged with 
 #### Scenario: Column without HyperLogLog
 - **WHEN** a column of a table with statistics has no persisted HyperLogLog
 - **THEN** its distinct-value entry is empty and marked as heuristic, an equality filter on it keeps its input cardinality, and the trace reports the heuristic
+
+#### Scenario: Degree moments only when read
+- **WHEN** statistics for a `Person`-`knows` statement are collected from the benchmark fixture database without and with `DegreeMomentEstimates`
+- **THEN** the first snapshot has no degree moments, and the second has `Person`'s, whose `knows` forward and backward sums equal those directions' row counts
+
+#### Scenario: Cycle counts only when read
+- **WHEN** statistics for a `knows` triangle are collected from the benchmark fixture database without and with `ClosureSampleEstimates`
+- **THEN** the first snapshot has no cycle counts, and the second has one count, under the triangle's key, equal to the triangle's `count(*)`, since a sample covering its start table counts exactly
 
 ### Requirement: Missing and stale statistics
 When statistics are missing or tagged with a different snapshot, the optimizer SHALL keep the planner's reference join order, attach no estimates, take no cardinality-based SIP decision, and still apply every rewrite that needs no cardinalities. The trace SHALL report the statistics as missing or stale.

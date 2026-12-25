@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ExecutionRegion;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -129,6 +130,85 @@ class HashTableSpillTest {
     return runs;
   }
 
+  private static void assertTermsEqualTheWalk(HashTable.WorkerPartitions partitions, int batch) {
+    assertEquals(partitions.openBytesByWalk(), partitions.openBytes(), "open bytes");
+    assertEquals(
+        partitions.growthBytesByWalk(batch), partitions.growthBytes(batch), "growth bytes");
+  }
+
+  /**
+   * Spill "Grant checks read maintained byte sums" for hash tables: the cached open and growth
+   * terms equal a walk over every partition after appends, inserts, reads between two boundaries,
+   * boundary checks and partial seals.
+   */
+  @Test
+  void cachedGrantTermsEqualAWalkThroughAppendsReadsAndSeals() {
+    int batch = TestPlans.capacity();
+    HashTable.WorkerPartitions partitions =
+        fixture.table.openPartitions(governor, 0, 0, TestPlans.capacity());
+    HashTableRun.Home home =
+        new HashTableRun.Home(new OperatorSpill(plan, 1, "t", governor.metrics()), "t1");
+    List<HashTableRun> runs = new ArrayList<>();
+    try {
+      partitions.openDirectory(1 << 14);
+      Object[][] rows = rows();
+      for (int start = 0; start < rows.length; start += 1_500) {
+        Object[][] slice =
+            java.util.Arrays.copyOfRange(rows, start, Math.min(rows.length, start + 1_500));
+        partitions.settleTerms(batch);
+        assertTermsEqualTheWalk(partitions, batch);
+        if ((start / 1_500) % 3 == 1) {
+          fixture.findOrAppend(partitions, slice, start);
+        } else {
+          fixture.appendTo(partitions, slice, start);
+        }
+        // A read between two boundaries measures the touched partitions and keeps their marks.
+        assertTermsEqualTheWalk(partitions, batch);
+        if ((start / 1_500) % 4 == 3) {
+          runs.addAll(partitions.seal(home, partitions.openBytes() / 2));
+          assertTermsEqualTheWalk(partitions, batch);
+        }
+      }
+      partitions.settleTerms(batch);
+      assertTermsEqualTheWalk(partitions, batch);
+      assertTermsEqualTheWalk(partitions, 1);
+      assertFalse(runs.isEmpty(), "the partial seals made runs");
+    } finally {
+      for (HashTableRun run : runs) {
+        run.drop();
+      }
+      partitions.close();
+    }
+  }
+
+  /**
+   * Pipeline-runtime "Steady-state batches with a consumer" for hash tables: a boundary check that
+   * measures one touched partition and the reads after it allocate nothing.
+   */
+  @Test
+  @org.junit.jupiter.api.Tag(
+      io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget.TAG)
+  void aBoundaryCheckOfTouchedPartitionsAllocatesNothing() {
+    int batch = TestPlans.capacity();
+    HashTable.WorkerPartitions partitions = fixture.append(0, rows(), 0);
+    try {
+      int[] next = {0};
+      long bytes =
+          io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget.bytesPerIteration(
+              20_000,
+              2_000,
+              () -> {
+                partitions.markStale(next[0]++ & 3);
+                partitions.settleTerms(batch);
+                partitions.openBytes();
+                partitions.growthBytes(batch);
+              });
+      assertEquals(0, bytes, "heap bytes per boundary check");
+    } finally {
+      partitions.close();
+    }
+  }
+
   @Test
   void sealedRunsSpillReturnTheirBytesAndRestoreEqual() {
     HashTable.WorkerPartitions partitions = fixture.append(0, rows(), 0);
@@ -165,6 +245,60 @@ class HashTableSpillTest {
       assertEquals(resident - runBytes, governor.outstandingBytes(), "restores released");
     } finally {
       partitions.close();
+    }
+  }
+
+  /**
+   * In the execution-region mode each partition's state since the last seal is one spill unit: a
+   * spilled run returns at least its bytes, the string buffers its store replaced included, before
+   * the execution ends, with one arena close per run instead of one per buffer.
+   */
+  @Test
+  void spilledRunsReturnTheirSpillUnitsBeforeTheExecutionEnds() {
+    MemoryMetrics metrics = new MemoryMetrics();
+    MemoryGovernor regionGovernor =
+        new MemoryGovernor(1L << 32, metrics, ExecutionRegion.Settings.defaults(1L << 32));
+    MemoryManager manager = new MemoryManager(1L << 32, 1L << 32, Duration.ofSeconds(5));
+    QueryMemoryPlan regionPlan =
+        new MemoryPlanner(manager, spill, MemoryPlanner.Settings.defaults())
+            .openQuery(regionGovernor, 8);
+    HashTableFixture regionFixture =
+        HashTableFixture.aggregate(
+            regionGovernor,
+            HashTableTest.options(2, 10, false),
+            List.of(PhysicalTypeId.INT64, PhysicalTypeId.STRING, PhysicalTypeId.INTERNAL_ID),
+            16);
+    try {
+      regionFixture.table.enableSpill(new int[] {8, 8});
+      HashTable.WorkerPartitions partitions = regionFixture.append(0, rows(), 0);
+      try {
+        HashTableRun.Home home =
+            new HashTableRun.Home(new OperatorSpill(regionPlan, 1, "t", metrics), "t1");
+        List<HashTableRun> runs = partitions.seal(home, 0);
+        assertTrue(runs.size() > 1, "one run per non-empty partition");
+        long arenasBefore = metrics.snapshot().arenasClosed();
+        long resident = regionGovernor.outstandingBytes();
+        long runBytes = 0;
+        for (HashTableRun run : runs) {
+          runBytes += run.bytes();
+          assertEquals(run.bytes(), run.trySpill());
+        }
+        assertTrue(
+            regionGovernor.outstandingBytes() <= resident - runBytes,
+            "spilling returned at least the runs' bytes before the execution ended");
+        assertEquals(
+            runs.size(),
+            metrics.snapshot().arenasClosed() - arenasBefore,
+            "one arena close per spilled run");
+        for (HashTableRun run : runs) {
+          run.drop();
+        }
+      } finally {
+        partitions.close();
+      }
+    } finally {
+      regionFixture.close();
+      regionPlan.close();
     }
   }
 

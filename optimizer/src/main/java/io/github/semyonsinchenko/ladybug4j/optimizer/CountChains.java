@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -78,34 +79,69 @@ final class CountChains {
     if (path.declined() != null) {
       return Match.decline(path.declined());
     }
-    if (filters.isEmpty()) {
-      return Match.of(new CountExtendChain(path.hops(), path.rels(), path.nodes(), count));
-    }
-    BoundExpression inequality = filters.getFirst().predicate();
-    PropertyExpression[] ids = internalIdInequality(inequality);
-    String a = ids[0].variableUniqueName();
-    String b = ids[1].variableUniqueName();
-    for (Filter filter : filters) {
-      PropertyExpression[] other = internalIdInequality(filter.predicate());
-      String c = other[0].variableUniqueName();
-      String d = other[1].variableUniqueName();
-      if (!(c.equals(a) && d.equals(b)) && !(c.equals(b) && d.equals(a))) {
-        return Match.decline(
-            "the filters "
-                + inequality.render()
-                + " and "
-                + filter.predicate().render()
-                + " differ");
+    BoundExpression inequality = filters.isEmpty() ? null : filters.getFirst().predicate();
+    String a = null;
+    String b = null;
+    if (inequality != null) {
+      PropertyExpression[] ids = internalIdInequality(inequality);
+      a = ids[0].variableUniqueName();
+      b = ids[1].variableUniqueName();
+      for (Filter filter : filters) {
+        PropertyExpression[] other = internalIdInequality(filter.predicate());
+        String c = other[0].variableUniqueName();
+        String d = other[1].variableUniqueName();
+        if (!(c.equals(a) && d.equals(b)) && !(c.equals(b) && d.equals(a))) {
+          return Match.decline(
+              "the filters "
+                  + inequality.render()
+                  + " and "
+                  + filter.predicate().render()
+                  + " differ");
+        }
       }
     }
-    // Walk from the end node the inequality names, so its other node sits at offset two or three.
-    String lastName = path.nodes().getLast().uniqueName();
-    if (lastName.equals(a) || lastName.equals(b)) {
-      path = path(extensions, lastName);
-      if (path.declined() != null) {
-        return Match.decline(path.declined());
+    // Native walks from the end the inequality names (from either end without one); the other end
+    // is tried when that walk reads a direction the relationship does not store.
+    String first = path.nodes().getFirst().uniqueName();
+    String last = path.nodes().getLast().uniqueName();
+    boolean lastFirst = inequality != null && (last.equals(a) || last.equals(b));
+    // A structural decline does not depend on the end walked from; only the first walk reports it.
+    Match unstored = null;
+    for (String start : lastFirst ? List.of(last, first) : List.of(first, last)) {
+      Path walk = path(extensions, start);
+      if (walk.declined() != null) {
+        return Match.decline(walk.declined());
       }
+      Match match =
+          inequality == null
+              ? Match.of(new CountExtendChain(walk.hops(), walk.rels(), walk.nodes(), count))
+              : unequalEnds(walk, inequality, a, b, count);
+      if (match.rewritten() == null) {
+        if (unstored == null) {
+          return match;
+        }
+        continue;
+      }
+      String reason = unstoredHop(walk.hops(), walk.rels());
+      if (reason == null) {
+        return match;
+      }
+      unstored = unstored == null ? Match.decline(reason) : unstored;
     }
+    return unstored;
+  }
+
+  /**
+   * The chain walked by {@code path} with the internal-ID inequality of {@code a} and {@code b}:
+   * one of them is the walk's first node and the other sits two or three hops from it, in the same
+   * table. The count then subtracts the paths whose two nodes are the same row.
+   */
+  private static Match unequalEnds(
+      Path path,
+      BoundExpression inequality,
+      String a,
+      String b,
+      AggregateFunctionExpression count) {
     String first = path.nodes().getFirst().uniqueName();
     if (!first.equals(a) && !first.equals(b)) {
       return Match.decline("the filter " + inequality.render() + " names no end of the chain");
@@ -173,6 +209,44 @@ final class CountChains {
     if (degrees.get(root) < 3) {
       return Match.decline("the extensions are a linear chain");
     }
+    // Rooted at the first node of most incident extensions; when a hop of that rooting reads a
+    // direction its relationship does not store, the other nodes are tried, most incident first.
+    List<String> roots = new ArrayList<>(List.of(root));
+    for (int degree = degrees.get(root); degree >= 1; degree--) {
+      for (String name : nodes.keySet()) {
+        if (degrees.get(name) == degree && !roots.contains(name)) {
+          roots.add(name);
+        }
+      }
+    }
+    // A structural decline does not depend on the root; only the first rooting reports it.
+    Match unstored = null;
+    for (String candidate : roots) {
+      Match match = treeFrom(candidate, extensions, optional, nodes, degrees, count);
+      if (match.rewritten() == null) {
+        if (unstored == null) {
+          return match;
+        }
+        continue;
+      }
+      CountExtendChain tree = (CountExtendChain) match.rewritten();
+      String reason = unstoredHop(tree.hops(), tree.rels());
+      if (reason == null) {
+        return match;
+      }
+      unstored = unstored == null ? Match.decline(reason) : unstored;
+    }
+    return unstored;
+  }
+
+  /** The tree of {@code extensions} rooted at {@code root}, hops ordered breadth first from it. */
+  private static Match treeFrom(
+      String root,
+      List<Extend> extensions,
+      List<Extend> optional,
+      Map<String, NodeExpression> nodes,
+      Map<String, Integer> degrees,
+      AggregateFunctionExpression count) {
     boolean[] used = new boolean[extensions.size()];
     List<String> reached = new ArrayList<>(List.of(root));
     List<NodeExpression> ordered = new ArrayList<>(List.of(nodes.get(root)));
@@ -224,6 +298,26 @@ final class CountChains {
       return Match.decline("the extensions are not connected");
     }
     return Match.of(new CountExtendChain(hops, rels, ordered, fromNodes, optionalHops, count));
+  }
+
+  /**
+   * Why a hop of the rewritten count reads a direction its relationship does not store, or {@code
+   * null}. The planner extends only in stored directions; a rewrite that walks from another node
+   * reverses hops, and the physical mapper rejects a reversed hop over a table stored one way.
+   */
+  private static String unstoredHop(List<CountChainHop> hops, List<RelExpression> rels) {
+    for (int k = 0; k < hops.size(); k++) {
+      if (!CountChainHop.stores(rels.get(k), hops.get(k).direction())) {
+        return "the hop over "
+            + rels.get(k).render()
+            + " reads the "
+            + hops.get(k).direction().name().toLowerCase(Locale.ROOT)
+            + " direction, which "
+            + hops.get(k).relName()
+            + " does not store";
+      }
+    }
+    return null;
   }
 
   /** A simple path of extensions in walk order, or the reason it is not one. */
@@ -571,6 +665,16 @@ final class CountChains {
     Path suffixPath = path(suffixExtensions, n2Name);
     if (suffixPath.declined() != null) {
       return Match.decline(suffixPath.declined());
+    }
+    // The anti-edge count probes the negated table both ways, and the prefix hops read it.
+    if (!CountChainHop.stores(anti.rel(), ExtendDirection.FWD)
+        || !CountChainHop.stores(anti.rel(), ExtendDirection.BWD)) {
+      return Match.decline(
+          "the negated relationship " + antiTable.relName() + " does not store both directions");
+    }
+    String unstored = unstoredHop(suffixPath.hops(), suffixPath.rels());
+    if (unstored != null) {
+      return Match.decline(unstored);
     }
     rels.addAll(suffixPath.rels());
     List<NodeExpression> nodes = new ArrayList<>(List.of(n0, n1));

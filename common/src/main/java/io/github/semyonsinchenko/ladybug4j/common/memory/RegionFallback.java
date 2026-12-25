@@ -19,8 +19,10 @@ public enum RegionFallback {
   /** A new region chunk does not fit the query's or the result's remaining limit. */
   LIMIT,
   /**
-   * Spillable operator state ({@link MemoryOwner#allocateSpillable}): spilling must return its
-   * bytes to the budget when the run is written, not when the execution ends.
+   * Spillable operator state outside a spill unit ({@link MemoryOwner#allocateSpillable}, a scope
+   * not marked {@link MemoryScope#markSpillUnit()}, or a unit allocation at or above the size
+   * threshold or past the units' cap): spilling must return its bytes to the budget when the run is
+   * written, not when the execution ends.
    */
   SPILLABLE
 }

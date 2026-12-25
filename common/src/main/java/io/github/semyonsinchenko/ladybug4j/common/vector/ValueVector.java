@@ -2030,14 +2030,19 @@ public final class ValueVector implements AutoCloseable {
 
   /** Writes the internal identifier at {@code index}; only defined for internal-ID layouts. */
   public void setId(int index, InternalId id) {
-    ensureOpen();
-    requireInternalId();
     if (id == null) {
       throw new IllegalArgumentException("id");
     }
+    setId(index, id.tableId(), id.offset());
+  }
+
+  /** {@link #setId(int, InternalId)} from its two components, without an object. */
+  public void setId(int index, long tableId, long offset) {
+    ensureOpen();
+    requireInternalId();
     long row = base + checkRowIndex(index);
-    tableIds.set(NativeLayouts.LE_LONG, row << 3, id.tableId());
-    idOffsets.set(NativeLayouts.LE_LONG, row << 3, id.offset());
+    tableIds.set(NativeLayouts.LE_LONG, row << 3, tableId);
+    idOffsets.set(NativeLayouts.LE_LONG, row << 3, offset);
   }
 
   /**

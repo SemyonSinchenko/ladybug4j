@@ -365,9 +365,19 @@
       "reason": "connection close and worker join over an open database file"
     },
     {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.CycleSamplerTest",
+      "storage": "pages",
+      "reason": "sampled cycle counts read through native CSR pages of the benchmark and optimizer fixture databases"
+    },
+    {
       "class": "io.github.semyonsinchenko.ladybug4j.main.DictionaryScanPredicateTest",
       "storage": "measured-native-decode",
       "reason": "string scan predicates evaluated over the native per-segment dictionaries, which in-memory tables do not have"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.main.RelScanInPlacePredicateTest",
+      "storage": "measured-native-decode",
+      "reason": "relationship-scan string predicates evaluated in place over the native pinned string pages, with page-crossing values and in-place counters, which in-memory tables do not have"
     },
     {
       "class": "io.github.semyonsinchenko.ladybug4j.main.DatabaseMemoryTest",

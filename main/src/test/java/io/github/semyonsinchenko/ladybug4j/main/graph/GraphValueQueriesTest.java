@@ -1038,8 +1038,8 @@ class GraphValueQueriesTest {
         }
 
         @Override
-        public void openRange(long startOffset, long endOffset) {
-          scan.openRange(startOffset, endOffset);
+        public void openRange(long startOffset, long endOffset, int slice, int sliceCount) {
+          scan.openRange(startOffset, endOffset, slice, sliceCount);
         }
 
         @Override

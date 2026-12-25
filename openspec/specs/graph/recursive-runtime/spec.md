@@ -213,3 +213,14 @@ A first-visit run without multiplicity, state slots or edge step, whose every re
 #### Scenario: Undirected single shortest paths keep their lengths
 - **WHEN** undirected `SHORTEST 1..4` queries, with and without a node predicate, run at 1 and 3 workers
 - **THEN** each source and destination appears once with the length of a plain-Java reference's shortest paths
+
+### Requirement: Bidirectional shortest search
+The bidirectional shortest search SHALL find the fewest-hop paths of at most its maximum level's hops from one source node to one destination node: a forward side expands from the source over the graph's steps and a backward side from the destination over the same steps in their opposite stored directions, each round expanding the side with fewer frontier nodes by one level. A node first reached in a level SHALL record that level's parent edges, every one under all paths and the first one otherwise. The first round that reaches a node of the other side SHALL end the search with every such meeting node; paths SHALL be rebuilt from both sides' records with intermediate nodes and relationships in source-to-destination order, or the reverse on request. Equal source and destination, a distance above the maximum level or an exhausted side SHALL give no path. Marks SHALL be reused across runs by epoch, and records SHALL live in governor-leased buffers grown geometrically.
+
+#### Scenario: Fewest-hop paths of every pair
+- **WHEN** the search runs for every ordered pair of seeded directed and undirected multigraphs with parallel edges, self-loops and unreachable nodes, with maximum levels 2 and 10, with and without all paths, filling three paths per batch
+- **THEN** all paths returns exactly a brute-force reference's fewest-hop simple paths, node and relationship sequences, and one path otherwise is one of them
+
+#### Scenario: A chain is searched from both ends
+- **WHEN** an undirected 200-node chain is searched between nodes 100 and 110
+- **THEN** the run returns one path, reports 11 levels and scans at most 40 relationships

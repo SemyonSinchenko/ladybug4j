@@ -70,6 +70,15 @@ final class HashTableConsumer extends SpillableConsumer {
     return total;
   }
 
+  @Override
+  protected void atBatchBoundary() {
+    for (HashTable.WorkerPartitions open : partitions) {
+      if (open != null) {
+        open.settleTerms(batchCapacity);
+      }
+    }
+  }
+
   /**
    * A batch's growth bound counts, per partition, the next chunk once the last one has fewer free
    * rows than a whole batch, so it also bounds any run of batches adding one batch's rows in total.

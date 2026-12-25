@@ -59,6 +59,9 @@ FLOOR_RUNS = harness_config.get("matrix.floor.runs")
 FLOOR_MEASURE_MILLIS = harness_config.get("matrix.floor.measureMinMillis")
 # A sanity bound, not a measurement window: no fork of a plan may be cut sooner.
 MIN_FORK_TIMEOUT_MILLIS = 60_000
+# Every Ladybug4j profile fork starts with these, so async-profiler and JFR attribute samples in C2 code to the
+# inlined frame that ran, not to the nearest safepoint debug scope.
+PROFILE_JVM_ARGS = ["-XX:+UnlockDiagnosticVMOptions", "-XX:+DebugNonSafepoints"]
 # A profiler attaches this long after the worker process appears, and samples for `seconds`.
 PROFILE_MARGIN_SECONDS = 120
 
@@ -502,6 +505,8 @@ def run_profiles(context: Context, only: set[str] | None, dry: bool) -> None:
             identity = "profile-" + cell_id(cell)
             if only and identity not in only:
                 continue
+            if cell["engine"] != "native":
+                cell["jvmArgs"] = PROFILE_JVM_ARGS + cell.get("jvmArgs", [])
             directory = context.results / "profiles" / identity
             directory.mkdir(parents=True, exist_ok=True)
             write_json(directory / "cell.json", cell)

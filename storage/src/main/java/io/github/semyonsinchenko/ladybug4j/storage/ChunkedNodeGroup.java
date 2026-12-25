@@ -407,6 +407,14 @@ public final class ChunkedNodeGroup {
         return 0;
       }
     }
+    if (state.sliceCount > 1) {
+      // Ranks come from visibility and the mask only, the same for every worker, so the slices of
+      // a range partition its rows; zone maps and predicates then run on this slice's rows only.
+      visible = NodeTableScan.keepRankSlice(positions, visible, state.slice, state.sliceCount);
+      if (visible == 0) {
+        return 0;
+      }
+    }
     visible = dropIrrelevantSegments(state, positions, visible);
     if (visible == 0) {
       state.metrics.recordPagesSkipped(ScanMetrics.SkipReason.ZONE_MAP, state.projectedPageCount());

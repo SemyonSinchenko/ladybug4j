@@ -10,6 +10,7 @@ class SpillableConsumerCheckTest {
   private static final class Counting extends SpillableConsumer {
     long held;
     int measurements;
+    int boundaries;
     int seals;
 
     Counting() {
@@ -41,6 +42,11 @@ class SpillableConsumerCheckTest {
     protected void seal() {
       seals++;
     }
+
+    @Override
+    protected void atBatchBoundary() {
+      boundaries++;
+    }
   }
 
   private static Counting within() {
@@ -59,6 +65,18 @@ class SpillableConsumerCheckTest {
     assertEquals(1, consumer.measurements, "the first batch measures, nine more fit its rows");
     consumer.checkGrant(1);
     assertEquals(2, consumer.measurements, "the 101st row passes the covered rows");
+  }
+
+  @Test
+  void everyMeasurementStartsAtTheBatchBoundaryHook() {
+    Counting consumer = within();
+    for (int batch = 0; batch < 25; batch++) {
+      consumer.checkGrant(10);
+    }
+    consumer.checkGrant();
+    assertEquals(
+        4, consumer.boundaries, "three covered runs of 100 rows, then the unamortized check");
+    assertEquals(consumer.measurements, consumer.boundaries);
   }
 
   @Test

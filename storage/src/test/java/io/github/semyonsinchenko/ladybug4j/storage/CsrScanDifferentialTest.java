@@ -263,6 +263,30 @@ class CsrScanDifferentialTest {
   }
 
   @Test
+  void sparseBatchesMixingStoredAndShortHeaderTailNodesMatchTheDegrees() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "bulkempty")) {
+      RelTable table = opened.table();
+      long[] nodes = {0, 40, 80, 120, 100_000, 100_400};
+      long expected = 0;
+      for (long node : nodes) {
+        expected +=
+            table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, node);
+      }
+      try (RelTableScanState scan =
+          table.scan(TestReads.snapshot(table), RelDirection.FWD, List.of(0, 1), governor, scope)) {
+        DataChunk out = outputFor(table, List.of(0, 1));
+        scan.init(boundVector(table.srcTableId(), nodes));
+        long children = 0;
+        int count;
+        while ((count = scan.next(out)) >= 0) {
+          children += count;
+        }
+        assertEquals(expected, children);
+      }
+    }
+  }
+
+  @Test
   void multiNodeGroupExpansionPublishesOrderedParents() {
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "bulkrel")) {
       RelTable table = opened.table();

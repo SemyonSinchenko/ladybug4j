@@ -41,7 +41,7 @@ Node and relationship scans SHALL apply checkpointed committed visibility (per-v
 - **THEN** it fails with the stable unsupported-feature diagnostic before any read
 
 ### Requirement: Selection and semi-mask intersection
-A node scan SHALL accept pushed column predicates and an enabled semi mask, intersect them with committed visibility, and use chunked-group merged statistics (zone maps) to skip whole chunked groups before any page read. Within a chunked group it SHALL apply visibility, then the semi mask, then segment statistics, so that segment statistics see only masked rows. A range whose mask holds no masked offset MUST be skipped without column I/O, the scan moving from it straight to the next masked offset, and predicate-driven scans MUST agree with native results.
+A node scan SHALL accept pushed column predicates and an enabled semi mask, intersect them with committed visibility, and use chunked-group merged statistics (zone maps) to skip whole chunked groups before any page read. Within a chunked group it SHALL apply visibility, then the semi mask, then segment statistics, so that segment statistics see only masked rows. A range whose mask holds no masked offset MUST be skipped without column I/O, the scan moving from it straight to the next masked offset, and predicate-driven scans MUST agree with native results. A scan opened at rank slice `j` of `n` of a range SHALL keep, of every batch window, only the rows of rank `[r·j/n, r·(j+1)/n)` among the window's `r` visible, semi-masked rows, chosen after the semi mask and before segment statistics, scan predicates and any column decode, and SHALL decode and filter only those rows; the `n` slices of a range therefore emit each row the whole range emits exactly once, whatever predicates each slice applies.
 
 #### Scenario: Zone-map skip avoids decoding
 - **WHEN** a scan carries a pushed predicate proven false by a chunked group's merged statistics
@@ -58,6 +58,10 @@ A node scan SHALL accept pushed column predicates and an enabled semi mask, inte
 #### Scenario: The semi mask drops rows before segment statistics
 - **WHEN** a scan of 6,000 rows in three segments carries a pushed predicate `v > 4500` and a semi mask of four offsets, two of which satisfy it
 - **THEN** it emits those two rows, counts every unmasked row as dropped by the semi mask, and counts only the two masked rows that fail the predicate as dropped by predicates
+
+#### Scenario: Rank slices partition a range
+- **WHEN** a range of two 2,048-row windows is scanned as slices 0 to `n - 1` of `n` for `n` of 2, 3 and 7, and as one slice of one
+- **THEN** the slices together emit every offset of the whole range exactly once, a slice outside `[0, n)` is rejected before any page access, and a warm sliced batch allocates no native memory and stays within the node-scan batch budget
 
 ### Requirement: Scan accounting
 Every node and relationship scan SHALL count its I/O and copies (pages read and skipped with reason, chunked groups and segments skipped, bytes read, decompressed, and copied with a stable copy reason, values decoded, morsels or batches emitted, rows dropped by visibility, selection, masks, or predicates) and expose the counters per scan and in inspection reports. Repeated identical scans MUST report identical counters, and no copy SHALL go uncounted.
@@ -390,7 +394,7 @@ An extend or time-respecting search planned to use a temporal adjacency SHALL re
 - **THEN** it reads every edge, returns the same rows, and its profile reports `SCAN` with the reason
 
 ### Requirement: Storage statistics
-A storage source SHALL report each node table's cardinality and per column an optional distinct-value estimate and an optional minimum and maximum, never guessed; a column without an estimate has an empty optimizer entry marked `HEURISTIC`. Per relationship table and stored direction it SHALL report row count, bound nodes with at least one edge, maximum degree, and whether every bound node has at most one edge, degrees counted with committed visibility.
+A storage source SHALL report each node table's cardinality and per column an optional distinct-value estimate and an optional minimum and maximum, never guessed; a column without an estimate has an empty optimizer entry marked `HEURISTIC`. Per relationship table and stored direction it SHALL report row count, bound nodes with at least one edge, maximum degree, and whether every bound node has at most one edge, degrees counted with committed visibility. On request it SHALL report a node table's degree moments over a list of stored directions bound to it, each assigned a slot: per slot the sum of its directions' degrees, and per slot pair the sum over nodes of the product of the two slots' degrees, from one pass over the directions' CSR headers aligned by node offset, degrees counted with committed visibility, nothing allocated per node, a cancellation check per node group, and no lease, pin or buffer held after return.
 
 #### Scenario: Cardinality and directions match the fixture
 - **WHEN** statistics are read for every node and relationship table of the benchmark fixture database
@@ -407,6 +411,14 @@ A storage source SHALL report each node table's cardinality and per column an op
 #### Scenario: Header-only reads
 - **WHEN** native direction statistics are computed for a direction whose visibility tracks no hidden row
 - **THEN** the counters show only CSR header pages read
+
+#### Scenario: Degree moments match the per-node degrees
+- **WHEN** degree moments are read for the fixture's `knows` directions, and for a synthetic relationship whose forward direction spans two node groups with hidden rows and whose backward direction spans one
+- **THEN** every sum and product equals the one computed from each bound node's visible degree, offsets past a shorter direction counting degree zero, and governor, lease and pin balances return to their baseline
+
+#### Scenario: Cancelled degree moments
+- **WHEN** degree moments are requested under a closed scope or from an interrupted thread
+- **THEN** the request fails as a cancellation, returns nothing, and releases everything
 
 ### Requirement: Node scan predicate compaction
 When a stage of a node scan's predicates drops rows, the scan SHALL move the values and validity of every fixed-width slot it already decoded to the surviving rows in place and SHALL NOT decode those slots again for the batch; variable-width slots decode again at the survivors. Moved bytes SHALL count as `COMPACT` copies, and freed validity bits SHALL be zero.
@@ -496,11 +508,15 @@ The decoded segments of a chunked node group's flat columns and of a CSR group's
 - **THEN** the first scan publishes the neighbour column's segments, the second reuses the same segment objects and decodes and emits the same counts, the two openings of the offset header share their segments, and the offset and length headers do not share each other's
 
 ### Requirement: In-place evaluation of byte string scan predicates
-A node-scan stage over one `STRING` property that is `STARTS WITH`, `ENDS WITH` or `CONTAINS` with the property first, or `=` or `<>` in either order, against a non-null `STRING` literal SHALL have a byte-range form. When the dictionary path declines it for a batch, the scan SHALL evaluate each non-null row on its value's stored dictionary bytes through the kernel method the stage's evaluator calls, without copying it into the slot; a null row SHALL not pass. Rows and sampling counts SHALL equal the row path's, and the profile SHALL count `PREDICATE_IN_PLACE_VALUES`.
+A node-scan or relationship-scan stage over one `STRING` property that is `STARTS WITH`, `ENDS WITH`, `CONTAINS` or `=~` with the property first, or `=` or `<>` in either order, against a non-null `STRING` literal SHALL have a byte-range form. When the dictionary path declines it for a batch, or the scan has no dictionary path, the scan SHALL evaluate each non-null row on its value's stored dictionary bytes through the kernel method the stage's evaluator calls, without copying it into the slot; a null row SHALL not pass. Rows and sampling counts SHALL equal the row path's, and the profile SHALL count `PREDICATE_IN_PLACE_VALUES`.
 
 #### Scenario: Nearly unique values evaluate on their stored bytes
-- **WHEN** `n.s STARTS WITH 'ab'`, `n.s ENDS WITH 'a'`, `n.s CONTAINS 'jd'`, `n.s = '<v>'`, `'<v>' = n.s` and `n.s <> '<v>'` run over a string column of nearly unique values in three segments with null rows, projecting the id or counting, in interpreted and eager mode at one and four workers
+- **WHEN** `n.s STARTS WITH 'ab'`, `n.s ENDS WITH 'a'`, `n.s CONTAINS 'jd'`, `n.s = '<v>'`, `'<v>' = n.s`, `n.s <> '<v>'`, `n.s =~ 'ab.*'` and `n.s =~ '.*j[a-d].*'` run over a string column of nearly unique values in three segments with null rows, projecting the id or counting, in interpreted and eager mode at one and four workers
 - **THEN** the rows equal the non-null values the predicate keeps, and the scan's profile counts rows evaluated in place
+
+#### Scenario: Relationship values evaluate on their stored bytes
+- **WHEN** the same operators, with `=~` patterns `'note-02.*'` and `'note-0[0-3].*5'`, filter a relationship's string property of about 6,000 distinct values over several dictionary data pages, and `STARTS WITH`, `<>` and `=~` filter a relationship property with null values, projecting a relationship property or counting, in interpreted and eager mode at one and four workers
+- **THEN** the rows equal the non-null values the predicate keeps, a null never passes, the relationship scan's profile counts values evaluated in place, and a counting `CONTAINS` copies fewer than a tenth of the property's value bytes
 
 ### Requirement: Page pins and copies of in-place string evaluation
 In-place evaluation SHALL validate every dictionary index and byte range before evaluating any row, pin one dictionary data page at a time only while evaluating the rows whose values lie in it, and hold no pin once the batch's evaluation returns. A value that crosses a page boundary SHALL be evaluated on a copy in decode scratch, counted as a decode copy. The slot SHALL then hold no rows; a later stage or the projection that reads it SHALL decode it at the surviving rows.
@@ -512,6 +528,10 @@ In-place evaluation SHALL validate every dictionary index and byte range before 
 #### Scenario: No heap per window
 - **WHEN** an id guard keeps 10 or 30 windows of that column for a `CONTAINS` stage
 - **THEN** the worker heap per extra window stays within the operators' batch shell budget
+
+#### Scenario: No heap per relationship batch
+- **WHEN** a guard on the source keeps one or three sources of about 2,048 relationships each for a `CONTAINS` stage over their string property
+- **THEN** the worker heap per extra source stays within the operators' batch shell budget
 
 ### Requirement: Capture of bound position runs
 A relationship scan MAY capture an explicit run of bound positions instead of a bound vector's selection and SHALL say whether it does; the native and in-memory scans do. Such a capture SHALL skip nulls and other tables as the matching capture does, serve nodes in ascending offset order with equal offsets in run order, and reject a position outside the bound vector before any page read.

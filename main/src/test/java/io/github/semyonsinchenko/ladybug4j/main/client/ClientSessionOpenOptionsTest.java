@@ -211,7 +211,12 @@ class ClientSessionOpenOptionsTest {
           "DegreeCounts",
           "TopKBoundaryFlatten",
           "SpreadFanOut",
-          "BatchAndByteJoinCost"
+          "BatchAndByteJoinCost",
+          "SemiMaskedJoinCost",
+          "NotNullAndInequalityShares",
+          "SeedDegreeEstimates",
+          "DegreeMomentEstimates",
+          "ClosureSampleEstimates"
         },
         ClientSession.optInOptimizerRules());
     try (ClientSession session =

@@ -152,9 +152,14 @@ class HubListSlicesTest {
       for (int threads : new int[] {2, 4}) {
         InMemoryQueries.Outcome parallel = run(query, threads);
         assertEquals(sorted(serial.rows()), sorted(parallel.rows()), query + " " + threads);
-        // Two ranges of 2,048 nodes; the hubs' lists of about 25,000 rows are cut into one slice
-        // per 8,192 rows begun, at most one per worker: 2 at 2 workers, 4 at 4.
-        assertEquals(RANGES + threads - 1, extendedScanMorsels(parallel), query + " " + threads);
+        // The hubs' lists of about 25,000 rows are cut into one slice per 8,192 rows begun, at
+        // most one per worker: threads - 1 replicas. When the scan decodes only `hub`, it owns
+        // `h.hub`, which has no statistics estimate, so its two ranges of 2,048 nodes are then
+        // sliced as a scan without predicates is: about four pieces per worker in all. When it
+        // also decodes `id`, the predicate stays sampled and the two ranges stay whole.
+        boolean sampled = parallel.plan().explain().contains("scanPredicates=[");
+        long own = sampled ? RANGES : 4L * threads;
+        assertEquals(threads - 1 + own, extendedScanMorsels(parallel), query + " " + threads);
         assertEquals(
             expansions,
             metric(parallel, PhysicalOperatorType.SCAN_REL_TABLE, QueryProfile.Metric.EXPANSIONS),

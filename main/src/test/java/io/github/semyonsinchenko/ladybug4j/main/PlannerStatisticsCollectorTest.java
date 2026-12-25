@@ -26,6 +26,7 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DistinctValues;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.StatisticsSource;
+import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
@@ -130,6 +131,56 @@ class PlannerStatisticsCollectorTest {
     assertEquals(database.collector.snapshotId(), one.snapshotId());
     assertTrue(firstPlan.plan().estimates().isPresent(), firstPlan.trace().render());
     assertTrue(secondPlan.plan().estimates().isPresent(), secondPlan.trace().render());
+  }
+
+  @Test
+  void degreeMomentsAreCollectedOnlyWhenAskedAndOncePerNodeTable() {
+    BoundStatement first =
+        database.bind("MATCH (a:Person)-[:knows]->(b:Person) RETURN a.firstName");
+    BoundStatement second =
+        database.bind("MATCH (a:Person)-[:knows]->(b:Person) WHERE b.ID = 3 RETURN COUNT(*)");
+    assertEquals(Map.of(), database.collector.collect(first).degreeMoments());
+    assertEquals(0, database.collector.momentPasses(), "off by default");
+
+    PlannerStatisticsCollector collector =
+        new PlannerStatisticsCollector(
+            database.file,
+            database.snapshot.catalog(),
+            database.metadata,
+            database.nodeTables,
+            database.relGroups,
+            database.collector.snapshotId(),
+            governor,
+            scope,
+            true,
+            false);
+    long baselineBytes = governor.outstandingBytes();
+    PlannerStatistics one = collector.collect(first);
+    long person = table("Person").oid().value();
+    long knows = table("knows").oid().value();
+    assertEquals(List.of(person), List.copyOf(one.degreeMoments().keySet()));
+    assertEquals(1, collector.momentPasses());
+    PlannerStatistics.DegreeMoments moments = one.degreeMoments().get(person);
+    assertEquals(one.nodeTables().get(person).cardinality(), moments.nodes());
+    for (ExtendDirection direction : List.of(ExtendDirection.FWD, ExtendDirection.BWD)) {
+      int slot = moments.indexOf(new PlannerStatistics.DegreeSlot(knows, direction));
+      assertTrue(slot >= 0, direction.toString());
+      PlannerStatistics.DirectionStatistics stats =
+          (direction == ExtendDirection.FWD
+                  ? one.relGroups().get(knows).forward()
+                  : one.relGroups().get(knows).backward())
+              .orElseThrow();
+      // Every knows row has a Person at both ends, so a slot's degrees sum to the row count, and
+      // the squared degrees are at least the degrees and at most the maximum degree times them.
+      assertEquals((double) stats.numRows(), moments.sum(slot), direction.toString());
+      assertTrue(moments.product(slot, slot) >= moments.sum(slot), direction.toString());
+      assertTrue(
+          moments.product(slot, slot) <= (double) stats.maxDegree() * stats.numRows(),
+          direction.toString());
+    }
+    assertEquals(one, collector.collect(second));
+    assertEquals(1, collector.momentPasses(), "the second statement reuses Person's moments");
+    assertEquals(baselineBytes, governor.outstandingBytes(), "nothing stays reserved");
   }
 
   @Test

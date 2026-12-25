@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
+import io.github.semyonsinchenko.ladybug4j.graph.BidirectionalShortestSearch;
 import io.github.semyonsinchenko.ladybug4j.graph.EdgeStepFactory;
 import io.github.semyonsinchenko.ladybug4j.graph.FrontierRuntime;
 import io.github.semyonsinchenko.ladybug4j.graph.FrontierView;
@@ -185,7 +186,8 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
    * source, for a search that started at the pattern's right node. {@code timeRespecting}, when not
    * null, runs every source through a {@link TimeRespectingSearch} instead of the frontier runtime;
    * it requires a non-recording walk. {@code shortest}, when not null, runs native's shortest-path
-   * kinds: an unweighted one records first visits and enumerates them, a weighted one runs a {@link
+   * kinds: an unweighted one records first visits and enumerates them, or, bound to a single
+   * destination node, runs a {@link BidirectionalShortestSearch}; a weighted one runs a {@link
    * WeightedShortestSearch} and adds its cost column last.
    */
   RecursiveExtend(
@@ -672,6 +674,9 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
         searchWeighted(runner, coordinator, shortest);
         return;
       }
+      if (shortest != null && searchBidirectional(runner, coordinator, shortest)) {
+        return;
+      }
       RecursiveRun policy =
           new RecursiveRun(
               shortest != null
@@ -788,6 +793,92 @@ public final class RecursiveExtend implements IterativeSink, RowBufferSource {
               enumerated += search.emittedPaths();
             });
         runner.recordPaths(enumerated, emitted);
+      }
+    }
+
+    /**
+     * An unweighted shortest search bound to one destination node, run from both ends on the
+     * coordinator, one source at a time in source order. Applies when the output masks hold exactly
+     * one node, no node predicate restricts the path, the lower bound is 1, and every step's
+     * opposite direction is stored; returns false, having done nothing, otherwise.
+     */
+    private boolean searchBidirectional(
+        LevelRunner runner, WorkerContext coordinator, Shortest shortest) {
+      if (operator.lowerBound() != 1 || operator.distinctWalks || operator.weightedWalks) {
+        return false;
+      }
+      if (masks(pathMasks) != null) return false;
+      ShortestDestinations targets = ShortestDestinations.of(outputMasks, outputTables);
+      if (targets == null || targets.size() != 1) return false;
+      if (!BidirectionalShortestSearch.supports(operator.graph())) return false;
+      MemoryGovernor governor = coordinator.governor();
+      MemoryScope scope = coordinator.scope();
+      boolean track = operator.trackPath();
+      int targetTable = targets.table(0);
+      long targetOffset = targets.offset(0);
+      try (BidirectionalShortestSearch search =
+              new BidirectionalShortestSearch(
+                  operator.graph(),
+                  operator.upperBound(),
+                  shortest.allPaths(),
+                  coordinator.snapshot(),
+                  governor,
+                  runner.execution().queryScope(),
+                  capacity,
+                  stepFactory(runner));
+          DataChunk paths = pathChunk(governor, scope, track);
+          Emitter emitter = new Emitter(governor, scope, runner)) {
+        try {
+          forEachSource(
+              runner,
+              null,
+              (table, offset) -> {
+                if (emitter.stopped || emitted >= operator.limit()) return;
+                search.run(table, offset, targetTable, targetOffset, runner.control());
+                emitBidirectional(runner, search, emitter, paths, nodeTableIds[table], offset);
+                enumerated += search.emittedPaths();
+              });
+        } finally {
+          runner.record(search);
+        }
+      }
+      runner.recordPaths(enumerated, emitted);
+      return true;
+    }
+
+    private void emitBidirectional(
+        LevelRunner runner,
+        BidirectionalShortestSearch search,
+        Emitter emitter,
+        DataChunk paths,
+        long sourceTableId,
+        long sourceOffset) {
+      boolean track = operator.trackPath();
+      ValueVector destinations = paths.vector(0);
+      ValueVector lengths = paths.vector(1);
+      while (!emitter.stopped) {
+        int count =
+            search.fill(
+                destinations,
+                lengths,
+                track ? paths.vector(2) : null,
+                track ? paths.vector(3) : null,
+                operator.reversePath());
+        if (count <= 0) return;
+        emitter.begin();
+        if (track) emitter.bindPaths(paths.vector(2).view(), paths.vector(3).view());
+        for (int i = 0; i < count; i++) {
+          long tableId = destinations.tableIdAt(i);
+          long offset = destinations.offsetAt(i);
+          if (!allows(tableId, offset)) continue;
+          if (!emitter.append(
+              sourceTableId, sourceOffset, tableId, offset, lengths.getLong(i), i)) {
+            if (!emitter.stopped) complete(runner);
+            emitter.flush();
+            return;
+          }
+        }
+        emitter.flush();
       }
     }
 

@@ -191,6 +191,34 @@ final class FactorizedTable implements AutoCloseable {
     }
   }
 
+  /**
+   * Whether every buffer of a table of {@code shape} over {@code payloadLayouts} grows by its rows
+   * alone: no string or nested column, whose bytes the rows do not bound.
+   */
+  static boolean growsByRows(Shape shape, List<VectorLayout> payloadLayouts) {
+    if (!fixedWidthOnly(shape.tupleLayouts(payloadLayouts))) {
+      return false;
+    }
+    for (int g = 0; g < shape.listGroups(); g++) {
+      if (!fixedWidthOnly(shape.listLayouts(payloadLayouts, g))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static boolean fixedWidthOnly(List<VectorLayout> layouts) {
+    for (VectorLayout layout : layouts) {
+      switch (layout.form()) {
+        case FIXED_WIDTH, BOOLEAN, INTERNAL_ID -> {}
+        case UTF8, LIST, FIXED_LIST, STRUCT, DENSE_UNION, UNSUPPORTED -> {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
   private static RowBuffer buffer(
       List<VectorLayout> layouts,
       MemoryGovernor governor,

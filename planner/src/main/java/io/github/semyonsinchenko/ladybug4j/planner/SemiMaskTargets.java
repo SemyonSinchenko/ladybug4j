@@ -208,7 +208,12 @@ public final class SemiMaskTargets {
     return current;
   }
 
-  private static boolean isTarget(LogicalOperator operator, SemiMasker masker) {
+  /**
+   * Whether {@code operator} is a target kind of {@code masker}: a plain node scan of its key node,
+   * an extension to its key node over a relationship it names, or a recursive extension bound to or
+   * ending at its key node. Says nothing about the operator's side of the owning join.
+   */
+  public static boolean isTarget(LogicalOperator operator, SemiMasker masker) {
     return switch (masker.targetType()) {
       case SCAN_NODE ->
           operator instanceof ScanNodeTable scan

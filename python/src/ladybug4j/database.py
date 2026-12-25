@@ -60,6 +60,20 @@ class Database:
     ``["BatchAndByteJoinCost"]`` chooses the order of joins by an estimate of the work each
     step does instead of the number of rows it produces; it is experimental and makes some
     queries faster and others slower.
+    ``["SemiMaskedJoinCost"]`` chooses the order of joins knowing that a selective side of a
+    join can skip most rows of the other side; it is experimental.
+    ``["NotNullAndInequalityShares"]`` chooses the order of joins assuming that ``IS NOT NULL``
+    and ``<>`` keep most rows; it is experimental.
+    ``["SeedDegreeEstimates"]`` chooses the order of joins assuming that a query starting from
+    one node, such as one looked up by its key, finds more neighbours than an average node has;
+    it is experimental.
+    ``["DegreeMomentEstimates"]`` chooses the order of joins knowing that a node reached by
+    following a relationship, such as a friend, tends to have more relationships of every kind
+    than an average node; it reads extra statistics once per database, which takes about a second
+    on a large one, and it is experimental.
+    ``["ClosureSampleEstimates"]`` chooses the order of joins knowing how often a pattern that
+    closes a loop, such as a reply to a post by a friend, really closes; it samples each loop
+    once per database, which takes up to a few tenths of a second, and it is experimental.
     ``spill_dir`` is a directory for temporary files that queries may write when they need
     more memory than allowed; it is created if missing, and without it such a query fails.
     ``max_spill`` limits the disk space of those files, as bytes or a size such as ``"4G"``,

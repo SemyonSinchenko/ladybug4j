@@ -74,6 +74,15 @@ public record CountChainHop(
   }
 
   /**
+   * Whether every table of {@code rel}'s groups stores {@code direction}, the direction a hop that
+   * reads {@code rel} keyed by its from-node needs: a count-chain rewrite that orients a hop
+   * against the stored direction would leave a plan the physical mapper must reject.
+   */
+  public static boolean stores(RelExpression rel, ExtendDirection direction) {
+    return PlanBuilder.storageDirections(rel).contains(direction);
+  }
+
+  /**
    * The catalog ID of {@code rel}'s only group when it is stored natively (no scan function, no
    * external storage), or {@code -1}.
    */

@@ -97,7 +97,7 @@ First use SHALL load or rebuild under the slot's load lock with a bounded wait; 
 - **THEN** the load refuses without mutation and the slot stays retryable
 
 ### Requirement: Planner statistics lifetime
-Statistics SHALL be collected lazily per table, at most once per opened database, and SHALL hold no page lease, pin, or native buffer after collection. A collection publishes only after every table it needs succeeds; failure or cancellation publishes nothing and releases every lease and pin. A closed scope is reported as cancellation before any read. Concurrent collections SHALL be serialized, and a waiting caller SHALL fail deterministically after a bounded wait, publishing nothing.
+Statistics SHALL be collected lazily per table, at most once per opened database, and SHALL hold no page lease, pin, or native buffer after collection. A collection publishes only after every table it needs succeeds; failure or cancellation publishes nothing and releases every lease and pin. A closed scope is reported as cancellation before any read. Concurrent collections SHALL be serialized, and a waiting caller SHALL fail deterministically after a bounded wait, publishing nothing. Degree moments SHALL be collected only when the database's optimizer rules read them, per node table a statement binds, over every stored direction bound to that table, under the same rules. Cycle counts SHALL be sampled only when the database's optimizer rules read them, once per cycle shape per opened database, from a bounded, seeded draw of start nodes (exhaustive when the start table has no more nodes than the draw), allocating no Java object per start node or path and holding no governor reservation afterwards; a shape that cannot be counted is remembered as absent and not sampled again.
 
 #### Scenario: Collected once
 - **WHEN** two statements that bind the same node and relationship tables are optimized against one open database
@@ -110,6 +110,22 @@ Statistics SHALL be collected lazily per table, at most once per opened database
 #### Scenario: Closed scope and bounded wait
 - **WHEN** a collection is requested under a closed scope, including one that binds only node tables, or waits for a concurrent collection longer than its bound
 - **THEN** it fails, as a cancellation before any table statistics are computed or deterministically after the wait, and nothing is cached
+
+#### Scenario: Degree moments once and only when read
+- **WHEN** two statements binding `Person` are collected by a collector whose rules do not read degree moments and by one whose rules do
+- **THEN** the first computes no moments, and the second computes `Person`'s once and holds no governor reservation afterwards
+
+#### Scenario: Cycle counts once per shape and only when read
+- **WHEN** a triangle statement is collected by a collector whose rules do not read cycle counts, and the triangle and the same triangle written from another node and direction by one whose rules do
+- **THEN** the first samples nothing and has no counts, and the second samples once and gives both statements the same count
+
+#### Scenario: Exact and deterministic samples
+- **WHEN** the own-post reply cycle, the `knows` triangle and the liked-friend-post cycle of the benchmark fixture database are sampled with a draw covering their start tables, and the triangle twice with one seed and a smaller draw
+- **THEN** each count equals its pattern's `count(*)`, the governor returns to its baseline, and the two smaller samples are equal
+
+#### Scenario: A cancelled sample
+- **WHEN** a sample runs under a closed scope
+- **THEN** it fails as a cancellation and the governor returns to its baseline
 
 ### Requirement: Temporal adjacency content and build
 A temporal adjacency SHALL exist per relationship inner table, stored direction, and `INT64`, `INT32`, `DATE`, or timestamp property, holding per bound node its committed edges as off-heap primitive arrays of value and native position, sorted by value, nulls last, ties in native order, plus per-node offsets. It SHALL be built from one read snapshot through the extend's decode path and published only after offsets, counts, and positions validate; failure or cancellation releases every byte.

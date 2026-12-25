@@ -16,7 +16,10 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.optimizer.CycleShape;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DegreeMoments;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DegreeSlot;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DirectionStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DistinctValues;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
@@ -25,8 +28,10 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.RelGroupS
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.SecondaryIndex;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.StatisticsSource;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.ValueRange;
+import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
 import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
+import io.github.semyonsinchenko.ladybug4j.storage.NodeDegreeMoments;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
 import io.github.semyonsinchenko.ladybug4j.storage.PageRange;
@@ -44,6 +49,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.OptionalLong;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -89,11 +95,17 @@ public final class PlannerStatisticsCollector {
   private final Map<Long, NodeTableStatistics> nodeCache = new HashMap<>();
   private final Map<Long, RelGroupStatistics> relCache = new HashMap<>();
   private final Map<Long, Map<Integer, ValueRange>> relRangeCache = new HashMap<>();
+  private final Map<Long, DegreeMoments> momentCache = new HashMap<>();
+  private final boolean degreeMoments;
+  private final Map<String, Double> cycleCache = new HashMap<>();
+  private final boolean cycleCounts;
   private final ReentrantLock lock = new ReentrantLock();
   private final Duration lockWait;
   private final Runnable afterCollectionReads;
   private int nodePasses;
   private int directionPasses;
+  private int momentPasses;
+  private int cyclePasses;
 
   /**
    * A collector over open storage handles; {@code nodeTables} must have their index store attached,
@@ -120,6 +132,37 @@ public final class PlannerStatisticsCollector {
         DEFAULT_LOCK_WAIT);
   }
 
+  /**
+   * A collector that, with {@code degreeMoments}, also computes per node table the degree moments
+   * that {@code DegreeMomentEstimates} reads, and with {@code cycleCounts} samples the cycles of
+   * query graphs that {@code ClosureSampleEstimates} reads.
+   */
+  public PlannerStatisticsCollector(
+      PageFile file,
+      Catalog catalog,
+      StorageMetadata metadata,
+      Map<Long, NodeTable> nodeTables,
+      Map<Long, RelGroup> relGroups,
+      long snapshotId,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      boolean degreeMoments,
+      boolean cycleCounts) {
+    this(
+        file,
+        catalog,
+        metadata,
+        nodeTables,
+        relGroups,
+        snapshotId,
+        governor,
+        scope,
+        DEFAULT_LOCK_WAIT,
+        () -> {},
+        degreeMoments,
+        cycleCounts);
+  }
+
   PlannerStatisticsCollector(
       PageFile file,
       Catalog catalog,
@@ -140,7 +183,9 @@ public final class PlannerStatisticsCollector {
         governor,
         scope,
         lockWait,
-        () -> {});
+        () -> {},
+        false,
+        false);
   }
 
   /**
@@ -158,6 +203,36 @@ public final class PlannerStatisticsCollector {
       MemoryScope scope,
       Duration lockWait,
       Runnable afterCollectionReads) {
+    this(
+        file,
+        catalog,
+        metadata,
+        nodeTables,
+        relGroups,
+        snapshotId,
+        governor,
+        scope,
+        lockWait,
+        afterCollectionReads,
+        false,
+        false);
+  }
+
+  private PlannerStatisticsCollector(
+      PageFile file,
+      Catalog catalog,
+      StorageMetadata metadata,
+      Map<Long, NodeTable> nodeTables,
+      Map<Long, RelGroup> relGroups,
+      long snapshotId,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      Duration lockWait,
+      Runnable afterCollectionReads,
+      boolean degreeMoments,
+      boolean cycleCounts) {
+    this.degreeMoments = degreeMoments;
+    this.cycleCounts = cycleCounts;
     this.file = Objects.requireNonNull(file, "file");
     this.catalog = Objects.requireNonNull(catalog, "catalog");
     for (StorageMetadata.NodeTableStorage storage : metadata.nodeTables()) {
@@ -223,6 +298,7 @@ public final class PlannerStatisticsCollector {
   public PlannerStatistics collect(BoundStatement statement) {
     TreeSet<Long> nodeIds = new TreeSet<>();
     TreeSet<Long> groupIds = new TreeSet<>();
+    Map<String, CycleShape> shapes = new TreeMap<>();
     BoundRegularQuery query =
         switch (statement) {
           case BoundRegularQuery regular -> regular;
@@ -248,6 +324,11 @@ public final class PlannerStatisticsCollector {
               // one row.
               if (rel.isRecursive()) {
                 groupIds.addAll(rel.recursive().orElseThrow().relTableIds());
+              }
+            }
+            if (cycleCounts) {
+              for (CycleShape.Cycle cycle : CycleShape.cyclesOf(graph)) {
+                CycleShape.of(cycle).ifPresent(shape -> shapes.putIfAbsent(shape.key(), shape));
               }
             }
           }
@@ -287,7 +368,48 @@ public final class PlannerStatisticsCollector {
           groups.put(id, stats);
         }
       }
-      if (!newNodes.isEmpty() || !newGroups.isEmpty()) {
+      Map<Long, DegreeMoments> moments = new TreeMap<>();
+      Map<Long, DegreeMoments> newMoments = new HashMap<>();
+      if (degreeMoments) {
+        for (Map.Entry<Long, NodeTableStatistics> entry : nodes.entrySet()) {
+          DegreeMoments stats = momentCache.get(entry.getKey());
+          if (stats == null) {
+            file.requireNotStale();
+            stats = moments(entry.getKey(), entry.getValue().cardinality());
+            newMoments.put(entry.getKey(), stats);
+          }
+          moments.put(entry.getKey(), stats);
+        }
+      }
+      Map<String, Double> cycles = new TreeMap<>();
+      Map<String, Double> newCycles = new HashMap<>();
+      for (CycleShape shape : shapes.values()) {
+        Double count = cycleCache.get(shape.key());
+        if (count == null && !cycleCache.containsKey(shape.key())) {
+          file.requireNotStale();
+          cyclePasses++;
+          OptionalDouble sampled =
+              CycleSampler.count(
+                  shape,
+                  relGroups,
+                  nodes,
+                  groups,
+                  mix(snapshotId ^ shape.key().hashCode()),
+                  file.acquireReadSnapshot(),
+                  governor,
+                  scope);
+          // An unsampled shape is cached as absent, so it is not tried again.
+          count = sampled.isPresent() ? sampled.getAsDouble() : null;
+          newCycles.put(shape.key(), count);
+        }
+        if (count != null) {
+          cycles.put(shape.key(), count);
+        }
+      }
+      if (!newNodes.isEmpty()
+          || !newGroups.isEmpty()
+          || !newMoments.isEmpty()
+          || !newCycles.isEmpty()) {
         afterCollectionReads.run();
         file.requireUnchanged();
       }
@@ -296,9 +418,11 @@ public final class PlannerStatisticsCollector {
         relationshipRanges.put(id, relRangeCache.computeIfAbsent(id, this::relationshipRanges));
       }
       PlannerStatistics statistics =
-          new PlannerStatistics(snapshotId, nodes, groups, relationshipRanges);
+          new PlannerStatistics(snapshotId, nodes, groups, relationshipRanges, moments, cycles);
       nodeCache.putAll(newNodes);
       relCache.putAll(newGroups);
+      momentCache.putAll(newMoments);
+      cycleCache.putAll(newCycles);
       return statistics;
     } finally {
       lock.unlock();
@@ -320,6 +444,26 @@ public final class PlannerStatisticsCollector {
     lock();
     try {
       return directionPasses;
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /** How many node tables' degree moments were computed, published or not. */
+  int momentPasses() {
+    lock();
+    try {
+      return momentPasses;
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /** How many cycle shapes were sampled, published or not. */
+  int cyclePasses() {
+    lock();
+    try {
+      return cyclePasses;
     } finally {
       lock.unlock();
     }
@@ -466,6 +610,49 @@ public final class PlannerStatisticsCollector {
       }
     }
     return ranges;
+  }
+
+  /**
+   * The degree moments of node table {@code tableId} over every stored direction of every
+   * relationship group bound to it, read from CSR headers in one aligned pass.
+   */
+  private DegreeMoments moments(long tableId, long nodes) {
+    List<DegreeSlot> slots = new ArrayList<>();
+    List<NodeDegreeMoments.Source> sources = new ArrayList<>();
+    for (RelGroup group : new TreeMap<>(relGroups).values()) {
+      for (RelTable table : group.tables()) {
+        for (RelDirection direction : table.storedDirections()) {
+          long bound = direction == RelDirection.FWD ? table.srcTableId() : table.dstTableId();
+          if (bound != tableId) {
+            continue;
+          }
+          DegreeSlot slot =
+              new DegreeSlot(
+                  group.groupId(),
+                  direction == RelDirection.FWD ? ExtendDirection.FWD : ExtendDirection.BWD);
+          int index = slots.indexOf(slot);
+          if (index < 0) {
+            index = slots.size();
+            slots.add(slot);
+          }
+          sources.add(new NodeDegreeMoments.Source(table, direction, index));
+        }
+      }
+    }
+    momentPasses++;
+    NodeDegreeMoments computed =
+        NodeDegreeMoments.compute(
+            sources, slots.size(), file.acquireReadSnapshot(), governor, scope);
+    double[] sums = new double[slots.size()];
+    double[] products = new double[slots.size() * (slots.size() + 1) / 2];
+    int pair = 0;
+    for (int a = 0; a < slots.size(); a++) {
+      sums[a] = computed.sum(a);
+      for (int b = a; b < slots.size(); b++) {
+        products[pair++] = computed.product(a, b);
+      }
+    }
+    return new DegreeMoments(tableId, nodes, slots, sums, products);
   }
 
   private RelGroupStatistics relGroup(long groupId) {

@@ -172,3 +172,21 @@ A row buffer SHALL keep the bytes of its non-nested buffers and its first buffer
 #### Scenario: Deferred copies are all recorded
 - **WHEN** those appends run and the buffer closes
 - **THEN** before close the shared result-copy counter trails the buffer's appended bytes by less than 1 MiB, and after close it has grown by exactly the appended bytes
+
+### Requirement: Hash-table grant checks measure touched partitions
+A hash table's worker partitions SHALL keep the grant check's byte terms per partition (open bytes, the next chunk a batch may open, the larger of the next string buffer and the list stores) with their totals, and SHALL measure again only the partitions an append or an aggregate update touched since the last check at a batch boundary, or every partition after a seal, a close or a change of the batch size. The totals SHALL equal a walk over every partition whenever read.
+
+#### Scenario: Cached terms equal the walk
+- **WHEN** string-keyed entries are appended and inserted into a worker's partitions in batches, with reads between two batch boundaries, boundary checks and partial seals
+- **THEN** after every step the open bytes and the growth bound equal a walk over every partition, for the worker's batch size and for batches of one entry
+
+#### Scenario: A boundary check of touched partitions allocates nothing
+- **WHEN** a warmed worker's partitions are marked touched and checked at a batch boundary many times
+- **THEN** each check allocates no heap bytes
+
+### Requirement: Accumulate grant checks count the rows they append
+An accumulate worker SHALL pass to its grant check the most rows the next block adds to any one buffer of its table (the block's tuple rows, and the list rows a seal makes it append again). Its consumer SHALL cover one block of rows per measurement when every column of the table has a fixed width, a Boolean or an internal ID, and SHALL measure at every block when a string or nested column's bytes may grow beyond its rows.
+
+#### Scenario: Covered rows follow the column forms
+- **WHEN** accumulate consumers with a first allocation of 2,048 rows are opened over a flat payload and a list group of internal IDs and 64-bit integers, and over the same shapes with a string column in the list group or in the flat payloads
+- **THEN** the first covers 2,048 rows per measurement and the others measure at every block

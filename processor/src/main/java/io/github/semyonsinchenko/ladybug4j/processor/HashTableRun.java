@@ -21,9 +21,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * stores they reference: a spillable run. Spilling writes one Arrow IPC stream with one record
  * batch per chunk ({@link HashTable#spillSchema}), when the string store holds bytes a second
  * stream of its buffers, and one stream per non-empty list store with one record batch of its rows,
- * then releases the chunks and the stores. A reader that finds the run spilled restores its chunks
- * and stores in place from the files ({@link #restore}) and releases them again with {@link
- * #releaseRestored}.
+ * then releases the chunks and the stores and closes the spill unit they were allocated in. A
+ * reader that finds the run spilled restores its chunks and stores in place from the files ({@link
+ * #restore}) and releases them again with {@link #releaseRestored}.
  *
  * <p>Threading: the chunks are touched by the thread that claimed the run (to spill it) or pinned
  * it (to read it); the run's state transitions order those accesses.
@@ -53,6 +53,9 @@ final class HashTableRun extends SpillableRun {
   // The list stores the chunks share; elements are null while spilled and not restored.
   private final RowBuffer[] lists;
   private final Home home;
+  // The spill unit the run's chunks and stores were allocated in, closed when the run spills or
+  // is released so its bytes return at once; null without one.
+  private final MemoryScope unitScope;
   private final long bytes;
   private final long rows;
   private volatile SpillFile stringsFile;
@@ -68,8 +71,10 @@ final class HashTableRun extends SpillableRun {
       HashTable.Chunk[] chunks,
       PartitionStrings strings,
       RowBuffer[] lists,
-      Home home) {
+      Home home,
+      MemoryScope unitScope) {
     this.table = table;
+    this.unitScope = unitScope;
     this.partition = partition;
     this.chunks = chunks;
     this.strings = strings;
@@ -155,6 +160,7 @@ final class HashTableRun extends SpillableRun {
     }
     failure = Cleanup.close(strings, failure);
     failure = closeLists(failure);
+    failure = Cleanup.close(unitScope, failure);
     home.residentBytes.addAndGet(-bytes);
     spill.recordSpill(event, bytes, rows, Thread.currentThread() != home.owner);
     if (failure != null) {
@@ -212,6 +218,7 @@ final class HashTableRun extends SpillableRun {
     }
     failure = Cleanup.close(strings, failure);
     failure = closeLists(failure);
+    failure = Cleanup.close(unitScope, failure);
     home.residentBytes.addAndGet(-bytes);
     if (failure != null) {
       throw failure;

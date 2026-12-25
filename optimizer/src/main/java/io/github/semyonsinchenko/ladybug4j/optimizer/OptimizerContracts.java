@@ -132,6 +132,18 @@ public final class OptimizerContracts {
               + "persisted min/max per column, and relationship rows, active bound nodes, maximum "
               + "and average degree per stored direction, each marked native or heuristic");
 
+  /** The shape of a query-graph cycle, the key of a sampled cycle count. */
+  public static final SupportEntry CYCLE_SHAPE =
+      implemented(
+          "optimizer",
+          "CycleShape",
+          "LBJ-optimizer-cycle-shape",
+          PLAN,
+          "simple cycles of up to six relationships of a query graph, keyed by node table,"
+              + " relationship group and direction per position, one key for every rotation and"
+              + " direction; a cycle has a shape only when each node has one table and each"
+              + " relationship is directed, not recursive and of one group");
+
   /** The native cardinality estimator. */
   public static final SupportEntry CARDINALITY_ESTIMATOR =
       implemented(
@@ -164,8 +176,20 @@ public final class OptimizerContracts {
           LOCAL,
           "join-order cost profile of the opt-in rule BatchAndByteJoinCost: estimated extension,"
               + " probe, intersection and build nanoseconds from per-batch, per-row and per-byte"
-              + " constants over final-mode row estimates, semi-masked probes at the build's share"
-              + " of the scanned node table; not native");
+              + " constants over final-mode row estimates, the operators of a semi-masked probe"
+              + " pipeline at the build's share of the scanned node table, builds inside that"
+              + " pipeline in full; not native");
+
+  public static final SupportEntry SEMI_MASKED_NATIVE_COST_MODEL =
+      implemented(
+          "optimizer",
+          "SemiMaskedNativeCostModel",
+          "LBJ-optimizer-semi-masked-native-cost-model",
+          LOCAL,
+          "join-order cost profile of the opt-in rule SemiMaskedJoinCost: native's sum of"
+              + " cardinalities with the operators of a semi-masked probe pipeline rooted at a scan"
+              + " of the key's node at the build's share of that node table; builds inside the"
+              + " pipeline and build penalties in full; not native");
 
   private OptimizerContracts() {}
 
@@ -182,9 +206,11 @@ public final class OptimizerContracts {
         OPTIMIZER_TRACE,
         OPTIMIZED_PLAN,
         PLANNER_STATISTICS,
+        CYCLE_SHAPE,
         CARDINALITY_ESTIMATOR,
         NATIVE_COST_MODEL,
-        BATCH_BYTE_COST_MODEL);
+        BATCH_BYTE_COST_MODEL,
+        SEMI_MASKED_NATIVE_COST_MODEL);
   }
 
   /** One entry per native optimizer pass, in native order of first appearance. */
@@ -392,7 +418,60 @@ public final class OptimizerContracts {
                 + " final-mode row estimates with planning's recursive estimate, instead of"
                 + " native's sum of cardinalities; the hash-join and lookup-join gates use the"
                 + " same costs; costs attached to the final plan stay native's; preserves"
-                + " results"));
+                + " results"),
+        implemented(
+            "optimizer",
+            "SemiMaskedJoinCost",
+            "LBJ-optimizer-rule-semi-masked-join-cost",
+            Set.of(),
+            "opt-in rule, off by default, before JoinOrder: join order costs a plan by native's"
+                + " sum of cardinalities, except that the operators of a probe pipeline a build's"
+                + " semi mask would prune, rooted at a scan of the key's node, count the build's"
+                + " share of that node table, in the plans and in the hash-join gate; with"
+                + " BatchAndByteJoinCost on, that profile costs join order; costs attached to the"
+                + " final plan stay native's; preserves results"),
+        implemented(
+            "optimizer",
+            "NotNullAndInequalityShares",
+            "LBJ-optimizer-rule-not-null-and-inequality-shares",
+            Set.of(),
+            "opt-in rule, off by default, before JoinOrder: join order estimates its candidate"
+                + " plans with IS NOT NULL keeping 0.9 of its input and <> keeping one minus one"
+                + " over the property's distinct count, instead of native's 0.1; estimates attached"
+                + " to the final plan stay native's; preserves results"),
+        implemented(
+            "optimizer",
+            "SeedDegreeEstimates",
+            "LBJ-optimizer-rule-seed-degree-estimates",
+            Set.of(),
+            "opt-in rule, off by default, before JoinOrder: join order estimates an extension"
+                + " from a single bound node at sqrt(average * maxDegree) per direction, at least"
+                + " the average, instead of the average; estimates attached to the final plan stay"
+                + " native's; preserves results"),
+        implemented(
+            "optimizer",
+            "DegreeMomentEstimates",
+            "LBJ-optimizer-rule-degree-moment-estimates",
+            Set.of(),
+            "opt-in rule, off by default, before JoinOrder: statistics collection adds per node"
+                + " table the sums and pairwise products of its nodes' degrees in the stored"
+                + " directions bound to it, from CSR headers; join order then scales an extension"
+                + " from a node reached through a relationship, and a single-key hash join whose"
+                + " sides reach or leave the key's node through relationships, by the degree"
+                + " correlation, and estimates a recursive extension over one node table as walks;"
+                + " estimates attached to the final plan stay native's; preserves results"),
+        implemented(
+            "optimizer",
+            "ClosureSampleEstimates",
+            "LBJ-optimizer-rule-closure-sample-estimates",
+            Set.of(),
+            "opt-in rule, off by default, before JoinOrder: statistics collection samples, per"
+                + " simple cycle of up to six relationships in the statement's query graphs, a"
+                + " bounded number of start nodes and counts the cycle's matches from them; join"
+                + " order then scales a hash join on several node keys, or an intersect of several"
+                + " builds, by the sampled count of each cycle it closes over the cycle's"
+                + " independence estimate; estimates attached to the final plan stay native's;"
+                + " preserves results"));
   }
 
   /** One entry per Ladybug4j step of the default sequence that changes plans beyond native. */

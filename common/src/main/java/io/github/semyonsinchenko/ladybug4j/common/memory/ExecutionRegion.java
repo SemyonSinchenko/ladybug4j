@@ -23,6 +23,12 @@ import org.apache.arrow.memory.BufferAllocator;
  * any chunk is freed, a saved slice segment fails after the execution ends and never reads released
  * memory.
  *
+ * <p>Spillable state of a {@link MemoryScope#markSpillUnit() spill-unit scope} joins the region as
+ * a {@link SpillUnit} instead: one arena per unit, whose bytes return when the unit's scope has
+ * closed and its last member is released, so a spilled run returns its memory before the execution
+ * ends. Unit members are capped by the bytes handed out to units not yet closed (the settings' unit
+ * cap, and a quarter of it for grown members), not by the region's own cap.
+ *
  * <p>Lifetime: created by its {@link MemoryGovernor} and closed by {@link MemoryGovernor#close()}
  * after the execution's scopes closed ({@code EXECUTION_GLOBAL}). If members are still open then,
  * the region is left allocated and accounted as a leak, because a worker that was never joined may
@@ -33,13 +39,18 @@ public final class ExecutionRegion {
   /** Slices start at 64-byte offsets, as group members do. */
   static final long SLICE_ALIGNMENT = 64;
 
+  /** The grown members of open spill units may hold this share of the unit cap. */
+  static final long UNIT_GROWTH_CAP_SHARE = 4;
+
   /**
    * The region's sizes: {@code chunkBytes} per region chunk (a power of two in [64 KiB, 1 MiB]),
    * first allocations of at least {@code sizeThresholdBytes} use an owner arena, and so does every
    * allocation once the member bytes the region handed out, open or closed, reach {@code capBytes}
-   * (a grown replacement once it would pass it).
+   * (a grown replacement once it would pass it). Spill units may hold {@code unitCapBytes} of
+   * member bytes, open or closed, until they close; past it a spillable buffer uses an owner arena.
    */
-  public record Settings(long chunkBytes, long sizeThresholdBytes, long capBytes) {
+  public record Settings(
+      long chunkBytes, long sizeThresholdBytes, long capBytes, long unitCapBytes) {
 
     public static final long DEFAULT_CHUNK_BYTES = 256L << 10;
     public static final long MIN_CHUNK_BYTES = 64L << 10;
@@ -66,17 +77,25 @@ public final class ExecutionRegion {
       if (capBytes < 0) {
         throw new IllegalArgumentException("negative region cap " + capBytes);
       }
+      if (unitCapBytes < 0) {
+        throw new IllegalArgumentException("negative spill-unit cap " + unitCapBytes);
+      }
     }
 
     /**
      * The default sizes for an execution whose effective limit is {@code limitBytes}: 256 KiB
-     * chunks, a 1 MiB size threshold, and a cap of {@code max(64 MiB, limitBytes / 4)}.
+     * chunks, a 1 MiB size threshold, a cap of {@code max(64 MiB, limitBytes / 4)}, and a unit cap
+     * of {@code limitBytes / 4}. The unit cap has no floor: the bytes of closed unit members stay
+     * reserved until their unit closes and leave the query's later spillable state less room, so
+     * under a limit below 256 MiB they must not reach the region cap's 64 MiB.
      */
     public static Settings defaults(long limitBytes) {
+      long quarter = Math.max(0, limitBytes) / 4;
       return new Settings(
           DEFAULT_CHUNK_BYTES,
           DEFAULT_SIZE_THRESHOLD_BYTES,
-          Math.max(MIN_CAP_BYTES, Math.max(0, limitBytes) / 4));
+          Math.max(MIN_CAP_BYTES, quarter),
+          quarter);
     }
   }
 
@@ -101,8 +120,15 @@ public final class ExecutionRegion {
   // The authority for the leak check; the metrics gauge mirrors it for reporting.
   private final AtomicLong closedUnreleasedBytes = new AtomicLong();
 
-  // Guarded by this: the chunks drawn and the lazily created arena.
+  // Every member byte handed out to spill units that have not closed yet, open or closed, and the
+  // grown members' part of it; the authorities for the units' caps. A unit's bytes leave them when
+  // the unit closes.
+  private final AtomicLong unitBytes = new AtomicLong();
+  private final AtomicLong unitGrownBytes = new AtomicLong();
+
+  // Guarded by this: the chunks drawn, the lazily created arena, and the open spill units.
   private final List<ArrowBuf> chunks = new ArrayList<>();
+  private final List<SpillUnit> units = new ArrayList<>();
   private Arena arena;
   private long chunkBytesReserved;
   private boolean leaked;
@@ -143,6 +169,72 @@ public final class ExecutionRegion {
       return RegionFallback.CAP;
     }
     return null;
+  }
+
+  /**
+   * The spill unit of {@code scope} for a member of {@code target} bytes, opened at the scope's
+   * first member, or {@code null} when the allocation must use an owner arena ({@link
+   * RegionFallback#SPILLABLE}): at or above the size threshold, when the member bytes handed out to
+   * units not yet closed would pass the unit cap, when {@code grown} (the replacement of a buffer
+   * that grew) and the grown member bytes handed out to those units would pass {@link
+   * #unitGrowthCapBytes()}, or when the scope has closed or its unit belongs to another region.
+   * Counted bytes leave the caps when their unit closes, or through {@link #unitAllocationFailed}.
+   */
+  SpillUnit unitFor(MemoryScope scope, long target, boolean grown) {
+    if (closed || target >= settings.sizeThresholdBytes()) {
+      return null;
+    }
+    if (unitBytes.addAndGet(target) > settings.unitCapBytes()) {
+      unitBytes.addAndGet(-target);
+      return null;
+    }
+    if (grown && unitGrownBytes.addAndGet(target) > unitGrowthCapBytes()) {
+      unitAllocationFailed(target, true);
+      return null;
+    }
+    SpillUnit unit = scope.spillUnit(this);
+    if (unit == null || unit.region() != this) {
+      unitAllocationFailed(target, grown);
+      return null;
+    }
+    return unit;
+  }
+
+  /**
+   * The most grown member bytes the open spill units may hold: a quarter of the unit cap. A
+   * replaced member pins its bytes until its unit closes, which takes room from the query's
+   * spillable state: under a tight limit, the more grown bytes the units hold, the more the query
+   * spills.
+   */
+  long unitGrowthCapBytes() {
+    return settings.unitCapBytes() / UNIT_GROWTH_CAP_SHARE;
+  }
+
+  /** Opens a spill unit for a scope; {@code null} once the region has closed. */
+  synchronized SpillUnit openUnit() {
+    if (closed) {
+      return null;
+    }
+    SpillUnit unit = new SpillUnit(this, governor);
+    units.add(unit);
+    return unit;
+  }
+
+  /** Called by a unit that closed: its member and grown member bytes leave the caps. */
+  void unitClosed(SpillUnit unit, long memberBytes, long grownBytes) {
+    unitBytes.addAndGet(-memberBytes);
+    unitGrownBytes.addAndGet(-grownBytes);
+    synchronized (this) {
+      units.remove(unit);
+    }
+  }
+
+  /** Returns the cap bytes {@link #unitFor} counted for an allocation that did not join a unit. */
+  void unitAllocationFailed(long target, boolean grown) {
+    unitBytes.addAndGet(-target);
+    if (grown) {
+      unitGrownBytes.addAndGet(-target);
+    }
   }
 
   /**
@@ -206,6 +298,9 @@ public final class ExecutionRegion {
     }
     closed = true;
     long open = openMemberBytes();
+    for (SpillUnit unit : List.copyOf(units)) {
+      open += unit.closeWithRegion();
+    }
     if (open != 0) {
       leaked = true;
       throw new IllegalStateException(

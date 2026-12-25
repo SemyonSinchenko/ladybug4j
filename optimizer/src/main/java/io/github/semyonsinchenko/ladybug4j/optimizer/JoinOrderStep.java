@@ -45,29 +45,160 @@ final class JoinOrderStep implements OptimizerPass {
   /** Whether plans are costed by batches and bytes ({@link BatchByteCostModel}). */
   private final boolean batchesAndBytes;
 
+  /**
+   * Whether native's costs credit semi-masked probe pipelines their masked share ({@link
+   * SemiMaskedNativeCostModel}); batches and bytes, which credit the same share, take precedence.
+   */
+  private final boolean semiMaskedShares;
+
+  /**
+   * Whether join-order estimates give {@code IS NOT NULL} and {@code <>} the shares of rows
+   * estimates ({@link NotNullAndInequalityShares}).
+   */
+  private final boolean predicateShares;
+
+  /**
+   * Whether join-order estimates give an extension from a single bound node the seed degree ({@link
+   * SeedDegreeEstimates}).
+   */
+  private final boolean seedDegrees;
+
+  /** Whether join-order estimates read degree moments ({@link DegreeMomentEstimates}). */
+  private final boolean degreeMoments;
+
+  /** Whether join-order estimates read sampled cycle counts ({@link ClosureSampleEstimates}). */
+  private final boolean cycleCounts;
+
   JoinOrderStep() {
-    this(false, false, false);
+    this(false, false, false, false, false, false, false, false);
   }
 
-  JoinOrderStep(boolean traceSubplans, boolean withholdAggregateKeys, boolean batchesAndBytes) {
+  JoinOrderStep(
+      boolean traceSubplans,
+      boolean withholdAggregateKeys,
+      boolean batchesAndBytes,
+      boolean semiMaskedShares,
+      boolean predicateShares,
+      boolean seedDegrees,
+      boolean degreeMoments,
+      boolean cycleCounts) {
     this.traceSubplans = traceSubplans;
     this.withholdAggregateKeys = withholdAggregateKeys;
     this.batchesAndBytes = batchesAndBytes;
+    this.semiMaskedShares = semiMaskedShares;
+    this.predicateShares = predicateShares;
+    this.seedDegrees = seedDegrees;
+    this.degreeMoments = degreeMoments;
+    this.cycleCounts = cycleCounts;
   }
 
   /** This step with the subplan trace on. */
   JoinOrderStep withSubplanTrace() {
-    return new JoinOrderStep(true, withholdAggregateKeys, batchesAndBytes);
+    return new JoinOrderStep(
+        true,
+        withholdAggregateKeys,
+        batchesAndBytes,
+        semiMaskedShares,
+        predicateShares,
+        seedDegrees,
+        degreeMoments,
+        cycleCounts);
   }
 
   /** This step withholding the keys {@link AggregateKeysByNodeId} replaces. */
   JoinOrderStep withheldAggregateKeys() {
-    return new JoinOrderStep(traceSubplans, true, batchesAndBytes);
+    return new JoinOrderStep(
+        traceSubplans,
+        true,
+        batchesAndBytes,
+        semiMaskedShares,
+        predicateShares,
+        seedDegrees,
+        degreeMoments,
+        cycleCounts);
   }
 
   /** This step costing plans by batches and bytes, for {@link BatchAndByteJoinCost}. */
   JoinOrderStep withBatchesAndBytes() {
-    return new JoinOrderStep(traceSubplans, withholdAggregateKeys, true);
+    return new JoinOrderStep(
+        traceSubplans,
+        withholdAggregateKeys,
+        true,
+        semiMaskedShares,
+        predicateShares,
+        seedDegrees,
+        degreeMoments,
+        cycleCounts);
+  }
+
+  /** This step crediting semi-masked probes in native's costs, for {@link SemiMaskedJoinCost}. */
+  JoinOrderStep withSemiMaskedShares() {
+    return new JoinOrderStep(
+        traceSubplans,
+        withholdAggregateKeys,
+        batchesAndBytes,
+        true,
+        predicateShares,
+        seedDegrees,
+        degreeMoments,
+        cycleCounts);
+  }
+
+  /**
+   * This step estimating null tests and inequalities by rows shares, for {@link
+   * NotNullAndInequalityShares}.
+   */
+  JoinOrderStep withPredicateShares() {
+    return new JoinOrderStep(
+        traceSubplans,
+        withholdAggregateKeys,
+        batchesAndBytes,
+        semiMaskedShares,
+        true,
+        seedDegrees,
+        degreeMoments,
+        cycleCounts);
+  }
+
+  /**
+   * This step estimating single-node extensions by seed degrees, for {@link SeedDegreeEstimates}.
+   */
+  JoinOrderStep withSeedDegrees() {
+    return new JoinOrderStep(
+        traceSubplans,
+        withholdAggregateKeys,
+        batchesAndBytes,
+        semiMaskedShares,
+        predicateShares,
+        true,
+        degreeMoments,
+        cycleCounts);
+  }
+
+  /** This step estimating with degree moments, for {@link DegreeMomentEstimates}. */
+  JoinOrderStep withDegreeMoments() {
+    return new JoinOrderStep(
+        traceSubplans,
+        withholdAggregateKeys,
+        batchesAndBytes,
+        semiMaskedShares,
+        predicateShares,
+        seedDegrees,
+        true,
+        cycleCounts);
+  }
+
+  /** This step estimating with sampled cycle counts, for {@link ClosureSampleEstimates}. */
+  JoinOrderStep withCycleCounts() {
+    return new JoinOrderStep(
+        traceSubplans,
+        withholdAggregateKeys,
+        batchesAndBytes,
+        semiMaskedShares,
+        predicateShares,
+        seedDegrees,
+        degreeMoments,
+        true);
   }
 
   @Override
@@ -92,10 +223,34 @@ final class JoinOrderStep implements OptimizerPass {
       return root;
     }
     CardinalityEstimator estimator = context.planningEstimator().get();
+    // The corrected estimator only costs candidates; correlated-domain rectification and every
+    // later estimate read the native one.
+    CardinalityEstimator costed =
+        predicateShares || seedDegrees || degreeMoments || cycleCounts
+            ? estimator.withCorrections(predicateShares, seedDegrees, degreeMoments, cycleCounts)
+            : estimator;
     JoinOrderCostModel model =
-        batchesAndBytes ? new BatchByteCostModel(estimator) : new NativeCostModel(estimator);
+        batchesAndBytes
+            ? new BatchByteCostModel(costed)
+            : semiMaskedShares
+                ? new SemiMaskedNativeCostModel(costed)
+                : new NativeCostModel(costed);
     if (batchesAndBytes) {
       context.reason("join order costed by estimated batches and bytes");
+    } else if (semiMaskedShares) {
+      context.reason("join order costed with semi-masked probe pipelines at their masked share");
+    }
+    if (predicateShares) {
+      context.reason("join-order estimates keep 0.9 for IS NOT NULL and 1 - 1/distinct for <>");
+    }
+    if (seedDegrees) {
+      context.reason("join-order estimates give single-node extensions the seed degree");
+    }
+    if (degreeMoments) {
+      context.reason("join-order estimates weight nodes reached through relationships by degree");
+    }
+    if (cycleCounts) {
+      context.reason("join-order estimates scale joins closing cycles by sampled cycle counts");
     }
     List<LogicalOperator> reference = Planner.referenceGraphPlans(context.statement());
     List<LogicalOperator> chosen = new ArrayList<>();

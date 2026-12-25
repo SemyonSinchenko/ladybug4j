@@ -87,6 +87,14 @@ public final class NodeGroupScanState {
    */
   int batchCapacity;
 
+  /**
+   * The rank slice of every window this scan keeps, {@code slice} of {@code sliceCount}: see {@link
+   * NodeTableScan#openRange(long, long, int, int)}. One slice of one keeps every row.
+   */
+  int slice;
+
+  int sliceCount = 1;
+
   /** The position scratch, grown once per morsel to hold {@code rows} positions. */
   int[] positionScratch(int rows) {
     positionScratch = HeapScratch.ensure(positionScratch, rows, batchCapacity);

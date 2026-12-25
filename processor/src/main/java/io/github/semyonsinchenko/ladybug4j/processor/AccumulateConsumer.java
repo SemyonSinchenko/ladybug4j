@@ -9,7 +9,7 @@ import java.util.List;
 
 /**
  * One accumulate worker's table as a spillable consumer: the open table the worker appends to, in a
- * spillable scope of its own, and the runs it sealed ({@link AccumulateRun}). Sealing turns the
+ * spill-unit scope of its own, and the runs it sealed ({@link AccumulateRun}). Sealing turns the
  * open table into a run and starts a new one, so a run holds whole tuples with their lists. {@link
  * #finishSink} seals the rest at the worker's combine and returns the worker's runs in append
  * order, which is the order its reader scans them in.
@@ -25,6 +25,9 @@ final class AccumulateConsumer extends SpillableConsumer implements AutoCloseabl
   private final MemoryScope parent;
   private final String scopeName;
   private final long initialRows;
+  // The rows a grant check covers (rowsPerCheck): initialRows when every buffer grows by its rows
+  // alone, else 0, so a table with string or nested columns measures at every block.
+  private final int rowsPerCheck;
   private final List<AccumulateRun> sealed = new ArrayList<>();
   private volatile Thread owner;
   private volatile long cachedOpenBytes;
@@ -50,6 +53,8 @@ final class AccumulateConsumer extends SpillableConsumer implements AutoCloseabl
     this.parent = parent;
     this.scopeName = "collector-" + operatorId + "-worker-" + workerIndex + "-run-";
     this.initialRows = initialRows;
+    this.rowsPerCheck =
+        FactorizedTable.growsByRows(home.shape, home.payloadLayouts) ? (int) initialRows : 0;
     this.owner = Thread.currentThread();
     home.owner = owner;
     startTable();
@@ -62,7 +67,8 @@ final class AccumulateConsumer extends SpillableConsumer implements AutoCloseabl
 
   private void startTable() {
     MemoryScope scope = parent.createChild(scopeName + sealed.size(), ScopeRole.SINK);
-    scope.markSpillable();
+    // A run spills or closes with its scope as a whole: one spill unit.
+    scope.markSpillUnit();
     try {
       open =
           FactorizedTable.create(
@@ -93,13 +99,14 @@ final class AccumulateConsumer extends SpillableConsumer implements AutoCloseabl
   }
 
   /**
-   * The rows of one block: a table's buffers hold at least that many rows from their first
-   * allocation, so any run of blocks adding that many rows in total doubles each buffer at most
-   * once.
+   * The rows of one block when every buffer grows by its rows alone: a table's buffers hold at
+   * least that many rows from their first allocation, so any run of blocks adding that many rows to
+   * each buffer in total doubles each buffer at most once. A string or nested column grows by its
+   * bytes, which the rows do not bound, so such a table measures at every block (0).
    */
   @Override
   protected int rowsPerCheck() {
-    return (int) initialRows;
+    return rowsPerCheck;
   }
 
   /**

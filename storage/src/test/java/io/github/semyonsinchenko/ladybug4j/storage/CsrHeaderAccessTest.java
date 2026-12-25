@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -343,5 +344,114 @@ class CsrHeaderAccessTest {
       }
       assertThrows(FormatException.class, () -> scan.degrees(-1, 5, out));
     }
+  }
+
+  /** The neighbor offsets a sparse expansion of {@code nodes} emits, in parent order. */
+  private long[] expandNeighbors(int[] nodes) {
+    long[] out = new long[(int) totalChildren(nodes)];
+    int filled = 0;
+    try (RelTableScanState scan =
+            opened
+                .table()
+                .scan(
+                    opened.file().acquireReadSnapshot(),
+                    RelDirection.FWD,
+                    List.of(0),
+                    null,
+                    null,
+                    governor,
+                    scope);
+        DataChunk boundChunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+        DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+      chunk.setVector(
+          0,
+          ValueVector.allocate(
+              VectorLayout.internalId(), chunk.capacity(), chunk.state(), governor, scope));
+      scan.init(bound(boundChunk, nodes));
+      int count;
+      while ((count = scan.next(chunk)) >= 0) {
+        for (int row = 0; row < count; row++) {
+          out[filled++] = chunk.vector(0).getId(row).offset();
+        }
+      }
+    }
+    assertEquals(out.length, filled);
+    return out;
+  }
+
+  private long totalChildren(int[] nodes) {
+    long children = 0;
+    for (int node : nodes) {
+      if (node < headerLengths.length) {
+        children += headerLengths[node];
+      }
+    }
+    return children;
+  }
+
+  private long[] referenceNeighbors(int[] nodes) {
+    long[] neighbors = ReferenceDecoder.values(opened.file(), group.chunks().get(0), 8, false);
+    long[] out = new long[(int) totalChildren(nodes)];
+    int filled = 0;
+    for (int node : nodes) {
+      if (node < headerLengths.length) {
+        for (long row = listStart(node); row < listStart(node) + headerLengths[node]; row++) {
+          out[filled++] = neighbors[(int) row];
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Sparse bound nodes across the header pages: node 0 and the nodes on each side of a page edge.
+   */
+  private int[] sparseNodesWithPageEdges() {
+    List<Integer> nodes = new java.util.ArrayList<>();
+    nodes.add(0);
+    for (int node = 1; node < headerOffsets.length; node++) {
+      boolean offsetEdge =
+          pageOf(group.offsetChunk(), node - 1, 8) != pageOf(group.offsetChunk(), node, 8);
+      boolean lengthEdge =
+          pageOf(group.lengthChunk(), node - 1, 8) != pageOf(group.lengthChunk(), node, 8);
+      if (offsetEdge || lengthEdge) {
+        nodes.add(node - 1);
+        nodes.add(node);
+      } else if (node % 11 == 0) {
+        nodes.add(node);
+      }
+    }
+    int[] out = nodes.stream().distinct().sorted().mapToInt(Integer::intValue).toArray();
+    return java.util.Arrays.copyOf(out, Math.min(out.length, Limits.DEFAULT_VECTOR_CAPACITY));
+  }
+
+  @Test
+  void sparseBoundBatchGathersHeadersWithOnePinPerPageRun() {
+    int[] nodes = sparseNodesWithPageEdges();
+    ScanMetrics.Snapshot metrics = expand(nodes, null);
+    int stored = 0;
+    for (int node : nodes) {
+      stored += node < headerOffsets.length ? 1 : 0;
+    }
+    // Node 0 has no start value to read.
+    assertEquals(3L * stored - 1 + totalChildren(nodes), metrics.valuesDecoded());
+    // One pin per run of positions in one page, not one per header value: far fewer pins than
+    // the 3 * stored a per-value read takes.
+    assertTrue(
+        metrics.pagePins() <= 4L * expectedPages(nodes, false),
+        "pins " + metrics.pagePins() + " for " + stored + " stored parents");
+    assertTrue(metrics.pagePins() < stored, "pins " + metrics.pagePins());
+  }
+
+  @Test
+  void sparseBoundBatchEmitsTheReferenceNeighborsAcrossPageEdges() {
+    int[] nodes = sparseNodesWithPageEdges();
+    assertArrayEquals(referenceNeighbors(nodes), expandNeighbors(nodes));
+  }
+
+  @Test
+  void sparseBoundBatchOfOneHeaderPageMatchesTheReference() {
+    int[] nodes = {0, 7, 14, 21, 28, 35};
+    assertArrayEquals(referenceNeighbors(nodes), expandNeighbors(nodes));
   }
 }

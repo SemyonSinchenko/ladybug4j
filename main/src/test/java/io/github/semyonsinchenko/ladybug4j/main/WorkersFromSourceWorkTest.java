@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryQueries;
@@ -139,13 +140,15 @@ class WorkersFromSourceWorkTest {
   }
 
   @Test
-  void aScanWithAPredicateIsNotSlicedAndRunsAWorkerPerRange() {
-    // The predicate keeps about three quarters of the persons, and a worker's sampling stops
-    // applying it from its second batch on: slices cut by rank would see different selections.
-    // Each slice would also decode the range again for rows the predicate drops.
+  void aScanWithASampledPredicateIsNotSlicedAndRunsAWorkerPerRange() {
+    // The predicate keeps about three quarters of the persons and stays sampled (the scan decodes
+    // another column): a worker's sampling stops applying it from its second batch on, so what
+    // sliced scans emitted would depend on scheduling.
     String query =
         "MATCH (a:Person)-[:knows]->(b:Person) WHERE a.ID >= 1000060 "
             + "RETURN a.ID, a.firstName, b.ID";
+    String explain = InMemoryQueries.map(STORAGE, InMemoryStatistics.of(STORAGE), query).explain();
+    assertTrue(explain.contains("scanPredicates=["), explain);
     Sliced parallel =
         run(query, "ScanNodeTable", ExecutionOptions.withThreads(THREADS), 1_280, true);
     Sliced serial = run(query, "ScanNodeTable", ExecutionOptions.withThreads(1), 1_280, true);
@@ -153,6 +156,57 @@ class WorkersFromSourceWorkTest {
     assertEquals(List.of(1), parallel.run().workers(), "no more workers than morsels");
     assertTrue(serial.run().rows() > 0, "rows");
     assertEquals(serial.sortedRows(), parallel.sortedRows());
+  }
+
+  @Test
+  void aScanWithAnOwnedPredicateFiltersEachRowInOneSliceOnly() {
+    // `a.ID <> x` reads the only column the scan decodes, so the scan owns it and applies it to
+    // every batch. Each slice evaluates it at its own rows only: the rows dropped by the predicate
+    // are the same with one worker and with sliced ranges.
+    String query =
+        "MATCH (a:Person)-[:knows]->(b:Person) WHERE a.ID <> 1000007 AND a.ID <> 1000100 "
+            + "RETURN a.ID, b.ID";
+    String explain = InMemoryQueries.map(STORAGE, InMemoryStatistics.of(STORAGE), query).explain();
+    assertTrue(
+        explain.contains("predicates=[AND(NOT_EQUALS(a.ID")
+            || explain.contains("predicates=[NOT_EQUALS(a.ID"),
+        explain);
+    assertFalse(explain.contains("scanPredicates="), explain);
+    QueryProfile serialProfile = profile(query, 1);
+    Sliced serial = run(query, "ScanNodeTable", ExecutionOptions.withThreads(1), 1_280, true);
+    for (int threads : new int[] {3, 8}) {
+      Sliced parallel =
+          run(query, "ScanNodeTable", ExecutionOptions.withThreads(threads), 1_280, true);
+      assertTrue(parallel.morsels().getFirst() > 1, parallel.morsels() + " morsels");
+      assertEquals(serial.sortedRows(), parallel.sortedRows(), threads + " threads");
+      assertEquals(
+          droppedByPredicates(serialProfile, query),
+          droppedByPredicates(profile(query, threads), query),
+          threads + " threads: rows dropped by the owned predicate");
+    }
+  }
+
+  private static QueryProfile profile(String query, int threads) {
+    PhysicalPlan plan = InMemoryQueries.map(STORAGE, InMemoryStatistics.of(STORAGE), query);
+    QueryProfile[] profile = new QueryProfile[1];
+    InMemoryQueries.execute(
+        STORAGE,
+        plan,
+        ExecutionOptions.withThreads(threads).withRowsPerWorker(1_280),
+        run -> profile[0] = run);
+    return profile[0];
+  }
+
+  private static long droppedByPredicates(QueryProfile profile, String query) {
+    PhysicalPlan plan = InMemoryQueries.map(STORAGE, InMemoryStatistics.of(STORAGE), query);
+    long dropped = 0;
+    for (Pipeline pipeline : plan.pipelines()) {
+      if (pipeline.source().getClass().getSimpleName().equals("ScanNodeTable")) {
+        dropped += profile.get(QueryProfile.Metric.PREDICATE_ROWS_DROPPED, pipeline.source().id());
+      }
+    }
+    assertTrue(dropped > 0, "the predicate dropped rows");
+    return dropped;
   }
 
   @Test

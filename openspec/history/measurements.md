@@ -2807,3 +2807,13 @@ Scope: AWS c7i.4xlarge (Xeon 8488C), C1E and C6 disabled, Temurin 25, interprete
 | head / native, 8 workers | 0.30 | 1.29 | 0.32 | 1.88 | 0.21 | 0.02 | 1.44 | 1.93 | 0.20 | 0.43 |
 
 LDBC SF1 regression (30 queries), head / base on host B: geomean 0.957 at 1 worker and 0.979 at 8, single queries 0.76-1.06 (q15 0.76 and q22 0.78 at 1 worker; q01 1.06 at 8 workers, a 0.2 ms query). Temporal medium c02/c05 at 1 worker, head / base on host C: 0.98, 1.02, controls 1.04 and 1.04; a same-session attribution with each change's switch off (102, 103, 104, 105, 106, 108, 110, 116) moved no query beyond the head noise twin (0.93-1.04), so no change of the series is charged with a temporal cost. LDBC-shaped SF1 head / native at 8 workers: bi04 0.74, ic05 0.42, ic09 0.08, ic13 0.58.
+
+### 117 — bidirectional shortest search (2026-12-24)
+Scope: AWS c7i.4xlarge host A, C1E/C6 off, interpreted, warm, head session `head-117-131` two rounds against base `base-117-131` same host; LDBC-shaped SF1 ic13, two rounds, one fork per round.
+
+| workers | bidirectional | one-sided (switch) | ratio |
+|---|---|---|---|
+| 1 | 0.27 ms | 2.41 ms | 0.11 |
+| 8 | 0.29 ms | 2.43 ms | 0.12 |
+
+List entries per execution (exact): 21,518 one-sided, 330 bidirectional.

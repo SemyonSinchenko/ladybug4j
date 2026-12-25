@@ -7,8 +7,10 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.ScanNodeTableType;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskPosition;
+import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -22,10 +24,15 @@ import java.util.List;
  * worker. The accumulate is a counted copy of the first hop's rows only.
  *
  * <p>Looked through on the way down from an extension to its seed: filters, projections and node
- * label filters; the seed is a primary-key scan of one table. The rule leaves alone any subtree a
- * join's semi masks may target (the probe side of a join whose maskers sit on its build, and the
- * reverse), since the accumulate would move the masked scan into an earlier pipeline. Placed before
- * {@code FactorizationRewriter}, which flattens the neighbour's group below the accumulate.
+ * label filters; the seed is a primary-key scan of one table. In a subtree a join's semi masks may
+ * target (the probe side of a join whose maskers sit on its build, and the reverse; LDBC-shaped
+ * ic12, whose tag-class mask targets the fifth hop), the cut is still made unless a masker of the
+ * plan could target the first hop itself: the seed, a primary-key scan, is never a target, so every
+ * target stays above the cut, in the pipeline that scans the spread rows, which the physical mapper
+ * schedules after the masker's pipeline as before. A first hop that a mask could target keeps the
+ * plan, since the accumulate would move that target into an earlier pipeline. Placed after {@code
+ * HashJoinSipOptimizer}, whose maskers it reads, and before {@code FactorizationRewriter}, which
+ * flattens the neighbour's group below the accumulate.
  */
 final class SpreadFanOut implements OptimizerRule {
 
@@ -41,25 +48,52 @@ final class SpreadFanOut implements OptimizerRule {
 
   @Override
   public LogicalOperator apply(LogicalOperator root, RuleContext context) {
-    return visit(root, false, false, context);
+    List<SemiMasker> maskers = new ArrayList<>();
+    collectMaskers(root, maskers);
+    return visit(root, false, false, maskers, context);
+  }
+
+  private static void collectMaskers(LogicalOperator operator, List<SemiMasker> out) {
+    if (operator instanceof SemiMasker masker) {
+      out.add(masker);
+    }
+    for (LogicalOperator child : operator.children()) {
+      collectMaskers(child, out);
+    }
+  }
+
+  /** Whether a semi masker of the plan could filter {@code extend}'s neighbours. */
+  private static boolean maskable(Extend extend, List<SemiMasker> maskers) {
+    for (SemiMasker masker : maskers) {
+      if (SemiMaskTargets.isTarget(extend, masker)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
    * {@code operator} rewritten; {@code extendsAbove} is whether an extension of the same pipeline
-   * lies above it, and {@code masked} whether a semi mask may target a scan below it.
+   * lies above it, {@code masked} whether a semi mask may target an operator below it, and {@code
+   * maskers} every semi masker of the plan.
    */
   private static LogicalOperator visit(
-      LogicalOperator operator, boolean extendsAbove, boolean masked, RuleContext context) {
+      LogicalOperator operator,
+      boolean extendsAbove,
+      boolean masked,
+      List<SemiMasker> maskers,
+      RuleContext context) {
     if (operator instanceof Extend extend) {
-      if (extendsAbove && !masked && seed(extend.child())) {
+      if (extendsAbove && seed(extend.child()) && !(masked && maskable(extend, maskers))) {
         context.reason(
             Describe.operator(extend)
                 + ": spread the fan-out of a one-row seed across workers below a further"
-                + " extension");
+                + " extension"
+                + (masked ? "; the semi masks of this side keep their targets above the cut" : ""));
         List<BoundExpression> flat = List.of(extend.nbrNode().internalId());
         return Accumulate.spreading(flat, extend);
       }
-      return extend.withChildren(List.of(visit(extend.child(), true, masked, context)));
+      return extend.withChildren(List.of(visit(extend.child(), true, masked, maskers, context)));
     }
     if (operator instanceof HashJoin join) {
       SemiMaskPosition position = join.sipInfo().position();
@@ -69,17 +103,28 @@ final class SpreadFanOut implements OptimizerRule {
                   join.probe(),
                   extendsAbove,
                   masked || position == SemiMaskPosition.ON_BUILD,
+                  maskers,
                   context),
               visit(
-                  join.build(), false, masked || position == SemiMaskPosition.ON_PROBE, context)));
+                  join.build(),
+                  false,
+                  masked || position == SemiMaskPosition.ON_PROBE,
+                  maskers,
+                  context)));
     }
     if (operator instanceof Intersect intersect) {
       SemiMaskPosition position = intersect.sipInfo().position();
       List<LogicalOperator> children = new ArrayList<>();
       children.add(
-          visit(intersect.probe(), true, masked || position == SemiMaskPosition.ON_BUILD, context));
+          visit(
+              intersect.probe(),
+              true,
+              masked || position == SemiMaskPosition.ON_BUILD,
+              maskers,
+              context));
       for (LogicalOperator build : intersect.builds()) {
-        children.add(visit(build, false, masked || position == SemiMaskPosition.ON_PROBE, context));
+        children.add(
+            visit(build, false, masked || position == SemiMaskPosition.ON_PROBE, maskers, context));
       }
       return intersect.withChildren(children);
     }
@@ -87,12 +132,12 @@ final class SpreadFanOut implements OptimizerRule {
         || operator instanceof LogicalOperator.Projection
         || operator instanceof LogicalOperator.NodeLabelFilter) {
       return operator.withChildren(
-          List.of(visit(operator.children().getFirst(), extendsAbove, masked, context)));
+          List.of(visit(operator.children().getFirst(), extendsAbove, masked, maskers, context)));
     }
     // Every other operator ends its child's pipeline or is not looked through.
     List<LogicalOperator> children = new ArrayList<>();
     for (LogicalOperator child : operator.children()) {
-      children.add(visit(child, false, masked, context));
+      children.add(visit(child, false, masked, maskers, context));
     }
     return operator.withChildren(children);
   }

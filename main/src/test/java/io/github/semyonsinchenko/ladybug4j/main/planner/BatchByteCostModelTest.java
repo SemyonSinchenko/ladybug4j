@@ -22,7 +22,9 @@ import io.github.semyonsinchenko.ladybug4j.planner.JoinOrderEnumerator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.RecursiveExtend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
@@ -80,6 +82,17 @@ class BatchByteCostModelTest {
     return null;
   }
 
+  /** The plan of {@code encoded} among the canonical enumeration of {@code statement}. */
+  static LogicalOperator enumerated(BoundStatement statement, String encoded) {
+    for (LogicalOperator plan :
+        JoinOrderEnumerator.enumerate(statement, new CanonicalRetention()).getFirst().plans()) {
+      if (new LogicalPlan(plan, statement.statementResult()).encodeJoin().equals(encoded)) {
+        return plan;
+      }
+    }
+    throw new AssertionError("the enumerator offers no " + encoded);
+  }
+
   private static double childNanos(BatchByteCostModel model, LogicalOperator operator) {
     double total = 0;
     for (LogicalOperator child : operator.children()) {
@@ -129,15 +142,9 @@ class BatchByteCostModelTest {
         PlannerFixtures.bind(
             "MATCH (c:Comment)-[:commentHasCreator]->(p:Person)-[:knows]->(q:Person)"
                 + "<-[:postHasCreator]-(m:Post) WHERE p.firstName = \"A\" RETURN count(*)");
-    String masked = "HJ(p._ID){HJ(q._ID){E(q)E(c)S(p)}{E(m)S(q)}}{Filter()S(p)}";
-    HashJoin join = null;
-    for (LogicalOperator plan :
-        JoinOrderEnumerator.enumerate(statement, new CanonicalRetention()).getFirst().plans()) {
-      if (new LogicalPlan(plan, statement.statementResult()).encodeJoin().equals(masked)) {
-        join = (HashJoin) plan;
-      }
-    }
-    assertTrue(join != null, "the enumerator offers " + masked);
+    HashJoin join =
+        (HashJoin)
+            enumerated(statement, "HJ(p._ID){HJ(q._ID){E(q)E(c)S(p)}{E(m)S(q)}}{Filter()S(p)}");
     BatchByteCostModel model = new BatchByteCostModel(planning(statement));
     // The filtered build keeps 1000 / 40 = 25 persons; the probe pipeline scans persons, so a
     // semi mask keeps 25 / 1000 of it. Its key, vector and match tuples are 5000, 5000 and 125
@@ -145,10 +152,124 @@ class BatchByteCostModelTest {
     double share = 25 / 1000.0;
     double probe = 423 * (share * 5000) + 41 * (share * 5000 + 125 + 125 * 3);
     double build = 2.5 * 25 * (48 + 16 + 24);
+    // The inner join's build E(m)S(q) runs in a pipeline of its own: its subtree and its table,
+    // 1000 persons of 48 bytes of overhead, a 16-byte key and m's 16-byte ID, keep their full
+    // cost; the inner join's probe part and its probe side are in the masked pipeline.
+    HashJoin inner = (HashJoin) join.probe();
+    double innerBuild = 2.5 * 1000 * (48 + 16 + 16);
+    double innerProbePart =
+        model.nanos(inner) - innerBuild - model.nanos(inner.build()) - model.nanos(inner.probe());
     assertEquals(
-        probe + build + model.nanos(join.build()) + share * model.nanos(join.probe()),
+        probe
+            + build
+            + model.nanos(join.build())
+            + share * (innerProbePart + model.nanos(inner.probe()))
+            + innerBuild
+            + model.nanos(inner.build()),
         model.nanos(join),
         1e-6);
+  }
+
+  @Test
+  void aSemiMaskKeepsTheBuildsInsideItsProbePipelineWhole() {
+    // q12's shape: the Berlin build masks the place scan of the probe pipeline; the comment build
+    // of the join inside that pipeline is read whole whatever the mask keeps.
+    BoundStatement statement = PlannerFixtures.bind(PlannerFixtures.benchmarkQuery(12));
+    HashJoin join =
+        (HashJoin)
+            enumerated(
+                statement,
+                "HJ(l._ID){HJ(p._ID){E(p)S(l)}{HJ(c._ID){E(c)S(p)}{Filter()S(c)}}}{Filter()S(l)}");
+    BatchByteCostModel model = new BatchByteCostModel(planning(statement));
+    HashJoin inner = (HashJoin) join.probe();
+    assertTrue(
+        model.nanos(join) > model.nanos(inner.build()),
+        model.nanos(join) + " against the inner build " + model.nanos(inner.build()));
+  }
+
+  @Test
+  void theHashJoinGateCreditsTheSemiMaskLikeTheJoinedPlan() {
+    BoundStatement statement = PlannerFixtures.bind(PlannerFixtures.benchmarkQuery(12));
+    HashJoin join =
+        (HashJoin) enumerated(statement, "HJ(c._ID){Filter()S(c)}{E(c)E(p)Filter()S(l)}");
+    BatchByteCostModel model = new BatchByteCostModel(planning(statement));
+    LogicalOperator probe = join.probe();
+    while (probe instanceof Flatten f) {
+      probe = f.child();
+    }
+    assertEquals(
+        model.cost(join), model.hashJoinCandidateCost(probe, join.build(), join.joinNodeIds()));
+  }
+
+  /** A shortest path between two persons that each keep one row (1,000 distinct first names). */
+  static final String SINGLE_PAIR_SHORTEST =
+      "MATCH (a:Person), (b:Person) WHERE a.firstName = \"A\" AND b.firstName = \"B\""
+          + " MATCH p = (a)-[:knows* SHORTEST 1..10]-(b) RETURN length(p)";
+
+  static PlannerStatistics singlePairStatistics() {
+    return new StatisticsBuilder()
+        .node("Person", 1000, "firstName", 1000, "gender", 2)
+        .rel("knows", 5000, 900, 40, 800, 30)
+        .build();
+  }
+
+  @Test
+  void aMaskedRecursiveOutputCostsTheBuildShareAboveTheSearch() {
+    BoundStatement statement = PlannerFixtures.bind(SINGLE_PAIR_SHORTEST);
+    CardinalityEstimator estimator =
+        CardinalityEstimator.of(statement, singlePairStatistics(), Mode.PLANNING);
+    BatchByteCostModel model = new BatchByteCostModel(estimator);
+    HashJoin join =
+        (HashJoin) enumerated(statement, "HJ(b._ID){HJ(a._ID){}{Filter()S(a)}}{Filter()S(b)}");
+    // The search from a's one person emits 10,000 paths: one search batch and 31 ns per path,
+    // plus a's one-entry table (48 bytes of overhead, a 16-byte key and a.firstName as 24 bytes).
+    double search = 605 + 31 * 10_000 + 2.5 * (48 + 16 + 24);
+    assertEquals(search, model.nanos(join.probe()), 1e-6);
+    // b's one person masks the search's output node to 1 / 1000 of the persons: the probe above
+    // the search reads 10 key vectors instead of 10,000 and emits its 10 matches with b.firstName
+    // (24 bytes, three copies of eight per match); the search itself stays whole.
+    double probe = 423 * 10 + 41 * (10 + 10 + 10 * 3);
+    double build = 2.5 * (48 + 16 + 24);
+    assertEquals(search + probe + build + model.nanos(join.build()), model.nanos(join), 1e-6);
+    // Joining b after the search instead stores its 10,000 paths and costs more.
+    assertTrue(
+        model.cost(join)
+            < model.cost(
+                enumerated(statement, "HJ(b._ID){Filter()S(b)}{HJ(a._ID){}{Filter()S(a)}}")));
+  }
+
+  @Test
+  void aWalksOutputMaskIsNotCredited() {
+    // The same pair over a plain walk: the probe above the walk pays for every emitted walk, as
+    // without a mask.
+    BoundStatement statement =
+        PlannerFixtures.bind(
+            "MATCH (a:Person), (b:Person) WHERE a.firstName = \"A\" AND b.firstName = \"B\""
+                + " MATCH (a)-[:knows*1..2]-(b) RETURN count(*)");
+    CardinalityEstimator estimator =
+        CardinalityEstimator.of(statement, singlePairStatistics(), Mode.PLANNING);
+    BatchByteCostModel model = new BatchByteCostModel(estimator);
+    HashJoin join =
+        (HashJoin) enumerated(statement, "HJ(b._ID){HJ(a._ID){}{Filter()S(a)}}{Filter()S(b)}");
+    double walks = estimator.rows(join.probe());
+    double matches = estimator.rows(join);
+    double probe = 423 * walks + 41 * (walks + matches + matches * 3);
+    double build = 2.5 * (48 + 16 + 24);
+    assertEquals(
+        model.nanos(join.probe()) + probe + build + model.nanos(join.build()),
+        model.nanos(join),
+        1e-6);
+  }
+
+  @Test
+  void theProfileKeepsTheOutputMaskOfASinglePairShortestPath() {
+    BoundStatement statement = PlannerFixtures.bind(SINGLE_PAIR_SHORTEST);
+    OptimizedPlan ruled =
+        Optimizer.optimize(
+            statement, Optional.of(singlePairStatistics()), TestStatistics.SNAPSHOT, RULE);
+    assertEquals("HJ(b._ID){HJ(a._ID){}{Filter()S(a)}}{Filter()S(b)}", ruled.plan().encodeJoin());
+    RecursiveExtend extend = first(ruled.plan().root(), RecursiveExtend.class);
+    assertTrue(extend.inputNodeMasked() && extend.outputNodeMasked(), extend.toString());
   }
 
   @Test
@@ -191,7 +312,9 @@ class BatchByteCostModelTest {
             "MATCH (p:Person)-[:knows]->(q:Person)-[:knows]->(r:Person)"
                 + " WHERE p.age <> 3 RETURN r.id, count(*)",
             "MATCH (p:Person)-[:knows]->(q:Person)-[:hasInterest]->(t:Tag)"
-                + " WHERE p.id = 5 RETURN t.id, count(*)")) {
+                + " WHERE p.id = 5 RETURN t.id, count(*)",
+            "MATCH (a:Person), (b:Person) WHERE a.id = 3 AND b.id = 250"
+                + " MATCH p = (a)-[:knows* SHORTEST 1..10]-(b) RETURN length(p)")) {
       List<List<Object>> expected = rows(storage, statistics, query, PassSequence.nativeOrder());
       assertNotEquals(List.of(), expected, query);
       assertEquals(expected, rows(storage, statistics, query, RULE), query);
@@ -218,7 +341,7 @@ class BatchByteCostModelTest {
    * 400 persons of age {@code p % 7}; person {@code p} knows {@code p + 1}, {@code p + 3} and
    * {@code 2p mod 400}; person {@code p} is interested in tags {@code p % 30} and {@code p % 11}.
    */
-  private static InMemoryStorage storage() {
+  static InMemoryStorage storage() {
     TestCatalog schema =
         new TestCatalog()
             .node(

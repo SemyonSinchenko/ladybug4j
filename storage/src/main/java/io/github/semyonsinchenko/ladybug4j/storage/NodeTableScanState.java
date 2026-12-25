@@ -115,16 +115,20 @@ public final class NodeTableScanState implements NodeTableScan {
    * ({@value NativeFormat#CHUNKED_NODE_GROUP_CAPACITY} rows) and the end is either aligned or the
    * end of its node group. {@link #next} then emits only that range, with the same batch windows as
    * the sequential scan. Frames, scratch, and opened columns are kept, so reopening allocates
-   * nothing. Bounds are checked here, before any page access.
+   * nothing. Each window keeps rank slice {@code slice} of {@code sliceCount} of its visible,
+   * semi-masked rows (see {@link NodeTableScan#openRange(long, long, int, int)}). Bounds are
+   * checked here, before any page access.
    *
    * @throws IllegalStateException if the scan state is closed
    * @throws IllegalArgumentException for an empty, out-of-table, misaligned, or group-crossing
-   *     range
+   *     range, or a slice outside {@code [0, sliceCount)}
    */
-  public void openRange(long startOffset, long endOffset) {
+  @Override
+  public void openRange(long startOffset, long endOffset, int slice, int sliceCount) {
     if (closed) {
       throw new IllegalStateException(table.tableName() + ": node scan state is closed");
     }
+    NodeTableScan.checkSlice(table.tableName(), slice, sliceCount);
     long rows = table.cardinality();
     if (startOffset < 0 || endOffset <= startOffset || endOffset > rows) {
       throw new IllegalArgumentException(
@@ -176,6 +180,8 @@ public final class NodeTableScanState implements NodeTableScan {
     lastGroupEndRow = endOffset - groupStart;
     groupState.nextRowToScan = startOffset - groupStart;
     groupState.chunkedGroupIdx = -1;
+    groupState.slice = slice;
+    groupState.sliceCount = sliceCount;
   }
 
   /** Positions the scan at the whole table: the sequential scan. */
@@ -185,6 +191,8 @@ public final class NodeTableScanState implements NodeTableScan {
     lastGroupEndRow = Long.MAX_VALUE;
     groupState.nextRowToScan = 0;
     groupState.chunkedGroupIdx = -1;
+    groupState.slice = 0;
+    groupState.sliceCount = 1;
   }
 
   /**

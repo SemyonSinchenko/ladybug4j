@@ -38,7 +38,45 @@ public interface NodeTableScan extends AutoCloseable {
    * @throws IllegalArgumentException for an empty, out-of-table, misaligned, or group-crossing
    *     range
    */
-  void openRange(long startOffset, long endOffset);
+  default void openRange(long startOffset, long endOffset) {
+    openRange(startOffset, endOffset, 0, 1);
+  }
+
+  /**
+   * Positions the scan at the offset range {@code [startOffset, endOffset)} as {@link
+   * #openRange(long, long)} does, and keeps rank slice {@code slice} of {@code sliceCount} of it:
+   * of every batch window, only the rows of rank {@code [r*slice/sliceCount,
+   * r*(slice+1)/sliceCount)} among the window's {@code r} visible, semi-masked rows. The ranks are
+   * taken before zone maps, scan predicates, or any decode, from the snapshot's visibility and the
+   * semi mask alone, so the slices of one range partition its rows whatever predicates each worker
+   * applies, and each slice decodes and filters its own rows only.
+   *
+   * @throws IllegalStateException if the scan is closed
+   * @throws IllegalArgumentException for an empty, out-of-table, misaligned, or group-crossing
+   *     range, or a slice outside {@code [0, sliceCount)}
+   */
+  void openRange(long startOffset, long endOffset, int slice, int sliceCount);
+
+  /**
+   * Keeps rank slice {@code slice} of {@code sliceCount} of {@code positions[0, count)} in place at
+   * its front and returns its length.
+   */
+  static int keepRankSlice(int[] positions, int count, int slice, int sliceCount) {
+    int from = (int) ((long) count * slice / sliceCount);
+    int to = (int) ((long) count * (slice + 1) / sliceCount);
+    if (from > 0 && to > from) {
+      System.arraycopy(positions, from, positions, 0, to - from);
+    }
+    return to - from;
+  }
+
+  /** Rejects a slice outside {@code [0, sliceCount)}. */
+  static void checkSlice(String tableName, int slice, int sliceCount) {
+    if (sliceCount < 1 || slice < 0 || slice >= sliceCount) {
+      throw new IllegalArgumentException(
+          tableName + ": rank slice " + slice + " of " + sliceCount + " is outside the range");
+    }
+  }
 
   /**
    * Fills {@code output} with the next batch of the opened range and returns whether one was

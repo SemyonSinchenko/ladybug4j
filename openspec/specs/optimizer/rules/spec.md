@@ -409,7 +409,7 @@ An optimizer rule SHALL have a unique name, a placement and a rewrite from plan 
 
 #### Scenario: Built-in rules are listed
 - **WHEN** the built-in rules are listed
-- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, each with its placement; `WeightedRecursiveWalks` and `TopKBoundaryFlatten` are on by default and the others off; and no pass of the default sequence appears in it
+- **THEN** the list is `TimeRespectingOrderedSteps`, then `GeneratedTopK`, then `AggregateKeysByNodeId`, then `CountExtendTrees`, then `AdaptiveConjunctOrder`, then `BatchFlatMatches`, then `DistinctRecursiveWalks`, then `WeightedRecursiveWalks`, then `DegreeCounts`, then `TopKBoundaryFlatten`, then `SpreadFanOut`, then `BatchAndByteJoinCost`, then `SemiMaskedJoinCost`, then `NotNullAndInequalityShares`, then `SeedDegreeEstimates`, then `DegreeMomentEstimates`, then `ClosureSampleEstimates`, each with its placement; `WeightedRecursiveWalks` and `TopKBoundaryFlatten` are on by default and the others off; and no pass of the default sequence appears in it
 
 #### Scenario: A rule cannot reach storage
 - **WHEN** the rule context type is inspected by the architecture test
@@ -494,7 +494,7 @@ When every key the rule replaces is its node's primary key, the aggregates SHALL
 - **THEN** the reason line says the rule read the primary keys, and the rows equal those without the rule
 
 ### Requirement: Count extend trees rule
-The built-in opt-in rule `CountExtendTrees`, placed before `ForeignJoinPushDownOptimizer`, SHALL rewrite a keyless non-distinct `COUNT(*)` over the extend-chain inputs of `CountRelTableOptimizer` and left joins of one-relationship `OPTIONAL MATCH`es, whose single-label one-direction extensions form a tree with a node of three or more extensions, into a `COUNT_EXTEND_CHAIN` of tree hops rooted at the first node with the most. The trace SHALL name the tree or the declining condition.
+The built-in opt-in rule `CountExtendTrees`, placed before `ForeignJoinPushDownOptimizer`, SHALL rewrite a keyless non-distinct `COUNT(*)` over the extend-chain inputs of `CountRelTableOptimizer` and left joins of one-relationship `OPTIONAL MATCH`es, whose single-label one-direction extensions form a tree with a node of three or more extensions, into a `COUNT_EXTEND_CHAIN` of tree hops rooted at the first node with the most, or at another node as the requirement "Count-chain rewrites read stored directions only" states. The trace SHALL name the tree or the declining condition.
 
 #### Scenario: Chains and filtered trees are left alone
 - **WHEN** a linear chain, a tree with a filter, or a tree counted per key runs with the rule enabled
@@ -621,7 +621,7 @@ The built-in rule `TopKBoundaryFlatten`, on by default, placed after `TimeRespec
 - **THEN** no flatten shows `topKBoundary` and the rows equal the default sequence's
 
 ### Requirement: Spread fan-out rule
-The built-in opt-in rule `SpreadFanOut`, placed before `FactorizationRewriter`, SHALL wrap an extension in a regular accumulate with the spread-rows flag, with the extension's neighbour ID as its flat expression, when the extension's child reaches, through filters, projections and node label filters only, a primary-key scan of one node table, and another extension or an intersection lies above it in the same pipeline, reached through filters, projections, node label filters, extensions and the probe side of hash joins and intersections. The rule SHALL leave alone every extension inside a subtree whose scans a join's semi masks may target: the probe side of a join or intersection whose semi maskers sit on its build side, and the build side of one whose maskers sit on its probe side. Every other operator between the two extensions SHALL stop the look, and a primary-key seed whose first extension nothing extends further SHALL stay unwrapped.
+The built-in opt-in rule `SpreadFanOut`, placed before `FactorizationRewriter`, SHALL wrap an extension in a regular accumulate with the spread-rows flag, with the extension's neighbour ID as its flat expression, when the extension's child reaches, through filters, projections and node label filters only, a primary-key scan of one node table, and another extension or an intersection lies above it in the same pipeline, reached through filters, projections, node label filters, extensions and the probe side of hash joins and intersections. Inside a subtree a join's semi masks may target (the probe side of a join or intersection whose semi maskers sit on its build side, and the build side of one whose maskers sit on its probe side), the rule SHALL wrap the extension only when no semi masker of the plan could target the extension itself (its neighbour is the masker's key and its relationship one the masker names), so every mask keeps its targets above the cut, in the pipeline that scans the spread rows, scheduled after the masker's pipeline. Every other operator between the two extensions SHALL stop the look, and a primary-key seed whose first extension nothing extends further SHALL stay unwrapped.
 
 #### Scenario: One seed fanning out through several extensions
 - **WHEN** the comments of the friends of one person, found by its primary key in the pattern or by an equality on its key in `WHERE`, are returned as rows, counted per friend under `ORDER BY ... LIMIT`, or extended once more and aggregated, with the rule enabled at 1, 2, 3 and 4 workers
@@ -634,6 +634,14 @@ The built-in opt-in rule `SpreadFanOut`, placed before `FactorizationRewriter`, 
 #### Scenario: The cut lands above the first hop
 - **WHEN** the comments of one person's friends are counted per friend with the rule enabled
 - **THEN** the pipeline of the accumulate's collector holds the primary-key scan and the first extension, the neighbour's group flat in its own chunk, and the second extension reads the spread rows in another pipeline
+
+#### Scenario: A chain whose later hop a mask targets is spread
+- **WHEN** the LDBC-shaped ic12 pattern (one person's friends, their comments, the replied posts, their tags and the tags' classes, filtered on the class name) is run over an in-memory graph with the rule enabled at 1, 3 and 8 workers, returning counts per friend under `ORDER BY ... LIMIT`, plain rows, or counts
+- **THEN** the explain output shows one accumulated-table scan with `spread rows`; the class name's semi mask still targets the extension to the tag class, which reads the spread rows in a pipeline that depends on the masker's pipeline; and the rows equal the default sequence's, in the same order where the query orders them
+
+#### Scenario: A first hop a mask could target stays unwrapped
+- **WHEN** one person's friends' comments are counted with `WHERE f.id = 152`, or per friend joined to one comment's creator, so that a semi mask on the friend targets the first extension, with the rule enabled at 1, 3 and 8 workers
+- **THEN** no scan is shown with `spread rows`, the first extension keeps its mask, and the rows equal the default sequence's
 
 #### Scenario: Other seeds and single hops stay unwrapped
 - **WHEN** the seed is filtered on a property that is not its primary key, or nothing extends the first hop's neighbour
@@ -701,7 +709,7 @@ A keyless `COUNT(*)` over a linear chain that `COUNT_EXTEND_CHAIN` accepts, filt
 - **THEN** no build is shown as `weighted` and the rows equal the default sequence's
 
 ### Requirement: Batch and byte join cost rule
-The built-in opt-in rule `BatchAndByteJoinCost`, placed before `JoinOrder` and off by default, SHALL make the join-order step cost every candidate plan, the hash-join candidate gate and the primary-key lookup-join candidate by estimated nanoseconds instead of native's sum of cardinalities, and SHALL change no plan itself. The estimate SHALL be the sum over extensions, hash joins, intersections, cross products and lookup joins of per-batch, per-row and per-byte terms (extension 605 ns per batch and 31 ns per neighbour read and per neighbour emitted, three bound tuples per batch below two neighbours each, two below eight, one otherwise, plus one batch per 2,048 neighbours; probe or intersection 423 ns per batch and 41 ns per key, per match and per eight payload bytes; build 2.5 ns per byte of an entry of 48 bytes, 16 per key and the payload widths, 24 for a variable-width value), over row estimates in which every extension multiplies its rate, a recursive extension keeps the planning estimate, `IS NOT NULL` keeps 0.9 and `<>` keeps one minus one over the distinct count. Below an inner join whose build the semi-mask optimizer would let mask its probe, a probe side whose pipeline starts with a scan of the key's node SHALL cost the build's share of that node table. The cardinalities and costs attached to the final plan SHALL stay native's. The option is selected through the engine option `optimizer.rules` (`BatchAndByteJoinCost`), the Python `optimizer_rules` list and the session's switched-on rule names.
+The built-in opt-in rule `BatchAndByteJoinCost`, placed before `JoinOrder` and off by default, SHALL make the join-order step cost every candidate plan, the hash-join candidate gate and the primary-key lookup-join candidate by estimated nanoseconds instead of native's sum of cardinalities, and SHALL change no plan itself. The estimate SHALL be the sum over extensions, hash joins, intersections, cross products and lookup joins of per-batch, per-row and per-byte terms (extension 605 ns per batch and 31 ns per neighbour read and per neighbour emitted, three bound tuples per batch below two neighbours each, two below eight, one otherwise, plus one batch per 2,048 neighbours; probe or intersection 423 ns per batch and 41 ns per key, per match and per eight payload bytes; build 2.5 ns per byte of an entry of 48 bytes, 16 per key and the payload widths, 24 for a variable-width value), over row estimates in which every extension multiplies its rate, a recursive extension keeps the planning estimate, `IS NOT NULL` keeps 0.9 and `<>` keeps one minus one over the distinct count. Below an inner join whose build the semi-mask optimizer would let mask its probe, a probe side whose pipeline starts with a scan of the key's node, or with a shortest-path recursive extend whose neighbour (output) node is the key, SHALL cost the build's share of that node table: the probe pipeline's operators and the probe work of joins in it SHALL be scaled by the share, while the builds of joins inside that pipeline, and the join that runs a recursive extend as its probe (the search, which an output mask does not shorten), SHALL keep their full cost, and the hash-join candidate gate SHALL credit the same share. The cardinalities and costs attached to the final plan SHALL stay native's. The option is selected through the engine option `optimizer.rules` (`BatchAndByteJoinCost`), the Python `optimizer_rules` list and the session's switched-on rule names.
 
 #### Scenario: Hand-checked extension, probe and build costs
 - **WHEN** the costs of `MATCH (p:Person)-[:knows]->(q:Person)` returning `p.firstName`, returning both first names, and of the four-node comment-person-person-post plan whose person probe a filtered person build masks, are evaluated with fixed statistics
@@ -713,4 +721,131 @@ The built-in opt-in rule `BatchAndByteJoinCost`, placed before `JoinOrder` and o
 
 #### Scenario: Same rows under both profiles
 - **WHEN** a cycle, a two-hop count with an inequality and a primary-key seed fan-out run over an in-memory graph with and without the rule
+- **THEN** the rows are equal
+
+#### Scenario: A mask reaches only its probe pipeline
+- **WHEN** the costs of a plan whose filtered place build masks a place scan whose pipeline probes a join with a person-comment build, and the hash-join candidate cost of a masked comment probe, are evaluated with fixed statistics
+- **THEN** the plan costs more than the inner build alone, which is not scaled by the mask, and the candidate cost equals the joined plan's cost
+
+#### Scenario: A destination mask on a shortest path is credited above the search
+- **WHEN** a single-pair shortest path between two persons that each keep one row (`a.firstName = "A"`, `b.firstName = "B"`, 1,000 distinct first names, 5,000 `knows` rows) is costed with fixed statistics, and optimized with the rule
+- **THEN** the plan that masks the search's output node with `b`'s build costs the search from `a` whole (605 + 31 × 10,000 ns and `a`'s one-entry table) and the probe above it at 1/1000 (423 × 10 + 41 × (10 + 10 + 30) ns), less than the plan that joins `b` after the search, and the rule's plan is `HJ(b._ID){HJ(a._ID){}{Filter()S(a)}}{Filter()S(b)}` with the recursive extend's input and output nodes masked
+
+#### Scenario: A walk's destination mask is not credited
+- **WHEN** the same pair is joined over a plain walk (`(a)-[:knows*1..2]-(b)`) and the plan that masks the walk's output node with `b`'s build is costed
+- **THEN** the probe above the walk costs every walk the planning estimate emits (423 ns and 41 ns per walk, 41 ns per match and per eight payload bytes), as without a mask
+
+#### Scenario: Same rows for a shortest path with both endpoints bound
+- **WHEN** a shortest path between two persons bound by their ids runs over an in-memory graph with and without the rule
+- **THEN** the rows are equal
+
+### Requirement: Count-chain rewrites read stored directions only
+The rewrites to `COUNT_EXTEND_CHAIN` (linear chains, chains with unequal nodes, and the trees of `CountExtendTrees`) and to `COUNT_ANTI_EDGE_CHAIN` SHALL produce only hops that read a direction their relationship's tables store, the direction keyed by the hop's from-node. A chain SHALL be walked from the other end, and a tree rooted at another node (most extensions first), when the first orientation reads an unstored direction and the other one reads stored directions only; an unequal-nodes inequality naming one end fixes the walk. When no orientation qualifies, or the anti-edge chain's negated table does not store both directions or a suffix hop reads an unstored direction, the aggregate SHALL keep the row plan, and the trace SHALL name the hop, its direction and the relationship. Plans over tables storing both directions SHALL be unchanged.
+
+#### Scenario: A backward chain over a forward-only table is counted forward
+- **WHEN** `MATCH (a:P)<-[:K]-(b:P)<-[:K]-(c:P)<-[:K]-(d:P) WHERE id(a) <> id(d) RETURN count(*)` and plain backward chains are optimized over `K` stored forward only
+- **THEN** each root's input is a `COUNT_EXTEND_CHAIN` (the first with unequal ends) and its count equals the row plan's at 1 and 3 workers
+
+#### Scenario: A chain with no stored orientation keeps the row plan
+- **WHEN** `MATCH (a:P)<-[:K]-(b:P)-[:K]->(c:P) RETURN count(*)`, and a backward four-hop chain whose inequality names only its first end, are optimized over `K` stored forward only
+- **THEN** no `COUNT_EXTEND_CHAIN` is created, the trace says the hop reads a direction `K` does not store, and the count equals the row plan's
+
+#### Scenario: A tree is rooted where every hop is stored
+- **WHEN** a counted star around a message whose liker relationship is stored only from person to message is optimized with `CountExtendTrees`, and the same star with a second forward-only relationship into the message from another side
+- **THEN** the first is rewritten as a tree rooted at the liker, the second keeps the row plan with the trace naming an unstored hop, and both counts equal the default sequence's at 1 and 3 workers
+
+#### Scenario: An anti-edge suffix against its stored direction keeps the row plan
+- **WHEN** the anti-edge chain's suffix hop reads a forward-only relationship backward from the negated edge's far node
+- **THEN** no `COUNT_ANTI_EDGE_CHAIN` is created, the trace names the unstored hop, and the count equals the row plan's
+
+### Requirement: Semi-masked join cost rule
+The built-in opt-in rule `SemiMaskedJoinCost`, placed before `JoinOrder` and off by default, SHALL make the join-order step cost every candidate plan and the hash-join candidate gate by native's sum of cardinalities with probe pipelines scaled by their masked share, and SHALL change no plan itself. Below an inner join whose build the semi-mask optimizer would let mask its probe (the build has a filter or an index scan, or the probe's rows exceed the build's key tuples times the SIP ratio), and whose probe pipeline starts with a scan of the key's node or with a shortest-path recursive extend whose neighbour (output) node is the key, the probe pipeline SHALL cost the build's key tuples over that node's domain times its native cost: the join's probe cardinality and output, and the operators and join probe work of the pipeline, scaled; the join's build penalty and build, and the builds of joins inside the pipeline, whole. Cross products and joins over a recursive probe SHALL cost natively, whatever share reaches them. Without a mask the costs SHALL equal native's. `BatchAndByteJoinCost` SHALL take precedence when both are switched on. The cardinalities and costs attached to the final plan SHALL stay native's. The option is selected through the engine option `optimizer.rules` (`SemiMaskedJoinCost`), the Python `optimizer_rules` list and the session's switched-on rule names.
+
+#### Scenario: Hand-checked masked costs
+- **WHEN** the comments-with-content probe masked by the comments of Berlin's persons, and a plan whose Berlin build masks a place pipeline that probes a person-comment join, are costed with fixed statistics
+- **THEN** the first costs 49 against native's 548 and the second 8,372 against native's 11,655, each the formula evaluated by hand, and the hash-join candidate cost of the first equals its cost
+
+#### Scenario: Unmasked plans keep native's costs
+- **WHEN** every enumerated plan of a person-knows-person-interest-tag pattern without a filter is costed with and without the share
+- **THEN** every cost is equal
+
+#### Scenario: The profile changes a plan and the default keeps native's
+- **WHEN** `MATCH (c:Comment)-[:commentHasCreator]->(p:Person)-[:personIsLocatedIn]->(l:Place) WHERE l.name = "Berlin" RETURN c.ID, p.firstName` is optimized with fixed statistics with and without the rule
+- **THEN** the default plan is `LKP(p._ID)LKP(c._ID)E(c)E(p)Filter()S(l)`, the rule's plan is `LKP(c._ID)HJ(p._ID){S(p)}{E(c)E(p)Filter()S(l)}`, and the rule's trace says join order was costed with semi-masked probe pipelines at their masked share
+
+#### Scenario: Same rows with and without the share
+- **WHEN** a cycle, a two-hop pattern with a filter and a filtered tag fan-out run over an in-memory graph with and without the rule
+- **THEN** the rows are equal
+
+#### Scenario: A destination mask on a shortest path is counted above the search
+- **WHEN** the single-pair shortest-path plan that masks the search's output node with `b`'s one-row build is costed with fixed statistics (1,000 persons, 1,000 distinct first names)
+- **THEN** it costs 31,014 natively and 21,024 with the share: the outer probe's 10,000 paths count 10, the join over the recursive extend stays whole
+
+### Requirement: Join-order estimate correction rules
+The built-in opt-in rules `NotNullAndInequalityShares` and `SeedDegreeEstimates`, each placed before `JoinOrder` and off by default, SHALL change no plan themselves and SHALL make the join-order step cost its candidate plans, under whichever join-order cost profile runs, through an estimator that shares the planning estimator's statistics, node domains and outer cardinalities and differs only as follows. With `NotNullAndInequalityShares`, `IS NOT NULL` SHALL keep 0.9 of its input and `<>` one minus one over the property's distinct count (0.99 without a distinct count) instead of native's 0.1. With `SeedDegreeEstimates`, an extension whose bound group is estimated under two rows SHALL use, per direction, the larger of the average degree and `sqrt(average * maxDegree)` of that direction's relationship tables instead of the average; other extensions keep the average. Correlated-domain rectification and the cardinalities and costs attached to the final plan SHALL stay native's. The rules are selected through the engine option `optimizer.rules`, the Python `optimizer_rules` list and the session's switched-on rule names.
+
+#### Scenario: Hand-checked shares
+- **WHEN** `p.firstName <> "Ann"` and `p.gender IS NOT NULL` over 1,000 persons with 40 distinct first names are estimated with and without `NotNullAndInequalityShares`
+- **THEN** the inequality keeps 100 natively and 975 corrected, and the null test 100 and 900
+
+#### Scenario: Hand-checked seed degrees
+- **WHEN** the forward, two-hop and both-direction `knows` extensions from a primary-key seed, with 5,000 `knows` rows over 1,000 persons and maximum degrees 40 forward and 30 backward, and a unique-key extension from it, are estimated with and without `SeedDegreeEstimates`
+- **THEN** the forward hop is 5 natively and 14 corrected, the second hop 25 and 70, both directions 10 and 26, the unique-key hop 1, and the first hop's native cost 6 and 15
+
+#### Scenario: The planner's estimator stays native
+- **WHEN** a corrected estimator is derived from the planning estimator and both estimate the same seed chain
+- **THEN** the corrected estimate differs and the planning estimator's estimate is unchanged
+
+#### Scenario: Each rule changes a plan and the default keeps native's
+- **WHEN** `MATCH (p:Person)-[:knows]->(f:Person)<-[:commentHasCreator]-(c:Comment) WHERE p.firstName <> "Ann" AND f.gender = "x" RETURN c.ID` is optimized with fixed statistics with and without `NotNullAndInequalityShares`, and benchmark query 18 with and without `SeedDegreeEstimates`
+- **THEN** the first plans are `HJ(c._ID){S(c)}{HJ(f._ID){Filter()S(f)}{E(c)E(f)Filter()S(p)}}` and `HJ(c._ID){HJ(p._ID){E(c)E(p)Filter()S(f)}{Filter()S(p)}}{S(c)}`, the second `HJ(o._ID){Filter()S(o)}{E(o)E(p)Filter()S(t)}` and `HJ(t._ID){E(t)E(p)Filter()S(o)}{Filter()S(t)}`, and each rule's trace names its correction
+
+#### Scenario: Same rows with and without the corrections
+- **WHEN** a primary-key seed fan-out, a two-hop pattern with an inequality and a pattern with a null test run over an in-memory graph with and without each rule
+- **THEN** the rows are equal
+
+### Requirement: Degree-moment join-order estimates
+The built-in opt-in rule `DegreeMomentEstimates`, placed before `JoinOrder` and off by default, SHALL change no plan itself, SHALL make statistics collection add the degree moments of every node table a statement binds, and SHALL make the join-order step cost its candidate plans, under whichever join-order cost profile runs, through an estimator that shares the planning estimator's statistics, node domains and outer cardinalities and differs only as follows, where the correlation of two sets of slots of one node table is `nodes * sum of products / (sum of the first's degrees * sum of the second's)`. An extension whose bound node was reached by an extension in its input plan, or otherwise left by one there, SHALL multiply its rate by the correlation of that earlier extension's slots with its own departure slots. A hash join on one node key SHALL multiply native's output, and its candidate cost, by the correlation of the key's slots on the build and the probe side. A recursive extension between one node table SHALL estimate walks: per length `k` within its bounds the one-hop rate (the seed rate when `SeedDegreeEstimates` applies) times `r^(k - 1)`, `r` the arrival-weighted departure degree from the moments less one for both directions, plus one when the lower bound is 0, at most native's cap of the relationship count times the recursive pattern factor. Each correction SHALL be one when the node table has no moments, the key spans several node tables or a slot has no moments. Correlated-domain rectification and the cardinalities and costs attached to the final plan SHALL stay native's. The rule is selected through the engine option `optimizer.rules`, the Python `optimizer_rules` list and the session's switched-on rule names.
+
+#### Scenario: Hand-checked corrections
+- **WHEN** a two-hop `knows` chain, every enumerated plan of `MATCH (p:Person)-[:knows]->(q:Person)<-[:commentHasCreator]-(c:Comment)` and `knows` recursive extensions from 1,000 scanned persons are estimated with fixed statistics (5,000 `knows` rows over 1,000 persons, slot sums 5,000, `knows` backward-forward correlation 2, backward-creator correlation 3) with and without the correction
+- **THEN** the chain is 25,000 natively and 50,000 corrected; every plan of the pattern is 25,000 natively and 75,000 corrected, the hash join on `q` three times native's; and the walks are 1,000,000 natively and 55,000 corrected for `*1..2` forward, 200,000 for `*1..2` both ways, 201,000 for `*0..2` both ways and 500,000,000, the cap, for `*1..10` forward
+
+#### Scenario: Native estimates without moments
+- **WHEN** the plans of a pattern are estimated by a corrected estimator over statistics without moments, and by an estimator with moments and the correction off
+- **THEN** every estimate equals the planning estimator's
+
+#### Scenario: The rule changes a plan and the default keeps native's
+- **WHEN** `MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person) WHERE a.firstName = "Bo" AND c.lastName = "Ann" RETURN a.ID, c.ID` is optimized with fixed statistics whose `knows` backward-forward correlation is 20, with and without the rule
+- **THEN** the default plan is `HJ(a._ID){E(a)E(b)Filter()S(c)}{Filter()S(a)}`, the rule's plan is `HJ(b._ID){E(b)Filter()S(a)}{E(b)Filter()S(c)}`, and the rule's trace says join-order estimates weight nodes reached through relationships by degree
+
+#### Scenario: Same rows with and without the correction
+- **WHEN** two-hop patterns with filters, a tag fan-out and seeded and filtered recursive extensions run over an in-memory graph with and without the rule, the rule reading the graph's exact moments
+- **THEN** the rows are equal
+
+### Requirement: Closure-sample join-order estimates
+The built-in opt-in rule `ClosureSampleEstimates`, placed before `JoinOrder` and off by default, SHALL change no plan itself, SHALL make statistics collection add a sampled count for every cycle shape of a statement (a simple cycle of at most six directed, non-recursive relationships of one relationship group each over nodes of one table each, keyed by its node tables, relationship groups and directions up to rotation and reflection), and SHALL make the join-order step cost its candidate plans, under whichever join-order cost profile runs, through an estimator that shares the planning estimator's statistics and differs only as follows, where a cycle's closure ratio is its count over its independence estimate (the product of its relationship row counts over the product of its node cardinalities). A hash join on several node keys SHALL multiply native's output, and its candidate cost, by the closure ratio of each cycle it closes, the cycle of key `j` being the shortest path from the first key to key `j` through the probe side's extensions and back through the build side's; a cycle without a count contributes one. An intersect whose closing cycles all have counts SHALL estimate the probe times the product of its build rates over the domains of their keys, over the intersected node's domain to the power of the build count less one, times their closure ratios, at most the probe times its smallest build rate; otherwise it SHALL keep native's estimate. The cardinalities and costs attached to the final plan SHALL stay native's. The rule is selected through the engine option `optimizer.rules`, the Python `optimizer_rules` list and the session's switched-on rule names.
+
+#### Scenario: One key per cycle
+- **WHEN** the own-post reply cycle `(c:Comment)-[:commentHasCreator]->(p:Person), (c)-[:replyOfPost]->(m:Post)-[:postHasCreator]->(p)` is written from three nodes, and the `knows` triangle forwards, backwards and with one relationship reversed
+- **THEN** the three reply patterns have one key, the forward and backward triangles one key, and the reversed triangle another
+
+#### Scenario: Cycles with and without a shape
+- **WHEN** the cycles of a `knows` square with one diagonal, of two `knows` between two persons, of an open two-hop chain, of seven and of six `knows` around persons, and of triangles with an undirected, a recursive or an unlabeled node are listed
+- **THEN** there are three, one, zero, zero and one, and the last three have no shape
+
+#### Scenario: Hand-checked closure estimates
+- **WHEN** every enumerated plan of the own-post reply cycle and of the `knows` triangle is estimated with fixed statistics (5,000 comments with one creator and one post each, 2,000 posts with one creator, 5,000 `knows` over 1,000 persons) and a sampled count of 2,000, natively and corrected
+- **THEN** the reply cycle's plans are 5 and 500 natively and 2,000 corrected, the triangle's 125 and 500 natively and 2,000 corrected, and with a count of 1,000,000 the reply cycle's plans are 5,000 (the intersect's cap) and 1,000,000
+
+#### Scenario: Native estimates without a count
+- **WHEN** the plans of a cycle are estimated by a corrected estimator over statistics without its count, and by an estimator with the count and the correction off
+- **THEN** every estimate equals the planning estimator's
+
+#### Scenario: The rule changes a plan and the default keeps native's
+- **WHEN** `MATCH (c:Comment)-[:commentHasCreator]->(p:Person), (c)-[:replyOfPost]->(m:Post)-[:postHasCreator]->(p), (p)-[:hasInterest]->(t:Tag) WHERE t.name = "x" RETURN c.ID` is optimized with the fixed statistics and a reply-cycle count of 2,000, with and without the rule
+- **THEN** the default plan is `HJ(c._ID){S(c)}{HJ(m._ID,p._ID){E(m)S(p)}{E(m)E(c)E(p)Filter()S(t)}}`, the rule's plan is `HJ(m._ID,p._ID){E(m)S(p)}{HJ(c._ID){S(c)}{E(m)E(c)E(p)Filter()S(t)}}`, and the rule's trace says join-order estimates scale joins closing cycles by sampled cycle counts
+
+#### Scenario: Same rows with and without the correction
+- **WHEN** triangles with and without filters and a tag join, a `knows` square and a shared-interest `knows` cycle run over an in-memory graph without the rule and with it at cycle counts 1 and 1e9
 - **THEN** the rows are equal

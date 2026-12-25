@@ -265,7 +265,9 @@ public final class Database implements AutoCloseable {
               relGroups,
               PlannerStatisticsCollector.snapshotIdOf(header),
               statisticsGovernor,
-              scope);
+              scope,
+              options.optimizerRules().readsDegreeMoments(),
+              options.optimizerRules().readsCycleCounts());
       List<TemporalAdjacencyKey> eager =
           eagerTemporalAdjacencies(options.temporalAdjacency(), relGroups);
       temporalAdjacency =

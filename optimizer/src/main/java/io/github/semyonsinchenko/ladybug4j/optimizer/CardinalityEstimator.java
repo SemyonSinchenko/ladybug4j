@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpress
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyInfo;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundReadingClause;
@@ -15,6 +16,8 @@ import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DegreeMoments;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DegreeSlot;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DirectionStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.RelGroupStatistics;
@@ -166,9 +169,34 @@ public final class CardinalityEstimator {
    */
   private final boolean rowsTwin;
 
+  /**
+   * Whether {@code IS NOT NULL} keeps {@link #NOT_NULL_SELECTIVITY} and {@code <>} one minus one
+   * over the distinct count, as in {@link #rows} estimates, instead of native's 0.1; not native.
+   */
+  private final boolean predicateShares;
+
+  /**
+   * Whether an extension from a single bound node reads, per direction, the geometric mean of the
+   * average and the maximum degree instead of the average; not native. See {@link #seedRate}.
+   */
+  private final boolean seedDegrees;
+
+  /**
+   * Whether extensions, single-key hash joins and recursive extensions read the statistics' degree
+   * moments: a node reached through a relationship is weighted by its degree; not native. See
+   * {@link #degreeCorrelation}.
+   */
+  private final boolean degreeMoments;
+
+  /**
+   * Whether a join closing a cycle reads the cycle's sampled count; not native. See {@link
+   * ClosureCycles}.
+   */
+  private final boolean cycleCounts;
+
   private CardinalityEstimator(
       PlannerStatistics statistics, Map<String, Long> nodeDomains, Mode mode) {
-    this(statistics, nodeDomains, new HashMap<>(), mode, false);
+    this(statistics, nodeDomains, new HashMap<>(), mode, false, false, false, false, false);
   }
 
   private CardinalityEstimator(
@@ -176,12 +204,20 @@ public final class CardinalityEstimator {
       Map<String, Long> nodeDomains,
       Map<String, Long> outerCardinalities,
       Mode mode,
-      boolean rowsTwin) {
+      boolean rowsTwin,
+      boolean predicateShares,
+      boolean seedDegrees,
+      boolean degreeMoments,
+      boolean cycleCounts) {
     this.statistics = statistics;
     this.nodeDomains = nodeDomains;
     this.outerCardinalities = outerCardinalities;
     this.mode = mode;
     this.rowsTwin = rowsTwin;
+    this.predicateShares = predicateShares;
+    this.seedDegrees = seedDegrees;
+    this.degreeMoments = degreeMoments;
+    this.cycleCounts = cycleCounts;
   }
 
   /**
@@ -228,6 +264,46 @@ public final class CardinalityEstimator {
         new CardinalityEstimator(statistics, new HashMap<>(nodeDomains), mode);
     copy.outerCardinalities.putAll(outerCardinalities);
     return copy;
+  }
+
+  /**
+   * An estimator in this one's mode sharing its statistics, node domains and outer cardinalities,
+   * with empty caches and the given corrections, for join-order costs only: the final plan's
+   * estimates stay native's. {@code predicateShares} gives {@code IS NOT NULL} and {@code <>} the
+   * shares of {@link #rows} estimates; {@code seedDegrees} gives an extension from a single bound
+   * node the degree of {@link #seedRate}. Its {@link #rows} estimates take the seed degree too.
+   */
+  public CardinalityEstimator withCorrections(boolean predicateShares, boolean seedDegrees) {
+    return withCorrections(predicateShares, seedDegrees, false);
+  }
+
+  /**
+   * {@link #withCorrections(boolean, boolean)}, and with {@code degreeMoments} the degree-moment
+   * corrections of {@link #degreeCorrelation} and {@link #walkRate}, which apply where the
+   * statistics hold moments for the node table.
+   */
+  public CardinalityEstimator withCorrections(
+      boolean predicateShares, boolean seedDegrees, boolean degreeMoments) {
+    return withCorrections(predicateShares, seedDegrees, degreeMoments, false);
+  }
+
+  /**
+   * {@link #withCorrections(boolean, boolean, boolean)}, and with {@code cycleCounts} a hash join
+   * or intersect that closes cycles scaled by their sampled closure ratios ({@link ClosureCycles}),
+   * where the statistics hold the cycles' counts.
+   */
+  public CardinalityEstimator withCorrections(
+      boolean predicateShares, boolean seedDegrees, boolean degreeMoments, boolean cycleCounts) {
+    return new CardinalityEstimator(
+        statistics,
+        nodeDomains,
+        outerCardinalities,
+        mode,
+        rowsTwin,
+        predicateShares,
+        seedDegrees,
+        degreeMoments,
+        cycleCounts);
   }
 
   /**
@@ -350,7 +426,16 @@ public final class CardinalityEstimator {
     }
     if (rowsEstimator == null) {
       rowsEstimator =
-          new CardinalityEstimator(statistics, nodeDomains, outerCardinalities, Mode.FINAL, true);
+          new CardinalityEstimator(
+              statistics,
+              nodeDomains,
+              outerCardinalities,
+              Mode.FINAL,
+              true,
+              true,
+              seedDegrees,
+              degreeMoments,
+              cycleCounts);
     }
     return rowsEstimator;
   }
@@ -396,7 +481,7 @@ public final class CardinalityEstimator {
    * Native {@code estimateFilter}: the cardinality of {@code predicate} over {@code input} rows.
    */
   public long filterCardinality(long input, BoundExpression predicate) {
-    if (rowsTwin) {
+    if (rowsTwin || predicateShares) {
       // Native gives a null test and an inequality the 0.1 of any non-equality predicate; rows
       // estimates keep most rows instead (no null counts are persisted).
       if (PredicateForms.isNotNullTest(predicate)) {
@@ -892,7 +977,13 @@ public final class CardinalityEstimator {
       }
     }
     Estimate child = estimate(input);
-    double rate = extensionRate(extend);
+    double rate =
+        seedDegrees && boundRows(child, input, extend) < 2
+            ? seedRate(extend)
+            : extensionRate(extend);
+    if (degreeMoments) {
+      rate *= arrivalCorrelation(extend);
+    }
     long output = multiply(rate, child.cardinality());
     long cost = add(add(child.cost(), child.cardinality()), output);
     if (mode == Mode.FINAL) {
@@ -904,6 +995,56 @@ public final class CardinalityEstimator {
       multipliers.put(expression.uniqueName(), rate);
     }
     return new Estimate(child.cardinality(), cost, Map.copyOf(multipliers));
+  }
+
+  /**
+   * The rows of the bound node's group below {@code extend}: the input's cardinality, times the
+   * bound group's multiplier in planning, where an extension keeps its input cardinality.
+   */
+  private double boundRows(Estimate child, LogicalOperator input, Extend extend) {
+    if (mode == Mode.FINAL) {
+      return child.cardinality();
+    }
+    Schema schema = input.schema();
+    return child.cardinality()
+        * multiplier(child, schema, schema.groupPos(extend.boundNode().internalId()));
+  }
+
+  /**
+   * The rate of an extension from a single bound node, such as a primary-key seed: per direction,
+   * {@code sqrt(average * maxDegree)} of each relationship table, at least the average. A literal
+   * seed is not a uniform draw (a seed is usually chosen for having neighbours), and its degree
+   * lies between the average and the maximum; the geometric mean bounds the factor by which it can
+   * be off at {@code sqrt(maxDegree / average)} on either side. A direction without statistics
+   * keeps the average.
+   */
+  double seedRate(Extend extend) {
+    List<PropertyInfo> rels = extend.rel().internalId().infos();
+    List<PropertyInfo> bound = extend.boundNode().internalId().infos();
+    return switch (extend.direction()) {
+      case FWD -> seedRate(rels, bound, ExtendDirection.FWD);
+      case BWD -> seedRate(rels, bound, ExtendDirection.BWD);
+      case BOTH ->
+          seedRate(rels, bound, ExtendDirection.FWD) + seedRate(rels, bound, ExtendDirection.BWD);
+    };
+  }
+
+  private double seedRate(
+      List<PropertyInfo> rels, List<PropertyInfo> bound, ExtendDirection direction) {
+    double average = oneHopRate(rels, bound, direction);
+    long maxDegree = 0;
+    for (PropertyInfo info : rels) {
+      RelGroupStatistics group = statistics.relGroups().get(info.tableId());
+      if (group == null) {
+        continue;
+      }
+      Optional<DirectionStatistics> stats =
+          direction == ExtendDirection.FWD ? group.forward() : group.backward();
+      if (stats.isPresent()) {
+        maxDegree = Math.max(maxDegree, stats.get().maxDegree());
+      }
+    }
+    return Math.max(average, Math.sqrt(average * maxDegree));
   }
 
   /**
@@ -951,7 +1092,8 @@ public final class CardinalityEstimator {
    * exactly as native sets the probe plan's cost just before appending that join.
    */
   private Estimate recursiveExtend(RecursiveExtend extend, long input) {
-    double rate = extensionRate(extend);
+    double walks = degreeMoments ? walkRate(extend, input) : Double.NaN;
+    double rate = Double.isNaN(walks) ? extensionRate(extend) : walks;
     long output = multiply(rate, input);
     return new Estimate(output, 0, Map.of());
   }
@@ -973,7 +1115,15 @@ public final class CardinalityEstimator {
     long output =
         recursiveProbe || plannedMark
             ? probe.cardinality()
-            : hashJoinOutput(probe.cardinality(), flatBuild, keys);
+            : closed(
+                correlated(
+                    hashJoinOutput(probe.cardinality(), flatBuild, keys),
+                    join.build(),
+                    join.probe(),
+                    keys),
+                join.probe(),
+                join.build(),
+                keys);
     long probeCost =
         recursiveProbe
             ? saturatingMultiply(build.cardinality(), NativeCostModel.RECURSIVE_EXTEND_SOURCE_COST)
@@ -1033,7 +1183,13 @@ public final class CardinalityEstimator {
     Estimate probeEstimate = estimate(probe);
     Estimate buildEstimate = estimate(build);
     long flatBuild = flatKeyCardinality(buildEstimate, build.schema(), keys);
-    long output = hashJoinOutput(probeEstimate.cardinality(), flatBuild, keys);
+    long output =
+        closed(
+            correlated(
+                hashJoinOutput(probeEstimate.cardinality(), flatBuild, keys), build, probe, keys),
+            probe,
+            build,
+            keys);
     return add(
         add(
             add(add(probeEstimate.cost(), buildEstimate.cost()), probeEstimate.cardinality()),
@@ -1050,6 +1206,237 @@ public final class CardinalityEstimator {
       }
     }
     return null;
+  }
+
+  /**
+   * {@code output} times the closure ratios of the cycles a hash join on several keys closes, when
+   * cycle counts are on; native's independent estimate otherwise. Not native.
+   */
+  private long closed(
+      long output, LogicalOperator probe, LogicalOperator build, List<PropertyExpression> keys) {
+    if (!cycleCounts || keys.size() < 2) {
+      return output;
+    }
+    double ratio = ClosureCycles.hashJoinRatio(statistics, probe, build, keys);
+    return ratio == 1.0 ? output : atLeastOne(truncate(Math.min(ratio * output, Long.MAX_VALUE)));
+  }
+
+  // Degree moments: not native.
+
+  /**
+   * {@code output} times the {@link #degreeCorrelation} of a single node key's roles on the two
+   * sides, when degree moments are on; native's independent estimate otherwise.
+   */
+  private long correlated(
+      long output, LogicalOperator build, LogicalOperator probe, List<PropertyExpression> keys) {
+    if (!degreeMoments || keys.size() != 1) {
+      return output;
+    }
+    PropertyExpression key = keys.getFirst();
+    double factor =
+        degreeCorrelation(key, role(build, key.uniqueName()), role(probe, key.uniqueName()));
+    return factor == 1.0 ? output : atLeastOne(truncate(factor * output));
+  }
+
+  /**
+   * The rate of {@code extend} from a node whose rows below it are already weighted by a degree (it
+   * was reached through a relationship, or an earlier extension left it) is the average rate times
+   * the correlation of that degree with the departure degree, so that every plan of a pattern
+   * estimates its rows alike.
+   */
+  private double arrivalCorrelation(Extend extend) {
+    PropertyExpression bound = extend.boundNode().internalId();
+    List<DegreeSlot> earlier = role(extend.child(), bound.uniqueName());
+    if (earlier.isEmpty()) {
+      return 1.0;
+    }
+    return degreeCorrelation(
+        bound, earlier, slots(groups(extend.rel()), extend.direction(), false));
+  }
+
+  /**
+   * How much more a node drawn by its degree in {@code a} carries in {@code b} than an average
+   * node: {@code nodes * sum(d_a * d_b) / (sum(d_a) * sum(d_b))} over the key's node table, with
+   * the degrees of several slots added. One when either role is empty, the key spans several node
+   * tables, or a slot has no moments.
+   */
+  private double degreeCorrelation(
+      PropertyExpression nodeId, List<DegreeSlot> a, List<DegreeSlot> b) {
+    if (a.isEmpty() || b.isEmpty() || nodeId.infos().size() != 1) {
+      return 1.0;
+    }
+    DegreeMoments moments = statistics.degreeMoments().get(nodeId.infos().getFirst().tableId());
+    if (moments == null) {
+      return 1.0;
+    }
+    int[] left = indexes(moments, a);
+    int[] right = indexes(moments, b);
+    if (left == null || right == null) {
+      return 1.0;
+    }
+    double product = 0;
+    for (int i : left) {
+      for (int j : right) {
+        product += moments.product(i, j);
+      }
+    }
+    double sumLeft = sum(moments, left);
+    double sumRight = sum(moments, right);
+    if (sumLeft <= 0 || sumRight <= 0 || moments.nodes() == 0) {
+      return 1.0;
+    }
+    return moments.nodes() * product / (sumLeft * sumRight);
+  }
+
+  /**
+   * The walk rate of a recursive extension over one node table: {@code d1 * r^(k - 1)} walks of
+   * each length {@code k} in its bounds, where {@code d1} is the one-hop rate (the seed degree from
+   * a single bound row with seed degrees on) and {@code r} the expected degree of a node reached by
+   * one hop, from the moments, less the edge it arrived by when the walk goes both ways; at most
+   * native's cap, the relationship count times the pattern factor. NaN, meaning native's rate,
+   * without moments for the bound table.
+   */
+  private double walkRate(RecursiveExtend extend, long input) {
+    PropertyExpression bound = extend.boundNode().internalId();
+    List<PropertyInfo> nbr = extend.nbrNode().internalId().infos();
+    if (bound.infos().size() != 1
+        || nbr.size() != 1
+        || nbr.getFirst().tableId() != bound.infos().getFirst().tableId()) {
+      return Double.NaN;
+    }
+    List<Long> groups = extend.recursive().relTableIds();
+    List<DegreeSlot> arrival = slots(groups, extend.direction(), true);
+    List<DegreeSlot> departure = slots(groups, extend.direction(), false);
+    DegreeMoments moments = statistics.degreeMoments().get(bound.infos().getFirst().tableId());
+    if (moments == null) {
+      return Double.NaN;
+    }
+    int[] left = indexes(moments, arrival);
+    int[] right = indexes(moments, departure);
+    if (left == null || right == null || sum(moments, left) <= 0) {
+      return Double.NaN;
+    }
+    double product = 0;
+    for (int i : left) {
+      for (int j : right) {
+        product += moments.product(i, j);
+      }
+    }
+    double next = product / sum(moments, left);
+    if (extend.direction() == ExtendDirection.BOTH) {
+      next = Math.max(0, next - 1);
+    }
+    List<PropertyInfo> rels = new ArrayList<>();
+    for (long tableId : groups) {
+      rels.add(new PropertyInfo(tableId, false, false, -1));
+    }
+    List<PropertyInfo> boundInfos = bound.infos();
+    double first = 0;
+    for (ExtendDirection direction : storageDirections(extend.direction())) {
+      first +=
+          seedDegrees && input < 2
+              ? seedRate(rels, boundInfos, direction)
+              : oneHopRate(rels, boundInfos, direction);
+    }
+    int lower = extend.recursive().lowerBound();
+    int upper = Math.max(extend.recursive().upperBound(), 1);
+    double total = lower == 0 ? 1 : 0;
+    double walks = first;
+    for (int length = 1; length <= upper; length++) {
+      if (length >= lower) {
+        total += walks;
+      }
+      walks *= next;
+    }
+    // Native's rate is capped at the relationship count times the pattern factor; so is this one.
+    return Math.min(total, relationshipCount(extend) * RECURSIVE_PATTERN_FACTOR);
+  }
+
+  /**
+   * The degree slots that weight node {@code key}'s rows in {@code plan}: those of the extension
+   * that reached it there, otherwise those of an extension from it, otherwise none.
+   */
+  private static List<DegreeSlot> role(LogicalOperator plan, String key) {
+    List<DegreeSlot> arrival = arrival(plan, key);
+    return arrival.isEmpty() ? departure(plan, key) : arrival;
+  }
+
+  /** The slots of the extension in {@code plan} whose neighbour is {@code key}, or none. */
+  private static List<DegreeSlot> arrival(LogicalOperator plan, String key) {
+    if (plan instanceof Extend extend && extend.nbrNode().internalId().uniqueName().equals(key)) {
+      return slots(groups(extend.rel()), extend.direction(), true);
+    }
+    if (plan instanceof RecursiveExtend extend
+        && extend.nbrNode().internalId().uniqueName().equals(key)) {
+      return slots(extend.recursive().relTableIds(), extend.direction(), true);
+    }
+    for (LogicalOperator child : plan.children()) {
+      List<DegreeSlot> found = arrival(child, key);
+      if (!found.isEmpty()) {
+        return found;
+      }
+    }
+    return List.of();
+  }
+
+  /** The slots of the extension in {@code plan} bound on {@code key}, or none. */
+  private static List<DegreeSlot> departure(LogicalOperator plan, String key) {
+    if (plan instanceof Extend extend && extend.boundNode().internalId().uniqueName().equals(key)) {
+      return slots(groups(extend.rel()), extend.direction(), false);
+    }
+    for (LogicalOperator child : plan.children()) {
+      List<DegreeSlot> found = departure(child, key);
+      if (!found.isEmpty()) {
+        return found;
+      }
+    }
+    return List.of();
+  }
+
+  private static List<Long> groups(RelExpression rel) {
+    List<Long> groups = new ArrayList<>();
+    for (PropertyInfo info : rel.internalId().infos()) {
+      groups.add(info.tableId());
+    }
+    return groups;
+  }
+
+  /**
+   * The slots of an extension over {@code groups} in {@code direction}, seen from the bound node
+   * ({@code arrival} false) or from the neighbour ({@code arrival} true: the reverse direction).
+   */
+  private static List<DegreeSlot> slots(
+      List<Long> groups, ExtendDirection direction, boolean arrival) {
+    List<DegreeSlot> slots = new ArrayList<>();
+    for (ExtendDirection stored : storageDirections(direction)) {
+      ExtendDirection side =
+          arrival
+              ? (stored == ExtendDirection.FWD ? ExtendDirection.BWD : ExtendDirection.FWD)
+              : stored;
+      for (long group : groups) {
+        slots.add(new DegreeSlot(group, side));
+      }
+    }
+    return slots;
+  }
+
+  private static int[] indexes(DegreeMoments moments, List<DegreeSlot> slots) {
+    int[] result = new int[slots.size()];
+    for (int i = 0; i < result.length; i++) {
+      result[i] = moments.indexOf(slots.get(i));
+      if (result[i] < 0) {
+        return null;
+      }
+    }
+    return result;
+  }
+
+  private static double sum(DegreeMoments moments, int[] slots) {
+    double total = 0;
+    for (int slot : slots) {
+      total += moments.sum(slot);
+    }
+    return total;
   }
 
   /** Native {@code getJoinKeysFlatCardinality}, unflat key groups in ascending position. */
@@ -1097,8 +1484,42 @@ public final class CardinalityEstimator {
     for (BoundExpression expression : intersect.probe().schema().expressionsInScope()) {
       put(multipliers, expression.uniqueName(), probe.multipliers().get(expression.uniqueName()));
     }
-    return new Estimate(
-        atLeastOne(Math.min(filterLike, independent)), cost, Map.copyOf(multipliers));
+    long output = Math.min(filterLike, independent);
+    if (cycleCounts) {
+      Optional<Double> ratio =
+          ClosureCycles.intersectRatio(
+              statistics,
+              intersect.probe(),
+              intersect.builds(),
+              intersect.keyNodeIds(),
+              intersect.intersectNodeId());
+      if (ratio.isPresent()) {
+        output = closedIntersect(intersect, probe.cardinality(), ratio.get());
+      }
+    }
+    return new Estimate(atLeastOne(output), cost, Map.copyOf(multipliers));
+  }
+
+  /**
+   * An intersect's output when the closure ratios of its cycles are known: the probe times each
+   * build's rate from its key, each build after the first meeting the intersect node with
+   * probability one over its domain times the ratio, at most the probe times the smallest rate. Not
+   * native.
+   */
+  private long closedIntersect(Intersect intersect, long probe, double ratio) {
+    double rows = probe;
+    double smallestRate = Double.POSITIVE_INFINITY;
+    for (int i = 0; i < intersect.builds().size(); i++) {
+      double rate =
+          (double) estimate(intersect.builds().get(i)).cardinality()
+              / atLeastOne(domain(intersect.keyNodeIds().get(i)));
+      rows *= rate;
+      smallestRate = Math.min(smallestRate, rate);
+    }
+    rows /=
+        Math.pow(atLeastOne(domain(intersect.intersectNodeId())), intersect.builds().size() - 1);
+    rows = Math.min(rows * ratio, probe * smallestRate);
+    return truncate(Math.min(rows, Long.MAX_VALUE));
   }
 
   /** Native {@code estimateCrossProduct}; the cost is probe plus build cardinality. */

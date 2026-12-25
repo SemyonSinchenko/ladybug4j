@@ -131,6 +131,13 @@ public abstract class SpillableConsumer {
   }
 
   /**
+   * Called on the owning thread when a grant check measures, at a batch boundary where the state's
+   * appends of the batches before it have finished; a consumer that caches its byte measures may
+   * settle them here. Does nothing by default.
+   */
+  protected void atBatchBoundary() {}
+
+  /**
    * The rows of any run of batches whose growth {@link #batchGrowthBytes()} bounds, such as the
    * rows of one batch whose entries each fill at most one row; 0, the default, when the bound holds
    * only for one batch.
@@ -179,6 +186,7 @@ public abstract class SpillableConsumer {
    * planner's request, waits until the open run holds {@link #sealFloor}.
    */
   private boolean measure() {
+    atBatchBoundary();
     long growth = batchGrowthBytes();
     long limit = grant;
     long open = openBytes();

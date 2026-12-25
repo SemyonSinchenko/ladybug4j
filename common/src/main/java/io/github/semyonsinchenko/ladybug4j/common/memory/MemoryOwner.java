@@ -37,6 +37,12 @@ import org.apache.arrow.memory.BufferAllocator;
  * transferred to a result. Allocations the region excludes ({@link RegionFallback}) are ordinary
  * owners with an arena of their own.
  *
+ * <p>Spillable state allocated in a {@link MemoryScope#markSpillUnit() spill-unit scope} of an
+ * execution-region governor is a member of the scope's {@link SpillUnit}: the owner holds no Arrow
+ * buffer, the unit holds the member's buffer of its own, its segment is scoped to the unit's arena,
+ * and its leases take no Arrow reference. Its physical release marks its bytes closed in the unit,
+ * which returns them when it closes. A spill-unit member cannot be published or transferred.
+ *
  * <p>In {@code RESULT_STREAM_REGION} mode members are slices of a {@link ResultStreamRegion} epoch
  * in the same way, and they can be published: a publication retain takes an Arrow reference on the
  * member's chunk restricted to the member's range, so Arrow reference counts stay authoritative and
@@ -131,6 +137,9 @@ public final class MemoryOwner implements AutoCloseable {
   /** The result-stream epoch this owner is a member of; {@code null} otherwise. */
   private final ResultStreamRegion.Epoch streamEpoch;
 
+  /** The spill unit this owner is a member of; {@code null} otherwise. */
+  private final SpillUnit spillUnit;
+
   /**
    * The chunk backing a result-stream member, kept alive by its epoch, and the member's offset in
    * it; {@code null} and 0 otherwise.
@@ -165,6 +174,7 @@ public final class MemoryOwner implements AutoCloseable {
       ArrowBuf buffer,
       ExecutionRegion region,
       ResultStreamRegion.Slice streamSlice,
+      SpillUnit spillUnit,
       long size,
       MemoryPurpose purpose,
       MemoryGovernor governor,
@@ -177,6 +187,7 @@ public final class MemoryOwner implements AutoCloseable {
     this.streamEpoch = streamSlice == null ? null : streamSlice.epoch();
     this.streamChunk = streamSlice == null ? null : streamSlice.chunk();
     this.streamChunkOffset = streamSlice == null ? 0 : streamSlice.offset();
+    this.spillUnit = spillUnit;
     this.purpose = purpose;
     this.size = size;
     this.governor = governor;
@@ -214,6 +225,7 @@ public final class MemoryOwner implements AutoCloseable {
       MemoryOwner owner =
           new MemoryOwner(
               buffer,
+              null,
               null,
               null,
               buffer.capacity(),
@@ -299,10 +311,10 @@ public final class MemoryOwner implements AutoCloseable {
 
   /**
    * Allocates like {@link #allocate(BufferAllocator, long, MemoryPurpose, MemoryGovernor,
-   * MemoryScope)} a buffer of spillable operator state: never a region member, so spilling its run
-   * returns its bytes to the budget at once. Under an {@code EXECUTION_REGION} governor the owner
-   * arena is counted with {@link RegionFallback#SPILLABLE}; under a {@code RESULT_STREAM_REGION}
-   * governor spillable state is a defect.
+   * MemoryScope)} a buffer of spillable operator state: never a region or spill-unit member, so
+   * spilling its run returns its bytes to the budget at once. Under an {@code EXECUTION_REGION}
+   * governor the owner arena is counted with {@link RegionFallback#SPILLABLE}; under a {@code
+   * RESULT_STREAM_REGION} governor spillable state is a defect.
    */
   public static MemoryOwner allocateSpillable(
       BufferAllocator allocator,
@@ -338,11 +350,17 @@ public final class MemoryOwner implements AutoCloseable {
     if (credit != null && credit.governor() != governor) {
       throw new IllegalArgumentException("worker credit draws on a different governor");
     }
-    if (credit == null && scope != null && scope.isSpillable() && governor.resultRegion() == null) {
-      return allocateSpillable(allocator, size, purpose, governor, scope);
-    }
     long target = size == 0 ? 0 : allocator.getRoundingPolicy().getRoundedSize(size);
     ExecutionRegion region = governor.region();
+    if (credit == null && scope != null && scope.isSpillable() && governor.resultRegion() == null) {
+      if (region != null && target > 0 && scope.isSpillUnit()) {
+        SpillUnit unit = region.unitFor(scope, target, grown);
+        if (unit != null) {
+          return unitMember(allocator, size, target, grown, purpose, governor, scope, region, unit);
+        }
+      }
+      return allocateSpillable(allocator, size, purpose, governor, scope);
+    }
     ResultStreamRegion stream = governor.resultRegion();
     ArenaReason reason = grown ? ArenaReason.OWNER_GROWN : ArenaReason.OWNER;
     if (stream != null && target > 0) {
@@ -424,11 +442,74 @@ public final class MemoryOwner implements AutoCloseable {
       ExecutionRegion region) {
     MemorySegment slice = region.allocate(allocator, target, credit);
     MemoryOwner owner =
-        new MemoryOwner(null, region, null, target, purpose, governor, scope, null, null, slice);
+        new MemoryOwner(
+            null, region, null, null, target, purpose, governor, scope, null, null, slice);
     try {
       scope.register(owner);
     } catch (RuntimeException | Error failure) {
       region.memberReleased(target);
+      throw failure;
+    }
+    governor.metrics().recordOwnerAllocated();
+    return owner;
+  }
+
+  /**
+   * A new member of {@code unit}: a buffer of its own, its rounded {@code target} reserved first
+   * and counted in the region's unit cap by {@link ExecutionRegion#unitFor}, whose segment is
+   * scoped to the unit's arena. Until it joins the unit a failure rolls the buffer, the reservation
+   * and the cap back; a scope registration failure marks the joined member closed and rethrows.
+   */
+  private static MemoryOwner unitMember(
+      BufferAllocator allocator,
+      long size,
+      long target,
+      boolean grown,
+      MemoryPurpose purpose,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      ExecutionRegion region,
+      SpillUnit unit) {
+    MemorySegment segment;
+    try {
+      governor.reserve(target);
+      ArrowBuf buffer;
+      try {
+        buffer = allocator.buffer(size);
+      } catch (RuntimeException | Error failure) {
+        governor.abandonReservation(target);
+        throw failure;
+      }
+      if (buffer.capacity() != target) {
+        buffer.close();
+        governor.abandonReservation(target);
+        throw new IllegalStateException(
+            "allocator handed out "
+                + buffer.capacity()
+                + " bytes for a "
+                + size
+                + "-byte request; expected the allocator's rounded target "
+                + target);
+      }
+      governor.commitReservation(target);
+      try {
+        segment = unit.add(buffer, grown);
+      } catch (RuntimeException | Error failure) {
+        buffer.close();
+        governor.releaseAllocation(target);
+        throw failure;
+      }
+    } catch (RuntimeException | Error failure) {
+      region.unitAllocationFailed(target, grown);
+      throw failure;
+    }
+    MemoryOwner owner =
+        new MemoryOwner(
+            null, null, null, unit, target, purpose, governor, scope, null, null, segment);
+    try {
+      scope.register(owner);
+    } catch (RuntimeException | Error failure) {
+      unit.memberReleased(target);
       throw failure;
     }
     governor.metrics().recordOwnerAllocated();
@@ -451,7 +532,7 @@ public final class MemoryOwner implements AutoCloseable {
     ResultStreamRegion.Slice slice = stream.allocate(allocator, target, credit);
     MemoryOwner owner =
         new MemoryOwner(
-            null, null, slice, target, purpose, governor, scope, null, null, slice.segment());
+            null, null, slice, null, target, purpose, governor, scope, null, null, slice.segment());
     try {
       scope.register(owner);
     } catch (RuntimeException | Error failure) {
@@ -631,7 +712,7 @@ public final class MemoryOwner implements AutoCloseable {
   public PublicationRetain retainForPublication() {
     synchronized (this) {
       ensureOpen();
-      if (region != null) {
+      if (region != null || spillUnit != null) {
         ensureNotRegionMember("published");
       }
       ArrowBuf retained =
@@ -720,6 +801,8 @@ public final class MemoryOwner implements AutoCloseable {
     released = true;
     if (region != null) {
       region.memberReleased(size);
+    } else if (spillUnit != null) {
+      spillUnit.memberReleased(size);
     } else if (streamEpoch != null) {
       streamEpoch.memberReleased(size);
     } else {
@@ -744,14 +827,16 @@ public final class MemoryOwner implements AutoCloseable {
 
   /** Callers hold the owner monitor. */
   void ensureNotRegionMember(String action) {
-    if (region != null || streamEpoch != null) {
+    if (region != null || streamEpoch != null || spillUnit != null) {
       throw new IllegalStateException(
           "memory owner "
               + allocationId
               + " ("
               + purpose
               + ") is "
-              + (region != null ? "an execution-region" : "a result-stream region")
+              + (region != null
+                  ? "an execution-region"
+                  : spillUnit != null ? "a spill-unit" : "a result-stream region")
               + " member and cannot be "
               + action
               + "; copy it or allocate it outside the region");

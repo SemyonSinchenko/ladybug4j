@@ -103,7 +103,10 @@ final class EngineOptions {
           execution =
               execution.withRegionSettings(
                   new ExecutionRegion.Settings(
-                      longValue(value), defaults.sizeThresholdBytes(), defaults.capBytes()));
+                      longValue(value),
+                      defaults.sizeThresholdBytes(),
+                      defaults.capBytes(),
+                      defaults.unitCapBytes()));
         }
         case "join.chunkShift" -> execution = execution.withJoinChunkShift(intValue(value));
         case "join.hashPartitionBits" ->

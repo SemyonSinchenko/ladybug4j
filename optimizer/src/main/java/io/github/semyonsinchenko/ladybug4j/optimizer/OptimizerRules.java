@@ -31,7 +31,12 @@ public final class OptimizerRules {
           new DegreeCounts(),
           new TopKBoundaryFlatten(),
           new SpreadFanOut(),
-          new BatchAndByteJoinCost());
+          new BatchAndByteJoinCost(),
+          new SemiMaskedJoinCost(),
+          new NotNullAndInequalityShares(),
+          new SeedDegreeEstimates(),
+          new DegreeMomentEstimates(),
+          new ClosureSampleEstimates());
 
   /** The built-in rules that run unless switched off by name. */
   private static final Set<String> ON_BY_DEFAULT =
@@ -147,6 +152,19 @@ public final class OptimizerRules {
     return user;
   }
 
+  /** Whether statistics collection must add degree moments: {@code DegreeMomentEstimates} runs. */
+  public boolean readsDegreeMoments() {
+    return runs("DegreeMomentEstimates");
+  }
+
+  /**
+   * Whether statistics collection must sample the cycles of query graphs: {@code
+   * ClosureSampleEstimates} runs.
+   */
+  public boolean readsCycleCounts() {
+    return runs("ClosureSampleEstimates");
+  }
+
   /** Whether the built-in rule {@code name} runs: on by default and not switched off, or on. */
   private boolean runs(String name) {
     return optIn.contains(name) || (ON_BY_DEFAULT.contains(name) && !optOut.contains(name));
@@ -224,6 +242,26 @@ public final class OptimizerRules {
     if (used.contains("BatchAndByteJoinCost")
         && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
       sequence = sequence.replace("JoinOrder", step.withBatchesAndBytes());
+    }
+    if (used.contains("SemiMaskedJoinCost")
+        && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
+      sequence = sequence.replace("JoinOrder", step.withSemiMaskedShares());
+    }
+    if (used.contains("NotNullAndInequalityShares")
+        && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
+      sequence = sequence.replace("JoinOrder", step.withPredicateShares());
+    }
+    if (used.contains("SeedDegreeEstimates")
+        && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
+      sequence = sequence.replace("JoinOrder", step.withSeedDegrees());
+    }
+    if (used.contains("DegreeMomentEstimates")
+        && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
+      sequence = sequence.replace("JoinOrder", step.withDegreeMoments());
+    }
+    if (used.contains("ClosureSampleEstimates")
+        && sequence.named("JoinOrder") instanceof JoinOrderStep step) {
+      sequence = sequence.replace("JoinOrder", step.withCycleCounts());
     }
     return sequence;
   }

@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Timeout;
 class ArenaCensusTest {
 
   private static final ExecutionRegion.Settings SMALL =
-      new ExecutionRegion.Settings(64L << 10, 256L << 10, 1L << 30);
+      new ExecutionRegion.Settings(64L << 10, 256L << 10, 1L << 30, 1L << 30);
 
   private static MemoryManager manager() {
     return new MemoryManager(1L << 30, 1L << 30, Duration.ofSeconds(5));

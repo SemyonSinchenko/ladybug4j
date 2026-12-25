@@ -2219,6 +2219,16 @@
       },
       {
         "area": "graph",
+        "contract": "BidirectionalShortestSearch",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-graph-bidirectional-shortest-search",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "a first-visit search from the source and from its one bound destination, expanding the smaller frontier each level and ending at the first level the two sides meet; one path for SHORTEST or every tied path for ALL SHORTEST"
+      },
+      {
+        "area": "graph",
         "contract": "EdgeStep",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-graph-edge-step",
@@ -2582,7 +2592,7 @@
         "ownership": [
           "WORKER_LOCAL"
         ],
-        "supportedScope": "join-order cost profile of the opt-in rule BatchAndByteJoinCost: estimated extension, probe, intersection and build nanoseconds from per-batch, per-row and per-byte constants over final-mode row estimates, semi-masked probes at the build's share of the scanned node table; not native"
+        "supportedScope": "join-order cost profile of the opt-in rule BatchAndByteJoinCost: estimated extension, probe, intersection and build nanoseconds from per-batch, per-row and per-byte constants over final-mode row estimates, the operators of a semi-masked probe pipeline at the build's share of the scanned node table, builds inside that pipeline in full; not native"
       },
       {
         "area": "optimizer",
@@ -2593,6 +2603,16 @@
           "WORKER_LOCAL"
         ],
         "supportedScope": "v0.22.1 CardinalityEstimator formulas in planner and CardinalityUpdater modes: node domains, primary-key scans, equality 1/NDV or 0.01, ordered comparisons with a literal by the persisted min/max range, other predicates 0.1, extension rates from direction statistics, node-ID hash join, intersection, flatten multipliers, aggregate key domains; truncating, saturating arithmetic"
+      },
+      {
+        "area": "optimizer",
+        "contract": "CycleShape",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-cycle-shape",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "simple cycles of up to six relationships of a query graph, keyed by node table, relationship group and direction per position, one key for every rotation and direction; a cycle has a shape only when each node has one table and each relationship is directed, not recursive and of one group"
       },
       {
         "area": "optimizer",
@@ -2858,6 +2878,14 @@
       },
       {
         "area": "optimizer",
+        "contract": "ClosureSampleEstimates",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-rule-closure-sample-estimates",
+        "ownership": [],
+        "supportedScope": "opt-in rule, off by default, before JoinOrder: statistics collection samples, per simple cycle of up to six relationships in the statement's query graphs, a bounded number of start nodes and counts the cycle's matches from them; join order then scales a hash join on several node keys, or an intersect of several builds, by the sampled count of each cycle it closes over the cycle's independence estimate; estimates attached to the final plan stay native's; preserves results"
+      },
+      {
+        "area": "optimizer",
         "contract": "RuleContext",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-optimizer-rule-context",
@@ -2884,6 +2912,14 @@
       },
       {
         "area": "optimizer",
+        "contract": "DegreeMomentEstimates",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-rule-degree-moment-estimates",
+        "ownership": [],
+        "supportedScope": "opt-in rule, off by default, before JoinOrder: statistics collection adds per node table the sums and pairwise products of its nodes' degrees in the stored directions bound to it, from CSR headers; join order then scales an extension from a node reached through a relationship, and a single-key hash join whose sides reach or leave the key's node through relationships, by the degree correlation, and estimates a recursive extension over one node table as walks; estimates attached to the final plan stay native's; preserves results"
+      },
+      {
+        "area": "optimizer",
         "contract": "DistinctRecursiveWalks",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-optimizer-rule-distinct-recursive-walks",
@@ -2897,6 +2933,30 @@
         "diagnosticId": "LBJ-optimizer-rule-generated-top-k",
         "ownership": [],
         "supportedScope": "opt-in rule, off by default, after TimeRespectingResultForm: marks each top-k order-by, so code generation builds the generated top-k stage for its sink; chooses the backend only and preserves results"
+      },
+      {
+        "area": "optimizer",
+        "contract": "NotNullAndInequalityShares",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-rule-not-null-and-inequality-shares",
+        "ownership": [],
+        "supportedScope": "opt-in rule, off by default, before JoinOrder: join order estimates its candidate plans with IS NOT NULL keeping 0.9 of its input and <> keeping one minus one over the property's distinct count, instead of native's 0.1; estimates attached to the final plan stay native's; preserves results"
+      },
+      {
+        "area": "optimizer",
+        "contract": "SeedDegreeEstimates",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-rule-seed-degree-estimates",
+        "ownership": [],
+        "supportedScope": "opt-in rule, off by default, before JoinOrder: join order estimates an extension from a single bound node at sqrt(average * maxDegree) per direction, at least the average, instead of the average; estimates attached to the final plan stay native's; preserves results"
+      },
+      {
+        "area": "optimizer",
+        "contract": "SemiMaskedJoinCost",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-rule-semi-masked-join-cost",
+        "ownership": [],
+        "supportedScope": "opt-in rule, off by default, before JoinOrder: join order costs a plan by native's sum of cardinalities, except that the operators of a probe pipeline a build's semi mask would prune, rooted at a scan of the key's node, count the build's share of that node table, in the plans and in the hash-join gate; with BatchAndByteJoinCost on, that profile costs join order; costs attached to the final plan stay native's; preserves results"
       },
       {
         "area": "optimizer",
@@ -2947,6 +3007,16 @@
           "IMMUTABLE_PLAN"
         ],
         "supportedScope": "built-in opt-in rules switched on by name and user rule objects registered explicitly, never discovered from the class path; unknown names, unknown anchors, names used twice or equal to a pass fail before any query runs; an identity of the configured rule set"
+      },
+      {
+        "area": "optimizer",
+        "contract": "SemiMaskedNativeCostModel",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-semi-masked-native-cost-model",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "join-order cost profile of the opt-in rule SemiMaskedJoinCost: native's sum of cardinalities with the operators of a semi-masked probe pipeline rooted at a scan of the key's node at the build's share of that node table; builds inside the pipeline and build penalties in full; not native"
       },
       {
         "area": "optimizer",
@@ -4802,6 +4872,16 @@
           "EXECUTION_GLOBAL"
         ],
         "supportedScope": "one read-only O_CLOEXEC descriptor per file, opened once and closed once, read with positional pread through FFM; a thread interrupt never closes it, reads leave the interrupt status untouched, EINTR retries are bounded, and a JVM without native access fails at open with a diagnostic"
+      },
+      {
+        "area": "storage",
+        "contract": "NodeDegreeMoments",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-node-degree-moments",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "per stored direction bound to a node table the degree sum, and per direction pair the sum over nodes of the degree product, from one node-group-aligned pass over batched CSR headers (committed visibility where a group hides rows); no per-node allocation, a cancellation check per node group, and no lease or buffer after return"
       },
       {
         "area": "storage",

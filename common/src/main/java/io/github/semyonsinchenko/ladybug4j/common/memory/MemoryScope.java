@@ -47,6 +47,10 @@ public final class MemoryScope implements AutoCloseable {
   // Every owner allocated in this scope or a child created after marking is
   // spillable state, so it never joins an execution region.
   private volatile boolean spillable;
+  // Whether this scope's spillable state is one spill unit, and its unit once a member joined;
+  // the unit is guarded by this scope's monitor.
+  private volatile boolean spillUnitScope;
+  private SpillUnit spillUnit;
 
   private MemoryScope(String name, ScopeRole role, MemoryScope parent) {
     this.name = name;
@@ -90,6 +94,39 @@ public final class MemoryScope implements AutoCloseable {
   /** Whether {@link #markSpillable()} was called on this scope or on its parent before creation. */
   public boolean isSpillable() {
     return spillable;
+  }
+
+  /**
+   * Marks this scope's state spillable ({@link #markSpillable()}) and one spill unit: state that is
+   * spilled or dropped as a whole, such as one run, and whose owners close with this scope or
+   * before it. Under an execution-region governor its allocations below the region's size
+   * threshold, up to the region's unit cap, share one segment scope ({@link SpillUnit}): a closed
+   * buffer's bytes stay reserved until this scope has closed and its last buffer is released, and
+   * then return at once, before the execution ends. Children are spillable but not part of the
+   * unit. Call before the first allocation.
+   */
+  public void markSpillUnit() {
+    spillable = true;
+    spillUnitScope = true;
+  }
+
+  /** Whether {@link #markSpillUnit()} was called on this scope. */
+  public boolean isSpillUnit() {
+    return spillUnitScope;
+  }
+
+  /**
+   * This spill-unit scope's unit in {@code region}, opened at its first member; {@code null} once
+   * the scope has closed or the region has ended.
+   */
+  synchronized SpillUnit spillUnit(ExecutionRegion region) {
+    if (closed) {
+      return null;
+    }
+    if (spillUnit == null) {
+      spillUnit = region.openUnit();
+    }
+    return spillUnit;
   }
 
   /** Whether {@link #close()} has won. */
@@ -265,6 +302,17 @@ public final class MemoryScope implements AutoCloseable {
       credit.close();
     }
     List<Long> leakedAllocations = closeAndCollectLeakedLeases(primaryFailure);
+    SpillUnit unit;
+    synchronized (this) {
+      unit = spillUnit;
+    }
+    if (unit != null) {
+      try {
+        unit.scopeClosed();
+      } catch (RuntimeException failure) {
+        primaryFailure = attach(primaryFailure, failure);
+      }
+    }
     if (primaryFailure != null) {
       if (!leakedAllocations.isEmpty()) {
         primaryFailure.addSuppressed(new MemoryLeakException(name, leakedAllocations));

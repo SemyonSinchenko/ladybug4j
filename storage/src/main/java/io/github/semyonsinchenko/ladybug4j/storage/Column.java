@@ -1782,17 +1782,38 @@ final class Column {
    * evaluated, so nothing borrows page bytes after it returns.
    */
   int filterByRanges(int[] positions, int count, int[] kept, StringRangePredicate predicate) {
+    return filterByRanges(positions, null, count, kept, predicate);
+  }
+
+  /**
+   * {@link #filterByRanges(int[], int, int[], StringRangePredicate)} at ascending relationship data
+   * rows {@code rows[0, count)}, as a relationship scan reads them.
+   */
+  int filterByRanges(long[] rows, int count, int[] kept, StringRangePredicate predicate) {
+    return filterByRanges(null, rows, count, kept, predicate);
+  }
+
+  private int filterByRanges(
+      int[] intPositions,
+      long[] longPositions,
+      int count,
+      int[] kept,
+      StringRangePredicate predicate) {
     MemorySegment validity =
         scratch.segment(DecodeScratch.STRING_VALIDITY, ((long) count + 63) / 64 * 8);
     MemorySegment indexes = scratch.segment(DecodeScratch.DICTIONARY_INDEXES, (long) count * 8);
     MemorySegment ranges = scratch.segment(DecodeScratch.DICTIONARY_RANGES, (long) count * 16);
     Validity.fillRange(validity, 0, count, true);
-    resolveStrings(positions, null, 0, count, validity, 0, indexes, ranges);
+    resolveStrings(intPositions, longPositions, 0, count, validity, 0, indexes, ranges);
     int passing = 0;
     int from = 0;
     while (from < count) {
-      int segmentIndex = requireSegmentIndex(positions[from]);
-      int to = segmentRunEnd(positions, from, count, segmentIndex);
+      int segmentIndex = requireSegmentIndex(position(intPositions, longPositions, 0, from));
+      long segmentEnd = segmentArray[segmentIndex].endValue;
+      int to = from + 1;
+      while (to < count && position(intPositions, longPositions, 0, to) < segmentEnd) {
+        to++;
+      }
       passing =
           dictionaries[segmentIndex]
               .data()

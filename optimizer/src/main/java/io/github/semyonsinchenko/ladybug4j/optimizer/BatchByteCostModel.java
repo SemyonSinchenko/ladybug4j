@@ -61,8 +61,9 @@ import java.util.OptionalDouble;
  *       per match when the build side carries columns beyond its keys, and copies those columns per
  *       match; its build stores one entry per build key tuple;
  *   <li>below an inner join whose build would mask its probe (the semi-mask optimizer's condition),
- *       a probe pipeline rooted at a scan of the key's node costs only the build's share of that
- *       node domain;
+ *       a probe pipeline rooted at a scan of the key's node, or at a recursive extend whose output
+ *       node is the key, costs only the build's share of that node domain; the search of a
+ *       recursive extend keeps its full cost;
  *   <li>an intersection runs one batch per probe tuple and builds a table per relationship side;
  *   <li>scans, filters, projections and sinks cost nothing, as in native's formulas.
  * </ul>
@@ -132,10 +133,11 @@ public final class BatchByteCostModel implements JoinOrderCostModel {
   public long hashJoinCandidateCost(
       LogicalOperator probe, LogicalOperator build, List<PropertyExpression> keys) {
     double output = estimator.hashJoinRows(probe, build, keys);
+    double share = maskedShare(probe, build, keys);
     return saturate(
-        nanos(probe)
+        pipelineNanos(probe, share)
             + nanos(build)
-            + probeNanos(probe, build, keys, output, true, 1)
+            + probeNanos(probe, build, keys, output, true, share)
             + buildNanos(build, keys, payloadWidth(build, probe.schema())));
   }
 
@@ -147,22 +149,47 @@ public final class BatchByteCostModel implements JoinOrderCostModel {
   /**
    * The estimated nanoseconds of {@code plan}'s subtree. Below an inner hash join whose build the
    * semi-mask optimizer would let mask its probe side (a build with a filter or index scan, or one
-   * {@code SIP_RATIO} times smaller than the probe), the probe side costs only its masked share.
+   * {@code SIP_RATIO} times smaller than the probe), the operators of the probe pipeline cost only
+   * their masked share; the builds of joins inside that pipeline run in pipelines of their own,
+   * which the mask does not reach, so they keep their full cost.
    */
   public double nanos(LogicalOperator plan) {
     Double cached = costs.get(plan);
     if (cached != null) {
       return cached;
     }
-    double total = own(plan);
-    if (plan instanceof HashJoin join) {
-      total += nanos(join.build()) + maskedShare(join) * nanos(join.probe());
-    } else {
-      for (LogicalOperator child : plan.children()) {
-        total += nanos(child);
-      }
-    }
+    double total = pipelineNanos(plan, 1);
     costs.put(plan, total);
+    return total;
+  }
+
+  /**
+   * The nanoseconds of {@code plan}'s subtree when the operators of the pipeline it ends, the chain
+   * of first children and join probe sides, run for {@code share} of their rows. A hash join of
+   * that chain costs its probe at the share and its build, a pipeline of its own, in full; its own
+   * semi mask multiplies the share of the probe side below it.
+   */
+  private double pipelineNanos(LogicalOperator plan, double share) {
+    if (plan instanceof HashJoin join) {
+      double inner = share * maskedShare(join);
+      // A mask on a recursive extend's output node filters the rows the search emits, not the
+      // search: the join that runs it keeps its full cost, the operators above it the share.
+      double probeShare = recursiveProbe(join) ? 1 : share;
+      return probeShare * joinProbeNanos(join)
+          + joinBuildNanos(join)
+          + nanos(join.build())
+          + pipelineNanos(join.probe(), inner);
+    }
+    double total = share * own(plan);
+    if (plan instanceof Intersect intersect) {
+      total += intersectBuildNanos(intersect);
+    }
+    List<LogicalOperator> children = plan.children();
+    for (int i = 0; i < children.size(); i++) {
+      // Only the first child continues this pipeline; an intersection's or cross product's other
+      // inputs are built by pipelines of their own.
+      total += i == 0 ? pipelineNanos(children.get(i), share) : nanos(children.get(i));
+    }
     return total;
   }
 
@@ -171,43 +198,40 @@ public final class BatchByteCostModel implements JoinOrderCostModel {
    * over the key's node domain, the smallest over the keys; one where no mask applies.
    */
   private double maskedShare(HashJoin join) {
-    if (join.joinType() != JoinType.INNER || join.probe() instanceof RecursiveExtend) {
+    if (join.joinType() != JoinType.INNER) {
       return 1;
     }
-    double probeTuples = tuples(join.probe(), join.joinNodeIds());
-    double buildTuples = tuples(join.build(), join.joinNodeIds());
-    if (!HashJoinSipOptimizer.containsFilterOrIndexScan(join.build())
+    return maskedShare(join.probe(), join.build(), join.joinNodeIds());
+  }
+
+  /** {@link #maskedShare(HashJoin)} of an inner join of {@code probe} and {@code build}. */
+  private double maskedShare(
+      LogicalOperator probe, LogicalOperator build, List<PropertyExpression> keys) {
+    if (probe instanceof RecursiveExtend) {
+      return 1;
+    }
+    double probeTuples = tuples(probe, keys);
+    double buildTuples = tuples(build, keys);
+    if (!HashJoinSipOptimizer.containsFilterOrIndexScan(build)
         && !(probeTuples / CardinalityEstimator.SIP_RATIO > buildTuples)) {
       return 1;
     }
-    ScanNodeTable scan = rootScan(join.probe());
+    String masked = HashJoinSipOptimizer.pipelineMaskedNode(probe);
     double share = 1;
-    for (PropertyExpression key : join.joinNodeIds()) {
-      if (scan != null && scan.node().internalId().uniqueName().equals(key.uniqueName())) {
+    for (PropertyExpression key : keys) {
+      if (key.uniqueName().equals(masked)) {
         share = Math.min(share, buildTuples / Math.max(1, estimator.nodeDomain(key)));
       }
     }
     return share;
   }
 
-  /**
-   * The node scan a pipeline over {@code plan} starts from, through first children and probe sides;
-   * a mask on its node prunes every operator above it. A mask on a node an extension reaches only
-   * filters that extension's neighbours, so it is not counted.
-   */
-  private static ScanNodeTable rootScan(LogicalOperator plan) {
-    LogicalOperator operator = plan;
-    while (!(operator instanceof ScanNodeTable) && !operator.children().isEmpty()) {
-      operator = operator.children().getFirst();
-    }
-    return operator instanceof ScanNodeTable scan ? scan : null;
-  }
-
   /** The estimated nanoseconds of {@code operator} alone. */
   private double own(LogicalOperator operator) {
     return switch (operator) {
       case Extend extend -> extendNanos(extend);
-      case HashJoin join -> joinNanos(join);
+      // A join's own cost is split into its probe and its build by pipelineNanos.
+      case HashJoin _ -> 0;
       case Intersect intersect -> intersectNanos(intersect);
       case CrossProduct cross ->
           PROBE_PER_ROW
@@ -258,19 +282,18 @@ public final class BatchByteCostModel implements JoinOrderCostModel {
     return EXTEND_PER_BATCH * batches + EXTEND_PER_ROW * 2 * neighbours;
   }
 
-  private double joinNanos(HashJoin join) {
+  /** The probe part of {@code join}: its probe pipeline's work, at the probe's full rows. */
+  private double joinProbeNanos(HashJoin join) {
     List<PropertyExpression> keys = join.joinNodeIds();
     LogicalOperator probe = join.probe();
     while (probe instanceof Flatten flatten) {
       probe = flatten.child();
     }
-    int payload = payloadWidth(join.build(), probe.schema());
     if (probe instanceof RecursiveExtend) {
       // One recursive search per build tuple, each emitting its share of the paths; the rows of
       // a recursive extension are only known in planning, from the build side.
       return EXTEND_PER_BATCH * tuples(join.build(), keys)
-          + EXTEND_PER_ROW * estimator.cardinality(join)
-          + buildNanos(join.build(), keys, payload);
+          + EXTEND_PER_ROW * estimator.cardinality(join);
     }
     boolean withPayload =
         switch (join.joinType()) {
@@ -279,8 +302,24 @@ public final class BatchByteCostModel implements JoinOrderCostModel {
           case MARK, COUNT -> false;
         };
     double output = withPayload ? tuples(join, keys) : tuples(probe, keys);
-    return probeNanos(probe, join.build(), keys, output, withPayload, maskedShare(join))
-        + buildNanos(join.build(), keys, payload);
+    return probeNanos(probe, join.build(), keys, output, withPayload, maskedShare(join));
+  }
+
+  private static boolean recursiveProbe(HashJoin join) {
+    LogicalOperator probe = join.probe();
+    while (probe instanceof Flatten flatten) {
+      probe = flatten.child();
+    }
+    return probe instanceof RecursiveExtend;
+  }
+
+  /** The build part of {@code join}: its hash table, built by a pipeline of its own. */
+  private double joinBuildNanos(HashJoin join) {
+    LogicalOperator probe = join.probe();
+    while (probe instanceof Flatten flatten) {
+      probe = flatten.child();
+    }
+    return buildNanos(join.build(), join.joinNodeIds(), payloadWidth(join.build(), probe.schema()));
   }
 
   /**
@@ -311,9 +350,15 @@ public final class BatchByteCostModel implements JoinOrderCostModel {
             + payload);
   }
 
+  /** An intersection's probe work: one batch per probe tuple, its keys and its output. */
   private double intersectNanos(Intersect intersect) {
     double tuples = tuples(intersect.probe(), intersect.keyNodeIds());
     double output = estimator.rows(intersect);
+    return PROBE_PER_BATCH * tuples + PROBE_PER_ROW * (tuples + output);
+  }
+
+  /** An intersection's tables, one per relationship side, each built by a pipeline of its own. */
+  private double intersectBuildNanos(Intersect intersect) {
     double builds = 0;
     for (LogicalOperator build : intersect.builds()) {
       builds +=
@@ -321,7 +366,7 @@ public final class BatchByteCostModel implements JoinOrderCostModel {
               * estimator.rows(build)
               * (ENTRY_OVERHEAD_BYTES + 2.0 * Types.PhysicalTypeId.INTERNAL_ID.width());
     }
-    return PROBE_PER_BATCH * tuples + PROBE_PER_ROW * (tuples + output) + builds;
+    return builds;
   }
 
   /**

@@ -461,6 +461,19 @@ public final class StorageContracts {
               + "tracks no hidden row), committed visibility otherwise; no per-node allocation, "
               + "a cancellation check per node group, and no lease or buffer after return");
 
+  /** Degree moments of one node table over its stored relationship directions. */
+  public static final SupportEntry NODE_DEGREE_MOMENTS =
+      implemented(
+          "storage",
+          "NodeDegreeMoments",
+          "LBJ-storage-node-degree-moments",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "per stored direction bound to a node table the degree sum, and per direction pair "
+              + "the sum over nodes of the degree product, from one node-group-aligned pass over "
+              + "batched CSR headers (committed visibility where a group hides rows); no per-node "
+              + "allocation, a cancellation check per node group, and no lease or buffer after "
+              + "return");
+
   /** Native planner node-table statistics and primary-key availability. */
   public static final SupportEntry PLANNER_TABLE_STATISTICS =
       implemented(
@@ -882,6 +895,7 @@ public final class StorageContracts {
         INDEX_ACCESS_MODE,
         HYPER_LOG_LOG,
         REL_DIRECTION_STATISTICS,
+        NODE_DEGREE_MOMENTS,
         PLANNER_TABLE_STATISTICS,
         INDEX_STORE,
         TEMPORAL_ADJACENCY,

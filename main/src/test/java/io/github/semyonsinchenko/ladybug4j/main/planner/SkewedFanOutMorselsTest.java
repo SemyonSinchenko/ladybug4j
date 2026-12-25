@@ -149,12 +149,14 @@ class SkewedFanOutMorselsTest {
   }
 
   @Test
-  void aScanWithAPredicateKeepsItsRangeWholeAndReplicatesTheHubs() {
+  void aScanWithAnUnselectivePredicateIsSlicedAfterItsHubsAreReplicated() {
+    // `p.id >= 0` keeps every place by the statistics, so the range is sliced as without it:
+    // 3 replicas and 16 slices at 4 workers. The slices rank the rows before the predicate.
     InMemoryQueries.Outcome serial = run(HUB_STORAGE, HUB_STATISTICS, WITH_PREDICATE, 1);
     InMemoryQueries.Outcome parallel = run(HUB_STORAGE, HUB_STATISTICS, WITH_PREDICATE, 4);
     assertEquals(serial.rows(), parallel.rows());
     assertEquals(expansions(serial), expansions(parallel));
-    assertEquals(1 + 3, scanMorsels(parallel));
+    assertEquals(3 + 16, scanMorsels(parallel));
   }
 
   @Test

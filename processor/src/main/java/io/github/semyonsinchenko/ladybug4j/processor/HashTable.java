@@ -2304,6 +2304,11 @@ public final class HashTable implements OperatorSharedState {
    */
   private static final class WorkerPartition {
     final List<Chunk> chunks = new ArrayList<>();
+    // The scope of the chunks and stores appended since the last seal: a spill unit of its own
+    // when the table's scopes are spillable, else the worker scope; and every unit scope this
+    // partition opened, closed with it.
+    MemoryScope scope;
+    final List<MemoryScope> unitScopes = new ArrayList<>(1);
     // The list stores of the chunks appended since the last seal; the chunks of a
     // sealed run keep the array they were created with.
     RowBuffer[] lists;
@@ -2325,9 +2330,10 @@ public final class HashTable implements OperatorSharedState {
     boolean mixedTables;
     boolean closed;
 
-    WorkerPartition(RowBuffer[] lists, PartitionStrings strings) {
+    WorkerPartition(RowBuffer[] lists, PartitionStrings strings, MemoryScope scope) {
       this.lists = lists;
       this.strings = strings;
+      this.scope = scope;
     }
 
     /** The bytes of the resident chunks, the list stores, and the string stores. */
@@ -2410,7 +2416,12 @@ public final class HashTable implements OperatorSharedState {
       for (RowBuffer list : lists) {
         failure = Cleanup.close(list, failure);
       }
-      return Cleanup.close(strings, failure);
+      failure = Cleanup.close(strings, failure);
+      // The units return their bytes once their scopes closed; a spilled run closed its own.
+      for (MemoryScope unit : unitScopes) {
+        failure = Cleanup.close(unit, failure);
+      }
+      return failure;
     }
   }
 
@@ -2474,6 +2485,22 @@ public final class HashTable implements OperatorSharedState {
     private long[] probeWords = HeapScratch.emptyLongs();
     private long locateCalls;
 
+    // The grant check's byte terms per partition, as last measured, and their totals (see
+    // refreshTerms): open bytes, the next chunk's bytes when a batch may open it, and the larger
+    // of the next string buffer and the list stores' bytes. A partition an append or an aggregate
+    // update touched is listed in staleList and measured again at the next read.
+    private final long[] openTerm;
+    private final long[] chunkTerm;
+    private final long[] storeTerm;
+    private final boolean[] stale;
+    private final int[] staleList;
+    private int staleCount;
+    private boolean allStale = true;
+    private int termBatch = -1;
+    private long openTotal;
+    private long chunkTotal;
+    private long storeMax;
+
     private WorkerPartitions(
         HashTable table, MemoryGovernor governor, MemoryScope scope, int batchCapacity) {
       if (batchCapacity < 1) {
@@ -2502,6 +2529,11 @@ public final class HashTable implements OperatorSharedState {
         listChunkOf[g] = new int[table.listLayouts.get(g).size()];
       }
       this.keyWords = keyWordsOf(table.keyTypes);
+      this.openTerm = new long[table.partitionCount];
+      this.chunkTerm = new long[table.partitionCount];
+      this.storeTerm = new long[table.partitionCount];
+      this.stale = new boolean[table.partitionCount];
+      this.staleList = new int[table.partitionCount];
       this.firstChunkBytes =
           table.spillEnabled ? table.chunkGroupBytes(table.nextChunkCapacity(0)) : 0;
     }
@@ -2584,28 +2616,61 @@ public final class HashTable implements OperatorSharedState {
         runs.add(sealPartition(largest, home));
         open -= largestBytes;
       }
+      markAllStale();
       return runs;
     }
 
     private HashTableRun sealPartition(int p, HashTableRun.Home home) {
       WorkerPartition part = partitions[p];
+      MemoryScope next = openUnitScope(part, p);
+      PartitionStrings store = part.strings;
+      RowBuffer[] lists = part.lists;
+      PartitionStrings nextStrings;
+      RowBuffer[] nextLists;
+      try {
+        nextStrings = store == null ? null : new PartitionStrings(governor, next);
+        nextLists = lists.length > 0 ? newLists(next) : lists;
+      } catch (RuntimeException | Error failure) {
+        if (next != scope) {
+          RuntimeException cleanup = Cleanup.close(next, null);
+          if (cleanup != null) {
+            failure.addSuppressed(cleanup);
+          }
+        }
+        throw failure;
+      }
       Chunk[] sealed =
           part.chunks.subList(part.sealedChunks, part.chunks.size()).toArray(Chunk[]::new);
       for (Chunk chunk : sealed) {
         chunk.sealed = true;
       }
-      PartitionStrings store = part.strings;
-      if (store != null) {
-        part.strings = new PartitionStrings(governor, scope);
-      }
-      RowBuffer[] lists = part.lists;
-      if (lists.length > 0) {
-        part.lists = newLists();
-      }
+      MemoryScope sealedScope = part.scope;
+      part.scope = next;
+      part.strings = nextStrings;
+      part.lists = nextLists;
       part.sealedChunks = part.chunks.size();
       part.fullOpenBytes = 0;
       part.nextChunkBytes = firstChunkBytes;
-      return new HashTableRun(table, p, sealed, store, lists, home);
+      return new HashTableRun(
+          table, p, sealed, store, lists, home, sealedScope == scope ? null : sealedScope);
+    }
+
+    /**
+     * The scope of partition {@code p}'s open state from now on: with spillable scopes a spill unit
+     * of its own ({@link MemoryScope#markSpillUnit()}), since a sealed run of the partition spills
+     * or is released as a whole; else the worker scope. {@code part} is {@code null} while the
+     * partition is created; the caller then records the scope.
+     */
+    private MemoryScope openUnitScope(WorkerPartition part, int p) {
+      if (!table.spillableScopes) {
+        return scope;
+      }
+      MemoryScope unit = scope.createChild(scope.name() + "-p" + p, ScopeRole.SINK);
+      unit.markSpillUnit();
+      if (part != null) {
+        part.unitScopes.add(unit);
+      }
+      return unit;
     }
 
     /** The bytes of every partition and of the directory. */
@@ -2620,30 +2685,150 @@ public final class HashTable implements OperatorSharedState {
     }
 
     /**
-     * The bytes of the chunks appended since the last seal and of their string stores; read by the
-     * owning worker once per batch, so it reads a few fields per partition.
+     * The bytes of the chunks appended since the last seal and of their string and list stores;
+     * read by the owning worker at its grant checks. Only the partitions an append or an aggregate
+     * update touched since the last read are measured again (see {@link #refreshTerms}).
      */
     long openBytes() {
-      long total = 0;
-      for (WorkerPartition part : partitions) {
-        if (part != null) {
-          total += part.openBytes();
-        }
-      }
-      return total;
+      refreshTerms(termBatch < 0 ? batchCapacity : termBatch, false);
+      return openTotal;
     }
 
     /**
      * An upper bound of the chunk bytes one batch of at most {@code batch} entries may open: per
-     * partition, the next chunk's bytes when its last chunk has fewer free rows than the batch.
-     * String and nested buffer growth is not included.
+     * partition, the next chunk's bytes when its last chunk has fewer free rows than the batch. One
+     * string store's next buffer or one partition's list stores doubling is added: a batch's
+     * strings rarely fill several stores at once, and a denial beyond the bound spills sealed runs.
+     * Nested buffer growth is not included.
      */
     long growthBytes(int batch) {
+      refreshTerms(batch, false);
       // A full directory below its maximum doubles within one batch.
+      long directoryGrowth = directory != null && slots < maxSlots ? 2 * directoryOwner.size() : 0;
+      return directoryGrowth + chunkTotal + storeMax;
+    }
+
+    /**
+     * The owner's grant check at a batch boundary, where every append and aggregate update of the
+     * batch before it has finished: measures the partitions they touched and clears their marks. A
+     * read between two boundaries, such as one a reservation denial makes in the middle of a batch,
+     * measures them too but keeps the marks, so the rest of the batch is measured again.
+     */
+    void settleTerms(int batch) {
+      refreshTerms(batch, true);
+    }
+
+    /** Marks partition {@code p}'s byte terms for measuring at the next grant check. */
+    void markStale(int p) {
+      if (!stale[p]) {
+        stale[p] = true;
+        staleList[staleCount++] = p;
+      }
+    }
+
+    /** Marks every partition's byte terms for measuring at the next grant check. */
+    private void markAllStale() {
+      allStale = true;
+    }
+
+    /**
+     * Brings the cached per-partition terms of {@link #openBytes} and {@link #growthBytes} up to
+     * date for batches of {@code batch} entries: every partition after a seal, a close or a change
+     * of {@code batch}, otherwise only the partitions marked since the last settling check; with
+     * {@code settle}, the marks are cleared. The totals then equal a walk over every partition.
+     */
+    private void refreshTerms(int batch, boolean settle) {
+      if (batch != termBatch) {
+        termBatch = batch;
+        allStale = true;
+      }
+      boolean maxDropped = false;
+      if (allStale) {
+        allStale = false;
+        openTotal = 0;
+        chunkTotal = 0;
+        storeMax = 0;
+        for (int p = 0; p < partitions.length; p++) {
+          openTerm[p] = 0;
+          chunkTerm[p] = 0;
+          storeTerm[p] = 0;
+          refreshTerm(p, batch);
+        }
+      } else {
+        for (int i = 0; i < staleCount; i++) {
+          maxDropped |= refreshTerm(staleList[i], batch);
+        }
+      }
+      if (settle) {
+        for (int i = 0; i < staleCount; i++) {
+          stale[staleList[i]] = false;
+        }
+        staleCount = 0;
+        allStale = false;
+      }
+      if (maxDropped) {
+        storeMax = 0;
+        for (long term : storeTerm) {
+          storeMax = Math.max(storeMax, term);
+        }
+      }
+      assert termsMatchWalk(batch) : "cached grant-check terms differ from a walk";
+    }
+
+    private boolean termsMatchWalk(int batch) {
+      long directoryGrowth = directory != null && slots < maxSlots ? 2 * directoryOwner.size() : 0;
+      return openBytesByWalk() == openTotal
+          && growthBytesByWalk(batch) == directoryGrowth + chunkTotal + storeMax;
+    }
+
+    /**
+     * Measures partition {@code p}'s terms into the caches and totals; returns whether its store
+     * term fell from the current maximum, so the maximum must be found again.
+     */
+    private boolean refreshTerm(int p, int batch) {
+      WorkerPartition part = partitions[p];
+      long open = 0;
+      long chunk = firstChunkBytes;
+      long store = 0;
+      if (part != null) {
+        open = part.openBytes();
+        List<Chunk> chunks = part.chunks;
+        chunk =
+            chunks.size() == part.sealedChunks
+                    || chunks.getLast().capacity - chunks.getLast().rows < batch
+                ? part.nextChunkBytes
+                : 0;
+        if (part.strings != null) {
+          store = part.strings.nextBufferBytes();
+        }
+        if (part.lists.length > 0) {
+          store = Math.max(store, WorkerPartition.listBytes(part.lists));
+        }
+      }
+      openTotal += open - openTerm[p];
+      chunkTotal += chunk - chunkTerm[p];
+      openTerm[p] = open;
+      chunkTerm[p] = chunk;
+      boolean dropped = store < storeTerm[p] && storeTerm[p] == storeMax;
+      storeTerm[p] = store;
+      storeMax = Math.max(storeMax, store);
+      return dropped;
+    }
+
+    /** {@link #openBytes} recomputed by walking every partition; a check of the cached terms. */
+    long openBytesByWalk() {
+      long open = 0;
+      for (WorkerPartition part : partitions) {
+        if (part != null) {
+          open += part.openBytes();
+        }
+      }
+      return open;
+    }
+
+    /** {@link #growthBytes} recomputed by walking every partition; a check of the cached terms. */
+    long growthBytesByWalk(int batch) {
       long total = directory != null && slots < maxSlots ? 2 * directoryOwner.size() : 0;
-      // One string store's next buffer: a batch's strings rarely fill several stores at once, and
-      // a denial beyond the bound spills sealed runs. Likewise one partition's list
-      // stores doubling.
       long strings = 0;
       for (WorkerPartition part : partitions) {
         if (part == null) {
@@ -3283,6 +3468,8 @@ public final class HashTable implements OperatorSharedState {
           slot = part.slots[c];
         } else {
           Chunk chunk = part.chunks.get(c);
+          // An aggregate update may grow the chunk's string store.
+          markStale((int) (handle >>> REFERENCE_BITS));
           slot = slotCount++;
           entries.defineSlot(slot, chunk.region, chunk.stateBase, chunk.capacity, chunk.strings);
           part.slotCalls[c] = call;
@@ -3644,19 +3831,36 @@ public final class HashTable implements OperatorSharedState {
     }
 
     private WorkerPartition partition(int p) {
+      markStale(p);
       WorkerPartition partition = partitions[p];
       if (partition == null) {
-        partition =
-            new WorkerPartition(
-                newLists(), table.stringState ? new PartitionStrings(governor, scope) : null);
+        MemoryScope unit = openUnitScope(null, p);
+        try {
+          partition =
+              new WorkerPartition(
+                  newLists(unit),
+                  table.stringState ? new PartitionStrings(governor, unit) : null,
+                  unit);
+        } catch (RuntimeException | Error failure) {
+          if (unit != scope) {
+            RuntimeException cleanup = Cleanup.close(unit, null);
+            if (cleanup != null) {
+              failure.addSuppressed(cleanup);
+            }
+          }
+          throw failure;
+        }
+        if (unit != scope) {
+          partition.unitScopes.add(unit);
+        }
         partition.nextChunkBytes = firstChunkBytes;
         partitions[p] = partition;
       }
       return partition;
     }
 
-    /** New, empty list stores, one per list group. */
-    private RowBuffer[] newLists() {
+    /** New, empty list stores, one per list group, in {@code scope}. */
+    private RowBuffer[] newLists(MemoryScope scope) {
       int groups = table.listLayouts.size();
       RowBuffer[] lists = new RowBuffer[groups];
       try {
@@ -3699,6 +3903,7 @@ public final class HashTable implements OperatorSharedState {
       int groups = table.listLayouts.size();
       long[] keyBytes = RowBuffer.chunkBufferBytes(table.keyLayouts, capacity);
       long[] offsets = table.chunkOffsets(capacity);
+      MemoryScope scope = partition.scope;
       ScratchBuffers.Allocation allocation =
           ScratchBuffers.allocateUnzeroed(offsets[offsets.length - 1], governor, scope);
       MemoryOwner owner = allocation.owner();
@@ -3766,6 +3971,7 @@ public final class HashTable implements OperatorSharedState {
 
     /** Releases partition {@code p}'s chunks and list stores, once; returns a close failure. */
     RuntimeException closePartition(int p) {
+      markAllStale();
       return partitions[p] == null ? null : partitions[p].close();
     }
 
@@ -3776,6 +3982,7 @@ public final class HashTable implements OperatorSharedState {
         return;
       }
       closed = true;
+      markAllStale();
       RuntimeException failure = Cleanup.close(directoryLease, null);
       failure = Cleanup.close(directoryOwner, failure);
       directoryLease = null;

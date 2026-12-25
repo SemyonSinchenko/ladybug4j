@@ -36,6 +36,8 @@ final class InMemoryNodeTableScan implements NodeTableScan {
   private final VectorView[] nestedViews;
   private long cursor;
   private long end;
+  private int slice;
+  private int sliceCount = 1;
   private boolean closed;
 
   InMemoryNodeTableScan(
@@ -70,10 +72,11 @@ final class InMemoryNodeTableScan implements NodeTableScan {
 
   /** The range checks and messages of {@link NodeTableScanState#openRange}. */
   @Override
-  public void openRange(long startOffset, long endOffset) {
+  public void openRange(long startOffset, long endOffset, int slice, int sliceCount) {
     if (closed) {
       throw new IllegalStateException(table.tableName() + ": node scan state is closed");
     }
+    NodeTableScan.checkSlice(table.tableName(), slice, sliceCount);
     long rows = table.cardinality();
     if (startOffset < 0 || endOffset <= startOffset || endOffset > rows) {
       throw new IllegalArgumentException(
@@ -116,6 +119,8 @@ final class InMemoryNodeTableScan implements NodeTableScan {
     }
     cursor = startOffset;
     end = endOffset;
+    this.slice = slice;
+    this.sliceCount = sliceCount;
   }
 
   @Override
@@ -159,6 +164,12 @@ final class InMemoryNodeTableScan implements NodeTableScan {
         }
         metrics.recordRowsDroppedBySemiMask(visible - kept);
         visible = kept;
+        if (visible == 0) {
+          continue;
+        }
+      }
+      if (sliceCount > 1) {
+        visible = NodeTableScan.keepRankSlice(positions, visible, slice, sliceCount);
         if (visible == 0) {
           continue;
         }

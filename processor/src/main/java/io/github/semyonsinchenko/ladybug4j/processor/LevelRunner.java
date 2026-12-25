@@ -171,6 +171,21 @@ final class LevelRunner implements LevelExecutor, AutoCloseable {
     p.add(QueryProfile.Metric.RECURSIVE_PARENT_RECORDS, id, runtime.parentRecords());
   }
 
+  /** Copies a bidirectional shortest search's counters once, after its last source run. */
+  void record(io.github.semyonsinchenko.ladybug4j.graph.BidirectionalShortestSearch search) {
+    int id = pipeline.sink().id();
+    QueryProfile p = execution.profile();
+    p.add(QueryProfile.Metric.RECURSIVE_SOURCE_RUNS, id, search.sourceRuns());
+    p.add(QueryProfile.Metric.RECURSIVE_LEVELS, id, search.levels());
+    p.add(QueryProfile.Metric.FRONTIER_ENTRIES, id, search.frontierEntries());
+    p.add(QueryProfile.Metric.RECURSIVE_EDGES_SCANNED, id, search.edgesScanned());
+    p.add(QueryProfile.Metric.EDGE_STEP_ROWS_IN, id, search.edgeStepRowsIn());
+    p.add(QueryProfile.Metric.EDGE_STEP_ROWS_OUT, id, search.edgeStepRowsOut());
+    p.add(QueryProfile.Metric.EDGE_STEP_CALLS, id, search.edgeStepCalls());
+    p.add(QueryProfile.Metric.LEVELS_INLINE, id, search.levels());
+    p.add(QueryProfile.Metric.RECURSIVE_PARENT_RECORDS, id, search.parentRecords());
+  }
+
   /** Copies the sink's path counters once, after its source runs and enumerations ended. */
   void recordPaths(long enumerated, long emitted) {
     int id = pipeline.sink().id();

@@ -640,6 +640,31 @@ final class HashJoinSipOptimizer extends NativePass {
     return tables;
   }
 
+  /**
+   * The unique name of the node whose semi mask prunes every operator of a pipeline over {@code
+   * plan}, or {@code null}: the node of the scan the pipeline starts from, through first children
+   * and probe sides, or the neighbour node of a shortest-path recursive extend it starts from,
+   * whose output mask keeps only the rows of the masked destinations (and, to one destination, runs
+   * the bidirectional search). A mask on a node an extension reaches only filters that extension's
+   * neighbours, so join-order cost profiles do not credit it. A walk's output mask is not credited
+   * either: measured, the credit moved walks joined to a filtered destination to slower orders.
+   */
+  static String pipelineMaskedNode(LogicalOperator plan) {
+    LogicalOperator operator = plan;
+    while (!(operator instanceof ScanNodeTable)
+        && !(operator instanceof RecursiveExtend)
+        && !operator.children().isEmpty()) {
+      operator = operator.children().getFirst();
+    }
+    if (operator instanceof ScanNodeTable scan) {
+      return scan.node().internalId().uniqueName();
+    }
+    return operator instanceof RecursiveExtend recursive
+            && recursive.rel().recursive().orElseThrow().search().shortest()
+        ? recursive.nbrNode().internalId().uniqueName()
+        : null;
+  }
+
   /** Native {@code subPlanContainsFilter}: a filter or an index scan in the subtree. */
   static boolean containsFilterOrIndexScan(LogicalOperator root) {
     if (root instanceof Filter

@@ -27,7 +27,7 @@ class ExecutionRegionTest {
 
   private static final long CHUNK = 64L << 10;
   private static final ExecutionRegion.Settings SMALL =
-      new ExecutionRegion.Settings(CHUNK, 256L << 10, 1L << 30);
+      new ExecutionRegion.Settings(CHUNK, 256L << 10, 1L << 30, 1L << 30);
 
   /**
    * Members are zeroed when handed out, not when their chunk is drawn, so memory a closed region
@@ -241,7 +241,8 @@ class ExecutionRegionTest {
 
   @Test
   void aGrownBufferThatWouldPassTheCapUsesAnOwnerArena() {
-    ExecutionRegion.Settings capped = new ExecutionRegion.Settings(CHUNK, 256L << 10, 2 * CHUNK);
+    ExecutionRegion.Settings capped =
+        new ExecutionRegion.Settings(CHUNK, 256L << 10, 2 * CHUNK, 2 * CHUNK);
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, capped);
@@ -317,7 +318,7 @@ class ExecutionRegionTest {
   @Test
   void capBoundsClosedButUnreleasedBytes() {
     long cap = 8L << 10;
-    ExecutionRegion.Settings capped = new ExecutionRegion.Settings(CHUNK, 256L << 10, cap);
+    ExecutionRegion.Settings capped = new ExecutionRegion.Settings(CHUNK, 256L << 10, cap, cap);
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, capped);
@@ -346,7 +347,7 @@ class ExecutionRegionTest {
   @Test
   void membersOpenWhenTheCapIsReachedCannotCarryRetentionPastIt() {
     long cap = 8L << 10;
-    ExecutionRegion.Settings capped = new ExecutionRegion.Settings(CHUNK, 256L << 10, cap);
+    ExecutionRegion.Settings capped = new ExecutionRegion.Settings(CHUNK, 256L << 10, cap, cap);
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, capped);

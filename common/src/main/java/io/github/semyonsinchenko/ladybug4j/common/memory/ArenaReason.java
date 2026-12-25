@@ -21,6 +21,11 @@ public enum ArenaReason {
   REGION_LIMIT,
   /** An owner arena of an execution-region governor: {@link RegionFallback#SPILLABLE}. */
   REGION_SPILLABLE,
+  /**
+   * The arena of one {@link SpillUnit} of an execution region, closed when its scope has closed and
+   * its last member is released, or when the execution ends.
+   */
+  SPILL_UNIT,
   /** An owner arena of an adopted Arrow buffer, in any lifetime mode. */
   ADOPTED,
   /** An owner arena of a first allocation under a {@link SegmentLifetimeMode#OWNER} governor. */

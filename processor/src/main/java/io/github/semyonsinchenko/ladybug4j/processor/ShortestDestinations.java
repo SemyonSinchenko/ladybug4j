@@ -93,4 +93,14 @@ final class ShortestDestinations {
   int size() {
     return offsets.length;
   }
+
+  /** The graph node-table index of destination {@code i}, in mask order until a run reorders. */
+  int table(int i) {
+    return tableIndexes[i];
+  }
+
+  /** The node offset of destination {@code i}, in mask order until a run reorders. */
+  long offset(int i) {
+    return offsets[i];
+  }
 }

@@ -527,11 +527,15 @@ A cell labelled `noise` that differs from another cell only by its label SHALL b
 - **THEN** the report gives the switched/default geomean and range, and the stability verdict ignores it
 
 ### Requirement: Warm attribution profiles
-A plan's profiles SHALL run one fork per query and engine with a warm-up longer than the sampling window, and attach a sampler once the fork's worker process has run for the profile's warm time: async-profiler CPU (collapsed stacks) for a Ladybug4j worker, and `perf record` reduced to a per-symbol report for a native worker. A profile MAY also record native's `PROFILE` output and a Ladybug4j flight recording with the project's events. Profiled timings SHALL NOT be used in a timing comparison.
+A plan's profiles SHALL run one fork per query and engine with a warm-up longer than the sampling window, and attach a sampler once the fork's worker process has run for the profile's warm time: async-profiler CPU (collapsed stacks) for a Ladybug4j worker, and `perf record` reduced to a per-symbol report for a native worker. A profile MAY also record native's `PROFILE` output and a Ladybug4j flight recording with the project's events. Every Ladybug4j profile fork SHALL start its worker JVM with `-XX:+UnlockDiagnosticVMOptions -XX:+DebugNonSafepoints`, recorded in the profile's cell record, so that samples in compiled code name the inlined frame that ran; timed cells SHALL NOT carry these flags. Profiled timings SHALL NOT be used in a timing comparison.
 
 #### Scenario: Profiled query
 - **WHEN** a profile with tools `asprof-cpu` and `perf-native`, warm time 20 s and window 20 s runs query q20 on one Ladybug4j and one native cell
 - **THEN** the profile directory holds `q20.cpu.collapsed` sampled from second 20 to 40 of the Ladybug4j worker and `q20.perf.txt` from the native worker, and no timing table reads them
+
+#### Scenario: Profile forks attribute inlined frames
+- **WHEN** a plan has a Ladybug4j profile cell and a timed cell of the same workload
+- **THEN** the profile's cell record and its result's JVM flags list `-XX:+DebugNonSafepoints`, and the timed cell's result does not
 
 ### Requirement: Per-dataset query parameters
 A workload MAY name a committed parameter file mapping dataset names to values. Before any fork, the kit SHALL replace every `{{name}}` placeholder of the query texts with the dataset's value, write the literal texts and their query file under the results directory, and give the same texts to both engines; a text that keeps a placeholder SHALL fail the run before any fork.

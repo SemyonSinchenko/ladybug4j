@@ -17,11 +17,13 @@ import java.util.concurrent.atomic.AtomicInteger;
  * out through one atomic cursor, so every visible offset belongs to exactly one morsel.
  *
  * <p>A pipeline that may expand and has more workers than morsels {@linkplain #split splits} each
- * range into slices: slice {@code j} of {@code n} decodes the whole range and keeps, of every
- * batch, the selected positions of rank {@code [s*j/n, s*(j+1)/n)} among the batch's {@code s}
- * selected ones. Only a scan without scan predicates or pushed predicates is split: its selection
- * is the visibility of one snapshot and its semi masks, fixed before workers start and the same for
- * every slice, so every selected row belongs to exactly one slice.
+ * range into slices: slice {@code j} of {@code n} keeps, of every batch window, the rows of rank
+ * {@code [r*j/n, r*(j+1)/n)} among the window's {@code r} visible, semi-masked rows, and the
+ * storage scan decodes and filters only those (see {@code NodeTableScan.openRange}). Visibility of
+ * one snapshot and semi masks complete before workers start are the same for every slice, so every
+ * row belongs to exactly one slice whatever zone maps and predicates each worker applies, and no
+ * slice decodes another's rows. A scan with sampled scan predicates is not split: what it emits
+ * would depend on which worker sampled which batch.
  *
  * <p>A pipeline whose first extend {@linkplain ScanRelTable#splitsLists splits lists} first
  * {@linkplain #sliceLists replicates} each heavy range, one whose stored list rows exceed a

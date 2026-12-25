@@ -44,6 +44,20 @@ public final class GraphContracts {
               + " floating weights read as DOUBLE, a negative or null weight failing with native's"
               + " runtime text; one path per destination, or every tied simple path");
 
+  /**
+   * BidirectionalShortestSearch: SHORTEST and ALL SHORTEST between one source and one bound
+   * destination.
+   */
+  public static final SupportEntry BIDIRECTIONAL_SHORTEST_SEARCH =
+      implemented(
+          "graph",
+          "BidirectionalShortestSearch",
+          "LBJ-graph-bidirectional-shortest-search",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "a first-visit search from the source and from its one bound destination, expanding the"
+              + " smaller frontier each level and ending at the first level the two sides meet; one"
+              + " path for SHORTEST or every tied path for ALL SHORTEST");
+
   /** RecursiveGraph runtime contract. */
   public static final SupportEntry RECURSIVE_GRAPH =
       implemented(
@@ -206,6 +220,7 @@ public final class GraphContracts {
         FRONTIER_RUNTIME,
         TIME_RESPECTING_SEARCH,
         WEIGHTED_SHORTEST_SEARCH,
+        BIDIRECTIONAL_SHORTEST_SEARCH,
         MULTIPLICITY_OVERFLOW);
   }
 }

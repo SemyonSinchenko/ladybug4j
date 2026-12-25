@@ -6,6 +6,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.ComparisonDefinitions;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.RegexCache;
+import io.github.semyonsinchenko.ladybug4j.function.kernel.RegexDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.kernel.StringDefinitions;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 import io.github.semyonsinchenko.ladybug4j.storage.StringRangePredicate;
@@ -15,12 +17,14 @@ import java.util.List;
 /**
  * The byte-range form of a scan-predicate stage {@code s OP 'constant'} over one {@code STRING}
  * slot, where {@code OP} is {@code STARTS WITH}, {@code ENDS WITH}, {@code CONTAINS}, {@code =} or
- * {@code <>}: each value's stored bytes go straight to the operation's kernel method, the one
- * definition the evaluators call too. These kernels never raise and propagate a null, so a null
- * value never passes, as the stage's evaluator decides.
+ * {@code <>}, or {@code s =~ 'pattern'}: each value's stored bytes go straight to the operation's
+ * kernel method, the one definition the evaluators call too. These kernels never raise (an invalid
+ * pattern matches nothing) and propagate a null, so a null value never passes, as the stage's
+ * evaluator decides.
  *
- * <p>Lifetime: worker-local and stateless between calls; it keeps the constant's bytes, which the
- * plan owns, and never the borrowed value bytes.
+ * <p>Lifetime: worker-local; it keeps the constant's bytes, which the plan owns, and never the
+ * borrowed value bytes. A regex form owns its worker's {@link RegexCache}, the compiled pattern and
+ * match scratch the evaluator's kernel would keep.
  */
 final class ByteRangePredicate implements StringRangePredicate {
 
@@ -29,17 +33,20 @@ final class ByteRangePredicate implements StringRangePredicate {
     ENDS_WITH,
     CONTAINS,
     EQUALS,
-    NOT_EQUALS
+    NOT_EQUALS,
+    REGEX_FULL_MATCH
   }
 
   private final Operation operation;
   private final MemorySegment constant;
   private final int constantLength;
+  private final RegexCache regex;
 
   private ByteRangePredicate(Operation operation, Utf8Constant constant) {
     this.operation = operation;
     this.constant = constant.bytes();
     this.constantLength = constant.length();
+    this.regex = operation == Operation.REGEX_FULL_MATCH ? new RegexCache() : null;
   }
 
   /**
@@ -76,6 +83,8 @@ final class ByteRangePredicate implements StringRangePredicate {
       return Operation.EQUALS;
     } else if (implementation == ScalarImplementation.NOT_EQUALS) {
       return Operation.NOT_EQUALS;
+    } else if (implementation == ScalarImplementation.REGEXP_FULL_MATCH) {
+      return Operation.REGEX_FULL_MATCH;
     }
     return null;
   }
@@ -116,6 +125,8 @@ final class ByteRangePredicate implements StringRangePredicate {
       case NOT_EQUALS ->
           equalTo(
               bytes, bytesStart, ranges, validity, validityBase, from, to, kept, passing, false);
+      case REGEX_FULL_MATCH ->
+          fullMatch(bytes, bytesStart, ranges, validity, validityBase, from, to, kept, passing);
     };
   }
 
@@ -222,6 +233,32 @@ final class ByteRangePredicate implements StringRangePredicate {
         if (ComparisonDefinitions.equalsString(
                 bytes, start - bytesStart, length, other, 0, otherLength)
             == equal) {
+          kept[passing++] = row;
+        }
+      }
+    }
+    return passing;
+  }
+
+  private int fullMatch(
+      MemorySegment bytes,
+      long bytesStart,
+      MemorySegment ranges,
+      MemorySegment validity,
+      long validityBase,
+      int from,
+      int to,
+      int[] kept,
+      int passing) {
+    MemorySegment pattern = constant;
+    int patternLength = constantLength;
+    RegexCache cache = regex;
+    for (int row = from; row < to; row++) {
+      if (Validity.isValid(validity, validityBase + row)) {
+        long start = start(ranges, row);
+        int length = length(ranges, row, start);
+        if (RegexDefinitions.fullMatch(
+            bytes, start - bytesStart, length, pattern, 0, patternLength, cache)) {
           kept[passing++] = row;
         }
       }
